@@ -1587,6 +1587,7 @@ there until you revoke it with the provider.`,
 	registerTroupe(r)
 	r.Register(boxVerb)
 	r.Register(valetVerb)
+	r.Register(approvalsVerb)
 
 	r.Register(verb("models", &cmdkit.Command{
 		Long: `Reads the catalog @models: instant, no provider is asked. The daemon
