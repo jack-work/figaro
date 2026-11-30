@@ -32,14 +32,6 @@ func TestAriasSnapshotMarksARetiredFigaro(t *testing.T) {
 	}
 }
 
-func TestARetireChangesTheAriasPrint(t *testing.T) {
-	live := []rpc.FigaroInfoResponse{{ID: "a", Handle: "alpha"}}
-	retired := []rpc.FigaroInfoResponse{{ID: "a", Handle: "alpha", RetiredAt: 1700000000000}}
-	if ariasPrint(live, 0) == ariasPrint(retired, 0) {
-		t.Fatal("a retire leaves the @arias print unchanged, so the form is not rebuilt")
-	}
-}
-
 func TestARoleRowIsAsActiveAsItsHolder(t *testing.T) {
 	snap := ariasSnapshot([]rpc.FigaroInfoResponse{
 		{ID: "a", Handle: "alpha", LastActive: 5000},

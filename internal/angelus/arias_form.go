@@ -1,11 +1,12 @@
 package angelus
 
 import (
+	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -20,9 +21,10 @@ import (
 )
 
 const (
-	ariasTick = time.Second
-	ariasIdle = 30 * time.Second
-	ariasPair = 250 * time.Millisecond
+	ariasTick      = time.Second
+	ariasReconcile = time.Minute
+	ariasIdle      = 30 * time.Second
+	ariasPair      = 250 * time.Millisecond
 )
 
 type callerForm struct {
@@ -31,15 +33,27 @@ type callerForm struct {
 }
 
 type ariasWatch struct {
-	build   sync.Mutex
-	ctx     context.Context
-	forms   map[string]callerForm
-	used    time.Time
-	print   uint64
-	built   bool
-	builtAt time.Time
-	recent  recentWant
-	global  bool
+	build       sync.Mutex
+	ctx         context.Context
+	forms       map[string]callerForm
+	used        time.Time
+	built       bool
+	builtAt     time.Time
+	fullAt      time.Time
+	recent      recentWant
+	global      bool
+	globalBuilt bool
+	globalShown bool
+
+	seq        uint64
+	policy     uint64
+	peers      int
+	live       map[string]uint64
+	rows       map[string]rpc.FigaroInfoResponse
+	unlisted   map[string]rpc.FigaroInfoResponse
+	globalRows map[string]rpc.FigaroInfoResponse
+	layouts    map[string]map[string]*ariasRow
+	flat       map[string]map[string]json.RawMessage
 }
 
 type recentWant struct {
@@ -89,7 +103,6 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 	key := ariasKey(ctx)
 	a := &h.arias
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.watches == nil {
 		a.watches = map[string]*ariasWatch{}
 	}
@@ -98,7 +111,6 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 		w = newAriasWatch(context.WithoutCancel(ctx))
 		w.recent.asked = id == rpc.RecentFormID
 		w.global = id == rpc.GlobalAriasFormID
-		h.rebuildArias(w)
 		a.watches[key] = w
 	}
 	w.used = time.Now()
@@ -106,11 +118,15 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 		a.ticking = true
 		go h.tickArias()
 	}
+	a.mu.Unlock()
+	if !ok {
+		h.rebuildArias(w)
+	}
 	return w, !ok
 }
 
 func newAriasWatch(ctx context.Context) *ariasWatch {
-	w := &ariasWatch{ctx: ctx, forms: make(map[string]callerForm, len(callerFormIDs))}
+	w := &ariasWatch{ctx: ctx, forms: make(map[string]callerForm, len(callerFormIDs)), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
 	for _, id := range callerFormIDs {
 		w.forms[id] = newCallerForm(id)
 	}
@@ -198,30 +214,56 @@ func (h *handlers) ariasMayWatch(w *ariasWatch) bool {
 	return h.angelus.Policies.HoldsRole(sub)
 }
 
+type changeJournal interface {
+	ChangeSeq() uint64
+	ChangedSince(seq uint64) ([]string, uint64)
+}
+
 func (h *handlers) rebuildArias(w *ariasWatch) {
 	w.build.Lock()
 	defer w.build.Unlock()
-	rows, peers := h.ariasRows(w.ctx)
 	w.builtAt = time.Now()
-	print := ariasPrint(slices.Concat(rows, h.unlistedForms(w.ctx, rows)), peers)
-	fresh := !w.built || print != w.print
-	w.print, w.built = print, true
-	if !fresh && (!w.recent.asked || w.recent.built) && !w.global {
-		return
-	}
-	next := make(map[string]form.Snapshot, len(callerFormIDs))
-	if w.global {
-		params, _ := json.Marshal(rpc.ListRequest{Global: true})
-		if res, err := h.list(w.ctx, params); err == nil {
-			var global []rpc.FigaroInfoResponse
-			for _, r := range res.(rpc.ListResponse).Figaros {
-				if r.ReapedAt == 0 {
-					global = append(global, r)
-				}
-			}
-			next[rpc.GlobalAriasFormID] = ariasSnapshot(global, peers, 0)
+	peers := h.peerCount()
+	live := h.liveSignatures()
+	policy := h.policyGeneration()
+	journal, journaled := h.angelus.Backend.(changeJournal)
+	var fresh bool
+	var dirty map[string]bool
+	switch {
+	case !journaled || !w.built || policy != w.policy || time.Since(w.fullAt) >= ariasReconcile:
+		var seq uint64
+		if journaled {
+			seq = journal.ChangeSeq()
+		}
+		h.listWholly(w)
+		clear(w.layouts)
+		clear(w.flat)
+		w.seq, w.fullAt, fresh = seq, w.builtAt, true
+	default:
+		ids, seq := journal.ChangedSince(w.seq)
+		dirty = liveChanges(w.live, live)
+		for _, id := range ids {
+			dirty[id] = true
+		}
+		w.seq = seq
+		if len(dirty) > 0 {
+			h.relist(w, dirty)
+			fresh = true
 		}
 	}
+	fresh = fresh || peers != w.peers
+	w.live, w.peers, w.policy, w.built = live, peers, policy, true
+	if w.global && !w.globalBuilt {
+		h.listGlobal(w)
+	}
+	if !fresh && (!w.recent.asked || w.recent.built) && (!w.global || w.globalShown) {
+		return
+	}
+	if w.global {
+		w.patchArias(rpc.GlobalAriasFormID, sortedRows(w.globalRows), peers, 0, dirty)
+		w.globalShown = true
+	}
+	rows := sortedRows(w.rows)
 	shownRows, moreRows := rows, 0
 	recentRows, moreRecent := rows, 0
 	if authz.DoorOf(w.ctx) == authz.DoorWeb {
@@ -229,87 +271,206 @@ func (h *handlers) rebuildArias(w *ariasWatch) {
 		recentRows, moreRecent = newestRows(rows, webWindowRows)
 	}
 	if fresh {
-		next[rpc.AriasFormID] = ariasSnapshot(slices.Concat(shownRows, h.unlistedForms(w.ctx, shownRows)), peers, moreRows)
-		next[rpc.TopologyFormID] = topologySnapshot(rows)
+		w.patchArias(rpc.AriasFormID, slices.Concat(shownRows, sortedRows(w.unlisted)), peers, moreRows, dirty)
+		w.patchKeys(rpc.TopologyFormID, topologyKeys(rows))
 	}
 	if w.recent.asked && (fresh || !w.recent.built) {
-		next[rpc.RecentFormID] = recent.Snapshot(recent.Rows(recentRows), moreRecent)
+		w.patchKeys(rpc.RecentFormID, recent.Keys(recent.Rows(recentRows), moreRecent))
 		w.recent.built = true
 	}
-	for id, next := range next {
-		f := w.forms[id].form
-		cur, _ := f.Snapshot()
-		if patch := next.Diff(cur); !patch.IsIdentity() {
-			_, _, _ = f.ApplyEffect(patch, 0)
+}
+
+func (w *ariasWatch) patch(id string, next form.Snapshot) {
+	f := w.forms[id].form
+	cur, _ := f.Snapshot()
+	if patch := next.Diff(cur); !patch.IsIdentity() {
+		_, _, _ = f.ApplyEffect(patch, 0)
+	}
+}
+
+func (h *handlers) listWholly(w *ariasWatch) {
+	rows, _ := h.ariasRows(w.ctx)
+	w.rows = rowsByID(rows)
+	w.unlisted = rowsByID(h.unlistedForms(w.ctx, nil))
+	w.globalBuilt = false
+}
+
+func (h *handlers) listGlobal(w *ariasWatch) {
+	res, err := h.listing(w.ctx, rpc.ListRequest{Global: true}, nil)
+	if err != nil {
+		return
+	}
+	w.globalRows = rowsByID(unreaped(res.Figaros))
+	w.globalBuilt = true
+}
+
+func (h *handlers) relist(w *ariasWatch, dirty map[string]bool) {
+	res, err := h.listing(w.ctx, rpc.ListRequest{}, dirty)
+	if err != nil {
+		return
+	}
+	fresh := rowsByID(unreaped(res.Figaros))
+	formsChanged := false
+	for id := range dirty {
+		if now, ok := fresh[id]; ok {
+			w.rows[id] = now
+		} else {
+			delete(w.rows, id)
+		}
+		if _, ok := w.unlisted[id]; ok || h.isForm(id) {
+			formsChanged = true
 		}
 	}
+	if formsChanged {
+		w.unlisted = rowsByID(h.unlistedForms(w.ctx, nil))
+	}
+	if !w.globalBuilt {
+		return
+	}
+	res, err = h.listing(w.ctx, rpc.ListRequest{Global: true}, dirty)
+	if err != nil {
+		w.globalBuilt = false
+		return
+	}
+	global := rowsByID(unreaped(res.Figaros))
+	for id := range dirty {
+		if r, ok := global[id]; ok {
+			w.globalRows[id] = r
+		} else {
+			delete(w.globalRows, id)
+		}
+	}
+}
+
+func (h *handlers) isForm(id string) bool {
+	n, ok := h.angelus.Backend.NodeLink(id)
+	return ok && n.Kind == string(store.KindForm)
+}
+
+func (h *handlers) peerCount() int {
+	if h.fed == nil {
+		return 0
+	}
+	return len(h.fed.members.Nodes())
+}
+
+func (h *handlers) policyGeneration() uint64 {
+	if h.angelus.Policies == nil {
+		return 0
+	}
+	return h.angelus.Policies.Generation()
+}
+
+func (h *handlers) liveSignatures() map[string]uint64 {
+	bound := h.angelus.Registry.BoundPIDsByFigaro()
+	out := make(map[string]uint64, len(bound))
+	for _, info := range h.angelus.Registry.List() {
+		out[info.ID] = signature(fmt.Sprintf("%+v", info))
+	}
+	for id, pids := range bound {
+		slices.Sort(pids)
+		out[id] ^= signature(fmt.Sprint(pids))
+	}
+	return out
+}
+
+func signature(s string) uint64 {
+	f := fnv.New64a()
+	_, _ = f.Write([]byte(s))
+	return f.Sum64() | 1
+}
+
+func liveChanges(was, now map[string]uint64) map[string]bool {
+	dirty := map[string]bool{}
+	for id, sig := range now {
+		if was[id] != sig {
+			dirty[id] = true
+		}
+	}
+	for id := range was {
+		if _, ok := now[id]; !ok {
+			dirty[id] = true
+		}
+	}
+	return dirty
+}
+
+func rowsByID(rows []rpc.FigaroInfoResponse) map[string]rpc.FigaroInfoResponse {
+	out := make(map[string]rpc.FigaroInfoResponse, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r
+	}
+	return out
+}
+
+func sortedRows(byID map[string]rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
+	rows := make([]rpc.FigaroInfoResponse, 0, len(byID))
+	for _, r := range byID {
+		rows = append(rows, r)
+	}
+	slices.SortFunc(rows, func(a, b rpc.FigaroInfoResponse) int { return strings.Compare(a.ID, b.ID) })
+	return rows
+}
+
+func unreaped(rows []rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
+	out := rows[:0]
+	for _, r := range rows {
+		if r.ReapedAt == 0 {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (h *handlers) ariasRows(ctx context.Context) ([]rpc.FigaroInfoResponse, int) {
-	peers := 0
-	if h.fed != nil {
-		peers = len(h.fed.members.Nodes())
-	}
-	res, err := h.list(ctx, nil)
+	peers := h.peerCount()
+	res, err := h.listing(ctx, rpc.ListRequest{}, nil)
 	if err != nil {
 		return nil, peers
 	}
-	all := res.(rpc.ListResponse).Figaros
-	rows := all[:0]
-	for i := range all {
-		if all[i].ReapedAt == 0 {
-			rows = append(rows, all[i])
-		}
-	}
-	return rows, peers
+	return unreaped(res.Figaros), peers
 }
 
-func ariasPrint(rows []rpc.FigaroInfoResponse, peers int) uint64 {
-	f := fnv.New64a()
-	var num [8]byte
-	putInt := func(n int64) {
-		binary.LittleEndian.PutUint64(num[:], uint64(n))
-		_, _ = f.Write(num[:])
-	}
-	putStr := func(s string) {
-		putInt(int64(len(s)))
-		_, _ = f.Write([]byte(s))
-	}
-	putInt(int64(peers))
-	for _, r := range rows {
-		putStr(r.ID)
-		putStr(r.Handle)
-		putStr(r.Parent)
-		putStr(r.Present)
-		putStr(r.State)
-		putStr(r.Mantra)
-		putStr(r.Cwd)
-		putInt(int64(r.ContextTokens))
-		putInt(int64(r.ContextLimit))
-		putInt(r.LastActive)
-		putInt(r.RetiredAt)
-		putStr(rpc.JoinRoleAddresses(r.Roles))
-		putStr(r.Kind)
-		putStr(r.Name)
-		putStr(r.TargetAria)
-		putInt(rowReapsAt(&r))
-		putInt(int64(len(r.BoundPIDs)))
-	}
-	return f.Sum64()
+type ariasRow struct {
+	place      string
+	active     int64
+	recency    int64
+	parented   bool
+	keys       map[string]json.RawMessage
+	recomputed bool
 }
 
 func ariasSnapshot(rows []rpc.FigaroInfoResponse, peers, more int) form.Snapshot {
-	keys := map[string]json.RawMessage{}
-	put := func(k string, v any) {
-		raw, _ := json.Marshal(v)
-		keys[k] = raw
+	return snapshotOf(flatten(ariasLayout(rows, nil, nil), ariasTop(peers, more)))
+}
+
+func snapshotOf(keys map[string]json.RawMessage) form.Snapshot {
+	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, keys, nil))
+}
+
+func flatten(layout map[string]*ariasRow, top map[string]json.RawMessage) map[string]json.RawMessage {
+	keys := maps.Clone(top)
+	if keys == nil {
+		keys = map[string]json.RawMessage{}
 	}
+	for _, r := range layout {
+		maps.Copy(keys, r.keys)
+	}
+	return keys
+}
+
+func ariasTop(peers, more int) map[string]json.RawMessage {
+	top := map[string]json.RawMessage{}
 	if peers > 0 {
-		put("peers", peers)
+		top["peers"], _ = json.Marshal(peers)
 	}
 	if more > 0 {
-		put(recent.KeyMore, more)
+		top[recent.KeyMore], _ = json.Marshal(more)
 	}
+	return top
+}
+
+func ariasLayout(rows []rpc.FigaroInfoResponse, prev map[string]*ariasRow, dirty map[string]bool) map[string]*ariasRow {
 	byID := make(map[string]*rpc.FigaroInfoResponse, len(rows))
 	for i := range rows {
 		byID[rows[i].ID] = &rows[i]
@@ -347,55 +508,155 @@ func ariasSnapshot(rows []rpc.FigaroInfoResponse, peers, more int) form.Snapshot
 			recency[at.ID] = max(recency[at.ID], active[r.ID])
 		}
 	}
+	out := make(map[string]*ariasRow, len(rows))
 	for i := range rows {
 		r := &rows[i]
-		base := place(r, map[string]bool{}) + "."
-		put(base+"id", r.ID)
-		put(base+"state", r.State)
-		if _, ok := byID[r.Parent]; ok {
-			put(base+"parent", r.Parent)
+		_, parented := byID[r.Parent]
+		next := &ariasRow{place: place(r, map[string]bool{}), active: active[r.ID], recency: recency[r.ID], parented: parented}
+		if p, ok := prev[r.ID]; ok && !dirty[r.ID] && p.place == next.place && p.active == next.active && p.recency == next.recency && p.parented == next.parented {
+			next.keys = p.keys
+		} else {
+			next.keys, next.recomputed = ariasRowKeys(r, next), true
 		}
-		if r.Mantra != "" {
-			put(base+"mantra", r.Mantra)
+		out[r.ID] = next
+	}
+	return out
+}
+
+func ariasRowKeys(r *rpc.FigaroInfoResponse, at *ariasRow) map[string]json.RawMessage {
+	keys := map[string]json.RawMessage{}
+	base := at.place + "."
+	put := func(k string, v any) {
+		raw, _ := json.Marshal(v)
+		keys[base+k] = raw
+	}
+	put("id", r.ID)
+	put("state", r.State)
+	if at.parented {
+		put("parent", r.Parent)
+	}
+	if r.Mantra != "" {
+		put("mantra", r.Mantra)
+	}
+	if r.ContextTokens > 0 {
+		put("ctx", r.ContextTokens)
+	}
+	if r.ContextLimit > 0 {
+		put("ctx_limit", r.ContextLimit)
+	}
+	if at.active > 0 {
+		put("active_at", at.active)
+	}
+	if at.recency > 0 {
+		put("recency", at.recency)
+	}
+	if r.RetiredAt > 0 {
+		put("retired_at", r.RetiredAt)
+	}
+	if r.Cwd != "" {
+		put("cwd", r.Cwd)
+	}
+	if len(r.Roles) > 0 {
+		put("role", rpc.JoinRoleAddresses(r.Roles))
+	}
+	if r.Kind == string(store.KindForm) {
+		put("kind", r.Kind)
+		if r.Name != "" {
+			put("name", r.Name)
 		}
-		if r.ContextTokens > 0 {
-			put(base+"ctx", r.ContextTokens)
-		}
-		if r.ContextLimit > 0 {
-			put(base+"ctx_limit", r.ContextLimit)
-		}
-		if at := active[r.ID]; at > 0 {
-			put(base+"active_at", at)
-		}
-		if at := recency[r.ID]; at > 0 {
-			put(base+"recency", at)
-		}
-		if r.RetiredAt > 0 {
-			put(base+"retired_at", r.RetiredAt)
-		}
-		if r.Cwd != "" {
-			put(base+"cwd", r.Cwd)
-		}
-		if len(r.Roles) > 0 {
-			put(base+"role", rpc.JoinRoleAddresses(r.Roles))
-		}
-		if r.Kind == string(store.KindForm) {
-			put(base+"kind", r.Kind)
-			if r.Name != "" {
-				put(base+"name", r.Name)
-			}
-			if r.TargetAria != "" {
-				put(base+"target", r.TargetAria)
-			}
-		}
-		if at := rowReapsAt(r); at > 0 {
-			put(base+"reaps_at", at)
-		}
-		if len(r.BoundPIDs) > 0 {
-			put(base+"bound", true)
+		if r.TargetAria != "" {
+			put("target", r.TargetAria)
 		}
 	}
-	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, keys, nil))
+	if at := rowReapsAt(r); at > 0 {
+		put("reaps_at", at)
+	}
+	if len(r.BoundPIDs) > 0 {
+		put("bound", true)
+	}
+	return keys
+}
+
+func (w *ariasWatch) patchArias(id string, rows []rpc.FigaroInfoResponse, peers, more int, dirty map[string]bool) {
+	prev := w.layouts[id]
+	next := ariasLayout(rows, prev, dirty)
+	top := ariasTop(peers, more)
+	w.layouts[id] = next
+	set := map[string]json.RawMessage{}
+	whole := prev == nil
+	for k, v := range top {
+		if !bytes.Equal(w.flat[id][k], v) {
+			set[k] = v
+		}
+	}
+	for k := range w.flat[id] {
+		if _, ok := top[k]; !ok {
+			whole = true
+		}
+	}
+	w.flat[id] = top
+	for rid, r := range next {
+		if !r.recomputed {
+			continue
+		}
+		var old map[string]json.RawMessage
+		if p := prev[rid]; p != nil {
+			old = p.keys
+		}
+		for k, v := range r.keys {
+			if !bytes.Equal(old[k], v) {
+				set[k] = v
+			}
+		}
+		for k := range old {
+			if _, ok := r.keys[k]; !ok {
+				whole = true
+			}
+		}
+	}
+	for rid := range prev {
+		if _, ok := next[rid]; !ok {
+			whole = true
+		}
+	}
+	if whole {
+		w.patch(id, snapshotOf(flatten(next, top)))
+		return
+	}
+	w.set(id, set)
+}
+
+func (w *ariasWatch) patchKeys(id string, keys map[string]json.RawMessage) {
+	prev, seen := w.flat[id]
+	w.flat[id] = keys
+	if !seen {
+		w.patch(id, snapshotOf(keys))
+		return
+	}
+	set := map[string]json.RawMessage{}
+	for k, v := range keys {
+		if !bytes.Equal(prev[k], v) {
+			set[k] = v
+		}
+	}
+	for k := range prev {
+		if _, ok := keys[k]; !ok {
+			w.patch(id, snapshotOf(keys))
+			return
+		}
+	}
+	w.set(id, set)
+}
+
+func (w *ariasWatch) set(id string, keys map[string]json.RawMessage) {
+	if len(keys) == 0 {
+		return
+	}
+	f := w.forms[id].form
+	cur, _ := f.Snapshot()
+	if patch := form.Build(cur, keys, nil); !patch.IsIdentity() {
+		_, _, _ = f.ApplyEffect(patch, 0)
+	}
 }
 
 func (h *handlers) callerFormMethod(ctx context.Context, id, method string, params json.RawMessage) (any, error) {

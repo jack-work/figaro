@@ -20,13 +20,19 @@ type listEnrichment struct {
 func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{}, error) {
 	var req rpc.ListRequest
 	_ = json.Unmarshal(params, &req)
+	return h.listing(ctx, req, nil)
+}
 
+func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[string]bool) (rpc.ListResponse, error) {
 	live := h.angelus.Registry.List()
 	boundPIDs := h.angelus.Registry.BoundPIDsByFigaro()
 	result := make([]rpc.FigaroInfoResponse, 0, len(live))
 	enrichments := make([]listEnrichment, 0, len(live))
 	seen := make(map[string]struct{}, len(live))
 	for _, info := range live {
+		if only != nil && !only[info.ID] {
+			continue
+		}
 		seen[info.ID] = struct{}{}
 		entry := rpc.FigaroInfoResponse{
 			ID:               info.ID,
@@ -65,6 +71,8 @@ func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{
 	var conversationIDs []string
 	if h.angelus.Backend != nil {
 		switch {
+		case only != nil:
+			nodeList = h.nodesOnly(only, req.Global)
 		case req.IDsOnly && !req.Global:
 			conversationIDs = h.angelus.Backend.ConversationIDs()
 			for _, f := range h.angelus.Backend.Forms() {
@@ -150,7 +158,7 @@ func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{
 		}
 		var err error
 		if result, nextBefore, err = boundPage(result, req); err != nil {
-			return nil, err
+			return rpc.ListResponse{}, err
 		}
 		enrichments = pageEnrichments(result, enrichments)
 	}
@@ -174,6 +182,34 @@ func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{
 	}
 
 	return rpc.ListResponse{Figaros: result, NextBefore: nextBefore, Refused: refused.count, RefusedWhy: refused.why}, nil
+}
+
+type buriedAsker interface {
+	Buried(id string) bool
+}
+
+func (h *handlers) nodesOnly(only map[string]bool, global bool) []store.NodeView {
+	buried, _ := h.angelus.Backend.(buriedAsker)
+	ids := make([]string, 0, len(only))
+	for id := range only {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	nodes := make([]store.NodeView, 0, len(ids))
+	for _, id := range ids {
+		if _, linked := h.angelus.Backend.NodeLink(id); !linked {
+			continue
+		}
+		n, ok := h.angelus.Backend.Node(id)
+		if !ok || (buried != nil && buried.Buried(id)) {
+			continue
+		}
+		if !global && n.Kind != conversationKind {
+			continue
+		}
+		nodes = append(nodes, n)
+	}
+	return nodes
 }
 
 type roleNamer interface {
