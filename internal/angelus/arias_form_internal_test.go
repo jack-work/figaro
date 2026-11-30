@@ -3,6 +3,7 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"github.com/jack-work/figaro/internal/figaro/wire"
 	"net"
 	"os"
 	"path/filepath"
@@ -48,11 +49,22 @@ type ariasRig struct {
 
 func newAriasRig(t *testing.T) ariasRig {
 	t.Helper()
-	backend, err := store.NewXwalBackend(t.TempDir(), 0)
+	return newAriasRigOn(t, false)
+}
+
+func newAriasRigOn(t *testing.T, drawn bool) ariasRig {
+	t.Helper()
+	root := t.TempDir()
+	backend, err := store.NewXwalBackend(root, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = backend.Close() })
+	if drawn {
+		if err := wire.Install(backend.Store(), root, wire.Capabilities{Trunks: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	outfit, err := backend.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{
 		"system.provider": json.RawMessage(`"p"`),
 	}, nil))

@@ -244,7 +244,10 @@ type Policies struct {
 	claimRequired atomic.Pointer[[]string]
 	leases        atomic.Pointer[Leases]
 	enforce       enforcement
+	generation    atomic.Uint64
 }
+
+func (p *Policies) Generation() uint64 { return p.generation.Load() }
 
 type troupeLayer struct {
 	name   string
@@ -261,16 +264,19 @@ func NewPolicies(owner jkauthz.Principal, facts Facts) *Policies {
 func (p *Policies) SetIssuerScopes(scopes []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	defer p.generation.Add(1)
 	p.scopes = scopes
 }
 
 func (p *Policies) SetPoolDaemon(pool bool) {
 	p.pool.Store(pool)
+	p.generation.Add(1)
 }
 
 func (p *Policies) SetBoxes(names []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	defer p.generation.Add(1)
 	p.boxes = names
 }
 
@@ -320,6 +326,7 @@ func (p *Policies) load(data []byte) error {
 	}
 	p.store.Set(pol)
 	p.figaroCeiling.Store(ceiling.set)
+	p.generation.Add(1)
 	p.retired = append(pol.RetiredNames(), ceiling.retired...)
 	return nil
 }
@@ -529,6 +536,7 @@ func TroupePrincipal(name string) jkauthz.Principal {
 }
 
 func (p *Policies) SetTroupe(name string, body []byte) error {
+	defer p.generation.Add(1)
 	if name == "" {
 		p.troupe.Store(nil)
 		return nil

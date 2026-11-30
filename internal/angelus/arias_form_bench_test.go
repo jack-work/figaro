@@ -19,7 +19,7 @@ import (
 )
 
 // What one watched @arias costs the daemon: a tick that finds nothing changed
-// (the steady state), a tick that rebuilds because a row moved, and the
+// (the steady state), a tick after one aria changed, a whole rebuild, and the
 // memory a watcher's form holds, at 100 and 1000 arias.
 func BenchmarkAriasTick(b *testing.B) {
 	old := slog.Default()
@@ -39,13 +39,15 @@ func BenchmarkAriasTick(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+		var last string
 		for i := 0; i < n; i++ {
-			_, _, err := backend.ForkWith(outfit, 0, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+			id, _, err := backend.ForkWith(outfit, 0, form.Build(form.Snapshot{}, map[string]json.RawMessage{
 				"mantra": json.RawMessage(fmt.Sprintf("%q", fmt.Sprintf("aria %d", i))),
 			}, nil), store.MintedBy("user:0"))
 			if err != nil {
 				b.Fatal(err)
 			}
+			last = id
 		}
 		policy := filepath.Join(b.TempDir(), "policy.toml")
 		if err := os.WriteFile(policy, []byte("[roles.owner]\npermissions = [\"*:*\"]\n[[bind]]\nrole = \"owner\"\nprincipals = [\"user:0\"]\n"), 0o600); err != nil {
@@ -72,6 +74,15 @@ func BenchmarkAriasTick(b *testing.B) {
 		b.Run(fmt.Sprintf("%d/steady", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
+				h.rebuildArias(w)
+			}
+		})
+		b.Run(fmt.Sprintf("%d/one-changed", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				if err := backend.UpdateMeta(last, func(m *store.AriaMeta) { m.Mantra = fmt.Sprint(i) }); err != nil {
+					b.Fatal(err)
+				}
 				h.rebuildArias(w)
 			}
 		})

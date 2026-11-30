@@ -28,6 +28,7 @@ type Leases interface {
 
 func (p *Policies) SetLeases(l Leases) {
 	p.leases.Store(&l)
+	p.generation.Add(1)
 }
 
 func ProvisionerServing(box string) jkauthz.Subject {

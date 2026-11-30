@@ -40,6 +40,9 @@ func (b *XwalBackend) roleNoted(formID, target string) {
 	if b.roles.byForm == nil {
 		b.roles.byForm = map[string]string{}
 	}
+	if was := b.roles.byForm[formID]; was != target {
+		b.store.changes.mark(formID, was, target)
+	}
 	if target == "" {
 		delete(b.roles.byForm, formID)
 		return
@@ -118,6 +121,7 @@ func (b *XwalBackend) rolesForgotten(ids []string) {
 	b.rolesMu.Lock()
 	defer b.rolesMu.Unlock()
 	for _, id := range ids {
+		b.store.changes.mark(b.roles.byForm[id])
 		delete(b.roles.byForm, id)
 		delete(b.roles.names, id)
 		delete(b.roles.boxes, id)
