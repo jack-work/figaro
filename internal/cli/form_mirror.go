@@ -119,6 +119,9 @@ type formNode struct {
 	rowPad   int
 	rowOpen  bool
 	rowPeek  string
+	counted  bool
+	countTxt string
+	rowCount string
 	peek     string
 	title    string
 	rowTitle string
@@ -139,6 +142,20 @@ func (n *formNode) name() string {
 }
 
 func (n *formNode) leaf() bool { return !n.branch && len(n.children) == 0 }
+
+func (n *formNode) countKey() string {
+	if n.counted {
+		return "c" + n.countTxt
+	}
+	return ""
+}
+
+func (n *formNode) sizeText() string {
+	if n.counted {
+		return n.countTxt
+	}
+	return fmt.Sprintf(" (%d)", n.size())
+}
 
 func (n *formNode) size() int {
 	if n.branch {
@@ -198,13 +215,13 @@ func (n *formNode) kids() []*formNode {
 }
 
 func (n *formNode) rendered(width int) string {
-	if n.rowWidth != width || n.rowGuide != n.guide || n.rowPad != n.pad || n.rowOpen != n.open || n.rowPeek != n.peek || n.rowTitle != n.title || n.rowBadge != n.badge || n.rowSum != n.summary {
+	if n.rowWidth != width || n.rowGuide != n.guide || n.rowPad != n.pad || n.rowOpen != n.open || n.rowPeek != n.peek || n.rowCount != n.countKey() || n.rowTitle != n.title || n.rowBadge != n.badge || n.rowSum != n.summary {
 		n.row, n.tail = renderTreeRow(n, width)
 		n.badgeEnd = 0
 		if n.tail > 0 && n.badge > 0 {
 			n.badgeEnd = min(n.tail+n.badge, len(n.row))
 		}
-		n.rowWidth, n.rowGuide, n.rowPad, n.rowOpen, n.rowPeek, n.rowTitle, n.rowBadge, n.rowSum = width, n.guide, n.pad, n.open, n.peek, n.title, n.badge, n.summary
+		n.rowWidth, n.rowGuide, n.rowPad, n.rowOpen, n.rowPeek, n.rowCount, n.rowTitle, n.rowBadge, n.rowSum = width, n.guide, n.pad, n.open, n.peek, n.countKey(), n.title, n.badge, n.summary
 	}
 	return n.row
 }
@@ -317,6 +334,7 @@ func (w *guideWalk) walk(n *formNode, cont string, top bool, labels []string, ro
 		segs := append(labels[:len(labels):len(labels)], c.label)
 		under := row
 		c.peek, c.title, c.badge, c.aside, c.summary = "", "", 0, nil, false
+		c.counted, c.countTxt = false, ""
 		if w.shape != nil {
 			under = w.shape.note(c, segs, row)
 			if !c.open || w.through[c.path] || w.topology != nil {
@@ -324,6 +342,9 @@ func (w *guideWalk) walk(n *formNode, cont string, top bool, labels []string, ro
 			}
 			c.aside, c.summary = w.shape.aside(c)
 			c.title = w.shape.title(c)
+			if _, head := w.shape.head(c.path); head && w.topology != nil && w.shape.hint.RowAria != "" {
+				c.counted, c.countTxt = true, childCountText(c)
+			}
 		}
 		if c.open {
 			w.walk(c, c.cont, false, segs, under)
@@ -389,9 +410,9 @@ func renderTreeRow(n *formNode, width int) (string, int) {
 			line += n.peek
 		}
 	case n.open && n.peek == "":
-		line += fmt.Sprintf(" (%d)", n.size())
+		line += n.sizeText()
 	case n.peek != "":
-		line += fmt.Sprintf(" (%d)  ", n.size())
+		line += n.sizeText() + "  "
 		tail = len(line)
 		line += n.peek
 	default:
@@ -399,7 +420,7 @@ func renderTreeRow(n *formNode, width int) (string, int) {
 			line += ": " + inline
 			break
 		}
-		line += fmt.Sprintf(" (%d)", n.size())
+		line += n.sizeText()
 		if peek := branchPeek(n); peek != "" {
 			line += "  "
 			tail = len(line)

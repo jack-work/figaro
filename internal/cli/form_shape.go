@@ -185,7 +185,10 @@ func (s *viewShape) peek(n *formNode) (string, int) {
 	label, badge := rowPeekOf(s.hint, n)
 	if label == "" && badge == 0 {
 		if holder, ok := s.roleHolder(n); ok {
-			return "→ " + holder, 0
+			label = "→ " + holder
+			if holder == unheldHolder {
+				label = holder
+			}
 		}
 	}
 	return label, badge
@@ -207,6 +210,9 @@ func (s *viewShape) title(n *formNode) string {
 func (s *viewShape) roleHolder(n *formNode) (string, bool) {
 	if s.title(n) == "" {
 		return "", false
+	}
+	if holder := leafText(n, holderKey); holder != "" {
+		return holder, true
 	}
 	target := leafText(n, "target")
 	if target == "" {

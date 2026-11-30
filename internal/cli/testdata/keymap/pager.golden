@@ -60,6 +60,7 @@ help 0x41 show-state off:bottom fol=true srch=false q="" mq="" h=true s=false Q=
 help 0x44 decisions off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x46 fullscreen off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+full
 help 0x47 bottom off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/71
+help 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x52 studies off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
@@ -279,6 +280,7 @@ notifications 0x41 show-state off:bottom fol=true srch=false q="" mq="" h=false 
 notifications 0x44 decisions off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x46 fullscreen off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+full+f0
 notifications 0x47 bottom off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
+notifications 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
@@ -325,6 +327,7 @@ panel+sel 0x41 show-state off:same fol=false srch=false q="" mq="" h=false s=tru
 panel+sel 0x44 decisions off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x46 fullscreen off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0+full
 panel+sel 0x47 bottom off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/4
+panel+sel 0x4b list-forms off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x4c list-home off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x4e find-prev off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x52 studies off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
@@ -372,6 +375,7 @@ queued 0x41 show-state off:bottom fol=true srch=false q="" mq="" h=false s=false
 queued 0x44 decisions off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x46 fullscreen off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0+full
 queued 0x47 bottom off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
+queued 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
@@ -620,6 +624,7 @@ status 0x41 show-state off:bottom fol=true srch=false q="" mq="" h=false s=true 
 status 0x44 decisions off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x46 fullscreen off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0+full
 status 0x47 bottom off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/4
+status 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
