@@ -516,6 +516,7 @@ func cutTable(data []byte, header *regexp.Regexp) []byte {
 func (p *Policies) SetBoxesRequiringClaim(boxes []string) {
 	boxes = slices.Clone(boxes)
 	p.claimRequired.Store(&boxes)
+	p.generation.Add(1)
 }
 
 func (p *Policies) claimRequiredIn(box string) bool {

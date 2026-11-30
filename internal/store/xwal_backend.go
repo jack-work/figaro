@@ -1426,6 +1426,7 @@ func (b *XwalBackend) writeMetaRawLocked(ariaID string, c *metaCache, meta *Aria
 		st.Value = &value
 	}
 	c.state.Store(st)
+	b.store.changes.mark(ariaID)
 	return nil
 }
 
@@ -1500,6 +1501,7 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 	}
 	b.ReapedForget(doomed...)
 	b.rolesForgotten(doomed)
+	b.store.changes.mark(doomed...)
 }
 
 // releaseStudies is best-effort: a delete is the recovery path for a broken
@@ -1616,6 +1618,7 @@ func (b *XwalBackend) LastTS(id string) int64 {
 }
 
 func (b *XwalBackend) wroteTo(ariaID string, at int64) {
+	b.store.changes.mark(ariaID)
 	b.mu.Lock()
 	if b.lastTS == nil {
 		b.lastTS = map[string]int64{}

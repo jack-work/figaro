@@ -6,14 +6,13 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/hierarchy"
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func topologySnapshot(rows []rpc.FigaroInfoResponse) form.Snapshot {
+func topologyKeys(rows []rpc.FigaroInfoResponse) map[string]json.RawMessage {
 	listed := make(map[string]bool, len(rows))
 	for _, r := range rows {
 		listed[r.ID] = true
@@ -30,7 +29,7 @@ func topologySnapshot(rows []rpc.FigaroInfoResponse) form.Snapshot {
 			keys[r.ID], _ = json.Marshal(up)
 		}
 	}
-	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, keys, nil))
+	return keys
 }
 
 func (h *handlers) arrange(ctx context.Context, shown *store.Form, params json.RawMessage) (rpc.SetResponse, error) {

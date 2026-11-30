@@ -94,6 +94,10 @@ func firstWordOf(r Row) string {
 const KeyMore = "more"
 
 func Snapshot(rows []Row, more int) form.Snapshot {
+	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, Keys(rows, more), nil))
+}
+
+func Keys(rows []Row, more int) map[string]json.RawMessage {
 	keys := make(map[string]json.RawMessage, len(rows)*5+1)
 	put := func(k string, v any) {
 		raw, _ := json.Marshal(v)
@@ -117,7 +121,7 @@ func Snapshot(rows []Row, more int) form.Snapshot {
 			put(base+KeyCwd, r.Cwd)
 		}
 	}
-	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, keys, nil))
+	return keys
 }
 
 func Decode(snap form.Snapshot) []Row {

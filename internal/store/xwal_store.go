@@ -203,7 +203,8 @@ type XwalStore struct {
 
 	detachCarry atomic.Pointer[func(ids []string) error]
 
-	syncs syncers
+	syncs   syncers
+	changes changeLog
 }
 
 // xwalTopology is the .from adjacency, the only lineage figwal considers authoritative.
@@ -1010,6 +1011,9 @@ func (s *XwalStore) topologySnapshot() *topologySnapshot {
 			ids = append(ids, node.ID)
 		}
 		byID[node.ID] = node
+	}
+	if prev := s.topology.Load(); prev != nil {
+		s.markTopologyChanges(prev.byID, byID)
 	}
 	snapshot := &topologySnapshot{
 		infos:           infos,
