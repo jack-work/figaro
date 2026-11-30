@@ -32,6 +32,7 @@ func (b *XwalBackend) ReleaseQuarantine(id, channel string, offset int64, apply 
 }
 
 func (b *XwalBackend) forget(id string) {
+	b.forgetReadable(id)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.open, id)

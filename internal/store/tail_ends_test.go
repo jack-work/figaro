@@ -20,9 +20,7 @@ func tailSnapshotFromDecodedRows[T any](l *treeLog[T], n int) []arialog.Entry[T]
 
 func openIRTree(t *testing.T, b *XwalBackend, id string) *treeLog[message.Message] {
 	t.Helper()
-	b.mu.Lock()
-	h, err := b.handleLocked(id)
-	b.mu.Unlock()
+	h, err := b.handle(id)
 	if err != nil {
 		t.Fatal(err)
 	}

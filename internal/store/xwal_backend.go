@@ -99,6 +99,16 @@ type XwalBackend struct {
 	transBudget int
 
 	refusedCorrupt sync.Map
+
+	checkChannel func(node, channel string) error
+	checkMu      sync.Mutex
+	checking     map[string]*channelCheck
+	readable     map[string]map[string]bool
+}
+
+type channelCheck struct {
+	done chan struct{}
+	err  error
 }
 
 // Residency defaults: decoded-estimate budgets. irWindow stays 0, so bytes
@@ -219,7 +229,10 @@ func openXwalBackend(root string, segmentSize int) (*XwalBackend, error) {
 		transTree:   fwtree.NewBudget(DefaultTransTreeBytes),
 		transCaches: map[string]*fwtree.Cache[arialog.Entry[[]json.RawMessage]]{},
 		transBudget: DefaultTranslationBudgetBytes,
+		checking:    map[string]*channelCheck{},
+		readable:    map[string]map[string]bool{},
 	}
+	b.checkChannel = b.unreadableChannel
 	// One cache, a node per aria: that is what makes a fork's prefix its
 	// ancestor's runs rather than a copy.
 	b.irCache = NewIRCache[message.Message](b.irTree, func(node string) arialog.Log[message.Message] {
@@ -245,26 +258,27 @@ func (b *XwalBackend) BatchSyncForTest(wrap func(sync func() error) error) {
 	b.store.trunks.BatchSyncForTest(wrap)
 }
 
-// handleLocked opens the shared handle once. Caller holds b.mu.
-func (b *XwalBackend) handleLocked(id string) (*ariaHandle, error) {
+func (b *XwalBackend) handle(id string) (*ariaHandle, error) {
 	if b.closed.Load() {
 		return nil, ErrClosed
 	}
+	b.mu.Lock()
 	b.touchLocked(id)
-	if h := b.open[id]; h != nil {
+	h := b.open[id]
+	b.mu.Unlock()
+	if h != nil {
 		return h, nil
 	}
-	// Sanity-open once to fail fast on an unknown aria.
 	start := time.Now()
-	xw, err := b.store.openNode(id)
-	if err != nil {
-		return nil, err
-	}
-	_ = xw.Close()
 	if err := b.refuseUnreadableChannel(id, chanIR); err != nil {
 		return nil, err
 	}
-	h := &ariaHandle{
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if h := b.open[id]; h != nil {
+		return h, nil
+	}
+	h = &ariaHandle{
 		ir: newTreeLog[message.Message](
 			newXwalLog[message.Message](b.store, id, chanIR, true),
 			id, b.irCache, irEntrySize, irKey[message.Message],
@@ -280,7 +294,7 @@ func (b *XwalBackend) handleLocked(id string) (*ariaHandle, error) {
 }
 
 func (b *XwalBackend) refuseUnreadableChannel(node, channel string) error {
-	err := b.unreadableChannel(node, channel)
+	err := b.checkChannelOnce(node, channel)
 	var cf *segment.CorruptFrameError
 	if !errors.As(err, &cf) {
 		return err
@@ -292,6 +306,43 @@ func (b *XwalBackend) refuseUnreadableChannel(node, channel string) error {
 	}
 	return fmt.Errorf("%w; the figaro stays closed: `figaro doctor quarantine ls` lists it and says whether `figaro doctor quarantine release %s --at %d --channel %s` may cut it there",
 		err, node, cf.Offset, channel)
+}
+
+func (b *XwalBackend) checkChannelOnce(node, channel string) error {
+	key := node + "\x00" + channel
+	b.checkMu.Lock()
+	if b.readable[node][channel] {
+		b.checkMu.Unlock()
+		return nil
+	}
+	if c := b.checking[key]; c != nil {
+		b.checkMu.Unlock()
+		<-c.done
+		return c.err
+	}
+	c := &channelCheck{done: make(chan struct{})}
+	b.checking[key] = c
+	b.checkMu.Unlock()
+
+	c.err = b.checkChannel(node, channel)
+
+	b.checkMu.Lock()
+	delete(b.checking, key)
+	if c.err == nil {
+		if b.readable[node] == nil {
+			b.readable[node] = map[string]bool{}
+		}
+		b.readable[node][channel] = true
+	}
+	b.checkMu.Unlock()
+	close(c.done)
+	return c.err
+}
+
+func (b *XwalBackend) forgetReadable(node string) {
+	b.checkMu.Lock()
+	delete(b.readable, node)
+	b.checkMu.Unlock()
 }
 
 func (b *XwalBackend) unreadableChannel(node, channel string) error {
@@ -317,9 +368,7 @@ func (b *XwalBackend) OpenNode(node string) arialog.Log[message.Message] {
 }
 
 func (b *XwalBackend) OpenFigIR(ariaID string) (arialog.Log[message.Message], error) {
-	b.mu.Lock()
-	h, err := b.handleLocked(ariaID)
-	b.mu.Unlock()
+	h, err := b.handle(ariaID)
 	if err != nil {
 		return nil, err
 	}
@@ -345,9 +394,7 @@ const translationPrefix = "translations-v2/"
 func transChannel(provider string) string { return translationPrefix + provider }
 
 func (b *XwalBackend) OpenTranslator(ariaID, providerName string) (arialog.Log[[]json.RawMessage], error) {
-	b.mu.Lock()
-	h, err := b.handleLocked(ariaID)
-	b.mu.Unlock()
+	h, err := b.handle(ariaID)
 	if err != nil {
 		return nil, err
 	}
@@ -1431,6 +1478,7 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 			slog.Info("tombstone: unlinking a form still being read", "aria", id)
 		}
 		b.dropHandle(id)
+		b.forgetReadable(id)
 		b.dropForm(id)
 		b.mu.Lock()
 		delete(b.metas, id)

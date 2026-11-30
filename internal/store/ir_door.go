@@ -241,9 +241,7 @@ func keepContent(in []message.Content, keep func(message.Content) bool) []messag
 }
 
 func (b *XwalBackend) UnmatchedToolCalls(ariaID string) (int, error) {
-	b.mu.Lock()
-	h, err := b.handleLocked(ariaID)
-	b.mu.Unlock()
+	h, err := b.handle(ariaID)
 	if err != nil {
 		return 0, err
 	}
@@ -303,9 +301,7 @@ func unansweredInvokes(rows []arialog.Entry[message.Message]) []message.Content 
 // invokes: the door keeps the invariant going forward, so this exists for
 // records that predate it. Never on a read path.
 func (b *XwalBackend) RepairToolCalls(ariaID string) (int, error) {
-	b.mu.Lock()
-	h, err := b.handleLocked(ariaID)
-	b.mu.Unlock()
+	h, err := b.handle(ariaID)
 	if err != nil {
 		return 0, err
 	}

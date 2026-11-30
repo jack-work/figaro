@@ -43,9 +43,7 @@ func TestTheDoorDoesNotScanHistoryForOrphans(t *testing.T) {
 	require.NoError(t, err)
 
 	// Written beneath the door, as a figaro that predates it left the history.
-	be.mu.Lock()
-	h, err := be.handleLocked(aria)
-	be.mu.Unlock()
+	h, err := be.handle(aria)
 	require.NoError(t, err)
 	raw := h.ir
 	for _, m := range []message.Message{
