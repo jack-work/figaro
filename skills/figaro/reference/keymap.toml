@@ -1,0 +1,341 @@
+schema = 1
+
+[modes]
+incipit    = "streaming inline; the pager is not up"
+transcript = "the pager, nothing else open"
+visual     = "v / V: a cursor or a highlight is up"
+list       = "a pit with rows has the keys"
+panel      = "a pit that is not a list (help, status)"
+command    = "the : line, and the composer's insert mode"
+search     = "the / box"
+composer   = "the > drawer in normal mode"
+confirm    = "a y/n question is up"
+
+[mode-sets]
+pit          = ["panel", "list"]
+reading      = ["transcript", "pit", "visual"]
+conversation = ["transcript", "visual"]
+motions      = ["transcript", "visual", "composer", "list"]
+clipboard    = ["incipit", "transcript", "pit", "visual", "composer"]
+all          = ["incipit", "transcript", "search", "command", "panel", "visual", "confirm", "composer", "list"]
+
+[[layer]]
+name = "confirm"
+modes = ["confirm"]
+bind = [
+    { keys = "y", do = "yes", help = "confirm" },
+    { keys = "Y", do = "yes" },
+    { keys = "n N", do = "no" },
+    { keys = "Esc", do = "cancel" },
+]
+
+[[layer]]
+name = "search"
+modes = ["search"]
+bind = [
+    { keys = "Enter 0x0a", do = "activate", help = "search" },
+    { keys = "Esc", do = "cancel", help = "search" },
+    { keys = "Backspace ^H", do = "backspace" },
+    { keys = "^N", do = "search-hit-next", help = "search-hits" },
+    { keys = "^P", do = "search-hit-prev", help = "search-hits" },
+    { keys = "Tab", do = "search-flat", help = "search-flat" },
+]
+
+[[layer]]
+name = "command"
+modes = ["command"]
+bind = [
+    { keys = "Enter 0x0a", do = "activate", help = "jump" },
+    { keys = "Esc", do = "cancel", help = "jump" },
+    { keys = "M-Enter", do = "accept-snap", help = "cmd-submit-snap" },
+    { keys = "^A", do = "cmd-home", help = "cmd-edit" },
+    { keys = "^E", do = "cmd-end", help = "cmd-edit" },
+    { keys = "^B", do = "cmd-left", help = "cmd-edit" },
+    { keys = "^F", do = "cmd-right", help = "cmd-edit" },
+    { keys = "M-b", do = "cmd-word-left", help = "cmd-edit" },
+    { keys = "M-f", do = "cmd-word-right", help = "cmd-edit" },
+    { keys = "^L", do = "cmd-redraw" },
+    { keys = "^D", do = "cmd-delete", help = "cmd-edit" },
+    { keys = "^T", do = "cmd-transpose", help = "cmd-edit" },
+    { keys = "M-t", do = "cmd-transpose-word", help = "cmd-edit" },
+    { keys = "M-u", do = "cmd-upcase", help = "cmd-edit" },
+    { keys = "M-l", do = "cmd-downcase", help = "cmd-edit" },
+    { keys = "M-c", do = "cmd-capitalize", help = "cmd-edit" },
+    { keys = "^K", do = "cmd-kill-to-end", help = "cmd-edit" },
+    { keys = "^U", do = "cmd-kill-to-start", help = "cmd-edit" },
+    { keys = "^W", do = "cmd-kill-word", help = "cmd-edit" },
+    { keys = "M-d", do = "cmd-kill-word-forward", help = "cmd-edit" },
+    { keys = "M-DEL", do = "cmd-kill-word-alpha", help = "cmd-edit" },
+    { keys = "M-\\", do = "cmd-delete-space" },
+    { keys = "^Y", do = "cmd-yank", help = "cmd-edit" },
+    { keys = "M-y", do = "cmd-yank-pop", help = "cmd-edit" },
+    { keys = "^P Up", do = "cmd-history-prev", help = "cmd-history" },
+    { keys = "^N Down", do = "cmd-history-next", help = "cmd-history" },
+    { keys = "M-<", do = "cmd-history-first" },
+    { keys = "M->", do = "cmd-history-last" },
+    { keys = "^R", do = "cmd-search-prev", help = "cmd-history" },
+    { keys = "^S", do = "cmd-search-next", help = "cmd-history" },
+    { keys = "M-p", do = "cmd-prefix-prev" },
+    { keys = "M-n", do = "cmd-prefix-next" },
+    { keys = "M-. M-_", do = "cmd-yank-last-arg", help = "cmd-edit" },
+    { keys = "^_", do = "cmd-undo", help = "cmd-edit" },
+    { keys = "M-r", do = "cmd-revert", help = "cmd-edit" },
+    { keys = "^G ^C", do = "cmd-abort", help = "cmd-abort" },
+    { keys = "Tab", do = "cmd-complete", help = "cmd-complete" },
+    { keys = "^V", do = "cmd-paste", help = "cmd-paste" },
+    { keys = "M-?", do = "cmd-list-completions" },
+    { keys = "M-*", do = "cmd-insert-completions" },
+    { keys = "Backspace ^H", do = "backspace" },
+    { keys = "Home", do = "cmd-home" },
+    { keys = "End", do = "cmd-end" },
+    { keys = "Left", do = "cmd-left", help = "cmd-edit" },
+    { keys = "Right", do = "cmd-right", help = "cmd-edit" },
+]
+
+[[layer]]
+name = "composer"
+modes = ["composer"]
+bind = [
+    { keys = "i", do = "insert", help = "composer-normal" },
+    { keys = "a", do = "insert-after" },
+    { keys = "I", do = "insert-home" },
+    { keys = "A", do = "insert-end" },
+    { keys = "h", do = "left", help = "composer-motions" },
+    { keys = "Home", do = "line-start" },
+    { keys = "End", do = "line-end" },
+    { keys = "v", do = "mark-char", help = "composer-mark" },
+    { keys = "V", do = "mark-line" },
+    { keys = "/", do = "search" },
+    { keys = "?", do = "search-back" },
+    { keys = "n", do = "find-next" },
+    { keys = "N", do = "find-prev" },
+    { keys = "F", do = "fullscreen" },
+    { keys = ":", do = "command" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "M-Enter ^S", do = "send", help = "composer-send" },
+]
+
+[[layer]]
+name = "visual"
+modes = ["visual"]
+bind = [
+    { keys = "Esc", do = "cancel", help = "escape" },
+    { keys = "Enter 0x0a", do = "activate", help = "visual-select" },
+    { keys = "a", do = "attend", help = "visual-attend" },
+    { keys = "M-Enter", do = "open-path", help = "visual-open-path" },
+    { keys = "Y", do = "yank-coordinate", help = "visual-yank-coord" },
+    { keys = "H", do = "screen-top", help = "visual-motions" },
+    { keys = "M", do = "screen-middle", help = "visual-motions" },
+    { keys = "L", do = "screen-bottom", help = "visual-motions" },
+    { keys = "n", do = "find-next", help = "search-repeat" },
+    { keys = "N", do = "find-prev", help = "search-repeat" },
+]
+
+[[layer]]
+name = "pit"
+modes = ["pit"]
+bind = [
+    { keys = "a", do = "attend", help = "attend" },
+    { keys = "Enter 0x0a", do = "activate", help = "pit-enter" },
+    { keys = "l", do = "branch-open", help = "pit-tree" },
+    { keys = "h", do = "branch-close", help = "pit-tree" },
+    { keys = "Right", do = "right" },
+    { keys = "Left", do = "left" },
+    { keys = "Esc", do = "cancel", help = "escape" },
+    { keys = "x", do = "delete", help = "pit-drop" },
+    { keys = "X", do = "delete-now", help = "pit-drop" },
+    { keys = "n", do = "find-next" },
+    { keys = "N", do = "find-prev" },
+]
+
+[[layer]]
+name = "list"
+modes = ["list"]
+bind = [
+    { keys = "e ^E", do = "scroll-down", help = "list-scroll" },
+    { keys = "^Y", do = "scroll-up", help = "list-scroll" },
+    { keys = ">", do = "send-to", help = "send-to" },
+    { keys = "A", do = "show-state", help = "list-state" },
+    { keys = "F", do = "fullscreen" },
+    { keys = "z", do = "prefix:z", help = "pit-fold" },
+    { keys = "o", do = "sort-by-key", help = "pit-sort" },
+    { keys = "O", do = "sort-reset", help = "pit-sort" },
+    { keys = "0x0e", do = "down" },
+    { keys = "0x10", do = "up" },
+]
+
+[[layer]]
+name = "transcript"
+modes = ["transcript"]
+bind = [
+    { keys = "f", do = "prefix:fork", help = "fork-jump" },
+    { keys = "c", do = "prefix:comment", help = "comment-jump" },
+    { keys = "a", do = "attend", help = "attend" },
+    { keys = "^", do = "attend-parent", help = "attend" },
+    { keys = "^O", do = "aria-back", help = "aria-jump" },
+    { keys = "Tab", do = "aria-forward" },
+    { keys = "Enter 0x0a", do = "activate", help = "expand" },
+    { keys = "e", do = "toggle-bodies", help = "tool-body" },
+    { keys = "Esc", do = "cancel", help = "escape" },
+    { keys = "x", do = "delete", help = "comment-delete" },
+    { keys = "0x0e", do = "select-next", help = "select" },
+    { keys = "0x10", do = "select-prev", help = "select" },
+    { keys = "n", do = "find-next", help = "search-repeat" },
+    { keys = "N", do = "find-prev", help = "search-repeat" },
+]
+
+[[layer]]
+name = "pager"
+modes = ["transcript", "pit"]
+bind = [
+    { keys = "M-n", do = "question-next", help = "question-travel" },
+    { keys = "M-p", do = "question-prev" },
+    { keys = "s", do = "sticky", help = "sticky" },
+    { keys = "D", do = "decisions", help = "decision-pit" },
+    { keys = "Space", do = "prefix:leader", help = "notifications" },
+    { keys = "l", do = "list", help = "list-pit" },
+    { keys = "L", do = "list-home", help = "list-pit" },
+    { keys = "K", do = "list-forms", help = "list-pit" },
+    { keys = "M-l", do = "recent", help = "recent-pit" },
+    { keys = "H", do = "hang-up", help = "hang-up" },
+    { keys = "S", do = "form", help = "form-pit" },
+    { keys = "R", do = "studies", help = "studies-pit" },
+    { keys = "r", do = "prefix:r", help = "study-tab" },
+    { keys = "T", do = "focus", help = "focus" },
+    { keys = "p", do = "pinned", help = "pinned" },
+    { keys = "h", do = "help", help = "help-panel" },
+    { keys = "!", do = "status", help = "status-panel" },
+    { keys = "Q", do = "queue", help = "queued-panel" },
+]
+
+[[layer]]
+name = "reading"
+modes = ["reading"]
+bind = [
+    { keys = "q", do = "leave", help = "leave-pit" },
+    { keys = "m", do = "more", help = "more" },
+    { keys = "/", do = "search", help = "search" },
+    { keys = "?", do = "search-back", help = "search" },
+]
+
+[[layer]]
+name = "conversation"
+modes = ["conversation"]
+bind = [
+    { keys = "v", do = "mark-char", help = "visual" },
+    { keys = "V", do = "mark-line", help = "visual" },
+    { keys = "X", do = "hang-up-drop", help = "hang-up-drop" },
+    { keys = ":", do = "command", help = "jump" },
+    { keys = ">", do = "compose", help = "draft" },
+    { keys = "o", do = "open-editor", help = "open-editor" },
+]
+
+[[layer]]
+name = "clipboard"
+modes = ["clipboard"]
+bind = [
+    { keys = "y", do = "yank", help = "yank" },
+    { keys = "M-y", do = "yank-id", help = "yank" },
+]
+
+[[layer]]
+name = "motions"
+modes = ["motions"]
+bind = [
+    { keys = "j", do = "down", help = "scroll" },
+    { keys = "k", do = "up", help = "scroll" },
+    { keys = "d", do = "half-down", help = "scroll" },
+    { keys = "u", do = "half-up", help = "scroll" },
+    { keys = "G", do = "bottom", help = "scroll" },
+    { keys = "g", do = "prefix:g", help = "scroll" },
+    { keys = "Down", do = "down", help = "arrows" },
+    { keys = "Up", do = "up", help = "arrows" },
+    { keys = "PgDn", do = "half-down", help = "arrows" },
+    { keys = "PgUp", do = "half-up", help = "arrows" },
+    { keys = "Home", do = "top", help = "home-end" },
+    { keys = "End", do = "bottom", help = "home-end" },
+    { keys = "h Left", do = "left", help = "visual-cols" },
+    { keys = "l Right", do = "right", help = "visual-cols" },
+    { keys = "w", do = "word-next", help = "visual-motions" },
+    { keys = "b", do = "word-prev", help = "visual-motions" },
+    { keys = "e", do = "word-end", help = "visual-motions" },
+    { keys = "0", do = "line-start", help = "visual-motions" },
+    { keys = "^", do = "line-first", help = "visual-motions" },
+    { keys = "$", do = "line-end", help = "visual-motions" },
+    { keys = "{", do = "para-prev", help = "visual-motions" },
+    { keys = "}", do = "para-next", help = "visual-motions" },
+]
+
+[[layer]]
+name = "session"
+modes = ["all"]
+bind = [
+    { keys = "^C", do = "interrupt", help = "interrupt" },
+    { keys = "^D", do = "detach", help = "detach" },
+    { keys = "^L", do = "listen", help = "listen" },
+    { keys = "^T", do = "listen" },
+    { keys = "csi:^N", do = "select-next-extend", help = "select-extend" },
+    { keys = "csi:^P", do = "select-prev-extend", help = "select-extend" },
+]
+
+[[layer]]
+name = "g"
+prefix = true
+modes = ["motions"]
+bind = [
+    { keys = "g", do = "top" },
+]
+
+[[layer]]
+name = "fork"
+prefix = true
+modes = ["transcript"]
+bind = [
+    { keys = "j Down", do = "fork-next" },
+    { keys = "k Up", do = "fork-prev" },
+    { keys = "Esc", do = "clear-note" },
+]
+
+[[layer]]
+name = "comment"
+prefix = true
+modes = ["transcript"]
+bind = [
+    { keys = "j Down", do = "comment-next" },
+    { keys = "k Up", do = "comment-prev" },
+    { keys = "Esc", do = "clear-note" },
+]
+
+[[layer]]
+name = "z"
+prefix = true
+modes = ["list"]
+bind = [
+    { keys = "R", do = "branch-open-all" },
+    { keys = "M", do = "branch-close-all" },
+]
+
+[[layer]]
+name = "r"
+prefix = true
+modes = ["transcript", "pit"]
+bind = [
+    { keys = "1", do = "study-1" },
+    { keys = "2", do = "study-2" },
+    { keys = "3", do = "study-3" },
+    { keys = "4", do = "study-4" },
+    { keys = "5", do = "study-5" },
+    { keys = "6", do = "study-6" },
+    { keys = "7", do = "study-7" },
+    { keys = "8", do = "study-8" },
+    { keys = "9", do = "study-9" },
+    { keys = "0", do = "study-0" },
+]
+
+[[layer]]
+name = "leader"
+prefix = true
+modes = ["transcript", "pit"]
+bind = [
+    { keys = "n", do = "notifications" },
+]

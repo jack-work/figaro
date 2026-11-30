@@ -123,6 +123,8 @@ type keyBinding struct {
 
 func (b *keyBinding) hidden() bool { return b.help == helpNone }
 
+var defaultLayers = shippedKeymap()
+
 var keymap = mustCompile(defaultLayers)
 
 // helpID names a help-panel row; the panel renders in declaration order.
