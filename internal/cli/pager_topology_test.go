@@ -191,3 +191,15 @@ func TestPagerTopologySelectionSurvivesLiveChange(t *testing.T) {
 		t.Fatal("live update lost attended mantra")
 	}
 }
+
+func seekAttended(v *formView, open mountOpener) {
+	prepareSeek(v, open)
+	at := v.revealMarked()
+	v.loadMount(at)
+	if inner := v.mountedView(at); inner != nil {
+		marked := inner.revealOpen()
+		if inner.topology == nil || inner.topology.more {
+			inner.loadMount(marked)
+		}
+	}
+}

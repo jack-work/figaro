@@ -11,17 +11,10 @@ import (
 
 func (in *interactiveInput) withMounts(v *formView) { v.opener = in.mountForm }
 
-func seekAttended(v *formView, open mountOpener) {
+func prepareSeek(v *formView, open mountOpener) {
 	v.opener = open
 	v.seeks = true
-	at := v.revealMarked()
-	v.loadMount(at)
-	if inner := v.mountedView(at); inner != nil {
-		marked := inner.revealOpen()
-		if inner.topology == nil || inner.topology.more {
-			inner.loadMount(marked)
-		}
-	}
+	v.revealMarked()
 }
 
 func (in *interactiveInput) mountForm(addr string) (*formView, actOn, func(), <-chan struct{}, error) {

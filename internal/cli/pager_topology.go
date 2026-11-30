@@ -78,7 +78,7 @@ func topologyFormPit(argv []string) (formPit, bool, error) {
 		p := formPit{name: "ls", form: rpc.TroupeFormID}
 		p.ready = func(in *interactiveInput, v *formView) {
 			v.topology = o
-			seekAttended(v, in.mountForm)
+			prepareSeek(v, in.mountForm)
 		}
 		return p, true, err
 	}

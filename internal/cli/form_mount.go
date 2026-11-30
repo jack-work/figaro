@@ -224,6 +224,9 @@ func (v *formView) openMount(path string, m *viewMount) {
 	if seek && focus != nil {
 		if at := view.revealOpen(); at != "" {
 			focus(path + mountSep + at)
+			if view.topology == nil || view.topology.more {
+				view.loadMount(at)
+			}
 		}
 	}
 	v.changed()
@@ -235,7 +238,7 @@ func (v *formView) openMount(path string, m *viewMount) {
 func (v *formView) loadMount(path string) {
 	v.mu.Lock()
 	key := ""
-	if v.opener != nil && v.view != nil {
+	if v.opener != nil && v.view != nil && !v.closing {
 		key = v.view.Mount
 	}
 	v.mu.Unlock()
@@ -303,6 +306,7 @@ func (v *formView) closeMounts() {
 	v.mu.Lock()
 	mounts := v.mounts
 	v.mounts = nil
+	v.closing = true
 	v.mu.Unlock()
 	for _, m := range mounts {
 		if m.close != nil {
