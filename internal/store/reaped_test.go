@@ -114,3 +114,32 @@ func removeRuntimeKey(t *testing.T, b *XwalBackend, id, key string) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnreapedConversationsFollowReapRestoreAndPurge(t *testing.T) {
+	b := newTTLBackend(t)
+	kept := mustNewAria(t, b)
+	reaped := mustNewAria(t, b)
+	purged := mustNewAria(t, b)
+	ids := func() map[string]bool {
+		out := map[string]bool{}
+		for _, n := range b.UnreapedConversations() {
+			out[n.ID] = true
+		}
+		return out
+	}
+	if got := ids(); !got[kept] || !got[reaped] || !got[purged] {
+		t.Fatalf("before any reap: %v", got)
+	}
+	setRuntimeKey(t, b, reaped, ReapedKey, reaped)
+	setRuntimeKey(t, b, purged, ReapedKey, purged)
+	if got := ids(); !got[kept] || got[reaped] || got[purged] || !b.IsReaped(reaped) {
+		t.Fatalf("after reaping two: %v", got)
+	}
+	removeRuntimeKey(t, b, reaped, ReapedKey)
+	if err := b.Remove(purged, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !got[kept] || !got[reaped] || got[purged] || b.IsReaped(reaped) {
+		t.Fatalf("after restoring one and purging the other: %v", got)
+	}
+}

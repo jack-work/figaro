@@ -296,20 +296,20 @@ func (h *handlers) listWholly(w *ariasWatch) {
 }
 
 func (h *handlers) listGlobal(w *ariasWatch) {
-	res, err := h.listing(w.ctx, rpc.ListRequest{Global: true}, nil)
+	res, err := h.listing(w.ctx, rpc.ListRequest{Global: true}, listScope{unreaped: true})
 	if err != nil {
 		return
 	}
-	w.globalRows = rowsByID(unreaped(res.Figaros))
+	w.globalRows = rowsByID(res.Figaros)
 	w.globalBuilt = true
 }
 
 func (h *handlers) relist(w *ariasWatch, dirty map[string]bool) {
-	res, err := h.listing(w.ctx, rpc.ListRequest{}, dirty)
+	res, err := h.listing(w.ctx, rpc.ListRequest{}, listScope{only: dirty, unreaped: true})
 	if err != nil {
 		return
 	}
-	fresh := rowsByID(unreaped(res.Figaros))
+	fresh := rowsByID(res.Figaros)
 	formsChanged := false
 	for id := range dirty {
 		if now, ok := fresh[id]; ok {
@@ -327,12 +327,12 @@ func (h *handlers) relist(w *ariasWatch, dirty map[string]bool) {
 	if !w.globalBuilt {
 		return
 	}
-	res, err = h.listing(w.ctx, rpc.ListRequest{Global: true}, dirty)
+	res, err = h.listing(w.ctx, rpc.ListRequest{Global: true}, listScope{only: dirty, unreaped: true})
 	if err != nil {
 		w.globalBuilt = false
 		return
 	}
-	global := rowsByID(unreaped(res.Figaros))
+	global := rowsByID(res.Figaros)
 	for id := range dirty {
 		if r, ok := global[id]; ok {
 			w.globalRows[id] = r
@@ -424,11 +424,11 @@ func unreaped(rows []rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
 
 func (h *handlers) ariasRows(ctx context.Context) ([]rpc.FigaroInfoResponse, int) {
 	peers := h.peerCount()
-	res, err := h.listing(ctx, rpc.ListRequest{}, nil)
+	res, err := h.listing(ctx, rpc.ListRequest{}, listScope{unreaped: true})
 	if err != nil {
 		return nil, peers
 	}
-	return unreaped(res.Figaros), peers
+	return res.Figaros, peers
 }
 
 type ariasRow struct {
