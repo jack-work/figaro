@@ -23,10 +23,10 @@ all          = ["incipit", "transcript", "search", "command", "panel", "visual",
 name = "confirm"
 modes = ["confirm"]
 bind = [
-    { keys = "y", do = "yes" },
-    { keys = "Y", do = "yes" },
-    { keys = "n", do = "no" },
-    { keys = "N", do = "no" },
+    { keys = "y", do = "answer-yes" },
+    { keys = "Y", do = "answer-yes" },
+    { keys = "n", do = "answer-no" },
+    { keys = "N", do = "answer-no" },
     { keys = "Esc", do = "cancel" },
 ]
 
@@ -121,8 +121,8 @@ bind = [
     { keys = "F", do = "fullscreen" },
     { keys = ":", do = "command" },
     { keys = "Esc", do = "cancel" },
-    { keys = "M-Enter", do = "send" },
-    { keys = "^S", do = "send" },
+    { keys = "M-Enter", do = "send-draft" },
+    { keys = "^S", do = "send-draft" },
 ]
 
 [[layer]]
@@ -132,7 +132,7 @@ bind = [
     { keys = "Esc", do = "cancel" },
     { keys = "Enter", do = "activate" },
     { keys = "0x0a", do = "activate" },
-    { keys = "a", do = "attend" },
+    { keys = "a", do = "attend-row" },
     { keys = "M-Enter", do = "open-path" },
     { keys = "Y", do = "yank-coordinate" },
     { keys = "H", do = "screen-top" },
@@ -153,7 +153,7 @@ bind = [
 name = "pit"
 modes = ["pit"]
 bind = [
-    { keys = "a", do = "attend" },
+    { keys = "a", do = "attend-row" },
     { keys = "Enter", do = "activate" },
     { keys = "0x0a", do = "activate" },
     { keys = "l", do = "branch-open" },
@@ -178,6 +178,7 @@ bind = [
     { keys = "A", do = "show-state" },
     { keys = "F", do = "fullscreen" },
     { keys = "z", do = "prefix:z" },
+    { keys = ":", do = "command" },
     { keys = "o", do = "sort-by-key" },
     { keys = "O", do = "sort-reset" },
     { keys = "0x0e", do = "down" },
@@ -190,10 +191,10 @@ modes = ["transcript"]
 bind = [
     { keys = "f", do = "prefix:fork" },
     { keys = "c", do = "prefix:comment" },
-    { keys = "a", do = "attend" },
+    { keys = "a", do = "attend-row" },
     { keys = "^", do = "attend-parent" },
-    { keys = "^O", do = "aria-back" },
-    { keys = "Tab", do = "aria-forward" },
+    { keys = "^O", do = "hop-back" },
+    { keys = "Tab", do = "hop-forward" },
     { keys = "Enter", do = "activate" },
     { keys = "0x0a", do = "activate" },
     { keys = "e", do = "toggle-bodies" },
@@ -214,19 +215,19 @@ bind = [
     { keys = "s", do = "sticky" },
     { keys = "D", do = "decisions" },
     { keys = "Space", do = "prefix:leader" },
-    { keys = "l", do = "list" },
+    { keys = "l", do = "list-pit" },
     { keys = "L", do = "list-home" },
     { keys = "K", do = "list-forms" },
-    { keys = "M-l", do = "recent" },
+    { keys = "M-l", do = "recent-pit" },
     { keys = "H", do = "hang-up" },
-    { keys = "S", do = "form" },
+    { keys = "S", do = "form-pit" },
     { keys = "R", do = "studies" },
     { keys = "r", do = "prefix:r" },
     { keys = "T", do = "focus" },
     { keys = "p", do = "pinned" },
-    { keys = "h", do = "help" },
-    { keys = "!", do = "status" },
-    { keys = "Q", do = "queue" },
+    { keys = "h", do = "help-pit" },
+    { keys = "!", do = "status-pit" },
+    { keys = "Q", do = "queue-pit" },
 ]
 
 [[layer]]
@@ -295,8 +296,8 @@ modes = ["all"]
 bind = [
     { keys = "^C", do = "interrupt" },
     { keys = "^D", do = "detach" },
-    { keys = "^L", do = "listen" },
-    { keys = "^T", do = "listen" },
+    { keys = "^L", do = "open-transcript" },
+    { keys = "^T", do = "open-transcript" },
     { keys = "csi:^N", do = "select-next-extend" },
     { keys = "csi:^P", do = "select-prev-extend" },
 ]
@@ -364,7 +365,7 @@ name = "leader"
 prefix = true
 modes = ["transcript", "pit"]
 bind = [
-    { keys = "n", do = "notifications" },
+    { keys = "n", do = "notifications-pit" },
 ]
 
 [[section]]
@@ -378,7 +379,7 @@ actions = ["leave", "detach", "interrupt", "hang-up", "hang-up-drop", "cancel"]
 
 [[section]]
 title = "Moving"
-actions = ["down", "half-down", "top", "left", "word-next", "word-end", "line-start", "line-first", "line-end", "para-prev", "screen-top", "screen-middle", "screen-bottom", "scroll-down", "select-next", "select-next-extend", "question-next", "fork-next", "comment-next", "aria-back", "attend-parent"]
+actions = ["down", "half-down", "top", "left", "word-next", "word-end", "line-start", "line-first", "line-end", "para-prev", "screen-top", "screen-middle", "screen-bottom", "scroll-down", "select-next", "select-next-extend", "question-next", "fork-next", "comment-next", "hop-back", "attend-parent"]
 
 [[section]]
 title = "Searching"
@@ -386,7 +387,7 @@ actions = ["search", "find-next", "search-hit-next", "search-flat"]
 
 [[section]]
 title = "Pits and forms"
-actions = ["list", "list-home", "list-forms", "recent", "form", "studies", "study-1", "branch-open", "branch-open-all", "sort-by-key", "attend", "show-state", "send-to", "delete", "delete-now", "activate"]
+actions = ["list-pit", "list-home", "list-forms", "recent-pit", "form-pit", "studies", "study-1", "branch-open", "branch-open-all", "sort-by-key", "attend-row", "show-state", "send-to", "delete", "delete-now", "activate"]
 
 [[section]]
 title = "Reading"
@@ -394,15 +395,15 @@ actions = ["more", "sticky", "pinned", "focus", "toggle-bodies", "mark-char", "y
 
 [[section]]
 title = "Composing"
-actions = ["compose", "command", "insert", "insert-after", "insert-home", "insert-end", "send", "fullscreen", "accept-snap"]
+actions = ["compose", "command", "insert", "insert-after", "insert-home", "insert-end", "send-draft", "fullscreen", "accept-snap"]
 
 [[section]]
 title = "Panels"
-actions = ["help", "help-all", "status", "queue", "decisions", "notifications", "listen"]
+actions = ["help-pit", "help-all", "status-pit", "queue-pit", "decisions", "notifications-pit", "open-transcript"]
 
 [[section]]
 title = "Confirmations"
-actions = ["yes", "no"]
+actions = ["answer-yes", "answer-no"]
 
 [[section]]
 title = "The : line"
@@ -419,15 +420,15 @@ in.panel = "the row's own action"
 in.search = "accept the search"
 in.command = "run the line"
 
-[action.aria-back]
+[action.hop-back]
 summary = "back through the figaros this shell attended (:back)"
-with = ["aria-forward"]
+with = ["hop-forward"]
 row = "history: back / forward through the figaros this shell attended (:back, :forward)"
 
-[action.aria-forward]
+[action.hop-forward]
 summary = "forward through the figaros this shell attended (:forward)"
 
-[action.attend]
+[action.attend-row]
 summary = "attend the selected figaro, or the fork point's"
 in.visual = "attend the highlighted id, or the word under the cursor; a path opens in your editor"
 
@@ -641,7 +642,7 @@ row = "next / previous fork point"
 [action.fork-prev]
 summary = "previous fork point"
 
-[action.form]
+[action.form-pit]
 summary = "the form (state) in the pit"
 
 [action.fullscreen]
@@ -662,7 +663,7 @@ summary = "hang up: stop the turn, keep listening"
 [action.hang-up-drop]
 summary = "hang up and drop queued messages (printed on exit)"
 
-[action.help]
+[action.help-pit]
 summary = "this help"
 
 [action.help-all]
@@ -702,7 +703,7 @@ summary = "first non-blank of the line"
 [action.line-start]
 summary = "start of the line"
 
-[action.list]
+[action.list-pit]
 summary = "figaros under the attended one (:ls)"
 
 [action.list-forms]
@@ -711,7 +712,7 @@ summary = "the forms in the forest, figaros collapsed"
 [action.list-home]
 summary = "the full topology (:ls --more)"
 
-[action.listen]
+[action.open-transcript]
 summary = "open the transcript (stays open until you close it)"
 
 [action.mark-char]
@@ -725,10 +726,10 @@ summary = "mark by line"
 [action.more]
 summary = "more: names, addresses, state, model, last interaction"
 
-[action.no]
+[action.answer-no]
 summary = "answer no"
 
-[action.notifications]
+[action.notifications-pit]
 summary = "notifications: what figaro said, and what went wrong"
 
 [action.open-editor]
@@ -755,10 +756,10 @@ row = "travel to the next / previous question"
 [action.question-prev]
 summary = "travel to the previous question"
 
-[action.queue]
+[action.queue-pit]
 summary = "queued prompts panel; with nothing queued it says so on the bar and opens nothing"
 
-[action.recent]
+[action.recent-pit]
 summary = "every figaro, most recently active first"
 
 [action.right]
@@ -820,7 +821,7 @@ summary = "select the previous node"
 [action.select-prev-extend]
 summary = "travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection"
 
-[action.send]
+[action.send-draft]
 summary = "send the draft (M-Enter where the terminal does not eat it; Windows claims it)"
 
 [action.send-to]
@@ -831,20 +832,23 @@ summary = "open the selected figaro's state without attending it"
 
 [action.sort-by-key]
 summary = "sort the entries of the object above the cursor by the key under it; again for descending, a count climbs"
+count = true
 with = ["sort-reset"]
-row = "sort the entries of the object above the cursor by the key under it (again for descending, a count climbs) / restore the order"
+row = "sort entries by the key under the cursor (again: descending) / restore the order"
 
 [action.sort-reset]
 summary = "restore the order of the object above the cursor"
+count = true
 
-[action.status]
+[action.status-pit]
 summary = "figaro status panel"
 
 [action.sticky]
 summary = "pin the question of the turn you are inside"
 
 [action.studies]
-summary = "the forms this figaro studies, as tabs in a pit; again closes it"
+summary = "the forms this figaro studies, as tabs in a pit; again closes it (:studies n opens tab n)"
+count = true
 
 [action.study-0]
 summary = "open the studies pit on tab 0"
@@ -914,6 +918,6 @@ summary = "copy the selection's coordinate (<lt.block:a-b>!)"
 [action.yank-id]
 summary = "copy the aria's full id"
 
-[action.yes]
+[action.answer-yes]
 summary = "answer yes"
 

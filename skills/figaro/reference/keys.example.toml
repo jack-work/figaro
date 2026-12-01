@@ -3,9 +3,9 @@
 
 # Fill the leader: Space w for status, Space q for the queue, Space l for the tree.
 [bind.leader]
-w = "status"
-q = "queue"
-l = "list"
+w = "status-pit"
+q = "queue-pit"
+l = "list-pit"
 
 # Page with ^F and ^B, as in less and vim. The command line keeps them for the cursor.
 [bind.motions]
@@ -18,9 +18,9 @@ modes = ["transcript", "pit"]
 prefix = true
 
 [layer.panels.bind]
-h = "help"
-"!" = "status"
-Q = "queue"
+h = "help-pit"
+"!" = "status-pit"
+Q = "queue-pit"
 
 [bind.pager]
 h = ""

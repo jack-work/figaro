@@ -41,25 +41,42 @@ func helpBody(from keyMode, all bool) []string {
 
 func helpRowFor(d *actionDoc, from keyMode, all bool) string {
 	parts := append([]string{d.name}, d.with...)
-	var keys, texts []string
+	var segs [][]helpKeySeg
+	var texts []string
 	complete := true
 	for _, name := range parts {
-		spelled := helpKeysFor(name, from, all)
-		if spelled == "" {
+		part := helpKeySegments(name, from, all)
+		if len(part) == 0 {
 			complete = false
 			continue
 		}
-		keys = append(keys, spelled)
+		segs = append(segs, part)
 		texts = append(texts, helpTextFor(defaultDocs.actions[name], from, all))
 	}
-	if len(keys) == 0 {
+	if len(segs) == 0 {
 		return ""
 	}
 	text := strings.Join(texts, " / ")
 	if d.row != "" && complete {
 		text = d.row
 	}
-	return helpLine(strings.Join(keys, " · "), text)
+	return helpLine(helpKeysColumn(segs), text)
+}
+
+func helpKeysColumn(parts [][]helpKeySeg) string {
+	shared := parts[0][0].qual
+	for _, part := range parts {
+		for _, seg := range part {
+			if seg.qual != shared {
+				shared = ""
+			}
+		}
+	}
+	spelled := make([]string, len(parts))
+	for i, part := range parts {
+		spelled[i] = joinHelpSegs(part, shared != "")
+	}
+	return shared + strings.Join(spelled, " · ")
 }
 
 func helpLine(keys, text string) string {
@@ -79,7 +96,12 @@ func helpTextFor(d *actionDoc, from keyMode, all bool) string {
 	return d.summary
 }
 
-func helpKeysFor(action string, from keyMode, all bool) string {
+type helpKeySeg struct {
+	qual string
+	keys string
+}
+
+func helpKeySegments(action string, from keyMode, all bool) []helpKeySeg {
 	var spelled []string
 	confined := map[string]keyModeSet{}
 	for i := range liveRows {
@@ -96,15 +118,29 @@ func helpKeysFor(action string, from keyMode, all bool) string {
 		}
 		confined[s] |= bd.modes
 	}
-	if len(spelled) == 0 {
-		return ""
+	segs := make([]helpKeySeg, len(spelled))
+	for i, s := range spelled {
+		segs[i] = helpKeySeg{keys: s}
+		if all {
+			segs[i].qual = helpModeQualifier(confined[s])
+		}
 	}
-	if all {
-		for i, s := range spelled {
-			spelled[i] = helpModeQualifier(confined[s]) + s
+	return segs
+}
+
+func joinHelpSegs(segs []helpKeySeg, bare bool) string {
+	spelled := make([]string, len(segs))
+	for i, seg := range segs {
+		spelled[i] = seg.keys
+		if !bare {
+			spelled[i] = seg.qual + seg.keys
 		}
 	}
 	return strings.Join(spelled, "/")
+}
+
+func helpKeysFor(action string, from keyMode, all bool) string {
+	return joinHelpSegs(helpKeySegments(action, from, all), false)
 }
 
 func helpChordSpelling(bd *keyBinding) string {

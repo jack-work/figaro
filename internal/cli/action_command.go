@@ -1,0 +1,90 @@
+package cli
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+
+	"github.com/jack-work/figaro/api/command"
+	"github.com/jack-work/figaro/internal/cmdkit"
+)
+
+func actionCommand(word string) (*keyAction, bool) {
+	if _, verb := command.Pager(word); verb {
+		return nil, false
+	}
+	a, ok := actionByName[word]
+	return a, ok
+}
+
+func actionCommandNames() []string {
+	names := make([]string, 0, len(keyActions))
+	for _, a := range keyActions {
+		names = append(names, a.name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func actionCandidates() []string {
+	names := actionCommandNames()
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		if _, verb := command.Pager(name); verb {
+			continue
+		}
+		out = append(out, cmdkit.Candidate(name, actionSummary(name, 0, false)))
+	}
+	return out
+}
+
+func actionCountArg(a *keyAction, args []string) (int, error) {
+	if len(args) == 0 {
+		return 0, nil
+	}
+	if !defaultDocs.actions[a.name].count {
+		return 0, fmt.Errorf("%s takes no argument", a.name)
+	}
+	if len(args) > 1 {
+		return 0, fmt.Errorf("%s takes one count", a.name)
+	}
+	n, err := strconv.Atoi(args[0])
+	if err != nil || n < 1 || n > 999 {
+		return 0, fmt.Errorf("%s: %q is not a count from 1 to 999", a.name, args[0])
+	}
+	return n, nil
+}
+
+func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
+	n, err := actionCountArg(a, args)
+	if err != nil {
+		in.noteErr(err.Error())
+		return
+	}
+	in.mu.Lock()
+	tr := in.lt.tr
+	mode := tr.mode()
+	impl := a.implIn(mode)
+	if impl == nil {
+		in.mu.Unlock()
+		in.noteErr(fmt.Sprintf("%s: means nothing in %s", a.name, modeName(mode)))
+		return
+	}
+	if impl.pager != nil {
+		tr.actionArg = n
+		impl.pager(tr)
+		tr.actionArg = 0
+		tr.render()
+		in.mu.Unlock()
+		return
+	}
+	in.mu.Unlock()
+	impl.input(in, keyEvent{mode: mode})
+}
+
+func (t *transcript) actionCount() int {
+	if t.actionArg > 0 {
+		return t.actionArg
+	}
+	return t.keyCount
+}

@@ -30,7 +30,7 @@ func TestLsYankSendsTheHandleThenTheIDToTheClipboard(t *testing.T) {
 	waitVisible(t, p, "the pager never painted", "live")
 	p.send(":ls")
 	p.key("Enter")
-	waitVisible(t, p, ":ls never opened", handle+" (")
+	waitVisible(t, p, ":ls never opened", "└─ "+handle)
 	clipboard := func(want string) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
