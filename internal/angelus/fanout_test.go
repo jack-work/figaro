@@ -415,7 +415,8 @@ func TestAClaimedSelfForkIsBornAtZero(t *testing.T) {
 
 // Demoting a figaro under its own fork swaps their places, and the limit
 // goes with the place: the successor takes the predecessor's value and the
-// predecessor takes the successor's.
+// predecessor takes the successor's. The demoted predecessor holds no slot of
+// its successor.
 func TestASwapMovesThePredecessorsLimitToItsSuccessor(t *testing.T) {
 	hs, b, outfit := fanoutHandlers(t)
 	gp, _ := b.CreateConversation(outfit)
@@ -443,6 +444,14 @@ func TestASwapMovesThePredecessorsLimitToItsSuccessor(t *testing.T) {
 	}
 	if got := len(drawnChildren(t, hs, succ)); got != 2 {
 		t.Fatalf("successor children after the swap = %d, want 2", got)
+	}
+	// The demoted predecessor is drawn beneath it but holds none of its
+	// slots: only the other fork counts, so one slot of the two is free.
+	if n := hs.h.angelus.liveChildCount(succ); n != 1 {
+		t.Fatalf("successor counts %d children after the swap, want 1 (the demoted predecessor does not count)", n)
+	}
+	if _, err := callForkAsFigaro(t, hs, succ, rpc.ForkRequest{FigaroID: succ}); err != nil {
+		t.Fatalf("the successor's free slot refused a fork: %v", err)
 	}
 	if _, err := callForkAsFigaro(t, hs, succ, rpc.ForkRequest{FigaroID: succ}); err == nil {
 		t.Fatal("the successor forked past the limit it took over")

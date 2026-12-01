@@ -81,9 +81,13 @@ type TopologyGuard struct {
 	FanoutLimit  func(id string) (max int, ok bool, err error)
 	LiveChildren func(id string) int
 	Live         func(id string) bool
-	SwapLimit    func(pred, succ string) (max int, ok, swap bool)
-	Quota        func(p hierarchy.Plan) error
-	Committed    func(p hierarchy.Plan)
+	// Demoted reports whether id under parent is drawn beneath one of its own
+	// fork descendants (a predecessor demoted beneath its successor): such a
+	// child holds no slot of that parent (nil: never).
+	Demoted   func(id, parent string) bool
+	SwapLimit func(pred, succ string) (max int, ok, swap bool)
+	Quota     func(p hierarchy.Plan) error
+	Committed func(p hierarchy.Plan)
 }
 
 func (g TopologyGuard) AfterCommit(p hierarchy.Plan) {
@@ -343,13 +347,14 @@ func (g TopologyGuard) fanout(p hierarchy.Plan) error {
 		if !live && !(p.Op == hierarchy.Seat && m.Node == p.Node) {
 			continue
 		}
-		if live && m.To != "" && !(m.Node == p.Node && m.To == target) && !(inherits && m.From == p.Node && m.To == target) {
+		demotedAt := func(parent string) bool { return g.Demoted != nil && parent != "" && g.Demoted(m.Node, parent) }
+		if live && m.To != "" && !demotedAt(m.To) && !(m.Node == p.Node && m.To == target) && !(inherits && m.From == p.Node && m.To == target) {
 			arrivals[m.To]++
 			touched[m.To] = true
 		}
 		if m.From != "" {
 			departures[m.From]++
-			if live {
+			if live && !demotedAt(m.From) {
 				liveDepartures[m.From]++
 			}
 		}

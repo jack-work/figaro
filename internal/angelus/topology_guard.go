@@ -42,6 +42,7 @@ func (a *Angelus) DefaultTopologyGuard() authz.TopologyGuard {
 		MintPlaces:   a.mintPlaces,
 		FanoutLimit:  a.fanoutLimit,
 		LiveChildren: a.liveChildCount,
+		Demoted:      func(id, parent string) bool { return a.forkDescends(parent, id) },
 		Live:         a.isLiveAria,
 		SwapLimit:    a.swapLimit,
 		Quota: func(p hierarchy.Plan) error {

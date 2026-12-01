@@ -23,6 +23,9 @@ type fanoutNode struct {
 	quota      int
 	capped     bool
 	ownerMade  bool
+	// demoted: drawn under one of its own fork descendants (a predecessor
+	// demoted beneath its successor). It does not count against that parent.
+	demoted bool
 }
 
 type fanoutRole struct {
@@ -34,6 +37,7 @@ type fanoutCache struct {
 	mu      sync.Mutex
 	parent  map[string]string
 	live    map[string]bool
+	demoted map[string]bool
 	kids    map[string]int
 	held    map[string]int
 	suspect map[string]bool
@@ -45,10 +49,13 @@ type fanoutCache struct {
 	pending map[string]int
 	marks   map[string]fanoutHold
 	writing map[string]chan struct{}
+	// descends reports whether id fork-descends from ancestor (nil: never);
+	// a move under a fork descendant is a demotion.
+	descends func(id, ancestor string) bool
 }
 
 func newFanoutCache() *fanoutCache {
-	return &fanoutCache{parent: map[string]string{}, live: map[string]bool{}, kids: map[string]int{}, held: map[string]int{},
+	return &fanoutCache{parent: map[string]string{}, live: map[string]bool{}, demoted: map[string]bool{}, kids: map[string]int{}, held: map[string]int{},
 		own: map[string]int{}, roles: map[string]fanoutRole{}, eff: map[string]int{}, used: map[string]int{}, owners: map[string]bool{}, pending: map[string]int{}, marks: map[string]fanoutHold{}, writing: map[string]chan struct{}{}}
 }
 
@@ -56,7 +63,7 @@ func (c *fanoutCache) reset(nodes []fanoutNode, roles map[string]fanoutRole) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := fanoutTree(nodes, roles, c.pending)
-	c.parent, c.live, c.kids, c.own, c.roles, c.eff, c.used, c.owners = t.parent, t.live, t.kids, t.own, t.roles, t.eff, t.used, t.owners
+	c.parent, c.live, c.demoted, c.kids, c.own, c.roles, c.eff, c.used, c.owners = t.parent, t.live, t.demoted, t.kids, t.own, t.roles, t.eff, t.used, t.owners
 }
 
 func fanoutTree(nodes []fanoutNode, roles map[string]fanoutRole, pending map[string]int) *fanoutCache {
@@ -64,6 +71,9 @@ func fanoutTree(nodes []fanoutNode, roles map[string]fanoutRole, pending map[str
 	maps.Copy(t.pending, pending)
 	for _, n := range nodes {
 		t.parent[n.id], t.live[n.id] = n.parent, n.live
+		if n.demoted {
+			t.demoted[n.id] = true
+		}
 		if n.capped {
 			t.own[n.id] = n.quota
 		}
@@ -83,7 +93,7 @@ func fanoutTree(nodes []fanoutNode, roles map[string]fanoutRole, pending map[str
 		if _, known := t.parent[n.parent]; known {
 			waiting[n.parent]++
 		}
-		if n.live && n.parent != "" {
+		if n.live && !n.demoted && n.parent != "" {
 			t.kids[n.parent]++
 		}
 	}
@@ -125,8 +135,12 @@ func (c *fanoutCache) effOf(id string) {
 	}
 }
 
+// counts: id counts against its parent (a slot and its charge): live, and not
+// a predecessor demoted beneath its successor.
+func (c *fanoutCache) counts(id string) bool { return c.live[id] && !c.demoted[id] }
+
 func (c *fanoutCache) chargeOf(id string) int {
-	if !c.live[id] {
+	if !c.counts(id) {
 		return c.spent(id)
 	}
 	if q, ok := c.eff[id]; ok {
@@ -154,7 +168,7 @@ func (c *fanoutCache) carry(from string, d int) {
 
 func (c *fanoutCache) detach(id string) {
 	p := c.parent[id]
-	if c.live[id] && p != "" {
+	if c.counts(id) && p != "" {
 		c.kids[p]--
 	}
 	c.carry(p, -c.chargeOf(id))
@@ -162,7 +176,7 @@ func (c *fanoutCache) detach(id string) {
 
 func (c *fanoutCache) attach(id string) {
 	p := c.parent[id]
-	if c.live[id] && p != "" {
+	if c.counts(id) && p != "" {
 		c.kids[p]++
 	}
 	c.carry(p, c.chargeOf(id))
@@ -175,6 +189,11 @@ func (c *fanoutCache) put(n fanoutNode) {
 		c.detach(n.id)
 	}
 	c.parent[n.id], c.live[n.id] = n.parent, n.live
+	if n.demoted {
+		c.demoted[n.id] = true
+	} else {
+		delete(c.demoted, n.id)
+	}
 	if n.capped {
 		c.own[n.id] = n.quota
 	} else {
@@ -211,6 +230,11 @@ func (c *fanoutCache) moveLocked(id, parent string) {
 	}
 	c.detach(id)
 	c.parent[id] = parent
+	if c.descends != nil && c.descends(parent, id) {
+		c.demoted[id] = true
+	} else {
+		delete(c.demoted, id)
+	}
 	c.attach(id)
 }
 
@@ -223,6 +247,7 @@ func (c *fanoutCache) forget(id string) {
 	c.detach(id)
 	delete(c.parent, id)
 	delete(c.live, id)
+	delete(c.demoted, id)
 	delete(c.own, id)
 	delete(c.eff, id)
 	delete(c.used, id)
@@ -631,12 +656,17 @@ func (c *fanoutCache) describe(id string) string {
 	if !known {
 		return fmt.Sprintf("absent, %d live children, uses %d", c.kids[id], c.used[id])
 	}
-	return fmt.Sprintf("under %q, live %t, %d live children, uses %d, %s", parent, c.live[id], c.kids[id], c.used[id], budget)
+	state := fmt.Sprintf("live %t", c.live[id])
+	if c.demoted[id] {
+		state += ", demoted"
+	}
+	return fmt.Sprintf("under %q, %s, %d live children, uses %d, %s", parent, state, c.kids[id], c.used[id], budget)
 }
 
 func (a *Angelus) fanoutCounts() *fanoutCache {
 	a.fanoutOnce.Do(func() {
 		c := newFanoutCache()
+		c.descends = a.forkDescends
 		a.fanout = c
 		if a.Backend == nil {
 			return
@@ -652,7 +682,7 @@ func (a *Angelus) fanoutCounts() *fanoutCache {
 }
 
 func (a *Angelus) fanoutNodeOf(id, parent string) fanoutNode {
-	n := fanoutNode{id: id, parent: parent, live: true}
+	n := fanoutNode{id: id, parent: parent, live: true, demoted: a.forkDescends(parent, id)}
 	meta, _ := a.Backend.Meta(id)
 	if meta != nil {
 		n.live, n.ownerMade = meta.CountsAt(time.Now().UnixMilli()), meta.OwnerMade
@@ -698,7 +728,7 @@ func (a *Angelus) fanoutNodes() []fanoutNode {
 		if p, ok := h.Drawn(v.ID); ok {
 			parent = p
 		}
-		n := fanoutNode{id: v.ID, parent: parent, live: true}
+		n := fanoutNode{id: v.ID, parent: parent, live: true, demoted: parent != v.Parent && a.forkDescends(parent, v.ID)}
 		if meta, _ := a.Backend.Meta(v.ID); meta != nil {
 			n.live, n.ownerMade = meta.CountsAt(time.Now().UnixMilli()), meta.OwnerMade
 			if meta.FanoutQuota != nil && v.Kind == store.KindConversation {
