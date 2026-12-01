@@ -225,6 +225,10 @@ func (s *studiesPit) loadedAt(idx int) bool {
 }
 
 func pagerStudies(t *transcript) {
+	if n := t.actionArg; n > 0 {
+		t.openStudyTab(n - 1)
+		return
+	}
 	if t.showing(pitID(studiesPitName)) {
 		t.closePanels()
 		return

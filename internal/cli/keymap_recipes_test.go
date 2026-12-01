@@ -27,12 +27,12 @@ var keyRecipes = []keyRecipe{
 	{
 		title: "Fill the leader: Space w for status, Space q for the queue, Space l for the tree.",
 		toml: `[bind.leader]
-w = "status"
-q = "queue"
-l = "list"
+w = "status-pit"
+q = "queue-pit"
+l = "list-pit"
 `,
 		check: func(t *testing.T) {
-			for k, want := range map[byte]string{'w': "status", 'q': "queue", 'l': "list"} {
+			for k, want := range map[byte]string{'w': "status-pit", 'q': "queue-pit", 'l': "list-pit"} {
 				bd := prefixBinding("leader", modeTranscript, keyEvent{b: k})
 				if bd == nil || bd.action != want {
 					t.Errorf("Space %c reaches %+v, want %s", k, bd, want)
@@ -73,9 +73,9 @@ modes = ["transcript", "pit"]
 prefix = true
 
 [layer.panels.bind]
-h = "help"
-"!" = "status"
-Q = "queue"
+h = "help-pit"
+"!" = "status-pit"
+Q = "queue-pit"
 
 [bind.pager]
 h = ""

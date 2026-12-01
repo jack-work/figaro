@@ -31,6 +31,7 @@ type keymapActionDoc struct {
 	With    []string          `toml:"with"`
 	Row     string            `toml:"row"`
 	In      map[string]string `toml:"in"`
+	Count   bool              `toml:"count"`
 }
 
 type keymapLayerDoc struct {
@@ -63,6 +64,7 @@ type actionDoc struct {
 	with    []string
 	row     string
 	in      map[string]string
+	count   bool
 }
 
 type helpSection struct {
@@ -164,7 +166,7 @@ func buildKeymapDocs(doc keymapDoc) (keymapDocs, error) {
 				return docs, fmt.Errorf("action %s: in.%s is not a mode", name, mode)
 			}
 		}
-		docs.actions[name] = &actionDoc{name: name, summary: d.Summary, with: d.With, row: d.Row, in: d.In}
+		docs.actions[name] = &actionDoc{name: name, summary: d.Summary, with: d.With, row: d.Row, in: d.In, count: d.Count}
 	}
 	placed := map[string]string{}
 	place := func(name, where string) error {

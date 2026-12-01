@@ -114,7 +114,7 @@ func TestABindingClaimsOnlyWhereItsActionIsImplemented(t *testing.T) {
 	if diags := withUserKeys(t, binds(userLayerName, "h", "left")); len(diags) > 0 {
 		t.Fatal(diags)
 	}
-	if got := reached(modeTranscript, byteChord('h')); got != "help" {
+	if got := reached(modeTranscript, byteChord('h')); got != "help-pit" {
 		t.Fatalf("h in transcript reaches %q, want help", got)
 	}
 	if got := reached(modeVisual, byteChord('h')); got != "left" {
@@ -144,7 +144,7 @@ func TestUserRebindReplacesTheDefaultInItsLayer(t *testing.T) {
 // claims where its action is implemented: binding z to sticky must not take z
 // from the command line, where it is a letter.
 func TestTheUserLayerIsOnTopAndPolite(t *testing.T) {
-	if diags := withUserKeys(t, binds(userLayerName, "z", "sticky", "x", "help")); len(diags) > 0 {
+	if diags := withUserKeys(t, binds(userLayerName, "z", "sticky", "x", "help-pit")); len(diags) > 0 {
 		t.Fatal(diags)
 	}
 	if got := reached(modeTranscript, byteChord('z')); got != "sticky" {
@@ -154,7 +154,7 @@ func TestTheUserLayerIsOnTopAndPolite(t *testing.T) {
 		t.Errorf("z in the command line reaches %q; it must stay text", got)
 	}
 	// Above the transcript layer, which binds x to delete.
-	if got := reached(modeTranscript, byteChord('x')); got != "help" {
+	if got := reached(modeTranscript, byteChord('x')); got != "help-pit" {
 		t.Errorf("x in transcript reaches %q, want the user's help", got)
 	}
 }
@@ -183,7 +183,7 @@ func TestRefusals(t *testing.T) {
 		f    keyconf.File
 		want string
 	}{
-		{binds("session", "0x03", "listen"), "^C is the guaranteed way out"},
+		{binds("session", "0x03", "open-transcript"), "^C is the guaranteed way out"},
 		{binds(userLayerName, "^C", ""), "^C is the guaranteed way out"},
 		{binds("command", "Esc", "cmd-home"), "Esc leaves the command box"},
 		{binds(userLayerName, "Enter", ""), "Enter submits the"},
@@ -298,7 +298,7 @@ func TestAnyKeySpendsAPendingGesture(t *testing.T) {
 // The leader is a layer a reader can fill: Space h opens help because the
 // file says so, and the default Space n is untouched.
 func TestUserLeaderChord(t *testing.T) {
-	if diags := withUserKeys(t, binds("leader", "h", "help")); len(diags) > 0 {
+	if diags := withUserKeys(t, binds("leader", "h", "help-pit")); len(diags) > 0 {
 		t.Fatal(diags)
 	}
 	tr := oracleTranscript()
@@ -307,7 +307,7 @@ func TestUserLeaderChord(t *testing.T) {
 	if !tr.showing("help") {
 		t.Fatal("Space h did not open help")
 	}
-	if bd := prefixBinding("leader", modeTranscript, keyEvent{b: 'n'}); bd == nil || bd.action != "notifications" {
+	if bd := prefixBinding("leader", modeTranscript, keyEvent{b: 'n'}); bd == nil || bd.action != "notifications-pit" {
 		t.Fatalf("Space n moved: %+v", bd)
 	}
 }
@@ -315,7 +315,7 @@ func TestUserLeaderChord(t *testing.T) {
 // A reader can declare a prefix of their own and arm it from any layer.
 func TestUserDefinedPrefix(t *testing.T) {
 	f := keyconf.File{Layer: map[string]keyconf.Layer{
-		"mine": {Modes: []string{"transcript"}, Prefix: true, Bind: map[string]string{"h": "help"}},
+		"mine": {Modes: []string{"transcript"}, Prefix: true, Bind: map[string]string{"h": "help-pit"}},
 	}}
 	f.Set("transcript", "Z", "prefix:mine")
 	if diags := withUserKeys(t, f); len(diags) > 0 {

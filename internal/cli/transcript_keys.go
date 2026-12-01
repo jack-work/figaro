@@ -416,7 +416,7 @@ func pagerSortBy(t *transcript)    { t.sortAtCursor(false) }
 func pagerSortReset(t *transcript) { t.sortAtCursor(true) }
 
 func (t *transcript) sortAtCursor(reset bool) {
-	t.runSort(sortRequest{count: t.keyCount, reset: reset})
+	t.runSort(sortRequest{count: t.actionCount(), reset: reset})
 }
 
 func (t *transcript) runSort(req sortRequest) {

@@ -2,7 +2,7 @@ comment inert off:same fol=true srch=false q="" mq="" h=false s=false Q=false pr
 comment 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 comment 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 comment 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-comment 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+comment 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 comment 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 comment 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 comment 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -11,7 +11,7 @@ comment 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false s=false Q
 comment 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 comment 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 comment 0x67 prefix:g off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=none
-comment 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+comment 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 comment 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 comment 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 comment 0x76 mark-char off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
@@ -28,7 +28,7 @@ fork inert off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=-
 fork 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 fork 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 fork 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-fork 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+fork 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 fork 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 fork 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 fork 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -37,7 +37,7 @@ fork 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false s=false Q=fa
 fork 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 fork 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 fork 0x67 prefix:g off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=none
-fork 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+fork 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 fork 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 fork 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 fork 0x76 mark-char off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
@@ -51,7 +51,7 @@ help 0x0e down off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false 
 help 0x10 up off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x19 scroll-up off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x20 prefix:leader off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
-help 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+help 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 help 0x2a help-all off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x2f search off:bottom fol=true srch=true q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x3a - off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -65,11 +65,11 @@ help 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=true s=false Q=
 help 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x52 studies off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
-help 0x53 form off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+help 0x53 form-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x54 focus off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help 0x56 - off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
 help 0x58 delete-now off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
-help 0x61 attend off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+help 0x61 attend-row off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x63 - off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 help 0x64 half-down off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help 0x65 scroll-down off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
@@ -96,7 +96,7 @@ help+focus 0x0e - off:sel fol=false srch=false q="" mq="" h=true s=false Q=false
 help+focus 0x10 - off:sel fol=false srch=false q="" mq="" h=true s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x1b cancel off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 help+focus 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
-help+focus 0x21 status off:same fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+help+focus 0x21 status-pit off:same fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 help+focus 0x2f search off:same fol=true srch=true q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x3a - off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=help@-1/0+T
 help+focus 0x3e - off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=help@-1/0+T
@@ -106,7 +106,7 @@ help+focus 0x56 - off:vis fol=false srch=false q="" mq="" h=false s=false Q=fals
 help+focus 0x63 - off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x66 - off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x67 - off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
-help+focus 0x68 help off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+help+focus 0x68 help-pit off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 help+focus 0x6b - off:-1 fol=false srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=true s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
 help+focus 0x75 - off:-5 fol=false srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0+T
@@ -225,7 +225,7 @@ leader inert off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre
 leader 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 leader 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 leader 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-leader 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+leader 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 leader 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 leader 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 leader 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -234,9 +234,9 @@ leader 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false s=false Q=
 leader 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 leader 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 leader 0x67 prefix:g off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=none
-leader 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+leader 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 leader 0x6b up off:-1 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
-leader 0x6e notifications off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
+leader 0x6e notifications-pit off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 leader 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 leader 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 leader 0x76 mark-char off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
@@ -247,7 +247,7 @@ note inert off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=-
 note 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 note 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 note 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-note 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+note 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 note 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 note 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 note 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -256,7 +256,7 @@ note 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false s=false Q=fa
 note 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 note 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 note 0x67 prefix:g off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=none
-note 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+note 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 note 0x6b up off:-1 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 note 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 note 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
@@ -272,7 +272,7 @@ notifications 0x0e down off:bottom fol=true srch=false q="" mq="" h=false s=fals
 notifications 0x10 up off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x19 scroll-up off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x20 prefix:leader off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
-notifications 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+notifications 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 notifications 0x2a help-all off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x3a - off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -286,11 +286,11 @@ notifications 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false 
 notifications 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
 notifications 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@0/0+f0
-notifications 0x53 form off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
+notifications 0x53 form-pit off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x54 focus off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+T+f0
 notifications 0x56 - off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
 notifications 0x58 delete-now off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
-notifications 0x61 attend off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
+notifications 0x61 attend-row off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x63 - off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 notifications 0x64 half-down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
 notifications 0x65 scroll-down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=notifications@-1/0+f0
@@ -334,11 +334,11 @@ panel+sel 0x4b list-forms off:same fol=false srch=false q="" mq="" h=false s=tru
 panel+sel 0x4c list-home off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x4e find-prev off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x52 studies off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
-panel+sel 0x53 form off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
+panel+sel 0x53 form-pit off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x54 focus off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0+T
 panel+sel 0x56 - off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+1:0 pit=none
 panel+sel 0x58 delete-now off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
-panel+sel 0x61 attend off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
+panel+sel 0x61 attend-row off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x63 - off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=comment sel=true exp=0 jmp=false jq="" vis=none pit=none
 panel+sel 0x64 half-down off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 panel+sel 0x65 scroll-down off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
@@ -369,7 +369,7 @@ queued 0x0e down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=tru
 queued 0x10 up off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x19 scroll-up off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x20 prefix:leader off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
-queued 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+queued 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 queued 0x2a help-all off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x3a - off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -383,11 +383,11 @@ queued 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false s=false
 queued 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
-queued 0x53 form off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
+queued 0x53 form-pit off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x54 focus off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0+T
 queued 0x56 - off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
 queued 0x58 delete-now off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
-queued 0x61 attend off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
+queued 0x61 attend-row off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x63 - off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 queued 0x64 half-down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
 queued 0x65 scroll-down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=true pre=- sel=false exp=0 jmp=false jq="" vis=none pit=queue@0/0
@@ -633,11 +633,11 @@ status 0x4b list-forms off:bottom fol=true srch=false q="" mq="" h=false s=true 
 status 0x4c list-home off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x4e find-prev off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x52 studies off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
-status 0x53 form off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+status 0x53 form-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x54 focus off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0+T
 status 0x56 - off:vis fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+4:0 pit=none
 status 0x58 delete-now off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
-status 0x61 attend off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+status 0x61 attend-row off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x63 - off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 status 0x64 half-down off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 status 0x65 scroll-down off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
@@ -664,7 +664,7 @@ transcript inert off:same fol=true srch=false q="" mq="" h=false s=false Q=false
 transcript 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-transcript 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+transcript 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 transcript 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 transcript 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -673,7 +673,7 @@ transcript 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false s=fals
 transcript 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x67 prefix:g off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=none pit=none
-transcript 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+transcript 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 transcript 0x6b up off:-1 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
@@ -685,7 +685,7 @@ transcript+pendG inert off:same fol=true srch=false q="" mq="" h=false s=false Q
 transcript+pendG 0x0e select-next off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x20 prefix:leader off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=leader sel=false exp=0 jmp=false jq="" vis=none pit=none
-transcript+pendG 0x21 status off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
+transcript+pendG 0x21 status-pit off:bottom fol=true srch=false q="" mq="" h=false s=true Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=status@-1/0
 transcript+pendG 0x2f search off:bottom fol=true srch=true q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x3a command off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
 transcript+pendG 0x3e compose off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=true jq="" vis=none pit=none
@@ -694,7 +694,7 @@ transcript+pendG 0x56 mark-line off:vis fol=false srch=false q="" mq="" h=false 
 transcript+pendG 0x63 prefix:comment off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=comment sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x66 prefix:fork off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=fork sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x67 top off:top fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
-transcript+pendG 0x68 help off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
+transcript+pendG 0x68 help-pit off:bottom fol=true srch=false q="" mq="" h=true s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=help@-1/0
 transcript+pendG 0x6b up off:-1 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x72 prefix:r off:same fol=true srch=false q="" mq="" h=false s=false Q=false pre=r sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+pendG 0x75 half-up off:-5 fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
@@ -708,7 +708,7 @@ transcript+sel 0x0d activate off:sel fol=false srch=false q="" mq="" h=false s=f
 transcript+sel 0x10 select-prev off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x1b cancel off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x20 prefix:leader off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=leader sel=true exp=0 jmp=false jq="" vis=none pit=none
-transcript+sel 0x21 status off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
+transcript+sel 0x21 status-pit off:same fol=false srch=false q="" mq="" h=false s=true Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=status@-1/0
 transcript+sel 0x2f search off:same fol=false srch=true q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x3a command off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=true jq="" vis=none pit=none
 transcript+sel 0x3e compose off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=true jq="" vis=none pit=none
@@ -719,7 +719,7 @@ transcript+sel 0x63 prefix:comment off:same fol=false srch=false q="" mq="" h=fa
 transcript+sel 0x64 half-down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x66 prefix:fork off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=fork sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x67 prefix:g off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=g sel=true exp=0 jmp=false jq="" vis=none pit=none
-transcript+sel 0x68 help off:same fol=false srch=false q="" mq="" h=true s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=help@-1/0
+transcript+sel 0x68 help-pit off:same fol=false srch=false q="" mq="" h=true s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=help@-1/0
 transcript+sel 0x6a down off:bottom fol=true srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x6b up off:sel fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=true exp=0 jmp=false jq="" vis=none pit=none
 transcript+sel 0x72 prefix:r off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=r sel=true exp=0 jmp=false jq="" vis=none pit=none
@@ -744,7 +744,7 @@ visual 0x48 screen-top off:same fol=false srch=false q="" mq="" h=false s=false 
 visual 0x4d screen-middle off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+0:0 pit=none
 visual 0x56 mark-line off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=cur+5:0 pit=none
 visual 0x5e line-first off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+1:2 pit=none
-visual 0x61 attend off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+1:0 pit=message@-1/0
+visual 0x61 attend-row off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+1:0 pit=message@-1/0
 visual 0x62 word-prev off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+0:7 pit=none
 visual 0x65 word-end off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=- sel=false exp=0 jmp=false jq="" vis=line+1:6 pit=none
 visual 0x67 prefix:g off:same fol=false srch=false q="" mq="" h=false s=false Q=false pre=g sel=false exp=0 jmp=false jq="" vis=line+1:0 pit=none

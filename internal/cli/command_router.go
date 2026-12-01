@@ -215,6 +215,10 @@ func (in *interactiveInput) execCommandAs(line string, switchID uint64) {
 		in.runOverlay(verb, argv[1:], switchID)
 		return
 	}
+	if a, ok := actionCommand(verb); ok {
+		in.runActionCommand(a, argv[1:])
+		return
+	}
 	if p, ok, err := topologyFormPit(argv); ok {
 		if err != nil {
 			in.pitFailed(err.Error())
@@ -548,7 +552,7 @@ func (in *interactiveInput) complete(line string) []string {
 		verbs := append(buildRouter("figaro", in.loaded).CommandCandidates(),
 			cmdkit.Candidate("at", "jump to a turn or node: at <turn>[.<node>]"),
 			cmdkit.Candidate("notifications", "what figaro said, and what went wrong (space n)"))
-		return matchPrefix(verbs, current)
+		return matchPrefix(append(verbs, actionCandidates()...), current)
 	}
 	req := append([]string{"__complete", argv[0], "--describe", "--current", current, "--"}, argv[1:]...)
 	// in.figaroID, not in.currentID(): the completer runs from dispatch, which
