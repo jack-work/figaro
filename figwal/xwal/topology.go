@@ -333,11 +333,6 @@ func (t *Trunks) beginSpawn() (func(), error) {
 	}
 	t.cutMu.RLock()
 	t.mu.RLock()
-	if err := t.syncHot(); err != nil {
-		t.mu.RUnlock()
-		t.cutMu.RUnlock()
-		return nil, fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
 	return func() {
 		t.mu.RUnlock()
 		t.cutMu.RUnlock()

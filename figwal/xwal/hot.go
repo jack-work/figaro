@@ -397,6 +397,34 @@ func (t *Trunks) retireHot() {
 	t.retired[h] = struct{}{}
 }
 
+func (t *Trunks) syncLoadedHead(key string) error {
+	t.hotMu.Lock()
+	h := t.hot
+	if h == nil {
+		t.hotMu.Unlock()
+		return nil
+	}
+	head := h.heads[key]
+	if head == nil {
+		t.hotMu.Unlock()
+		return nil
+	}
+	h.refs++
+	head.refs++
+	t.hotMu.Unlock()
+	defer func() {
+		t.hotMu.Lock()
+		head.refs--
+		t.hotMu.Unlock()
+		_ = t.releaseHot(h)
+	}()
+	<-head.ready
+	if head.x == nil || head.err != nil {
+		return nil
+	}
+	return t.syncHead(key, head.x)
+}
+
 func (t *Trunks) syncHead(key string, x *XWAL) error {
 	if t.testHeadSync != nil {
 		if err := t.testHeadSync(key); err != nil {

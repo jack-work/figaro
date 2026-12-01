@@ -56,6 +56,9 @@ func (t *Trunks) forkFlat(parentKey, kind string, mintTrunk bool, sc spawnConfig
 	if err != nil {
 		return "", err
 	}
+	if err := t.syncLoadedHead(parentKey); err != nil {
+		return "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
+	}
 	written, err := t.writeChannelForks(child, bases)
 	if err != nil {
 		return "", err
@@ -83,6 +86,9 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	bases, err := t.channelBases(parentKey, 0)
 	if err != nil {
 		return err
+	}
+	if err := t.syncLoadedHead(parentKey); err != nil {
+		return fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
 	}
 	written, err := t.writeChannelForks(name, bases)
 	if err != nil {
@@ -217,6 +223,9 @@ func (t *Trunks) forkFlatAt(parentKey string, atMainLT uint64, sc spawnConfig) (
 	bases, err := t.channelBases(parentKey, atMainLT)
 	if err != nil {
 		return "", err
+	}
+	if err := t.syncLoadedHead(parentKey); err != nil {
+		return "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
 	}
 	written, err := t.writeChannelForks(child, bases)
 	if err != nil {
