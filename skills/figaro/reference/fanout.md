@@ -36,8 +36,16 @@ A figaro forked by **another figaro or by itself** (the call carries a
 `FIGARO_ARIA` claim) is born at `max_children = 0` unless the forking patch
 grants more in the same call (`fork -S system.fanout.max_children=2`). A
 `-D` of the key on a claimed fork is the same as naming nothing: the child
-is born at 0. A grant may not exceed the granter's own limit; a granter
-with no limit may grant any value. A fork with no figaro claim, the common
+is born at 0. The owner can change that start in the daemon config:
+
+```toml
+[authz]
+fork_max_children = 2   # a claimed fork starts here instead of 0
+```
+
+It is still capped by the forking figaro's own `max_children`, and a grant
+in the forking patch wins over it. A grant may not exceed the granter's own
+limit; a granter with no limit may grant any value. A fork with no figaro claim, the common
 case of a human forking interactively, carries no default and starts absent
 (unlimited), exactly as before this key existed.
 

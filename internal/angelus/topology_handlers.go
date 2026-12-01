@@ -389,7 +389,11 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		defer succ.unlock()
 	}
-	if err := h.precheckFork(req.FigaroID, forkCharge(forkDress(asked, req.FigaroID, lane, policy, ownerMade, succeeds)), abdicating, ownerMade); err != nil {
+	startMax := 0
+	if lane {
+		startMax = h.forkStartMaxChildren(ctx)
+	}
+	if err := h.precheckFork(req.FigaroID, forkCharge(forkDress(asked, req.FigaroID, lane, startMax, policy, ownerMade, succeeds)), abdicating, ownerMade); err != nil {
 		return nil, err
 	}
 	var cont, alt string
@@ -465,7 +469,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		if interior {
 			at = atMainLT
 		}
-		birth := forkDress(dress, req.FigaroID, lane, policy, ownerMade, succeeds)
+		birth := forkDress(dress, req.FigaroID, lane, startMax, policy, ownerMade, succeeds)
 		release := func() {}
 		if !ownerMade {
 			var err error
@@ -564,6 +568,27 @@ func (h *handlers) forkRefusals(parent string, charge int, abdicating, ownerMade
 		return err, nil
 	}
 	return nil, h.angelus.settledFanout().fits(parent, charge)
+}
+
+func (h *handlers) forkStartMaxChildren(ctx context.Context) int {
+	cfg, _ := h.settings()
+	start := cfg.ForkMaxChildren()
+	if start == 0 {
+		return 0
+	}
+	forker := authz.FigaroOf(ctx)
+	snap, err := h.angelus.Backend.FormState(forker)
+	if err != nil {
+		return 0
+	}
+	own, capped, err := form.FanoutMaxChildren(snap)
+	if err != nil {
+		return 0
+	}
+	if capped && own < start {
+		return own
+	}
+	return start
 }
 
 func (h *handlers) admitMaxChildren(parent string) error {
