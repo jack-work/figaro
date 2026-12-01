@@ -166,68 +166,43 @@ func TestKeymap_InlineKeysStayInline(t *testing.T) {
 	}
 }
 
-func TestHelp_EveryVisibleBindingIsDocumented(t *testing.T) {
-	rows := map[helpID]helpRow{}
-	for _, r := range helpRows {
-		if _, dup := rows[r.id]; dup {
-			t.Fatalf("help row %v declared twice", r.id)
+func TestHelp_PanelListsWhatTheModeCanPress(t *testing.T) {
+	body := strings.Join(helpBody(modeTranscript, false), "\n")
+	for _, want := range []string{"  Leaving", "  Moving", "j/Down · k/Up", "one line down / one line up"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("transcript help lacks %q:\n%s", want, body)
 		}
-		rows[r.id] = r
 	}
-	documented := map[helpID]int{}
-	for i := range keymap {
-		bd := &keymap[i]
-		if bd.prefix != "" {
-			continue
-		}
-		if bd.hidden() {
-			continue
-		}
-		if _, ok := rows[bd.help]; !ok {
-			t.Errorf("%s points at help row %d, which does not exist", bd.chord, bd.help)
-			continue
-		}
-		documented[bd.help]++
-	}
-	for _, r := range helpRows {
-		if documented[r.id] == 0 {
-			t.Errorf("help row %q documents no live binding: it should be deleted", r.text)
+	for _, absent := range []string{"kill to the end of the line", "insert after the cursor", "answer yes"} {
+		if strings.Contains(body, absent) {
+			t.Errorf("transcript help lists %q, which the transcript cannot press", absent)
 		}
 	}
 }
 
-func TestHelp_PanelRendersTheTable(t *testing.T) {
+func TestHelp_AKeyShowsEveryMode(t *testing.T) {
+	body := strings.Join(helpBody(modeTranscript, true), "\n")
+	for _, want := range []string{"kill to the end of the line", "insert after the cursor", "answer yes"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the all-keys help lacks %q", want)
+		}
+	}
+}
+
+func TestHelp_AModeUsesItsOwnWordsForAnAction(t *testing.T) {
+	list := strings.Join(helpBody(modeList, false), "\n")
+	if !strings.Contains(list, "select the next row / select the previous row") {
+		t.Errorf("list help does not use the list wording for down/up:\n%s", list)
+	}
+}
+
+func TestHelp_AStarInThePanelTogglesEveryKey(t *testing.T) {
 	tr := &transcript{w: 200, h: 100}
-	got := tr.helpLines()
-	if len(got) < len(helpRows)+1 {
-		t.Fatalf("help panel rendered %d rows, want at least %d", len(got), len(helpRows)+1)
-	}
-	if stripANSI(got[0]) != "" {
-		t.Errorf("the panel must open with a blank spacer row, got %q", got[0])
-	}
-	for i, want := range helpBody() {
-		if line := stripANSI(got[i+1]); line != want {
-			t.Errorf("panel row %d = %q, want %q", i, line, want)
-		}
-		if !strings.HasPrefix(got[i+1], "\x1b[2m") {
-			t.Errorf("panel row %d is not dim: %q", i, got[i+1])
-		}
-	}
-}
-
-// ^T is deliberately undocumented: ^L covers entering the pager.
-func TestHelp_HiddenBindingsStayOffTheList(t *testing.T) {
-	hidden := 0
-	for i := range keymap {
-		if keymap[i].hidden() {
-			hidden++
-		}
-	}
-	if hidden == 0 {
-		t.Skip("no hidden bindings to check")
-	}
-	panel := strings.Join(helpBody(), "\n")
-	if strings.Contains(panel, "^T") {
-		t.Errorf("^T is a hidden binding but appears in the help panel:\n%s", panel)
+	tr.helpFrom = modeTranscript
+	tr.openHelpPit()
+	before := len(tr.helpPitRows())
+	pagerHelpAll(tr)
+	if !tr.helpAll || len(tr.helpPitRows()) <= before {
+		t.Fatalf("the star did not widen the help (rows %d -> %d)", before, len(tr.helpPitRows()))
 	}
 }

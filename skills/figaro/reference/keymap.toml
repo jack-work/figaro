@@ -23,9 +23,10 @@ all          = ["incipit", "transcript", "search", "command", "panel", "visual",
 name = "confirm"
 modes = ["confirm"]
 bind = [
-    { keys = "y", do = "yes", help = "confirm" },
+    { keys = "y", do = "yes" },
     { keys = "Y", do = "yes" },
-    { keys = "n N", do = "no" },
+    { keys = "n", do = "no" },
+    { keys = "N", do = "no" },
     { keys = "Esc", do = "cancel" },
 ]
 
@@ -33,77 +34,85 @@ bind = [
 name = "search"
 modes = ["search"]
 bind = [
-    { keys = "Enter 0x0a", do = "activate", help = "search" },
-    { keys = "Esc", do = "cancel", help = "search" },
-    { keys = "Backspace ^H", do = "backspace" },
-    { keys = "^N", do = "search-hit-next", help = "search-hits" },
-    { keys = "^P", do = "search-hit-prev", help = "search-hits" },
-    { keys = "Tab", do = "search-flat", help = "search-flat" },
+    { keys = "Enter", do = "activate" },
+    { keys = "0x0a", do = "activate" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "Backspace", do = "backspace" },
+    { keys = "^H", do = "backspace" },
+    { keys = "^N", do = "search-hit-next" },
+    { keys = "^P", do = "search-hit-prev" },
+    { keys = "Tab", do = "search-flat" },
 ]
 
 [[layer]]
 name = "command"
 modes = ["command"]
 bind = [
-    { keys = "Enter 0x0a", do = "activate", help = "jump" },
-    { keys = "Esc", do = "cancel", help = "jump" },
-    { keys = "M-Enter", do = "accept-snap", help = "cmd-submit-snap" },
-    { keys = "^A", do = "cmd-home", help = "cmd-edit" },
-    { keys = "^E", do = "cmd-end", help = "cmd-edit" },
-    { keys = "^B", do = "cmd-left", help = "cmd-edit" },
-    { keys = "^F", do = "cmd-right", help = "cmd-edit" },
-    { keys = "M-b", do = "cmd-word-left", help = "cmd-edit" },
-    { keys = "M-f", do = "cmd-word-right", help = "cmd-edit" },
+    { keys = "Enter", do = "activate" },
+    { keys = "0x0a", do = "activate" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "M-Enter", do = "accept-snap" },
+    { keys = "^A", do = "cmd-home" },
+    { keys = "^E", do = "cmd-end" },
+    { keys = "^B", do = "cmd-left" },
+    { keys = "^F", do = "cmd-right" },
+    { keys = "M-b", do = "cmd-word-left" },
+    { keys = "M-f", do = "cmd-word-right" },
     { keys = "^L", do = "cmd-redraw" },
-    { keys = "^D", do = "cmd-delete", help = "cmd-edit" },
-    { keys = "^T", do = "cmd-transpose", help = "cmd-edit" },
-    { keys = "M-t", do = "cmd-transpose-word", help = "cmd-edit" },
-    { keys = "M-u", do = "cmd-upcase", help = "cmd-edit" },
-    { keys = "M-l", do = "cmd-downcase", help = "cmd-edit" },
-    { keys = "M-c", do = "cmd-capitalize", help = "cmd-edit" },
-    { keys = "^K", do = "cmd-kill-to-end", help = "cmd-edit" },
-    { keys = "^U", do = "cmd-kill-to-start", help = "cmd-edit" },
-    { keys = "^W", do = "cmd-kill-word", help = "cmd-edit" },
-    { keys = "M-d", do = "cmd-kill-word-forward", help = "cmd-edit" },
-    { keys = "M-DEL", do = "cmd-kill-word-alpha", help = "cmd-edit" },
+    { keys = "^D", do = "cmd-delete" },
+    { keys = "^T", do = "cmd-transpose" },
+    { keys = "M-t", do = "cmd-transpose-word" },
+    { keys = "M-u", do = "cmd-upcase" },
+    { keys = "M-l", do = "cmd-downcase" },
+    { keys = "M-c", do = "cmd-capitalize" },
+    { keys = "^K", do = "cmd-kill-to-end" },
+    { keys = "^U", do = "cmd-kill-to-start" },
+    { keys = "^W", do = "cmd-kill-word" },
+    { keys = "M-d", do = "cmd-kill-word-forward" },
+    { keys = "M-DEL", do = "cmd-kill-word-alpha" },
     { keys = "M-\\", do = "cmd-delete-space" },
-    { keys = "^Y", do = "cmd-yank", help = "cmd-edit" },
-    { keys = "M-y", do = "cmd-yank-pop", help = "cmd-edit" },
-    { keys = "^P Up", do = "cmd-history-prev", help = "cmd-history" },
-    { keys = "^N Down", do = "cmd-history-next", help = "cmd-history" },
+    { keys = "^Y", do = "cmd-yank" },
+    { keys = "M-y", do = "cmd-yank-pop" },
+    { keys = "^P", do = "cmd-history-prev" },
+    { keys = "Up", do = "cmd-history-prev" },
+    { keys = "^N", do = "cmd-history-next" },
+    { keys = "Down", do = "cmd-history-next" },
     { keys = "M-<", do = "cmd-history-first" },
     { keys = "M->", do = "cmd-history-last" },
-    { keys = "^R", do = "cmd-search-prev", help = "cmd-history" },
-    { keys = "^S", do = "cmd-search-next", help = "cmd-history" },
+    { keys = "^R", do = "cmd-search-prev" },
+    { keys = "^S", do = "cmd-search-next" },
     { keys = "M-p", do = "cmd-prefix-prev" },
     { keys = "M-n", do = "cmd-prefix-next" },
-    { keys = "M-. M-_", do = "cmd-yank-last-arg", help = "cmd-edit" },
-    { keys = "^_", do = "cmd-undo", help = "cmd-edit" },
-    { keys = "M-r", do = "cmd-revert", help = "cmd-edit" },
-    { keys = "^G ^C", do = "cmd-abort", help = "cmd-abort" },
-    { keys = "Tab", do = "cmd-complete", help = "cmd-complete" },
-    { keys = "^V", do = "cmd-paste", help = "cmd-paste" },
+    { keys = "M-.", do = "cmd-yank-last-arg" },
+    { keys = "M-_", do = "cmd-yank-last-arg" },
+    { keys = "^_", do = "cmd-undo" },
+    { keys = "M-r", do = "cmd-revert" },
+    { keys = "^G", do = "cmd-abort" },
+    { keys = "^C", do = "cmd-abort" },
+    { keys = "Tab", do = "cmd-complete" },
+    { keys = "^V", do = "cmd-paste" },
     { keys = "M-?", do = "cmd-list-completions" },
     { keys = "M-*", do = "cmd-insert-completions" },
-    { keys = "Backspace ^H", do = "backspace" },
+    { keys = "Backspace", do = "backspace" },
+    { keys = "^H", do = "backspace" },
     { keys = "Home", do = "cmd-home" },
     { keys = "End", do = "cmd-end" },
-    { keys = "Left", do = "cmd-left", help = "cmd-edit" },
-    { keys = "Right", do = "cmd-right", help = "cmd-edit" },
+    { keys = "Left", do = "cmd-left" },
+    { keys = "Right", do = "cmd-right" },
 ]
 
 [[layer]]
 name = "composer"
 modes = ["composer"]
 bind = [
-    { keys = "i", do = "insert", help = "composer-normal" },
+    { keys = "i", do = "insert" },
     { keys = "a", do = "insert-after" },
     { keys = "I", do = "insert-home" },
     { keys = "A", do = "insert-end" },
-    { keys = "h", do = "left", help = "composer-motions" },
+    { keys = "h", do = "left" },
     { keys = "Home", do = "line-start" },
     { keys = "End", do = "line-end" },
-    { keys = "v", do = "mark-char", help = "composer-mark" },
+    { keys = "v", do = "mark-char" },
     { keys = "V", do = "mark-line" },
     { keys = "/", do = "search" },
     { keys = "?", do = "search-back" },
@@ -112,38 +121,48 @@ bind = [
     { keys = "F", do = "fullscreen" },
     { keys = ":", do = "command" },
     { keys = "Esc", do = "cancel" },
-    { keys = "M-Enter ^S", do = "send", help = "composer-send" },
+    { keys = "M-Enter", do = "send" },
+    { keys = "^S", do = "send" },
 ]
 
 [[layer]]
 name = "visual"
 modes = ["visual"]
 bind = [
-    { keys = "Esc", do = "cancel", help = "escape" },
-    { keys = "Enter 0x0a", do = "activate", help = "visual-select" },
-    { keys = "a", do = "attend", help = "visual-attend" },
-    { keys = "M-Enter", do = "open-path", help = "visual-open-path" },
-    { keys = "Y", do = "yank-coordinate", help = "visual-yank-coord" },
-    { keys = "H", do = "screen-top", help = "visual-motions" },
-    { keys = "M", do = "screen-middle", help = "visual-motions" },
-    { keys = "L", do = "screen-bottom", help = "visual-motions" },
-    { keys = "n", do = "find-next", help = "search-repeat" },
-    { keys = "N", do = "find-prev", help = "search-repeat" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "Enter", do = "activate" },
+    { keys = "0x0a", do = "activate" },
+    { keys = "a", do = "attend" },
+    { keys = "M-Enter", do = "open-path" },
+    { keys = "Y", do = "yank-coordinate" },
+    { keys = "H", do = "screen-top" },
+    { keys = "M", do = "screen-middle" },
+    { keys = "L", do = "screen-bottom" },
+    { keys = "n", do = "find-next" },
+    { keys = "N", do = "find-prev" },
+]
+
+[[layer]]
+name = "help"
+modes = ["list"]
+bind = [
+    { keys = "*", do = "help-all" },
 ]
 
 [[layer]]
 name = "pit"
 modes = ["pit"]
 bind = [
-    { keys = "a", do = "attend", help = "attend" },
-    { keys = "Enter 0x0a", do = "activate", help = "pit-enter" },
-    { keys = "l", do = "branch-open", help = "pit-tree" },
-    { keys = "h", do = "branch-close", help = "pit-tree" },
+    { keys = "a", do = "attend" },
+    { keys = "Enter", do = "activate" },
+    { keys = "0x0a", do = "activate" },
+    { keys = "l", do = "branch-open" },
+    { keys = "h", do = "branch-close" },
     { keys = "Right", do = "right" },
     { keys = "Left", do = "left" },
-    { keys = "Esc", do = "cancel", help = "escape" },
-    { keys = "x", do = "delete", help = "pit-drop" },
-    { keys = "X", do = "delete-now", help = "pit-drop" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "x", do = "delete" },
+    { keys = "X", do = "delete-now" },
     { keys = "n", do = "find-next" },
     { keys = "N", do = "find-prev" },
 ]
@@ -152,14 +171,15 @@ bind = [
 name = "list"
 modes = ["list"]
 bind = [
-    { keys = "e ^E", do = "scroll-down", help = "list-scroll" },
-    { keys = "^Y", do = "scroll-up", help = "list-scroll" },
-    { keys = ">", do = "send-to", help = "send-to" },
-    { keys = "A", do = "show-state", help = "list-state" },
+    { keys = "e", do = "scroll-down" },
+    { keys = "^E", do = "scroll-down" },
+    { keys = "^Y", do = "scroll-up" },
+    { keys = ">", do = "send-to" },
+    { keys = "A", do = "show-state" },
     { keys = "F", do = "fullscreen" },
-    { keys = "z", do = "prefix:z", help = "pit-fold" },
-    { keys = "o", do = "sort-by-key", help = "pit-sort" },
-    { keys = "O", do = "sort-reset", help = "pit-sort" },
+    { keys = "z", do = "prefix:z" },
+    { keys = "o", do = "sort-by-key" },
+    { keys = "O", do = "sort-reset" },
     { keys = "0x0e", do = "down" },
     { keys = "0x10", do = "up" },
 ]
@@ -168,114 +188,117 @@ bind = [
 name = "transcript"
 modes = ["transcript"]
 bind = [
-    { keys = "f", do = "prefix:fork", help = "fork-jump" },
-    { keys = "c", do = "prefix:comment", help = "comment-jump" },
-    { keys = "a", do = "attend", help = "attend" },
-    { keys = "^", do = "attend-parent", help = "attend" },
-    { keys = "^O", do = "aria-back", help = "aria-jump" },
+    { keys = "f", do = "prefix:fork" },
+    { keys = "c", do = "prefix:comment" },
+    { keys = "a", do = "attend" },
+    { keys = "^", do = "attend-parent" },
+    { keys = "^O", do = "aria-back" },
     { keys = "Tab", do = "aria-forward" },
-    { keys = "Enter 0x0a", do = "activate", help = "expand" },
-    { keys = "e", do = "toggle-bodies", help = "tool-body" },
-    { keys = "Esc", do = "cancel", help = "escape" },
-    { keys = "x", do = "delete", help = "comment-delete" },
-    { keys = "0x0e", do = "select-next", help = "select" },
-    { keys = "0x10", do = "select-prev", help = "select" },
-    { keys = "n", do = "find-next", help = "search-repeat" },
-    { keys = "N", do = "find-prev", help = "search-repeat" },
+    { keys = "Enter", do = "activate" },
+    { keys = "0x0a", do = "activate" },
+    { keys = "e", do = "toggle-bodies" },
+    { keys = "Esc", do = "cancel" },
+    { keys = "x", do = "delete" },
+    { keys = "0x0e", do = "select-next" },
+    { keys = "0x10", do = "select-prev" },
+    { keys = "n", do = "find-next" },
+    { keys = "N", do = "find-prev" },
 ]
 
 [[layer]]
 name = "pager"
 modes = ["transcript", "pit"]
 bind = [
-    { keys = "M-n", do = "question-next", help = "question-travel" },
+    { keys = "M-n", do = "question-next" },
     { keys = "M-p", do = "question-prev" },
-    { keys = "s", do = "sticky", help = "sticky" },
-    { keys = "D", do = "decisions", help = "decision-pit" },
-    { keys = "Space", do = "prefix:leader", help = "notifications" },
-    { keys = "l", do = "list", help = "list-pit" },
-    { keys = "L", do = "list-home", help = "list-pit" },
-    { keys = "K", do = "list-forms", help = "list-pit" },
-    { keys = "M-l", do = "recent", help = "recent-pit" },
-    { keys = "H", do = "hang-up", help = "hang-up" },
-    { keys = "S", do = "form", help = "form-pit" },
-    { keys = "R", do = "studies", help = "studies-pit" },
-    { keys = "r", do = "prefix:r", help = "study-tab" },
-    { keys = "T", do = "focus", help = "focus" },
-    { keys = "p", do = "pinned", help = "pinned" },
-    { keys = "h", do = "help", help = "help-panel" },
-    { keys = "!", do = "status", help = "status-panel" },
-    { keys = "Q", do = "queue", help = "queued-panel" },
+    { keys = "s", do = "sticky" },
+    { keys = "D", do = "decisions" },
+    { keys = "Space", do = "prefix:leader" },
+    { keys = "l", do = "list" },
+    { keys = "L", do = "list-home" },
+    { keys = "K", do = "list-forms" },
+    { keys = "M-l", do = "recent" },
+    { keys = "H", do = "hang-up" },
+    { keys = "S", do = "form" },
+    { keys = "R", do = "studies" },
+    { keys = "r", do = "prefix:r" },
+    { keys = "T", do = "focus" },
+    { keys = "p", do = "pinned" },
+    { keys = "h", do = "help" },
+    { keys = "!", do = "status" },
+    { keys = "Q", do = "queue" },
 ]
 
 [[layer]]
 name = "reading"
 modes = ["reading"]
 bind = [
-    { keys = "q", do = "leave", help = "leave-pit" },
-    { keys = "m", do = "more", help = "more" },
-    { keys = "/", do = "search", help = "search" },
-    { keys = "?", do = "search-back", help = "search" },
+    { keys = "q", do = "leave" },
+    { keys = "m", do = "more" },
+    { keys = "/", do = "search" },
+    { keys = "?", do = "search-back" },
 ]
 
 [[layer]]
 name = "conversation"
 modes = ["conversation"]
 bind = [
-    { keys = "v", do = "mark-char", help = "visual" },
-    { keys = "V", do = "mark-line", help = "visual" },
-    { keys = "X", do = "hang-up-drop", help = "hang-up-drop" },
-    { keys = ":", do = "command", help = "jump" },
-    { keys = ">", do = "compose", help = "draft" },
-    { keys = "o", do = "open-editor", help = "open-editor" },
+    { keys = "v", do = "mark-char" },
+    { keys = "V", do = "mark-line" },
+    { keys = "X", do = "hang-up-drop" },
+    { keys = ":", do = "command" },
+    { keys = ">", do = "compose" },
+    { keys = "o", do = "open-editor" },
 ]
 
 [[layer]]
 name = "clipboard"
 modes = ["clipboard"]
 bind = [
-    { keys = "y", do = "yank", help = "yank" },
-    { keys = "M-y", do = "yank-id", help = "yank" },
+    { keys = "y", do = "yank" },
+    { keys = "M-y", do = "yank-id" },
 ]
 
 [[layer]]
 name = "motions"
 modes = ["motions"]
 bind = [
-    { keys = "j", do = "down", help = "scroll" },
-    { keys = "k", do = "up", help = "scroll" },
-    { keys = "d", do = "half-down", help = "scroll" },
-    { keys = "u", do = "half-up", help = "scroll" },
-    { keys = "G", do = "bottom", help = "scroll" },
-    { keys = "g", do = "prefix:g", help = "scroll" },
-    { keys = "Down", do = "down", help = "arrows" },
-    { keys = "Up", do = "up", help = "arrows" },
-    { keys = "PgDn", do = "half-down", help = "arrows" },
-    { keys = "PgUp", do = "half-up", help = "arrows" },
-    { keys = "Home", do = "top", help = "home-end" },
-    { keys = "End", do = "bottom", help = "home-end" },
-    { keys = "h Left", do = "left", help = "visual-cols" },
-    { keys = "l Right", do = "right", help = "visual-cols" },
-    { keys = "w", do = "word-next", help = "visual-motions" },
-    { keys = "b", do = "word-prev", help = "visual-motions" },
-    { keys = "e", do = "word-end", help = "visual-motions" },
-    { keys = "0", do = "line-start", help = "visual-motions" },
-    { keys = "^", do = "line-first", help = "visual-motions" },
-    { keys = "$", do = "line-end", help = "visual-motions" },
-    { keys = "{", do = "para-prev", help = "visual-motions" },
-    { keys = "}", do = "para-next", help = "visual-motions" },
+    { keys = "j", do = "down" },
+    { keys = "k", do = "up" },
+    { keys = "d", do = "half-down" },
+    { keys = "u", do = "half-up" },
+    { keys = "G", do = "bottom" },
+    { keys = "g", do = "prefix:g" },
+    { keys = "Down", do = "down" },
+    { keys = "Up", do = "up" },
+    { keys = "PgDn", do = "half-down" },
+    { keys = "PgUp", do = "half-up" },
+    { keys = "Home", do = "top" },
+    { keys = "End", do = "bottom" },
+    { keys = "h", do = "left" },
+    { keys = "Left", do = "left" },
+    { keys = "l", do = "right" },
+    { keys = "Right", do = "right" },
+    { keys = "w", do = "word-next" },
+    { keys = "b", do = "word-prev" },
+    { keys = "e", do = "word-end" },
+    { keys = "0", do = "line-start" },
+    { keys = "^", do = "line-first" },
+    { keys = "$", do = "line-end" },
+    { keys = "{", do = "para-prev" },
+    { keys = "}", do = "para-next" },
 ]
 
 [[layer]]
 name = "session"
 modes = ["all"]
 bind = [
-    { keys = "^C", do = "interrupt", help = "interrupt" },
-    { keys = "^D", do = "detach", help = "detach" },
-    { keys = "^L", do = "listen", help = "listen" },
+    { keys = "^C", do = "interrupt" },
+    { keys = "^D", do = "detach" },
+    { keys = "^L", do = "listen" },
     { keys = "^T", do = "listen" },
-    { keys = "csi:^N", do = "select-next-extend", help = "select-extend" },
-    { keys = "csi:^P", do = "select-prev-extend", help = "select-extend" },
+    { keys = "csi:^N", do = "select-next-extend" },
+    { keys = "csi:^P", do = "select-prev-extend" },
 ]
 
 [[layer]]
@@ -291,8 +314,10 @@ name = "fork"
 prefix = true
 modes = ["transcript"]
 bind = [
-    { keys = "j Down", do = "fork-next" },
-    { keys = "k Up", do = "fork-prev" },
+    { keys = "j", do = "fork-next" },
+    { keys = "Down", do = "fork-next" },
+    { keys = "k", do = "fork-prev" },
+    { keys = "Up", do = "fork-prev" },
     { keys = "Esc", do = "clear-note" },
 ]
 
@@ -301,8 +326,10 @@ name = "comment"
 prefix = true
 modes = ["transcript"]
 bind = [
-    { keys = "j Down", do = "comment-next" },
-    { keys = "k Up", do = "comment-prev" },
+    { keys = "j", do = "comment-next" },
+    { keys = "Down", do = "comment-next" },
+    { keys = "k", do = "comment-prev" },
+    { keys = "Up", do = "comment-prev" },
     { keys = "Esc", do = "clear-note" },
 ]
 
@@ -339,3 +366,554 @@ modes = ["transcript", "pit"]
 bind = [
     { keys = "n", do = "notifications" },
 ]
+
+[[section]]
+title = "Not listed"
+hidden = true
+actions = ["clear-note"]
+
+[[section]]
+title = "Leaving"
+actions = ["leave", "detach", "interrupt", "hang-up", "hang-up-drop", "cancel"]
+
+[[section]]
+title = "Moving"
+actions = ["down", "half-down", "top", "left", "word-next", "word-end", "line-start", "line-first", "line-end", "para-prev", "screen-top", "screen-middle", "screen-bottom", "scroll-down", "select-next", "select-next-extend", "question-next", "fork-next", "comment-next", "aria-back", "attend-parent"]
+
+[[section]]
+title = "Searching"
+actions = ["search", "find-next", "search-hit-next", "search-flat"]
+
+[[section]]
+title = "Pits and forms"
+actions = ["list", "list-home", "list-forms", "recent", "form", "studies", "study-1", "branch-open", "branch-open-all", "sort-by-key", "attend", "show-state", "send-to", "delete", "delete-now", "activate"]
+
+[[section]]
+title = "Reading"
+actions = ["more", "sticky", "pinned", "focus", "toggle-bodies", "mark-char", "yank", "yank-coordinate", "open-editor", "open-path"]
+
+[[section]]
+title = "Composing"
+actions = ["compose", "command", "insert", "insert-after", "insert-home", "insert-end", "send", "fullscreen", "accept-snap"]
+
+[[section]]
+title = "Panels"
+actions = ["help", "help-all", "status", "queue", "decisions", "notifications", "listen"]
+
+[[section]]
+title = "Confirmations"
+actions = ["yes", "no"]
+
+[[section]]
+title = "The : line"
+actions = ["cmd-home", "cmd-left", "cmd-word-left", "cmd-delete", "cmd-transpose", "cmd-transpose-word", "cmd-upcase", "cmd-kill-to-end", "cmd-kill-word", "cmd-kill-word-forward", "cmd-kill-word-alpha", "cmd-delete-space", "cmd-yank", "cmd-yank-last-arg", "cmd-undo", "cmd-revert", "cmd-history-prev", "cmd-history-first", "cmd-search-prev", "cmd-prefix-prev", "cmd-complete", "cmd-list-completions", "cmd-insert-completions", "cmd-paste", "cmd-redraw", "cmd-abort", "backspace"]
+
+[action.accept-snap]
+summary = "submit, leave visual mode, and snap to the live tail"
+
+[action.activate]
+summary = "the row's own action; open tool bodies, quoted passages and form deltas"
+in.visual = "select the node under the cursor (then e expands it)"
+in.list = "the row's own action: open a form value or a notification, attend an aria"
+in.panel = "the row's own action"
+in.search = "accept the search"
+in.command = "run the line"
+
+[action.aria-back]
+summary = "back through the figaros this shell attended (:back)"
+with = ["aria-forward"]
+row = "history: back / forward through the figaros this shell attended (:back, :forward)"
+
+[action.aria-forward]
+summary = "forward through the figaros this shell attended (:forward)"
+
+[action.attend]
+summary = "attend the selected figaro, or the fork point's"
+in.visual = "attend the highlighted id, or the word under the cursor; a path opens in your editor"
+
+[action.attend-parent]
+summary = "attend the parent of the attended figaro"
+
+[action.backspace]
+summary = "delete the character before the cursor"
+
+[action.bottom]
+summary = "jump to the bottom"
+in.composer = "jump to the bottom of the draft"
+in.list = "select the last row"
+
+[action.branch-close]
+summary = "close the branch, or go up to its parent"
+
+[action.branch-close-all]
+summary = "close every branch of the form"
+
+[action.branch-open]
+summary = "open the branch under the cursor"
+with = ["branch-close"]
+
+[action.branch-open-all]
+summary = "open every branch of the form"
+with = ["branch-close-all"]
+
+[action.cancel]
+summary = "clear the selection, close the panel, or leave the mode"
+in.visual = "leave visual mode"
+in.composer = "normal mode: put the drawer away, keeping the draft"
+in.command = "abandon the line, close the box"
+in.search = "abandon the search, close the box"
+in.confirm = "answer no"
+
+[action.clear-note]
+summary = "clear the note on the bar"
+
+[action.cmd-abort]
+summary = "abandon the line, close the box"
+
+[action.cmd-capitalize]
+summary = "capitalize the word"
+
+[action.cmd-complete]
+summary = "complete the verb, an id, or a flag"
+
+[action.cmd-delete]
+summary = "delete the character under the cursor"
+
+[action.cmd-delete-space]
+summary = "collapse the spaces around the cursor"
+
+[action.cmd-downcase]
+summary = "lowercase the word"
+
+[action.cmd-end]
+summary = "end of the line"
+
+[action.cmd-history-first]
+summary = "oldest history line"
+with = ["cmd-history-last"]
+
+[action.cmd-history-last]
+summary = "newest history line"
+
+[action.cmd-history-next]
+summary = "next history line"
+
+[action.cmd-history-prev]
+summary = "previous history line"
+with = ["cmd-history-next"]
+
+[action.cmd-home]
+summary = "start of the line"
+with = ["cmd-end"]
+
+[action.cmd-insert-completions]
+summary = "insert every completion"
+
+[action.cmd-kill-to-end]
+summary = "kill to the end of the line"
+with = ["cmd-kill-to-start"]
+
+[action.cmd-kill-to-start]
+summary = "kill to the start of the line"
+
+[action.cmd-kill-word]
+summary = "kill the word before the cursor"
+
+[action.cmd-kill-word-alpha]
+summary = "kill the alphanumeric word before the cursor"
+
+[action.cmd-kill-word-forward]
+summary = "kill the word after the cursor"
+
+[action.cmd-left]
+summary = "one character left"
+with = ["cmd-right"]
+
+[action.cmd-list-completions]
+summary = "list the completions"
+
+[action.cmd-paste]
+summary = "paste the clipboard"
+
+[action.cmd-prefix-next]
+summary = "next history line starting with the typed text"
+
+[action.cmd-prefix-prev]
+summary = "previous history line starting with the typed text"
+with = ["cmd-prefix-next"]
+
+[action.cmd-redraw]
+summary = "redraw the line"
+
+[action.cmd-revert]
+summary = "revert the line to what it was"
+
+[action.cmd-right]
+summary = "one character right"
+
+[action.cmd-search-next]
+summary = "search history forward"
+
+[action.cmd-search-prev]
+summary = "search history backward"
+with = ["cmd-search-next"]
+
+[action.cmd-transpose]
+summary = "swap the two characters at the cursor"
+
+[action.cmd-transpose-word]
+summary = "swap the two words at the cursor"
+
+[action.cmd-undo]
+summary = "undo the last edit"
+
+[action.cmd-upcase]
+summary = "uppercase the word"
+with = ["cmd-downcase", "cmd-capitalize"]
+row = "uppercase, lowercase, capitalize the word"
+
+[action.cmd-word-left]
+summary = "one word left"
+with = ["cmd-word-right"]
+
+[action.cmd-word-right]
+summary = "one word right"
+
+[action.cmd-yank]
+summary = "paste the last kill"
+with = ["cmd-yank-pop"]
+
+[action.cmd-yank-last-arg]
+summary = "insert the last argument of the previous line"
+
+[action.cmd-yank-pop]
+summary = "cycle to an older kill"
+
+[action.command]
+summary = "command line: any figaro verb, or a coordinate (:12, :12.3, :0)"
+
+[action.comment-next]
+summary = "next comment"
+with = ["comment-prev"]
+row = "next / previous comment"
+
+[action.comment-prev]
+summary = "previous comment"
+
+[action.compose]
+summary = "the composer: type or paste a prompt, newlines and quotes intact (in v it quotes the highlight)"
+
+[action.decisions]
+summary = "the last decision (a ?? draft or :decide) in the pit; with none yet it says so on the bar"
+
+[action.delete]
+summary = "drop the selected row, or delete the comment thread, asking first"
+
+[action.delete-now]
+summary = "drop the selected row at once"
+
+[action.detach]
+summary = "exit; keeps the turn running"
+
+[action.down]
+summary = "one line down"
+with = ["up"]
+in.visual = "move the cursor down a line"
+in.composer = "move down a line of the draft"
+in.list = "select the next row"
+
+[action.find-next]
+summary = "next match, with the cursor on it"
+with = ["find-prev"]
+row = "next / previous match, with the cursor on it"
+
+[action.find-prev]
+summary = "previous match, with the cursor on it"
+
+[action.focus]
+summary = "read the conversation without closing the pit (again to go back)"
+
+[action.fork-next]
+summary = "next fork point"
+with = ["fork-prev"]
+row = "next / previous fork point"
+
+[action.fork-prev]
+summary = "previous fork point"
+
+[action.form]
+summary = "the form (state) in the pit"
+
+[action.fullscreen]
+summary = "take the pane for the draft or the list"
+
+[action.half-down]
+summary = "half a page down"
+with = ["half-up"]
+in.list = "select half a page down"
+
+[action.half-up]
+summary = "half a page up"
+in.list = "select half a page up"
+
+[action.hang-up]
+summary = "hang up: stop the turn, keep listening"
+
+[action.hang-up-drop]
+summary = "hang up and drop queued messages (printed on exit)"
+
+[action.help]
+summary = "this help"
+
+[action.help-all]
+summary = "show every key, or only this mode's"
+
+[action.insert]
+summary = "insert mode"
+
+[action.insert-after]
+summary = "insert after the cursor"
+
+[action.insert-end]
+summary = "insert at the end of the line"
+
+[action.insert-home]
+summary = "insert at the start of the line"
+
+[action.interrupt]
+summary = "exit by interrupt; stops the turn"
+
+[action.leave]
+summary = "close the pit; with none open, exit (the turn keeps running)"
+
+[action.left]
+summary = "move left"
+with = ["right"]
+in.list = "close the branch, or go up to its parent"
+in.visual = "move the cursor's column left"
+in.composer = "move left in the draft"
+
+[action.line-end]
+summary = "end of the line"
+
+[action.line-first]
+summary = "first non-blank of the line"
+
+[action.line-start]
+summary = "start of the line"
+
+[action.list]
+summary = "figaros under the attended one (:ls)"
+
+[action.list-forms]
+summary = "the forms in the forest, figaros collapsed"
+
+[action.list-home]
+summary = "the full topology (:ls --more)"
+
+[action.listen]
+summary = "open the transcript (stays open until you close it)"
+
+[action.mark-char]
+summary = "visual mode: a cursor; again to mark by character"
+with = ["mark-line"]
+row = "visual mode: a cursor; again to mark by character, V by line (y yanks, : commands it)"
+
+[action.mark-line]
+summary = "mark by line"
+
+[action.more]
+summary = "more: names, addresses, state, model, last interaction"
+
+[action.no]
+summary = "answer no"
+
+[action.notifications]
+summary = "notifications: what figaro said, and what went wrong"
+
+[action.open-editor]
+summary = "open the selected messages, or the highlight, in your editor; quitting it comes back here"
+
+[action.open-path]
+summary = "open the highlighted path in your editor, at its line"
+
+[action.para-next]
+summary = "next blank line"
+
+[action.para-prev]
+summary = "previous blank line"
+with = ["para-next"]
+
+[action.pinned]
+summary = "expand the pinned question: j/k page it, F fullscreen, T reads on below it, Esc folds it"
+
+[action.question-next]
+summary = "travel to the next question"
+with = ["question-prev"]
+row = "travel to the next / previous question"
+
+[action.question-prev]
+summary = "travel to the previous question"
+
+[action.queue]
+summary = "queued prompts panel; with nothing queued it says so on the bar and opens nothing"
+
+[action.recent]
+summary = "every figaro, most recently active first"
+
+[action.right]
+summary = "move right"
+in.list = "open the branch under the cursor"
+in.visual = "move the cursor's column right"
+in.composer = "move right in the draft"
+
+[action.screen-bottom]
+summary = "cursor to the bottom of the screen"
+
+[action.screen-middle]
+summary = "cursor to the middle of the screen"
+
+[action.screen-top]
+summary = "cursor to the top of the screen"
+
+[action.scroll-down]
+summary = "scroll down a line; the selection stays"
+with = ["scroll-up"]
+
+[action.scroll-up]
+summary = "scroll up a line; the selection stays"
+
+[action.search]
+summary = "search forward (in a pit, its rows)"
+with = ["search-back"]
+row = "search forward / backward (in a pit, its rows)"
+in.composer = "search the draft forward"
+
+[action.search-back]
+summary = "search backward (in a pit, its rows)"
+in.composer = "search the draft backward"
+
+[action.search-flat]
+summary = "matches as a ranked list of paths, or back to the tree"
+
+[action.search-hit-next]
+summary = "next match, wrapping; a form's best first"
+with = ["search-hit-prev"]
+row = "next / previous match, wrapping; a form's best first"
+
+[action.search-hit-prev]
+summary = "previous match, wrapping"
+
+[action.select-next]
+summary = "select the next node (each form delta is one)"
+with = ["select-prev"]
+row = "select the next / previous node (each form delta is one)"
+
+[action.select-next-extend]
+summary = "travel to the next question where the terminal reports ^N apart (CSI-u); Alt extends a selection"
+with = ["select-prev-extend"]
+row = "travel between questions where the terminal reports ^N and ^P apart (CSI-u); Alt extends a selection"
+
+[action.select-prev]
+summary = "select the previous node"
+
+[action.select-prev-extend]
+summary = "travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection"
+
+[action.send]
+summary = "send the draft (M-Enter where the terminal does not eat it; Windows claims it)"
+
+[action.send-to]
+summary = "send a line to the selected figaro or role without attending it"
+
+[action.show-state]
+summary = "open the selected figaro's state without attending it"
+
+[action.sort-by-key]
+summary = "sort the entries of the object above the cursor by the key under it; again for descending, a count climbs"
+with = ["sort-reset"]
+row = "sort the entries of the object above the cursor by the key under it (again for descending, a count climbs) / restore the order"
+
+[action.sort-reset]
+summary = "restore the order of the object above the cursor"
+
+[action.status]
+summary = "figaro status panel"
+
+[action.sticky]
+summary = "pin the question of the turn you are inside"
+
+[action.studies]
+summary = "the forms this figaro studies, as tabs in a pit; again closes it"
+
+[action.study-0]
+summary = "open the studies pit on tab 0"
+
+[action.study-1]
+summary = "open the studies pit on tab 1"
+with = ["study-2", "study-3", "study-4", "study-5", "study-6", "study-7", "study-8", "study-9", "study-0"]
+row = "open the studies pit on that tab (r1 .. r9, r0 the tenth)"
+
+[action.study-2]
+summary = "open the studies pit on tab 2"
+
+[action.study-3]
+summary = "open the studies pit on tab 3"
+
+[action.study-4]
+summary = "open the studies pit on tab 4"
+
+[action.study-5]
+summary = "open the studies pit on tab 5"
+
+[action.study-6]
+summary = "open the studies pit on tab 6"
+
+[action.study-7]
+summary = "open the studies pit on tab 7"
+
+[action.study-8]
+summary = "open the studies pit on tab 8"
+
+[action.study-9]
+summary = "open the studies pit on tab 9"
+
+[action.toggle-bodies]
+summary = "open the tool bodies within the selection"
+
+[action.top]
+summary = "jump to the top"
+with = ["bottom"]
+in.composer = "jump to the top of the draft"
+in.list = "select the first row"
+
+[action.up]
+summary = "one line up"
+in.visual = "move the cursor up a line"
+in.composer = "move up a line of the draft"
+in.list = "select the previous row"
+
+[action.word-end]
+summary = "end of the word"
+
+[action.word-next]
+summary = "next word"
+with = ["word-prev"]
+
+[action.word-prev]
+summary = "previous word"
+
+[action.yank]
+summary = "copy the selection, else the aria's name"
+with = ["yank-id"]
+row = "copy the selection, else the aria's name / its full id"
+
+[action.yank-coordinate]
+summary = "copy the selection's coordinate (<lt.block:a-b>!)"
+
+[action.yank-id]
+summary = "copy the aria's full id"
+
+[action.yes]
+summary = "answer yes"
+

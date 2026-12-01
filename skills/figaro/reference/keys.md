@@ -4,7 +4,10 @@ Read this when you want to move a key in the pager, add a chord of your own,
 or understand why a key does what it does in one mode and something else in
 another. `figaro keys` prints the map in force; this page explains its shape.
 The shipped map is [keymap.toml](keymap.toml), embedded in the binary: layers in
-precedence order, each with its modes and its `keys`, `do` and `help` entries.
+precedence order, each with its modes and its `keys` and `do` entries, then one
+`[action.<name>]` table per action (its `summary`, and `in.<mode>` where the
+action reads differently by mode) and the `[[section]]` list the help panel
+is built from.
 
 ## The model, in three words
 
@@ -78,8 +81,8 @@ on again ([methods.md](methods.md)).
 
 Keys are spelled as the help panel prints them: `j`, `^D`, `M-y`, `Tab`, `Esc`,
 `Enter`, `Space`, `Up`, `PgDn`, `Home`. `^X` claims both encodings a terminal
-may send (the control byte and its CSI-u report). Several keys in one entry are
-separated by spaces: `"j Down" = "down"`. Two exact spellings exist for the
+may send (the control byte and its CSI-u report). One key per binding: bind
+`j` and `Down` on two lines; a key written with a space in it is refused. Two exact spellings exist for the
 rare case that needs one encoding only: `0x0e` is the raw byte, `csi:^N` the
 CSI-u report alone.
 
@@ -88,7 +91,10 @@ CSI-u report alone.
 ```sh
 figaro keys init                     # write keys.example.toml as your keys.toml
 figaro keys                          # every layer, its modes and bindings
-figaro keys actions                  # every verb, and where it means something
+figaro keys actions                  # every verb, where it means something, what it does
+figaro keys effective [mode]         # what each key does in a mode, after precedence
+figaro keys describe ^N [mode]       # one key: its action, its layer, what follows a prefix
+figaro keys -j                       # layers, or any verb above, as one line of JSON
 figaro keys bind J half-down         # user layer
 figaro keys bind w status leader     # into a named layer
 figaro keys unbind d motions
@@ -131,9 +137,11 @@ Explicit `:troupe` still opens at the topology root.
 
 ## The help pit
 
-Its key column is prose about the defaults ("j/k · u/d · gg/G") until you move
-a key under that row; then it is the live keys, joined. A help row whose every
-key you have unbound disappears.
+Built from the action summaries and sections in the keymap file, with the live
+keys: a key you moved shows where it is now, and an action you unbound
+everywhere disappears. It lists what the mode you opened it from can press;
+`*` in the pit lists every key, and again narrows it. A binding of your own to
+a `:` command appears under "Commands you bound".
 
 ## The shipped layers
 
@@ -143,23 +151,24 @@ your changes applied.
 <!-- generated: layers -->
 | Layer | Modes | Bindings |
 |---|---|---|
-| confirm | confirm | `y` yes · `Y` yes · `n N` no · `Esc` cancel |
-| search | search | `Enter 0x0a` activate · `Esc` cancel · `Backspace ^H` backspace · `^N` search-hit-next · `^P` search-hit-prev · `Tab` search-flat |
-| command | command | `Enter 0x0a` activate · `Esc` cancel · `M-Enter` accept-snap · `^A` cmd-home · `^E` cmd-end · `^B` cmd-left · `^F` cmd-right · `M-b` cmd-word-left · `M-f` cmd-word-right · `^L` cmd-redraw · `^D` cmd-delete · `^T` cmd-transpose · `M-t` cmd-transpose-word · `M-u` cmd-upcase · `M-l` cmd-downcase · `M-c` cmd-capitalize · `^K` cmd-kill-to-end · `^U` cmd-kill-to-start · `^W` cmd-kill-word · `M-d` cmd-kill-word-forward · `M-DEL` cmd-kill-word-alpha · `M-\` cmd-delete-space · `^Y` cmd-yank · `M-y` cmd-yank-pop · `^P Up` cmd-history-prev · `^N Down` cmd-history-next · `M-<` cmd-history-first · `M->` cmd-history-last · `^R` cmd-search-prev · `^S` cmd-search-next · `M-p` cmd-prefix-prev · `M-n` cmd-prefix-next · `M-. M-_` cmd-yank-last-arg · `^_` cmd-undo · `M-r` cmd-revert · `^G ^C` cmd-abort · `Tab` cmd-complete · `^V` cmd-paste · `M-?` cmd-list-completions · `M-*` cmd-insert-completions · `Backspace ^H` backspace · `Home` cmd-home · `End` cmd-end · `Left` cmd-left · `Right` cmd-right |
-| composer | composer | `i` insert · `a` insert-after · `I` insert-home · `A` insert-end · `h` left · `Home` line-start · `End` line-end · `v` mark-char · `V` mark-line · `/` search · `?` search-back · `n` find-next · `N` find-prev · `F` fullscreen · `:` command · `Esc` cancel · `M-Enter ^S` send |
-| visual | visual | `Esc` cancel · `Enter 0x0a` activate · `a` attend · `M-Enter` open-path · `Y` yank-coordinate · `H` screen-top · `M` screen-middle · `L` screen-bottom · `n` find-next · `N` find-prev |
-| pit | pit,list | `a` attend · `Enter 0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev |
-| list | list | `e ^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `o` sort-by-key · `O` sort-reset · `0x0e` down · `0x10` up |
-| transcript | transcript | `f` prefix:fork · `c` prefix:comment · `a` attend · `^` attend-parent · `^O` aria-back · `Tab` aria-forward · `Enter 0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
+| confirm | confirm | `y` yes · `Y` yes · `n` no · `N` no · `Esc` cancel |
+| search | search | `Enter` activate · `0x0a` activate · `Esc` cancel · `Backspace` backspace · `^H` backspace · `^N` search-hit-next · `^P` search-hit-prev · `Tab` search-flat |
+| command | command | `Enter` activate · `0x0a` activate · `Esc` cancel · `M-Enter` accept-snap · `^A` cmd-home · `^E` cmd-end · `^B` cmd-left · `^F` cmd-right · `M-b` cmd-word-left · `M-f` cmd-word-right · `^L` cmd-redraw · `^D` cmd-delete · `^T` cmd-transpose · `M-t` cmd-transpose-word · `M-u` cmd-upcase · `M-l` cmd-downcase · `M-c` cmd-capitalize · `^K` cmd-kill-to-end · `^U` cmd-kill-to-start · `^W` cmd-kill-word · `M-d` cmd-kill-word-forward · `M-DEL` cmd-kill-word-alpha · `M-\` cmd-delete-space · `^Y` cmd-yank · `M-y` cmd-yank-pop · `^P` cmd-history-prev · `Up` cmd-history-prev · `^N` cmd-history-next · `Down` cmd-history-next · `M-<` cmd-history-first · `M->` cmd-history-last · `^R` cmd-search-prev · `^S` cmd-search-next · `M-p` cmd-prefix-prev · `M-n` cmd-prefix-next · `M-.` cmd-yank-last-arg · `M-_` cmd-yank-last-arg · `^_` cmd-undo · `M-r` cmd-revert · `^G` cmd-abort · `^C` cmd-abort · `Tab` cmd-complete · `^V` cmd-paste · `M-?` cmd-list-completions · `M-*` cmd-insert-completions · `Backspace` backspace · `^H` backspace · `Home` cmd-home · `End` cmd-end · `Left` cmd-left · `Right` cmd-right |
+| composer | composer | `i` insert · `a` insert-after · `I` insert-home · `A` insert-end · `h` left · `Home` line-start · `End` line-end · `v` mark-char · `V` mark-line · `/` search · `?` search-back · `n` find-next · `N` find-prev · `F` fullscreen · `:` command · `Esc` cancel · `M-Enter` send · `^S` send |
+| visual | visual | `Esc` cancel · `Enter` activate · `0x0a` activate · `a` attend · `M-Enter` open-path · `Y` yank-coordinate · `H` screen-top · `M` screen-middle · `L` screen-bottom · `n` find-next · `N` find-prev |
+| help | list | `*` help-all |
+| pit | pit,list | `a` attend · `Enter` activate · `0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev |
+| list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `o` sort-by-key · `O` sort-reset · `0x0e` down · `0x10` up |
+| transcript | transcript | `f` prefix:fork · `c` prefix:comment · `a` attend · `^` attend-parent · `^O` aria-back · `Tab` aria-forward · `Enter` activate · `0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
 | pager | transcript,pit,list | `M-n` question-next · `M-p` question-prev · `s` sticky · `D` decisions · `Space` prefix:leader · `l` list · `L` list-home · `K` list-forms · `M-l` recent · `H` hang-up · `S` form · `R` studies · `r` prefix:r · `T` focus · `p` pinned · `h` help · `!` status · `Q` queue |
 | reading | transcript,pit,visual,list | `q` leave · `m` more · `/` search · `?` search-back |
 | conversation | transcript,visual | `v` mark-char · `V` mark-line · `X` hang-up-drop · `:` command · `>` compose · `o` open-editor |
 | clipboard | incipit,transcript,pit,visual,composer,list | `y` yank · `M-y` yank-id |
-| motions | transcript,visual,composer,list | `j` down · `k` up · `d` half-down · `u` half-up · `G` bottom · `g` prefix:g · `Down` down · `Up` up · `PgDn` half-down · `PgUp` half-up · `Home` top · `End` bottom · `h Left` left · `l Right` right · `w` word-next · `b` word-prev · `e` word-end · `0` line-start · `^` line-first · `$` line-end · `{` para-prev · `}` para-next |
+| motions | transcript,visual,composer,list | `j` down · `k` up · `d` half-down · `u` half-up · `G` bottom · `g` prefix:g · `Down` down · `Up` up · `PgDn` half-down · `PgUp` half-up · `Home` top · `End` bottom · `h` left · `Left` left · `l` right · `Right` right · `w` word-next · `b` word-prev · `e` word-end · `0` line-start · `^` line-first · `$` line-end · `{` para-prev · `}` para-next |
 | session | all | `^C` interrupt · `^D` detach · `^L` listen · `^T` listen · `csi:^N` select-next-extend · `csi:^P` select-prev-extend |
 | g (prefix) | transcript,visual,composer,list | `g` top |
-| fork (prefix) | transcript | `j Down` fork-next · `k Up` fork-prev · `Esc` clear-note |
-| comment (prefix) | transcript | `j Down` comment-next · `k Up` comment-prev · `Esc` clear-note |
+| fork (prefix) | transcript | `j` fork-next · `Down` fork-next · `k` fork-prev · `Up` fork-prev · `Esc` clear-note |
+| comment (prefix) | transcript | `j` comment-next · `Down` comment-next · `k` comment-prev · `Up` comment-prev · `Esc` clear-note |
 | z (prefix) | list | `R` branch-open-all · `M` branch-close-all |
 | r (prefix) | transcript,pit,list | `1` study-1 · `2` study-2 · `3` study-3 · `4` study-4 · `5` study-5 · `6` study-6 · `7` study-7 · `8` study-8 · `9` study-9 · `0` study-0 |
 | leader (prefix) | transcript,pit,list | `n` notifications |
@@ -168,149 +177,150 @@ your changes applied.
 ## The actions
 
 <!-- generated: actions -->
-| Action | Means something in |
-|---|---|
-| `interrupt` | all |
-| `detach` | all |
-| `listen` | all |
-| `more` | transcript,pit,visual,list |
-| `select-next-extend` | all |
-| `select-prev-extend` | all |
-| `leave` | transcript,pit,visual,list |
-| `question-next` | transcript,pit,list |
-| `question-prev` | transcript,pit,list |
-| `sticky` | transcript,pit,list |
-| `yank` | incipit,transcript,pit,visual,composer,list |
-| `yank-id` | incipit,transcript,pit,visual,composer,list |
-| `yank-coordinate` | visual |
-| `hang-up` | transcript,pit,list |
-| `hang-up-drop` | transcript,visual |
-| `down` | transcript,visual,composer,list |
-| `up` | transcript,visual,composer,list |
-| `half-down` | transcript,visual,list |
-| `half-up` | transcript,visual,list |
-| `top` | transcript,visual,composer,list |
-| `bottom` | transcript,visual,composer,list |
-| `left` | visual,composer,list |
-| `branch-open` | list |
-| `branch-close` | list |
-| `sort-by-key` | list |
-| `sort-reset` | list |
-| `branch-open-all` | list |
-| `branch-close-all` | list |
-| `right` | visual,composer,list |
-| `word-next` | visual,composer |
-| `word-prev` | visual,composer |
-| `word-end` | visual,composer |
-| `line-start` | visual,composer |
-| `line-first` | visual,composer |
-| `line-end` | visual,composer |
-| `para-prev` | visual,composer |
-| `para-next` | visual,composer |
-| `screen-top` | visual |
-| `screen-middle` | visual |
-| `screen-bottom` | visual |
-| `search` | transcript,pit,visual,composer,list |
-| `search-back` | transcript,pit,visual,composer,list |
-| `find-next` | transcript,pit,visual,composer,list |
-| `find-prev` | transcript,pit,visual,composer,list |
-| `activate` | transcript,search,command,pit,visual,list |
-| `cancel` | transcript,search,command,pit,visual,confirm,composer,list |
-| `yes` | confirm |
-| `no` | confirm |
-| `search-hit-next` | search |
-| `search-hit-prev` | search |
-| `search-flat` | search |
-| `backspace` | search,command |
-| `attend` | transcript,pit,visual,list |
-| `open-editor` | transcript,visual |
-| `open-path` | visual |
-| `attend-parent` | transcript |
-| `aria-back` | transcript |
-| `aria-forward` | transcript |
-| `fork-next` | transcript |
-| `fork-prev` | transcript |
-| `comment-next` | transcript |
-| `comment-prev` | transcript |
-| `clear-note` | transcript |
-| `notifications` | transcript,pit,list |
-| `command` | transcript,visual,composer |
-| `compose` | transcript,visual |
-| `help` | transcript,pit,list |
-| `status` | transcript,pit,list |
-| `queue` | transcript,pit,list |
-| `decisions` | transcript,pit,list |
-| `list` | transcript,pit,list |
-| `list-home` | transcript,pit,list |
-| `list-forms` | transcript,pit,list |
-| `recent` | transcript,pit,list |
-| `form` | transcript,pit,list |
-| `studies` | transcript,pit,list |
-| `study-1` | transcript,pit,list |
-| `study-2` | transcript,pit,list |
-| `study-3` | transcript,pit,list |
-| `study-4` | transcript,pit,list |
-| `study-5` | transcript,pit,list |
-| `study-6` | transcript,pit,list |
-| `study-7` | transcript,pit,list |
-| `study-8` | transcript,pit,list |
-| `study-9` | transcript,pit,list |
-| `study-0` | transcript,pit,list |
-| `focus` | transcript,pit,list |
-| `pinned` | transcript,pit,list |
-| `delete` | transcript,pit,list |
-| `delete-now` | pit,list |
-| `select-next` | transcript |
-| `select-prev` | transcript |
-| `toggle-bodies` | transcript |
-| `mark-char` | transcript,visual,composer |
-| `mark-line` | transcript,visual,composer |
-| `insert` | composer |
-| `insert-after` | composer |
-| `insert-home` | composer |
-| `insert-end` | composer |
-| `fullscreen` | composer,list |
-| `scroll-down` | list |
-| `scroll-up` | list |
-| `send` | composer |
-| `send-to` | list |
-| `show-state` | list |
-| `accept-snap` | command |
-| `cmd-home` | command |
-| `cmd-end` | command |
-| `cmd-left` | command |
-| `cmd-right` | command |
-| `cmd-word-left` | command |
-| `cmd-word-right` | command |
-| `cmd-redraw` | command |
-| `cmd-delete` | command |
-| `cmd-transpose` | command |
-| `cmd-transpose-word` | command |
-| `cmd-upcase` | command |
-| `cmd-downcase` | command |
-| `cmd-capitalize` | command |
-| `cmd-kill-to-end` | command |
-| `cmd-kill-to-start` | command |
-| `cmd-kill-word` | command |
-| `cmd-kill-word-forward` | command |
-| `cmd-kill-word-alpha` | command |
-| `cmd-delete-space` | command |
-| `cmd-yank` | command |
-| `cmd-yank-pop` | command |
-| `cmd-history-prev` | command |
-| `cmd-history-next` | command |
-| `cmd-history-first` | command |
-| `cmd-history-last` | command |
-| `cmd-search-prev` | command |
-| `cmd-search-next` | command |
-| `cmd-prefix-prev` | command |
-| `cmd-prefix-next` | command |
-| `cmd-yank-last-arg` | command |
-| `cmd-undo` | command |
-| `cmd-revert` | command |
-| `cmd-abort` | command |
-| `cmd-complete` | command |
-| `cmd-paste` | command |
-| `cmd-list-completions` | command |
-| `cmd-insert-completions` | command |
+| Action | Means something in | What it does |
+|---|---|---|
+| `interrupt` | all | exit by interrupt; stops the turn |
+| `detach` | all | exit; keeps the turn running |
+| `listen` | all | open the transcript (stays open until you close it) |
+| `more` | transcript,pit,visual,list | more: names, addresses, state, model, last interaction |
+| `select-next-extend` | all | travel to the next question where the terminal reports ^N apart (CSI-u); Alt extends a selection |
+| `select-prev-extend` | all | travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection |
+| `leave` | transcript,pit,visual,list | close the pit; with none open, exit (the turn keeps running) |
+| `question-next` | transcript,pit,list | travel to the next question |
+| `question-prev` | transcript,pit,list | travel to the previous question |
+| `sticky` | transcript,pit,list | pin the question of the turn you are inside |
+| `yank` | incipit,transcript,pit,visual,composer,list | copy the selection, else the aria's name |
+| `yank-id` | incipit,transcript,pit,visual,composer,list | copy the aria's full id |
+| `yank-coordinate` | visual | copy the selection's coordinate (<lt.block:a-b>!) |
+| `hang-up` | transcript,pit,list | hang up: stop the turn, keep listening |
+| `hang-up-drop` | transcript,visual | hang up and drop queued messages (printed on exit) |
+| `down` | transcript,visual,composer,list | one line down |
+| `up` | transcript,visual,composer,list | one line up |
+| `half-down` | transcript,visual,list | half a page down |
+| `half-up` | transcript,visual,list | half a page up |
+| `top` | transcript,visual,composer,list | jump to the top |
+| `bottom` | transcript,visual,composer,list | jump to the bottom |
+| `left` | visual,composer,list | move left |
+| `branch-open` | list | open the branch under the cursor |
+| `branch-close` | list | close the branch, or go up to its parent |
+| `sort-by-key` | list | sort the entries of the object above the cursor by the key under it; again for descending, a count climbs |
+| `sort-reset` | list | restore the order of the object above the cursor |
+| `branch-open-all` | list | open every branch of the form |
+| `branch-close-all` | list | close every branch of the form |
+| `right` | visual,composer,list | move right |
+| `word-next` | visual,composer | next word |
+| `word-prev` | visual,composer | previous word |
+| `word-end` | visual,composer | end of the word |
+| `line-start` | visual,composer | start of the line |
+| `line-first` | visual,composer | first non-blank of the line |
+| `line-end` | visual,composer | end of the line |
+| `para-prev` | visual,composer | previous blank line |
+| `para-next` | visual,composer | next blank line |
+| `screen-top` | visual | cursor to the top of the screen |
+| `screen-middle` | visual | cursor to the middle of the screen |
+| `screen-bottom` | visual | cursor to the bottom of the screen |
+| `search` | transcript,pit,visual,composer,list | search forward (in a pit, its rows) |
+| `search-back` | transcript,pit,visual,composer,list | search backward (in a pit, its rows) |
+| `find-next` | transcript,pit,visual,composer,list | next match, with the cursor on it |
+| `find-prev` | transcript,pit,visual,composer,list | previous match, with the cursor on it |
+| `activate` | transcript,search,command,pit,visual,list | the row's own action; open tool bodies, quoted passages and form deltas |
+| `cancel` | transcript,search,command,pit,visual,confirm,composer,list | clear the selection, close the panel, or leave the mode |
+| `yes` | confirm | answer yes |
+| `no` | confirm | answer no |
+| `search-hit-next` | search | next match, wrapping; a form's best first |
+| `search-hit-prev` | search | previous match, wrapping |
+| `search-flat` | search | matches as a ranked list of paths, or back to the tree |
+| `backspace` | search,command | delete the character before the cursor |
+| `attend` | transcript,pit,visual,list | attend the selected figaro, or the fork point's |
+| `open-editor` | transcript,visual | open the selected messages, or the highlight, in your editor; quitting it comes back here |
+| `open-path` | visual | open the highlighted path in your editor, at its line |
+| `attend-parent` | transcript | attend the parent of the attended figaro |
+| `aria-back` | transcript | back through the figaros this shell attended (:back) |
+| `aria-forward` | transcript | forward through the figaros this shell attended (:forward) |
+| `fork-next` | transcript | next fork point |
+| `fork-prev` | transcript | previous fork point |
+| `comment-next` | transcript | next comment |
+| `comment-prev` | transcript | previous comment |
+| `clear-note` | transcript | clear the note on the bar |
+| `notifications` | transcript,pit,list | notifications: what figaro said, and what went wrong |
+| `command` | transcript,visual,composer | command line: any figaro verb, or a coordinate (:12, :12.3, :0) |
+| `compose` | transcript,visual | the composer: type or paste a prompt, newlines and quotes intact (in v it quotes the highlight) |
+| `help` | transcript,pit,list | this help |
+| `help-all` | list | show every key, or only this mode's |
+| `status` | transcript,pit,list | figaro status panel |
+| `queue` | transcript,pit,list | queued prompts panel; with nothing queued it says so on the bar and opens nothing |
+| `decisions` | transcript,pit,list | the last decision (a ?? draft or :decide) in the pit; with none yet it says so on the bar |
+| `list` | transcript,pit,list | figaros under the attended one (:ls) |
+| `list-home` | transcript,pit,list | the full topology (:ls --more) |
+| `list-forms` | transcript,pit,list | the forms in the forest, figaros collapsed |
+| `recent` | transcript,pit,list | every figaro, most recently active first |
+| `form` | transcript,pit,list | the form (state) in the pit |
+| `studies` | transcript,pit,list | the forms this figaro studies, as tabs in a pit; again closes it |
+| `study-1` | transcript,pit,list | open the studies pit on tab 1 |
+| `study-2` | transcript,pit,list | open the studies pit on tab 2 |
+| `study-3` | transcript,pit,list | open the studies pit on tab 3 |
+| `study-4` | transcript,pit,list | open the studies pit on tab 4 |
+| `study-5` | transcript,pit,list | open the studies pit on tab 5 |
+| `study-6` | transcript,pit,list | open the studies pit on tab 6 |
+| `study-7` | transcript,pit,list | open the studies pit on tab 7 |
+| `study-8` | transcript,pit,list | open the studies pit on tab 8 |
+| `study-9` | transcript,pit,list | open the studies pit on tab 9 |
+| `study-0` | transcript,pit,list | open the studies pit on tab 0 |
+| `focus` | transcript,pit,list | read the conversation without closing the pit (again to go back) |
+| `pinned` | transcript,pit,list | expand the pinned question: j/k page it, F fullscreen, T reads on below it, Esc folds it |
+| `delete` | transcript,pit,list | drop the selected row, or delete the comment thread, asking first |
+| `delete-now` | pit,list | drop the selected row at once |
+| `select-next` | transcript | select the next node (each form delta is one) |
+| `select-prev` | transcript | select the previous node |
+| `toggle-bodies` | transcript | open the tool bodies within the selection |
+| `mark-char` | transcript,visual,composer | visual mode: a cursor; again to mark by character |
+| `mark-line` | transcript,visual,composer | mark by line |
+| `insert` | composer | insert mode |
+| `insert-after` | composer | insert after the cursor |
+| `insert-home` | composer | insert at the start of the line |
+| `insert-end` | composer | insert at the end of the line |
+| `fullscreen` | composer,list | take the pane for the draft or the list |
+| `scroll-down` | list | scroll down a line; the selection stays |
+| `scroll-up` | list | scroll up a line; the selection stays |
+| `send` | composer | send the draft (M-Enter where the terminal does not eat it; Windows claims it) |
+| `send-to` | list | send a line to the selected figaro or role without attending it |
+| `show-state` | list | open the selected figaro's state without attending it |
+| `accept-snap` | command | submit, leave visual mode, and snap to the live tail |
+| `cmd-home` | command | start of the line |
+| `cmd-end` | command | end of the line |
+| `cmd-left` | command | one character left |
+| `cmd-right` | command | one character right |
+| `cmd-word-left` | command | one word left |
+| `cmd-word-right` | command | one word right |
+| `cmd-redraw` | command | redraw the line |
+| `cmd-delete` | command | delete the character under the cursor |
+| `cmd-transpose` | command | swap the two characters at the cursor |
+| `cmd-transpose-word` | command | swap the two words at the cursor |
+| `cmd-upcase` | command | uppercase the word |
+| `cmd-downcase` | command | lowercase the word |
+| `cmd-capitalize` | command | capitalize the word |
+| `cmd-kill-to-end` | command | kill to the end of the line |
+| `cmd-kill-to-start` | command | kill to the start of the line |
+| `cmd-kill-word` | command | kill the word before the cursor |
+| `cmd-kill-word-forward` | command | kill the word after the cursor |
+| `cmd-kill-word-alpha` | command | kill the alphanumeric word before the cursor |
+| `cmd-delete-space` | command | collapse the spaces around the cursor |
+| `cmd-yank` | command | paste the last kill |
+| `cmd-yank-pop` | command | cycle to an older kill |
+| `cmd-history-prev` | command | previous history line |
+| `cmd-history-next` | command | next history line |
+| `cmd-history-first` | command | oldest history line |
+| `cmd-history-last` | command | newest history line |
+| `cmd-search-prev` | command | search history backward |
+| `cmd-search-next` | command | search history forward |
+| `cmd-prefix-prev` | command | previous history line starting with the typed text |
+| `cmd-prefix-next` | command | next history line starting with the typed text |
+| `cmd-yank-last-arg` | command | insert the last argument of the previous line |
+| `cmd-undo` | command | undo the last edit |
+| `cmd-revert` | command | revert the line to what it was |
+| `cmd-abort` | command | abandon the line, close the box |
+| `cmd-complete` | command | complete the verb, an id, or a flag |
+| `cmd-paste` | command | paste the clipboard |
+| `cmd-list-completions` | command | list the completions |
+| `cmd-insert-completions` | command | insert every completion |
 <!-- end: actions -->

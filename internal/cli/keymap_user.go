@@ -11,14 +11,13 @@ import (
 const userLayerName = "user"
 
 var (
-	liveLayers      = defaultLayers
-	userKeyDiags    []compileDiag
-	userTouchedHelp = map[helpID]bool{}
+	liveLayers   = defaultLayers
+	userKeyDiags []compileDiag
 )
 
 func applyUserKeys(f keyconf.File) []compileDiag {
 	if f.Empty() {
-		liveLayers, liveRows, userKeyDiags, userTouchedHelp = defaultLayers, keymap, nil, map[helpID]bool{}
+		liveLayers, liveRows, userKeyDiags = defaultLayers, keymap, nil
 		buildKeyIndex()
 		return nil
 	}
@@ -27,7 +26,6 @@ func applyUserKeys(f keyconf.File) []compileDiag {
 	diags = append(diags, cdiags...)
 	liveLayers, liveRows = layers, rows
 	userKeyDiags = diags
-	userTouchedHelp = touchedHelp(keymap, rows)
 	buildKeyIndex()
 	return diags
 }
@@ -97,7 +95,7 @@ func userBinds(l *keyLayer, m map[string]string, refuse func(layer, keys, format
 			refuse(l.name, keys, "%s", why)
 			continue
 		}
-		out = append(out, keyBind{keys: keys, action: action, help: defaultHelpOf(action)})
+		out = append(out, keyBind{keys: keys, action: action})
 	}
 	return out
 }
@@ -113,30 +111,31 @@ func refuseUserBind(l *keyLayer, keys, action string) string {
 			return fmt.Sprintf("no action named %q (figaro keys actions lists them)", action)
 		}
 	}
+	if why := refuseManyKeys(keys); why != "" {
+		return why
+	}
 	textModes := l.modes & (inSearchBox | inBox)
 	if a != nil {
 		textModes &= a.modes()
 	}
-	for _, k := range splitKeys(keys) {
-		spec, err := parseKeySpec(k)
-		if err != nil {
-			return err.Error()
+	spec, err := parseKeySpec(keys)
+	if err != nil {
+		return err.Error()
+	}
+	for _, c := range spec.chords {
+		if c.kind == chordByte && c.b == 0x03 {
+			return "^C is the guaranteed way out; it cannot be rebound or unbound"
 		}
-		for _, c := range spec.chords {
-			if c.kind == chordByte && c.b == 0x03 {
-				return "^C is the guaranteed way out; it cannot be rebound or unbound"
-			}
-			if textModes == 0 {
-				continue
-			}
-			switch {
-			case c.kind == chordByte && (c.b == 0x0d || c.b == 0x0a):
-				return "Enter submits the " + textModeName(textModes) + " box; it cannot be taken from it"
-			case c.kind == chordByte && c.b == 0x1b:
-				return "Esc leaves the " + textModeName(textModes) + " box; it cannot be taken from it"
-			case a != nil && c.kind == chordByte && c.b >= 0x20 && c.b < 0x7f:
-				return fmt.Sprintf("%q is literal text in the %s box", string(c.b), textModeName(textModes))
-			}
+		if textModes == 0 {
+			continue
+		}
+		switch {
+		case c.kind == chordByte && (c.b == 0x0d || c.b == 0x0a):
+			return "Enter submits the " + textModeName(textModes) + " box; it cannot be taken from it"
+		case c.kind == chordByte && c.b == 0x1b:
+			return "Esc leaves the " + textModeName(textModes) + " box; it cannot be taken from it"
+		case a != nil && c.kind == chordByte && c.b >= 0x20 && c.b < 0x7f:
+			return fmt.Sprintf("%q is literal text in the %s box", string(c.b), textModeName(textModes))
 		}
 	}
 	return ""
@@ -147,47 +146,6 @@ func textModeName(m keyModeSet) string {
 		return "command"
 	}
 	return "search"
-}
-
-func defaultHelpOf(action string) helpID {
-	for _, l := range defaultLayers {
-		for _, b := range l.binds {
-			if b.action == action && b.help != helpNone {
-				return b.help
-			}
-		}
-	}
-	return helpNone
-}
-
-func touchedHelp(before, after []keyBinding) map[helpID]bool {
-	sig := func(rows []keyBinding) map[helpID]string {
-		parts := map[helpID][]string{}
-		for _, r := range rows {
-			if r.help != helpNone {
-				parts[r.help] = append(parts[r.help], fmt.Sprintf("%v/%d/%s", r.chord, r.modes, r.action))
-			}
-		}
-		out := map[helpID]string{}
-		for h, p := range parts {
-			sort.Strings(p)
-			out[h] = strings.Join(p, " ")
-		}
-		return out
-	}
-	b, a := sig(before), sig(after)
-	touched := map[helpID]bool{}
-	for h := range b {
-		if b[h] != a[h] {
-			touched[h] = true
-		}
-	}
-	for h := range a {
-		if b[h] != a[h] {
-			touched[h] = true
-		}
-	}
-	return touched
 }
 
 func layerIndex(layers []keyLayer, name string) int {
@@ -224,7 +182,7 @@ func renderLayers(layers []keyLayer) []string {
 			if action == "" {
 				action = "(unbound)"
 			}
-			out = append(out, fmt.Sprintf("  %-*s  %s", w, b.keys, action))
+			out = append(out, fmt.Sprintf("  %-*s  %-24s %s", w, b.keys, action, actionSummary(b.action, 0, false)))
 		}
 	}
 	return out
@@ -237,7 +195,7 @@ func renderActions() []string {
 		w = max(w, len(a.name))
 	}
 	for _, a := range keyActions {
-		out = append(out, fmt.Sprintf("  %-*s  %s", w, a.name, spellModes(a.modes())))
+		out = append(out, fmt.Sprintf("  %-*s  %-34s %s", w, a.name, spellModes(a.modes()), actionSummary(a.name, 0, false)))
 	}
 	return out
 }

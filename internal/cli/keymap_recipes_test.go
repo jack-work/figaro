@@ -251,9 +251,9 @@ func renderLayerTable() string {
 
 func renderActionTable() string {
 	var b strings.Builder
-	b.WriteString("| Action | Means something in |\n|---|---|\n")
+	b.WriteString("| Action | Means something in | What it does |\n|---|---|---|\n")
 	for _, a := range keyActions {
-		fmt.Fprintf(&b, "| `%s` | %s |\n", a.name, spellModes(a.modes()))
+		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", a.name, spellModes(a.modes()), defaultDocs.actions[a.name].summary)
 	}
 	return b.String()
 }

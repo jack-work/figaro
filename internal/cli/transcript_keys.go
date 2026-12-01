@@ -237,9 +237,12 @@ func (t *transcript) runListCommand(line string) {
 	t.awaitPit()
 	t.command(line)
 }
-func pagerFindNext(t *transcript)    { t.findRepeat(1) }
-func pagerFindPrev(t *transcript)    { t.findRepeat(-1) }
-func pagerHelpPanel(t *transcript)   { t.openHelpPit() }
+func pagerFindNext(t *transcript) { t.findRepeat(1) }
+func pagerFindPrev(t *transcript) { t.findRepeat(-1) }
+func pagerHelpPanel(t *transcript) {
+	t.helpFrom, t.helpAll = t.mode(), false
+	t.openHelpPit()
+}
 func pagerStatusPanel(t *transcript) { t.openStatusPit() }
 func pagerQueuedPanel(t *transcript) { t.openQueueFromKey() }
 
@@ -325,7 +328,20 @@ func pagerVisualCommand(t *transcript) {
 // vim's '<,'> without the marks; expanded to the qualified coordinate at submit.
 const visualRangePlaceholder = "<,>"
 
-func panelToggleHelp(t *transcript) { t.togglePit(pitHelp, t.openHelpPit) }
+func panelToggleHelp(t *transcript) {
+	if !t.showing(pitHelp) {
+		t.helpFrom, t.helpAll = t.mode(), false
+	}
+	t.togglePit(pitHelp, t.openHelpPit)
+}
+
+func pagerHelpAll(t *transcript) {
+	if !t.showing(pitHelp) {
+		return
+	}
+	t.helpAll = !t.helpAll
+	t.pit.replaceRows(t.helpPitRows(), "")
+}
 
 func panelToggleStatus(t *transcript) { t.togglePit(pitStatus, t.openStatusPit) }
 

@@ -20,7 +20,6 @@ type keyAction struct {
 type keyBind struct {
 	keys   string
 	action string
-	help   helpID
 }
 
 type keyLayer struct {
@@ -69,8 +68,8 @@ func atInputOpens(m keyModeSet, f inputFunc) keyImpl { return keyImpl{modes: m, 
 
 func named(name string, impls ...keyImpl) keyAction { return keyAction{name: name, impls: impls} }
 
-func bind(keys, action string, help helpID) keyBind {
-	return keyBind{keys: keys, action: action, help: help}
+func bind(keys, action string) keyBind {
+	return keyBind{keys: keys, action: action}
 }
 
 func (a *keyAction) implIn(m keyMode) *keyImpl {
@@ -111,7 +110,12 @@ func layerByName(layers []keyLayer, name string) *keyLayer {
 	return nil
 }
 
-func splitKeys(keys string) []string { return strings.Fields(keys) }
+func refuseManyKeys(keys string) string {
+	if strings.ContainsAny(keys, " \t") {
+		return "one key per binding: bind each key on its own line"
+	}
+	return ""
+}
 
 type compileDiag struct {
 	layer string
@@ -151,16 +155,18 @@ func compileLayers(layers []keyLayer) ([]keyBinding, []compileDiag) {
 		}
 		claimed := claims[scope]
 		for _, b := range l.binds {
+			if why := refuseManyKeys(b.keys); why != "" {
+				diags = append(diags, compileDiag{l.name, b.keys, why})
+				continue
+			}
 			if b.action == "" {
-				for _, k := range splitKeys(b.keys) {
-					spec, err := parseKeySpec(k)
-					if err != nil {
-						diags = append(diags, compileDiag{l.name, k, err.Error()})
-						continue
-					}
-					for _, c := range spec.chords {
-						claimed[c] |= l.modes
-					}
+				spec, err := parseKeySpec(b.keys)
+				if err != nil {
+					diags = append(diags, compileDiag{l.name, b.keys, err.Error()})
+					continue
+				}
+				for _, c := range spec.chords {
+					claimed[c] |= l.modes
 				}
 				continue
 			}
@@ -183,34 +189,32 @@ func compileLayers(layers []keyLayer) ([]keyBinding, []compileDiag) {
 				diags = append(diags, compileDiag{l.name, b.keys, fmt.Sprintf("%s does nothing in any mode this layer applies to", b.action)})
 				continue
 			}
-			for _, k := range splitKeys(b.keys) {
-				spec, err := parseKeySpec(k)
-				if err != nil {
-					diags = append(diags, compileDiag{l.name, k, err.Error()})
-					continue
-				}
-				for _, c := range spec.chords {
-					for _, im := range a.impls {
-						m := im.modes & l.modes &^ claimed[c]
-						if im.pager != nil {
-							m &^= inIncipit
-						}
-						if m == 0 {
-							continue
-						}
-						claimed[c] |= m
-						open := staysInline
-						if im.opens {
-							open = opensPager
-						}
-						if l.prefix {
-							open = staysInline
-						}
-						rows = append(rows, keyBinding{
-							chord: c, modes: m, open: open, help: b.help,
-							pager: im.pager, input: im.input, action: a.name, layer: l.name, prefix: scope,
-						})
+			spec, err := parseKeySpec(b.keys)
+			if err != nil {
+				diags = append(diags, compileDiag{l.name, b.keys, err.Error()})
+				continue
+			}
+			for _, c := range spec.chords {
+				for _, im := range a.impls {
+					m := im.modes & l.modes &^ claimed[c]
+					if im.pager != nil {
+						m &^= inIncipit
 					}
+					if m == 0 {
+						continue
+					}
+					claimed[c] |= m
+					open := staysInline
+					if im.opens {
+						open = opensPager
+					}
+					if l.prefix {
+						open = staysInline
+					}
+					rows = append(rows, keyBinding{
+						chord: c, modes: m, open: open,
+						pager: im.pager, input: im.input, action: a.name, layer: l.name, prefix: scope,
+					})
 				}
 			}
 		}
