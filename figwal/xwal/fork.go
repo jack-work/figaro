@@ -1,6 +1,7 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,16 +19,62 @@ func (t *Trunks) readForkBase(key string) (uint64, error) {
 	return disk.ForkBaseOf(dir)
 }
 
+var errForkBaseMoved = errors.New("xwal: the parent discarded records under the fork base")
+
+const forkAttemptsUnlocked = 2
+
 // ForkTail mints a sibling sharing the trunk's whole present.
 func (t *Trunks) ForkTail(trunk string, opts ...SpawnOption) (string, error) {
+	return t.forkRetrying(trunk, 0, spawnConfigOf(opts))
+}
+
+var errForkNeedsTheLineage = errors.New("xwal: a fork at a point an ancestor owns takes the lineage lock")
+
+func (t *Trunks) forkRetrying(trunk string, at uint64, sc spawnConfig) (string, error) {
+	for range forkAttemptsUnlocked {
+		id, err := t.forkHoldingLineageForTheRead(trunk, at, sc)
+		if errors.Is(err, errForkNeedsTheLineage) {
+			break
+		}
+		if !errors.Is(err, errForkBaseMoved) {
+			return id, err
+		}
+	}
+	return t.forkAtLocked(trunk, at, sc)
+}
+
+func (t *Trunks) forkHoldingLineageForTheRead(trunk string, at uint64, sc spawnConfig) (string, error) {
 	unlockLineage := t.lockLineage(trunk)
-	defer unlockLineage()
 	endMutation, err := t.beginSpawn()
 	if err != nil {
+		unlockLineage()
 		return "", err
 	}
 	defer endMutation()
-	return t.forkTailLocked(trunk, spawnConfigOf(opts))
+	headKey, ok := t.idx.Head(trunk)
+	if !ok {
+		unlockLineage()
+		return "", fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
+	}
+	if at > 0 {
+		tail, ownFirst, err := t.mainSpan(headKey)
+		if err != nil {
+			unlockLineage()
+			return "", err
+		}
+		if at >= tail {
+			at = 0
+		} else if at < ownFirst {
+			unlockLineage()
+			return "", errForkNeedsTheLineage
+		}
+	}
+	snap, err := t.channelBases(headKey, at)
+	unlockLineage()
+	if err != nil {
+		return "", err
+	}
+	return t.forkFlatFrom(headKey, snap, "conversation", true, sc)
 }
 
 func (t *Trunks) forkTailLocked(trunk string, sc spawnConfig) (string, error) {
@@ -41,6 +88,23 @@ func (t *Trunks) forkTailLocked(trunk string, sc spawnConfig) (string, error) {
 // forkFlat mints a depth-1 sibling sharing the parent prefix. Nothing the
 // parent owns is written: no freeze, no continuation, no rehome.
 func (t *Trunks) forkFlat(parentKey, kind string, mintTrunk bool, sc spawnConfig) (string, error) {
+	snap, err := t.channelBases(parentKey, 0)
+	if err != nil {
+		return "", err
+	}
+	return t.forkFlatFrom(parentKey, snap, kind, mintTrunk, sc)
+}
+
+func (t *Trunks) forkFlatFrom(parentKey string, snap forkSnapshot, kind string, mintTrunk bool, sc spawnConfig) (string, error) {
+	if err := t.commitNodeDir(parentKey); err != nil {
+		return "", err
+	}
+	if err := t.syncLoadedHead(parentKey); err != nil {
+		return "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
+	}
+	if err := t.refuseMovedBases(parentKey, snap); err != nil {
+		return "", err
+	}
 	child, err := t.mintNode()
 	if err != nil {
 		return "", err
@@ -49,17 +113,7 @@ func (t *Trunks) forkFlat(parentKey, kind string, mintTrunk bool, sc spawnConfig
 	if mintTrunk {
 		trunk = t.mintTrunk(kind)
 	}
-	if err := t.commitNodeDir(parentKey); err != nil {
-		return "", err
-	}
-	bases, err := t.channelBases(parentKey, 0)
-	if err != nil {
-		return "", err
-	}
-	if err := t.syncLoadedHead(parentKey); err != nil {
-		return "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
-	written, err := t.writeChannelForks(child, bases)
+	written, err := t.writeChannelForks(child, snap.bases)
 	if err != nil {
 		return "", err
 	}
@@ -83,14 +137,14 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 			return fmt.Errorf("xwal: node %q is still being removed; a head still reads it", name)
 		}
 	}
-	bases, err := t.channelBases(parentKey, 0)
+	snap, err := t.channelBases(parentKey, 0)
 	if err != nil {
 		return err
 	}
 	if err := t.syncLoadedHead(parentKey); err != nil {
 		return fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
 	}
-	written, err := t.writeChannelForks(name, bases)
+	written, err := t.writeChannelForks(name, snap.bases)
 	if err != nil {
 		return err
 	}
@@ -105,10 +159,15 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 // [1..at]. ONE rule for tail and interior forks alike: main starts at at+1,
 // and a related channel inherits only what is keyed at or below at, never
 // past what the parent itself exposes, never below where its segments start.
-func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error) {
+type forkSnapshot struct {
+	bases    map[string]uint64
+	discards map[string]uint64
+}
+
+func (t *Trunks) channelBases(node string, at uint64) (forkSnapshot, error) {
 	x, err := t.openHotTopology(node)
 	if err != nil {
-		return nil, err
+		return forkSnapshot{}, err
 	}
 	// A tail fork means "everything as it stands now", which for an unkeyed
 	// channel includes records written since the last turn. An interior fork
@@ -118,6 +177,7 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 		at = mainTail(x)
 	}
 	out := map[string]uint64{}
+	discards := map[string]uint64{}
 	for _, c := range x.Channels() {
 		if c.Absent {
 			continue
@@ -134,7 +194,7 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 			cur, cerr := x.CursorAt(at, c.Name)
 			if cerr != nil {
 				x.Close()
-				return nil, cerr
+				return forkSnapshot{}, cerr
 			}
 			base = cur + 1
 			// Same ceiling as the keyed branch: a cursor is data on disk and can
@@ -147,7 +207,7 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 			lt, ok, lerr := x.channel(c.Name).lookupAtOrBelow(at)
 			if lerr != nil {
 				x.Close()
-				return nil, lerr // a failed lookup is not "found nothing"
+				return forkSnapshot{}, lerr // a failed lookup is not "found nothing"
 			}
 			if !ok {
 				lt = 0
@@ -161,15 +221,46 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 			base = c.First // channel empty here; inherit from the ancestor
 		}
 		out[c.Name] = base
+		if l := x.channel(c.Name).opened(); l != nil {
+			discards[c.Name] = l.Discards()
+		}
 	}
 	x.Close()
-	return out, nil
+	return forkSnapshot{bases: out, discards: discards}, nil
+}
+
+func (t *Trunks) refuseMovedBases(node string, snap forkSnapshot) error {
+	x, err := t.openHotTopology(node)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	for _, c := range x.Channels() {
+		base, ok := snap.bases[c.Name]
+		if !ok || c.Absent {
+			continue
+		}
+		if c.Err != nil {
+			return c.Err
+		}
+		if base > c.Last+1 {
+			return errForkBaseMoved
+		}
+		if l := x.channel(c.Name).opened(); l != nil && l.Discards() != snap.discards[c.Name] {
+			return errForkBaseMoved
+		}
+	}
+	return nil
 }
 
 // ForkAt shares [1..atMainLT] and creates an empty alternative trunk
 // diverging at atMainLT+1; the original keeps its id and its suffix. At or
 // past the tail it degenerates to a tail fork.
 func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (string, error) {
+	return t.forkRetrying(trunk, atMainLT, spawnConfigOf(opts))
+}
+
+func (t *Trunks) forkAtLocked(trunk string, atMainLT uint64, sc spawnConfig) (string, error) {
 	unlockLineage := t.lockLineage(trunk)
 	defer unlockLineage()
 	endMutation, err := t.beginSpawn()
@@ -181,16 +272,12 @@ func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (str
 	if err != nil {
 		return "", err
 	}
-	x, err := t.openHotTopology(branch)
+	tail, ownFirst, err := t.mainSpan(branch)
 	if err != nil {
 		return "", err
 	}
-	tail := mainTail(x)
-	ownFirst := ownFirstIdx(x)
-	x.Close()
-
 	if atMainLT == 0 || atMainLT >= tail {
-		return t.forkTailLocked(trunk, spawnConfigOf(opts))
+		return t.forkTailLocked(trunk, sc)
 	}
 	if atMainLT < ownFirst {
 		// Flat: fork the ancestor that owns atMainLT, in place.
@@ -199,43 +286,28 @@ func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (str
 		if oerr != nil {
 			return "", oerr
 		}
-		return t.forkFlatAt(owner, atMainLT, spawnConfigOf(opts))
+		return t.forkFlatAt(owner, atMainLT, sc)
 	}
+	return t.forkFlatAt(branch, atMainLT, sc)
+}
 
-	// Interior fork: a sibling sharing [1..atMainLT]. The parent keeps its
-	// suffix; nothing it owns is rewritten.
-	return t.forkFlatAt(branch, atMainLT, spawnConfigOf(opts))
+func (t *Trunks) mainSpan(node string) (tail, ownFirst uint64, err error) {
+	x, err := t.openHotTopology(node)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer x.Close()
+	return mainTail(x), ownFirstIdx(x), nil
 }
 
 // forkFlatAt is forkFlat sharing a prefix that ends at an interior main LT.
 // Related channels share up to their last entry keyed at or below it.
 func (t *Trunks) forkFlatAt(parentKey string, atMainLT uint64, sc spawnConfig) (string, error) {
-	child, err := t.mintNode()
+	snap, err := t.channelBases(parentKey, atMainLT)
 	if err != nil {
 		return "", err
 	}
-	// Interior forks re-split conversations; nothing else has a tail to
-	// split at an interior LT.
-	trunk := t.mintTrunk("conversation")
-	if err := t.commitNodeDir(parentKey); err != nil {
-		return "", err
-	}
-	bases, err := t.channelBases(parentKey, atMainLT)
-	if err != nil {
-		return "", err
-	}
-	if err := t.syncLoadedHead(parentKey); err != nil {
-		return "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
-	written, err := t.writeChannelForks(child, bases)
-	if err != nil {
-		return "", err
-	}
-	if err := t.commitNode(child, nodeMarker{from: parentKey, kind: "conversation", trunk: trunk, bases: written}, sc); err != nil {
-		return "", err
-	}
-	t.idx.SpawnFlat(parentKey, child, trunk, "conversation")
-	return trunk, nil
+	return t.forkFlatFrom(parentKey, snap, "conversation", true, sc)
 }
 
 // SpawnChildKind: the parent is not written, not frozen, and stays

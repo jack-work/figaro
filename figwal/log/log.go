@@ -283,6 +283,12 @@ func (p *pendingView) entriesPrefix(n int) [][]byte {
 	return p.entries[:n:n]
 }
 
+func (l *Log) Discards() uint64 {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	return l.epoch
+}
+
 func (l *Log) DiscardFrom(index uint64) error {
 	if index == 0 {
 		return fmt.Errorf("log: discard from 0")
