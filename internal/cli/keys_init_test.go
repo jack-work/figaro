@@ -23,7 +23,7 @@ func TestKeysInitWritesTheShippedExample(t *testing.T) {
 	stdout = &out
 	t.Cleanup(func() { stdout = old })
 
-	if err := runKeys(loaded, []string{"init"}); err != nil {
+	if err := runKeys(loaded, []string{"init"}, false); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "keys.toml"))
@@ -34,7 +34,7 @@ func TestKeysInitWritesTheShippedExample(t *testing.T) {
 	if !bytes.Equal(got, want) || len(want) == 0 {
 		t.Fatal("init did not write the shipped example")
 	}
-	err = runKeys(loaded, []string{"init"})
+	err = runKeys(loaded, []string{"init"}, false)
 	if err == nil || !strings.Contains(err.Error(), "exists") {
 		t.Fatalf("a second init must refuse: %v", err)
 	}
@@ -55,12 +55,12 @@ func TestKeysBindKeepsTheFilesComments(t *testing.T) {
 	t.Cleanup(func() { stdout = old })
 	t.Cleanup(func() { applyUserKeys(keyconf.File{}) })
 
-	if err := runKeys(loaded, []string{"init"}); err != nil {
+	if err := runKeys(loaded, []string{"init"}, false); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "keys.toml")
 	orig, _ := os.ReadFile(path)
-	if err := runKeys(loaded, []string{"bind", "^E", "scroll-down", "list"}); err != nil {
+	if err := runKeys(loaded, []string{"bind", "^E", "scroll-down", "list"}, false); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(path)
