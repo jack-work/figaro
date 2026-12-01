@@ -2,9 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
-
-	"github.com/mattn/go-runewidth"
 )
 
 type keyMode uint8
@@ -109,8 +106,6 @@ type keyBinding struct {
 
 	open openPolicy
 
-	help helpID
-
 	action string
 	layer  string
 	prefix string
@@ -121,213 +116,9 @@ type keyBinding struct {
 	input inputFunc
 }
 
-func (b *keyBinding) hidden() bool { return b.help == helpNone }
-
-var defaultLayers = shippedKeymap()
+var defaultLayers, defaultDocs = shippedKeymap()
 
 var keymap = mustCompile(defaultLayers)
-
-// helpID names a help-panel row; the panel renders in declaration order.
-type helpID uint8
-
-const (
-	helpNone helpID = iota
-	helpScroll
-	helpArrows
-	helpHomeEnd
-	helpSearch
-	helpSearchHits
-	helpSearchFlat
-	helpSearchRepeat
-	helpJump
-	helpDraft
-	helpComposerSend
-	helpComposerNormal
-	helpComposerMotions
-	helpComposerMark
-	helpYank
-	helpMore
-	helpSticky
-	helpQuestionTravel
-	helpSelect
-	helpSelectExtend
-	helpExpand
-	helpToolBody
-	helpInterrupt
-	helpHangUp
-	helpHangUpDrop
-	helpEscape
-	helpListen
-	helpDetach
-	helpStatusPanel
-	helpQueuedPanel
-	helpDecisionPit
-	helpNotifications
-	helpHelpPanel
-	helpListPit
-	helpConfirm
-	helpPitEnter
-	helpPitTree
-	helpPitFold
-	helpPitSort
-	helpVisualSelect
-	helpVisualAttend
-	helpOpenEditor
-	helpVisualOpenPath
-	helpCmdHistory
-	helpCmdComplete
-	helpCmdEdit
-	helpCmdPaste
-	helpCmdAbort
-	helpPitDrop
-	helpLeavePit
-	helpFormPit
-	helpListScroll
-	helpSendTo
-	helpListState
-	helpFocus
-	helpPinned
-	helpVisual
-	helpVisualCols
-	helpVisualYankCoord
-	helpVisualMotions
-	helpCmdSubmitSnap
-	helpForkJump
-	helpCommentJump
-	helpCommentDelete
-	helpAttend
-	helpAriaJump
-	helpRecentPit
-	helpStudiesPit
-	helpStudyTab
-)
-
-// Every visible binding is documented by exactly one row, and every row documents
-// a live binding.
-type helpRow struct {
-	id   helpID
-	keys string
-	text string
-}
-
-var helpRows = []helpRow{
-	{helpLeavePit, "q", "close the pit; with none open, exit (the turn keeps running)"},
-	{helpDetach, "^D", "exit; keeps the turn running"},
-	{helpInterrupt, "^C", "exit by interrupt; stops the turn"},
-	{helpHangUp, "H", "hang up: stop the turn, keep listening"},
-	{helpHangUpDrop, "X", "hang up and drop queued messages (printed on exit)"},
-	{helpScroll, "j/k · u/d · gg/G", "scroll · half-page · top/bottom"},
-	{helpArrows, "↑/↓ · PgUp/PgDn", "the same, on the arrow cluster"},
-	{helpHomeEnd, "Home / End", "top / bottom"},
-	{helpSearch, "/ · ?", "search forward / backward (in a pit, its rows)"},
-	{helpSearchHits, "(in a pit's /) ^N/^P", "next / previous match, wrapping; a form's best first"},
-	{helpSearchFlat, "(in a form's /) Tab", "matches as a ranked list of paths, or back to the tree"},
-	{helpSearchRepeat, "n / N", "next / previous match, with the cursor on it"},
-	{helpJump, ":", "command line: any figaro verb, or a coordinate (:12, :12.3, :0)"},
-	{helpDraft, ">", "the composer: type or paste a prompt, newlines and quotes intact (in v it quotes the highlight)"},
-	{helpComposerSend, "(in >) ^S · M-Enter", "send the draft. ^S everywhere; M-Enter where the terminal does not eat it (Windows claims it)"},
-	{helpComposerNormal, "(in >) Esc · i a I A", "normal mode (✎) and back to insert; Esc again puts the drawer away, keeping the draft"},
-	{helpComposerMotions, "(in ✎) h j k l w b e 0 ^ $ gg G { }", "the transcript's motions, over the draft; / ? n N search it; F takes the pane; : is the command line"},
-	{helpComposerMark, "(in ✎) v / V · y", "mark by character / by line; y copies the mark, or the whole draft"},
-	{helpCmdHistory, "(in :) ^P/^N · ^R", "command history · search it"},
-	{helpCmdComplete, "(in :) Tab", "complete the verb, an id, or a flag"},
-	{helpCmdEdit, "(in :) ^A ^E ^W ^K ^Y", "emacs/readline editing, the whole set"},
-	{helpCmdAbort, "(in :) Esc / ^C / ^G", "abandon the line, close the box"},
-	{helpPitDrop, "(in a list) x / X", "drop or kill the selected row, asking first / at once"},
-	{helpListScroll, "(in a list) ^E / ^Y", "scroll down / up a line; the selection stays"},
-	{helpSendTo, "(in a list) >", "send a line to the selected figaro or role without attending it"},
-	{helpListState, "(in a list) A", "open the selected figaro's state without attending it"},
-	{helpYank, "y · M-y", "copy the selection, else the aria's name · its full id"},
-	{helpMore, "m", "more: names, addresses, state, model, last interaction"},
-	{helpSticky, "s", "pin the question of the turn you are inside"},
-	{helpCmdPaste, "(in :) ^V", "paste the clipboard"},
-	{helpSelect, "^N/^P", "select next/previous node (each form delta is one)"},
-	{helpForkJump, "f j / f k", "next / previous fork point"},
-	{helpCommentJump, "c j / c k", "next / previous comment"},
-	{helpCommentDelete, "x", "on a comment or its message: delete the whole thread (asks first)"},
-	{helpAttend, "a", "attend the fork point's aria (in a list, the selected row's)"},
-	{helpAriaJump, "^O / ^I", "history: back / forward through the figaros this shell attended (:back, :forward)"},
-	{helpQuestionTravel, "M-n / M-p", "travel to the next / previous question"},
-	{helpSelectExtend, "^N/^P + Shift", "travel between questions (Alt+^N/^P extends a selection)"},
-	{helpExpand, "Enter", "open tool bodies, quoted passages and form deltas within the selection"},
-	{helpToolBody, "e", "open the tool bodies within the selection"},
-	{helpPitEnter, "(in a list) Enter", "the row's own action: open a form value or a notification, attend an aria"},
-	{helpPitTree, "(in a form) l/→ · h/←", "open the branch under the cursor; close it, or go up to its parent (a list that is no tree keeps l list, h help)"},
-	{helpPitFold, "(in a list) z R / z M", "open every branch of the form; close them all"},
-	{helpPitSort, "(in a list) [N]o · [N]O", "sort the entries of the form object above the cursor by the key under it, again for descending, N levels up; O restores the order"},
-	{helpVisualSelect, "(in v) Enter", "select the node under the cursor (then e expands it)"},
-	{helpVisualAttend, "(in v) a", "attend the highlighted id, or the word under the cursor; a path opens in your editor"},
-	{helpOpenEditor, "o", "open the selected messages, or the highlight, in your editor; quitting it comes back here"},
-	{helpVisualOpenPath, "(in v) ^Enter · M-Enter", "open the highlighted path in your editor, at its line"},
-	{helpEscape, "Esc", "clear selection / close panel"},
-	{helpVisual, "v / V", "visual mode: a cursor; again to mark by character / by line (y yanks, : commands it)"},
-	{helpVisualCols, "(in v) h/l · ←/→", "move the cursor's column"},
-	{helpVisualYankCoord, "(in v) Y", "copy the selection's coordinate (<lt.block:a-b>!)"},
-	{helpVisualMotions, "(in v) w b e · 0 ^ $ · H M L · { }", "vim motions over the cursor; / n N land it on a match"},
-	{helpCmdSubmitSnap, "(in :) M-Enter", "submit, leave visual mode, and snap to the live tail"},
-	{helpListen, "^L", "open the transcript (stays open until you close it)"},
-	{helpStatusPanel, "!", "figaro status panel"},
-	{helpQueuedPanel, "Q", "queued prompts panel; with nothing queued it says so on the bar and opens nothing"},
-	{helpNotifications, "space n", "notifications: what figaro said, and what went wrong"},
-	{helpFormPit, "S", "the form (state) in the pit"},
-	{helpStudiesPit, "R", "the forms this figaro studies, as tabs in a pit: the tab shown last, else the first (again closes it)"},
-	{helpStudyTab, "r1 .. r9 · r0", "open the studies pit on that tab; a pit whose view binds r (the reaped pit's restore) keeps it"},
-	{helpDecisionPit, "D", "the last decision (a ?? draft or :decide) in the pit; with none yet it says so on the bar"},
-	{helpFocus, "T", "read the conversation without closing the pit (again to go back)"},
-	{helpPinned, "p", "expand the pinned question: j/k page it, F fullscreen, T reads on below it, Esc folds it"},
-	{helpListPit, "l / L / K", "figaros / full topology / forms (:ls / :ls --more; Enter attends, x kills)"},
-	{helpRecentPit, "M-l", "every figaro, most recently active first, in the pit (Enter attends, x kills)"},
-	{helpConfirm, "y / n", "answer a confirmation (Esc is no); X on a row kills with no question"},
-	{helpHelpPanel, "h", "close help"},
-}
-
-const helpKeyColumn = 20
-
-// helpBody omits the blank line, footer, clamp and dimming, which are the pager's.
-func helpBody() []string {
-	rows := make([]string, 0, len(helpRows))
-	for _, r := range helpRows {
-		keys := helpKeysFor(r.id)
-		if keys == "" {
-			continue // every binding under this row has been unbound
-		}
-		if r.keys != "" && !userTouchedHelp[r.id] {
-			keys = r.keys
-		}
-		pad := helpKeyColumn - runewidth.StringWidth(keys)
-		if pad < 1 {
-			pad = 1
-		}
-		rows = append(rows, "  "+keys+strings.Repeat(" ", pad)+r.text)
-	}
-	if line := helpDiagLine(); line != "" {
-		rows = append(rows, "  "+line)
-	}
-	return rows
-}
-
-func helpKeysFor(id helpID) string {
-	var spelled []string
-	seen := map[string]bool{}
-	confined := keyModeSet(0)
-	for i := range liveRows {
-		bd := &liveRows[i]
-		if bd.help != id || bd.modes == 0 {
-			continue
-		}
-		confined |= bd.modes
-		s := bd.chord.spell()
-		if seen[s] {
-			continue
-		}
-		seen[s] = true
-		spelled = append(spelled, s)
-	}
-	if len(spelled) == 0 {
-		return ""
-	}
-	return helpModeQualifier(confined) + strings.Join(spelled, " ")
-}
 
 func helpModeQualifier(modes keyModeSet) string {
 	switch modes {

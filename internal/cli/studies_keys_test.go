@@ -100,12 +100,8 @@ func TestInAPitWhoseViewBindsRThatActionWinsOverTheStudiesPrefix(t *testing.T) {
 }
 
 func TestTheHelpPanelNamesTheStudiesKeys(t *testing.T) {
-	tr := &transcript{w: 200, h: 100}
-	var panel string
-	for _, l := range tr.helpLines() {
-		panel += stripANSI(l) + "\n"
-	}
-	for _, want := range []string{"r1 .. r9 · r0", "the forms this figaro studies"} {
+	panel := strings.Join(helpBody(modeTranscript, false), "\n")
+	for _, want := range []string{"r1 .. r9, r0 the tenth", "the forms this figaro studies"} {
 		if !strings.Contains(panel, want) {
 			t.Fatalf("help panel lacks %q", want)
 		}

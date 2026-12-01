@@ -173,8 +173,8 @@ func TestAReplayNeverLeavesItsTape(t *testing.T) {
 }
 
 func offTapeExits(bd *keyBinding) bool {
-	switch bd.help {
-	case helpLeavePit, helpDetach, helpInterrupt:
+	switch bd.action {
+	case "leave", "detach", "interrupt":
 		return true
 	}
 	return false

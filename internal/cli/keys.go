@@ -31,7 +31,7 @@ func loadKeysFile(loaded *config.Loaded) {
 	}
 }
 
-const keysUsage = "usage: keys [layers | actions | init | bind <keys> <action> [<layer>] | unbind <keys> [<layer>] | reset [<keys> [<layer>]] | path]"
+const keysUsage = "usage: keys [layers | actions | effective [<mode>] | describe <key> [<mode>] | init | bind <keys> <action> [<layer>] | unbind <keys> [<layer>] | reset [<keys> [<layer>]] | path] [-j]"
 
 const keysExample = "skills/figaro/reference/keys.example.toml"
 
@@ -56,21 +56,31 @@ func keysInit(loaded *config.Loaded) error {
 	return nil
 }
 
-func runKeys(loaded *config.Loaded, args []string) error {
+func runKeys(loaded *config.Loaded, args []string, asJSON bool) error {
 	if len(args) == 0 {
 		args = []string{"layers"}
 	}
 	switch args[0] {
 	case "layers", "list":
+		if asJSON {
+			return printJSON(keyLayersJSON())
+		}
 		for _, line := range renderLayers(liveLayers) {
 			fmt.Fprintln(stdout, line)
 		}
 		return nil
 	case "actions":
+		if asJSON {
+			return printJSON(keyActionsJSON())
+		}
 		for _, line := range renderActions() {
 			fmt.Fprintln(stdout, line)
 		}
 		return nil
+	case "effective":
+		return keysEffective(args[1:], asJSON)
+	case "describe":
+		return keysDescribe(args[1:], asJSON)
 	case "bind":
 		if len(args) < 3 {
 			return fmt.Errorf("usage: keys bind <keys> <action> [<layer>]")
@@ -166,7 +176,9 @@ func keysHelpLines() []string {
 	return strings.Split(strings.TrimSpace(`
 keys layers                       every layer, its modes and its bindings, highest first
 keys init                         start a keys.toml from the shipped recipes
-keys actions                      what a binding may name, and where it means something
+keys actions                      what a binding may name, where it means something, and what it does
+keys effective [<mode>]           what every key does in a mode, after precedence
+keys describe <key> [<mode>]      what a key does, the layer that claims it, and what follows a prefix
 keys bind <keys> <action> [layer] bind in a layer (default: user, above every other)
 keys unbind <keys> [layer]        the key does nothing there, and nothing below shows through
 keys reset [<keys> [layer]]       forget one of your bindings, or all of them

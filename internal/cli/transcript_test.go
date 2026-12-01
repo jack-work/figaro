@@ -170,9 +170,7 @@ func TestTranscript_HelpPanel(t *testing.T) {
 	if !tr.showing("help") {
 		t.Fatalf("h should open the help panel")
 	}
-	// helpLines keeps the head of the list, so in a 14-row pane the tail is
-	// off screen.
-	if scr := strings.Join(ft.Screen(), "\n"); !strings.Contains(scr, "scroll · half-page") {
+	if scr := strings.Join(ft.Screen(), "\n"); !strings.Contains(scr, "Leaving") {
 		t.Fatalf("help panel content missing:\n%s", scr)
 	}
 	tr.key('h')

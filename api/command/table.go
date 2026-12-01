@@ -853,11 +853,14 @@ var table = []Command{
 		Name:  "keys",
 		Group: "System",
 		Help:  "Show and edit the pager's keybindings (~/.config/figaro/keys.toml)",
-		Usage: "keys [layers | actions | init | bind <keys> <action> [<layer>] | unbind <keys> [<layer>] | reset [<keys> [<layer>]] | path]",
+		Usage: "keys [layers | actions | effective [<mode>] | describe <key> [<mode>] | init | bind <keys> <action> [<layer>] | unbind <keys> [<layer>] | reset [<keys> [<layer>]] | path] [-j]",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Optional: true, Choices: keysChoices},
 			{Name: "arg", Kind: Word, Optional: true},
 			{Name: "layer", Kind: Word, Optional: true},
+		},
+		Flags: []Flag{
+			{Long: "json", Short: "j", Help: "One line of JSON"},
 		},
 	},
 	{
@@ -1111,7 +1114,9 @@ var reapedChoices = []Choice{
 
 var keysChoices = []Choice{
 	{Name: "layers", Help: "every layer, its modes, its bindings"},
-	{Name: "actions", Help: "every verb, and where it means something"},
+	{Name: "actions", Help: "every verb, where it means something, what it does"},
+	{Name: "effective", Help: "what every key does in a mode, after precedence"},
+	{Name: "describe", Help: "what a key does, and the layer that claims it"},
 	{Name: "init", Help: "start a keys.toml from the shipped recipes"},
 	{Name: "bind", Help: "bind keys to an action"},
 	{Name: "unbind", Help: "unbind keys"},

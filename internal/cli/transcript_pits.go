@@ -95,27 +95,6 @@ func firstLineTrim(s string) string {
 	return ""
 }
 
-// A bottom panel, not a floating overlay: the terminal has one alternate buffer.
-func (t *transcript) helpLines() []string {
-	body := helpBody()
-	rows := make([]string, 0, len(body)+5)
-	rows = append(rows, "")
-	rows = append(rows, body...)
-	// The mouse is documented here, not in the keymap: the table is keyed by
-	// keystroke and its invariants are stated in keys.
-	rows = append(rows, mouseHelpRows()...)
-	if v := helpVersionLine(); v != "" {
-		rows = append(rows, "", "  "+v)
-	}
-	if max := t.h - 4; len(rows) > max && max > 0 { // tiny pane: keep the top of the list
-		rows = rows[:max]
-	}
-	for i, r := range rows {
-		rows[i] = "\x1b[2m" + clipToWidth(r, t.w) + "\x1b[0m"
-	}
-	return rows
-}
-
 func (t *transcript) closePanels() {
 	if t.showing(pitQueue) {
 		t.queueDismissed = true
@@ -149,9 +128,9 @@ func (t *transcript) togglePit(id pitID, open func()) {
 	}
 }
 
-func (t *transcript) openHelpPit() {
-	rows := make([]pitRow, 0, 24)
-	for _, l := range helpBody() {
+func (t *transcript) helpPitRows() []pitRow {
+	rows := make([]pitRow, 0, 48)
+	for _, l := range helpBody(t.helpFrom, t.helpAll) {
 		rows = append(rows, staticRow(l))
 	}
 	rows = append(rows, staticRow(""))
@@ -161,7 +140,11 @@ func (t *transcript) openHelpPit() {
 	if v := helpVersionLine(); v != "" {
 		rows = append(rows, staticRow(""), staticRow("  "+v))
 	}
-	t.pit.showList(pitHelp, "", rows)
+	return rows
+}
+
+func (t *transcript) openHelpPit() {
+	t.pit.showList(pitHelp, "", t.helpPitRows())
 	t.focused = focusPit
 }
 

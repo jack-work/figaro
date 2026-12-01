@@ -1667,7 +1667,10 @@ the selection in a list. A PREFIX layer is read by the key after the one
 that arms it (g, f, c, Space).
 
   figaro keys                          every layer, its modes, its bindings
-  figaro keys actions                  every verb, and where it means something
+  figaro keys actions                  every verb, where it means something, what it does
+  figaro keys effective [mode]         what every key does in a mode, after precedence
+  figaro keys describe ^N [mode]       what a key does, and the layer that claims it
+  figaro keys -j                       the same, as one line of JSON
   figaro keys init                     start a keys.toml from the shipped recipes
   figaro keys bind J half-down         in the user layer, above all the others
   figaro keys bind w status leader     Space w opens the status pit
@@ -1678,7 +1681,7 @@ that arms it (g, f, c, Space).
 keys.toml is read when the process starts, and is the client's own file:
 the daemon neither reads nor writes it.`,
 		Run: func(ctx *cmdkit.RunContext) error {
-			return runKeys(ctx.Extra.(*config.Loaded), ctx.Args)
+			return runKeys(ctx.Extra.(*config.Loaded), ctx.Args, ctx.BoolFlag("json"))
 		},
 	}))
 

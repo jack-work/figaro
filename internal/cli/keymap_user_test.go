@@ -94,10 +94,8 @@ func TestOneBindingMeansTheRightThingPerMode(t *testing.T) {
 			continue
 		}
 		for _, b := range l.binds {
-			for _, k := range splitKeys(b.keys) {
-				if k == "j" {
-					n++
-				}
+			if b.keys == "j" {
+				n++
 			}
 		}
 	}
@@ -222,15 +220,14 @@ func TestNoUserKeysIsTheDefaultTable(t *testing.T) {
 	}
 }
 
-// The help panel's key column follows a remap: prose about the defaults is
-// honoured only while nothing under its row has moved.
+// The help panel's key column is the live keys.
 func TestHelpColumnFollowsARemap(t *testing.T) {
 	withUserKeys(t, binds("motions", "j", "", "J", "down"))
-	body := strings.Join(helpBody(), "\n")
-	if strings.Contains(body, "j/k · u/d · gg/G") {
-		t.Fatalf("the help pit still prints the default column for a remapped row:\n%s", body)
+	body := strings.Join(helpBody(modeTranscript, false), "\n")
+	if strings.Contains(body, "    j/Down") {
+		t.Fatalf("the help pit still prints the default keys for a remapped row:\n%s", body)
 	}
-	if !strings.Contains(body, "J") {
+	if !strings.Contains(body, "    J/Down") {
 		t.Fatalf("the help pit does not show the new key:\n%s", body)
 	}
 }

@@ -27,6 +27,8 @@ type transcript struct {
 	// pit is the one transient region below the transcript; none of its
 	// contents may touch the status bar.
 	pit         pit
+	helpFrom    keyMode
+	helpAll     bool
 	queuedByKey bool // opened by 'Q', not because the queue filled
 
 	// full is the pager's fullscreen disposition, inherited by whatever pit is

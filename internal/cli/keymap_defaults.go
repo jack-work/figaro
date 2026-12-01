@@ -161,6 +161,7 @@ var keyActions = []keyAction{
 	named("help",
 		atPagerOpens(inTranscript, pagerHelpPanel),
 		atPagerOpens(inPit, panelToggleHelp)),
+	named("help-all", atPager(inList, pagerHelpAll)),
 	named("status",
 		atPagerOpens(inTranscript, pagerStatusPanel),
 		atPagerOpens(inPit, panelToggleStatus)),
