@@ -40,6 +40,12 @@ func (c *changeLog) since(seq uint64) ([]string, uint64) {
 	return ids, c.seq
 }
 
+func (c *changeLog) of(id string) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at[id]
+}
+
 func (c *changeLog) now() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
