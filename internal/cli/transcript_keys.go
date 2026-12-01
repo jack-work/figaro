@@ -225,6 +225,8 @@ func pagerListPit(t *transcript) { t.runListCommand("ls") }
 
 func pagerListHome(t *transcript) { t.runListCommand("ls --more") }
 
+func pagerListForms(t *transcript) { t.runListCommand("ls " + listFormsArg) }
+
 func pagerRecentPit(t *transcript) { t.runListCommand("recent") }
 
 func (t *transcript) runListCommand(line string) {

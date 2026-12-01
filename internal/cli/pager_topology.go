@@ -16,6 +16,7 @@ type pagerTopology struct {
 	scope  string
 	limit  int
 	global bool
+	forms  bool
 }
 
 func topologyArgs(argv []string) (*pagerTopology, error) {
@@ -24,6 +25,8 @@ func topologyArgs(argv []string) (*pagerTopology, error) {
 	for i := 1; i < len(argv); i++ {
 		a := argv[i]
 		switch {
+		case a == listFormsArg:
+			o.forms = true
 		case a == "--more":
 			o.more = true
 		case a == "-H" || a == "--home":
@@ -88,7 +91,11 @@ func topologyFormPit(argv []string) (formPit, bool, error) {
 
 func (v *formView) topologySnapshot(snap form.Snapshot) form.Snapshot {
 	o := v.topology
-	if o == nil || v.view == nil || v.view.RowAria == "" || (o.scope == "" || o.scope == "/") && o.limit == 0 {
+	if o == nil || v.view == nil || v.view.RowAria == "" {
+		return snap
+	}
+	snap = v.kindProjection(snap)
+	if (o.scope == "" || o.scope == "/") && o.limit == 0 {
 		return snap
 	}
 	v.mu.Lock()

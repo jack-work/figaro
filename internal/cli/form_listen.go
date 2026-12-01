@@ -250,6 +250,7 @@ type formView struct {
 
 	topology   *pagerTopology
 	projection *topologyProjection
+	kinded     *kindProjection
 
 	openOverlay    overlayOpener
 	overlay        *formView
