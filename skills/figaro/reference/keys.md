@@ -172,7 +172,7 @@ your changes applied.
 | visual | visual | `Esc` cancel · `Enter` activate · `0x0a` activate · `a` attend-row · `M-Enter` open-path · `Y` yank-coordinate · `H` screen-top · `M` screen-middle · `L` screen-bottom · `n` find-next · `N` find-prev |
 | help | list | `*` help-all |
 | pit | pit,list | `a` attend-row · `Enter` activate · `0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev |
-| list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `o` sort-by-key · `O` sort-reset · `0x0e` down · `0x10` up |
+| list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `:` command · `o` sort-by-key · `O` sort-reset · `0x0e` down · `0x10` up |
 | transcript | transcript | `f` prefix:fork · `c` prefix:comment · `a` attend-row · `^` attend-parent · `^O` hop-back · `Tab` hop-forward · `Enter` activate · `0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
 | pager | transcript,pit,list | `M-n` question-next · `M-p` question-prev · `s` sticky · `D` decisions · `Space` prefix:leader · `l` list-pit · `L` list-home · `K` list-forms · `M-l` recent-pit · `H` hang-up · `S` form-pit · `R` studies · `r` prefix:r · `T` focus · `p` pinned · `h` help-pit · `!` status-pit · `Q` queue-pit |
 | reading | transcript,pit,visual,list | `q` leave · `m` more · `/` search · `?` search-back |
@@ -257,7 +257,7 @@ your changes applied.
 | `comment-prev` | transcript | previous comment |
 | `clear-note` | transcript | clear the note on the bar |
 | `notifications-pit` | transcript,pit,list | notifications: what figaro said, and what went wrong |
-| `command` | transcript,visual,composer | command line: any figaro verb, or a coordinate (:12, :12.3, :0) |
+| `command` | transcript,visual,composer,list | command line: any figaro verb, or a coordinate (:12, :12.3, :0) |
 | `compose` | transcript,visual | the composer: type or paste a prompt, newlines and quotes intact (in v it quotes the highlight) |
 | `help-pit` | transcript,pit,list | this help |
 | `help-all` | list | show every key, or only this mode's |

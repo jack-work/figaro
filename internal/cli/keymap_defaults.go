@@ -154,6 +154,7 @@ var keyActions = []keyAction{
 	named("command",
 		atPagerOpens(inTranscript, pagerCommandBox),
 		atPagerOpens(inVisual, pagerVisualCommand),
+		atPager(inList, pagerCommandBox),
 		atPager(inComposer, composerCommand)),
 	named("compose",
 		atPagerOpens(inTranscript, pagerComposerBox),

@@ -178,6 +178,7 @@ bind = [
     { keys = "A", do = "show-state" },
     { keys = "F", do = "fullscreen" },
     { keys = "z", do = "prefix:z" },
+    { keys = ":", do = "command" },
     { keys = "o", do = "sort-by-key" },
     { keys = "O", do = "sort-reset" },
     { keys = "0x0e", do = "down" },
