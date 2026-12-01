@@ -25,6 +25,8 @@ type AuthzConfig struct {
 	EnforceChildPolicy  bool `toml:"enforce_child_policy"`
 	EnforceLineageReach bool `toml:"enforce_lineage_reach"`
 	EnforceQuota        bool `toml:"enforce_quota"`
+
+	ForkMaxChildren int `toml:"fork_max_children"`
 }
 
 type APIKeyConfig struct {
@@ -102,6 +104,20 @@ func (c AuthzConfig) ChecksPeers() bool {
 
 func (c AuthzConfig) TakesTroupeIssuers() bool {
 	return c.TroupeIssuers == nil || *c.TroupeIssuers
+}
+
+func (l *Loaded) ForkMaxChildren() int {
+	if l == nil {
+		return 0
+	}
+	return l.cfg().Authz.ForkMaxChildren
+}
+
+func (c Config) validateForkMaxChildren() error {
+	if c.Authz.ForkMaxChildren < 0 {
+		return fmt.Errorf("authz.fork_max_children is %d; give 0 or more", c.Authz.ForkMaxChildren)
+	}
+	return nil
 }
 
 func (l *Loaded) PolicyPath() string {
