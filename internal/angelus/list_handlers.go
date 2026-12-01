@@ -20,10 +20,22 @@ type listEnrichment struct {
 func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{}, error) {
 	var req rpc.ListRequest
 	_ = json.Unmarshal(params, &req)
-	return h.listing(ctx, req, nil)
+	return h.listing(ctx, req, listScope{})
 }
 
-func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[string]bool) (rpc.ListResponse, error) {
+type listScope struct {
+	only     map[string]bool
+	unreaped bool
+}
+
+type unreapedLister interface {
+	UnreapedConversations() []store.NodeView
+	IsReaped(id string) bool
+}
+
+func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listScope) (rpc.ListResponse, error) {
+	only := scope.only
+	reaps, _ := h.angelus.Backend.(unreapedLister)
 	live := h.angelus.Registry.List()
 	boundPIDs := h.angelus.Registry.BoundPIDsByFigaro()
 	result := make([]rpc.FigaroInfoResponse, 0, len(live))
@@ -63,6 +75,9 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[st
 			}
 			h.fillFanout(&entry)
 		}
+		if scope.unreaped && entry.ReapedAt > 0 {
+			continue
+		}
 		result = append(result, entry)
 	}
 
@@ -73,6 +88,9 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[st
 		switch {
 		case only != nil:
 			nodeList = h.nodesOnly(only, req.Global)
+			if scope.unreaped && reaps != nil {
+				nodeList = slices.DeleteFunc(nodeList, func(n store.NodeView) bool { return reaps.IsReaped(n.ID) })
+			}
 		case req.IDsOnly && !req.Global:
 			conversationIDs = h.angelus.Backend.ConversationIDs()
 			for _, f := range h.angelus.Backend.Forms() {
@@ -80,6 +98,11 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[st
 			}
 		case req.Global:
 			nodeList = h.angelus.Backend.Nodes()
+			if scope.unreaped && reaps != nil {
+				nodeList = slices.DeleteFunc(nodeList, func(n store.NodeView) bool { return n.Kind == conversationKind && reaps.IsReaped(n.ID) })
+			}
+		case scope.unreaped && reaps != nil:
+			nodeList = reaps.UnreapedConversations()
 		default:
 			nodeList = h.angelus.Backend.Conversations()
 		}
@@ -181,6 +204,9 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, only map[st
 		}
 	}
 
+	if scope.unreaped && reaps == nil {
+		result = unreaped(result)
+	}
 	return rpc.ListResponse{Figaros: result, NextBefore: nextBefore, Refused: refused.count, RefusedWhy: refused.why}, nil
 }
 
