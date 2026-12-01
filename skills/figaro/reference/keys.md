@@ -3,6 +3,8 @@
 Read this when you want to move a key in the pager, add a chord of your own,
 or understand why a key does what it does in one mode and something else in
 another. `figaro keys` prints the map in force; this page explains its shape.
+The shipped map is [keymap.toml](keymap.toml), embedded in the binary: layers in
+precedence order, each with its modes and its `keys`, `do` and `help` entries.
 
 ## The model, in three words
 
