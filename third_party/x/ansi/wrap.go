@@ -274,7 +274,28 @@ func wordwrap(m Method, s string, limit int, breakpoints string) string {
 //
 // This treats the text as a sequence of graphemes.
 func Wrap(s string, limit int, breakpoints string) string {
-	return wrap(GraphemeWidth, s, limit, breakpoints)
+	return wrap(GraphemeWidth, s, limit, breakpoints, nil)
+}
+
+// Span says that bytes [Out, Out+Len) of a wrapped string are bytes
+// [In, In+Len) of the string that was wrapped.
+type Span struct {
+	Out, In, Len int
+}
+
+// WrapTrace is [Wrap] that also reports where each part of the result came
+// from: the spans cover every byte copied from s, in order. A byte of the
+// result outside every span is a newline the wrap inserted; a byte of s
+// outside every span is whitespace the wrap dropped at a break.
+func WrapTrace(s string, limit int, breakpoints string) (string, []Span) {
+	var spans []Span
+	if limit < 1 {
+		if len(s) > 0 {
+			spans = append(spans, Span{Len: len(s)})
+		}
+		return s, spans
+	}
+	return wrap(GraphemeWidth, s, limit, breakpoints, &spans), spans
 }
 
 // WrapWc wraps a string or a block of text to a given line length, breaking word
@@ -287,10 +308,10 @@ func Wrap(s string, limit int, breakpoints string) string {
 //
 // This treats the text as a sequence of wide characters and runes.
 func WrapWc(s string, limit int, breakpoints string) string {
-	return wrap(WcWidth, s, limit, breakpoints)
+	return wrap(WcWidth, s, limit, breakpoints, nil)
 }
 
-func wrap(m Method, s string, limit int, breakpoints string) string {
+func wrap(m Method, s string, limit int, breakpoints string, trace *[]Span) string {
 	if limit < 1 {
 		return s
 	}
@@ -304,7 +325,34 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 		curWidth   int                  // written width of the line
 		wordLen    int                  // word buffer len without ANSI escape codes
 		pstate     = parser.GroundState // initial state
+		wordIn     int
+		spaceIn    int
 	)
+
+	copied := func(in, n int) {
+		if trace == nil || n == 0 {
+			return
+		}
+		out := buf.Len() - n
+		if k := len(*trace) - 1; k >= 0 {
+			last := &(*trace)[k]
+			if last.Out+last.Len == out && last.In+last.Len == in {
+				last.Len += n
+				return
+			}
+		}
+		*trace = append(*trace, Span{Out: out, In: in, Len: n})
+	}
+	toWord := func(at int) {
+		if word.Len() == 0 {
+			wordIn = at
+		}
+	}
+	toSpace := func(at int) {
+		if space.Len() == 0 {
+			spaceIn = at
+		}
+	}
 
 	addSpace := func() {
 		if spaceWidth == 0 && space.Len() == 0 {
@@ -312,6 +360,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 		}
 		curWidth += spaceWidth
 		buf.Write(space.Bytes())
+		copied(spaceIn, space.Len())
 		space.Reset()
 		spaceWidth = 0
 	}
@@ -324,6 +373,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 		addSpace()
 		curWidth += wordLen
 		buf.Write(word.Bytes())
+		copied(wordIn, word.Len())
 		word.Reset()
 		wordLen = 0
 	}
@@ -340,6 +390,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 		state, action := parser.Table.Transition(pstate, s[i])
 		if state == parser.Utf8State { //nolint:nestif
 			var width int
+			at := i
 			cluster, width = FirstGraphemeCluster(s[i:], m)
 			i += len(cluster)
 
@@ -347,16 +398,19 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 			switch {
 			case r != utf8.RuneError && unicode.IsSpace(r) && r != nbsp: // nbsp is a non-breaking space
 				addWord()
+				toSpace(at)
 				space.WriteRune(r)
 				spaceWidth += width
 			case strings.ContainsAny(cluster, breakpoints):
 				addSpace()
 				if curWidth+wordLen+width > limit {
+					toWord(at)
 					word.WriteString(cluster)
 					wordLen += width
 				} else {
 					addWord()
 					buf.WriteString(cluster)
+					copied(at, len(cluster))
 					curWidth += width
 				}
 			default:
@@ -365,6 +419,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 					addWord()
 				}
 
+				toWord(at)
 				word.WriteString(cluster)
 				wordLen += width
 
@@ -392,6 +447,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 					} else {
 						// preserve whitespaces
 						buf.Write(space.Bytes())
+						copied(spaceIn, space.Len())
 					}
 					space.Reset()
 					spaceWidth = 0
@@ -399,8 +455,10 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 
 				addWord()
 				addNewline()
+				copied(i, 1)
 			case unicode.IsSpace(r):
 				addWord()
+				toSpace(i)
 				space.WriteRune(r)
 				spaceWidth++
 			case r == '-':
@@ -410,11 +468,13 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 				if curWidth+wordLen >= limit {
 					// We can't fit the breakpoint in the current line, treat
 					// it as part of the word.
+					toWord(i)
 					word.WriteRune(r)
 					wordLen++
 				} else {
 					addWord()
 					buf.WriteRune(r)
+					copied(i, 1)
 					curWidth++
 				}
 			default:
@@ -422,6 +482,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 					addNewline()
 				}
 
+				toWord(i)
 				word.WriteRune(r)
 				wordLen++
 
@@ -436,6 +497,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 			}
 
 		default:
+			toWord(i)
 			word.WriteByte(s[i])
 		}
 
@@ -452,6 +514,7 @@ func wrap(m Method, s string, limit int, breakpoints string) string {
 		} else {
 			// preserve whitespaces
 			buf.Write(space.Bytes())
+			copied(spaceIn, space.Len())
 		}
 		space.Reset()
 		spaceWidth = 0

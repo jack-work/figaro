@@ -96,7 +96,7 @@ func (m Method) Wordwrap(s string, length int, breakpoints string) string {
 //
 // Note: breakpoints must be a string of 1-cell wide rune characters.
 func (m Method) Wrap(s string, length int, breakpoints string) string {
-	return wrap(m, s, length, breakpoints)
+	return wrap(m, s, length, breakpoints, nil)
 }
 
 // DecodeSequence decodes the first ANSI escape sequence or a printable
