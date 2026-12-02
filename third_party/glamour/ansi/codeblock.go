@@ -1,8 +1,10 @@
 package ansi
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/alecthomas/chroma/v2"
@@ -26,6 +28,8 @@ var mutex = sync.Mutex{}
 type CodeBlockElement struct {
 	Code     string
 	Language string
+
+	codeMap runeMap
 }
 
 func chromaStyle(style StylePrimitive) string {
@@ -134,9 +138,20 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if len(theme) > 0 {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
 
-		err := quick.Highlight(iw, e.Code, e.Language, formatter, theme)
+		var code io.Writer = iw
+		var highlighted strings.Builder
+		if e.codeMap.mapped() {
+			code = &highlighted
+		}
+		err := quick.Highlight(code, e.Code, e.Language, formatter, theme)
 		if err != nil {
 			return fmt.Errorf("glamour: error highlighting code: %w", err)
+		}
+		if e.codeMap.mapped() {
+			out := highlighted.String()
+			ctx.through(w, out, alignSequence(e.codeMap, out), int(indentation+margin), func() {
+				_, _ = io.WriteString(iw, out)
+			})
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
 		return nil
@@ -144,9 +159,21 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 
 	// fallback rendering
 	el := &BaseElement{
-		Token: e.Code,
-		Style: rules.StylePrimitive,
+		Token:    e.Code,
+		Style:    rules.StylePrimitive,
+		tokenMap: e.codeMap,
 	}
-
-	return el.Render(iw, ctx)
+	if !e.codeMap.mapped() {
+		return el.Render(iw, ctx)
+	}
+	var plain bytes.Buffer
+	if err := el.Render(&plain, ctx); err != nil {
+		return err
+	}
+	out := plain.String()
+	ctx.through(w, out, ctx.rangesOf(&plain), int(indentation+margin), func() {
+		_, _ = io.WriteString(iw, out)
+	})
+	ctx.forget(&plain)
+	return nil
 }

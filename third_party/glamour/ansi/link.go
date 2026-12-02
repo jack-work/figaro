@@ -20,6 +20,7 @@ type LinkElement struct {
 
 	hyperlink, resetHyperlink string
 	validURL                  bool
+	hrefMap                   runeMap
 }
 
 // Render renders a LinkElement.
@@ -50,9 +51,9 @@ func (e *LinkElement) renderTextPart(w io.Writer, ctx RenderContext) error {
 			}
 
 			token := e.hyperlink + b.String() + e.resetHyperlink
-			if _, err := io.WriteString(w, token); err != nil {
-				return fmt.Errorf("glamour: error writing hyperlink: %w", err)
-			}
+			ranges := shifted(ctx.rangesOf(&b), len(e.hyperlink))
+			ctx.forget(&b)
+			ctx.writeMapped(w, token, ranges)
 		} else {
 			var b bytes.Buffer
 			if err := child.Render(&b, ctx); err != nil {
@@ -60,9 +61,11 @@ func (e *LinkElement) renderTextPart(w io.Writer, ctx RenderContext) error {
 			}
 			token := e.hyperlink + b.String() + e.resetHyperlink
 			el := &BaseElement{
-				Token: token,
-				Style: ctx.options.Styles.LinkText,
+				Token:    token,
+				Style:    ctx.options.Styles.LinkText,
+				tokenMap: runeMapOf(token, shifted(ctx.rangesOf(&b), len(e.hyperlink))),
 			}
+			ctx.forget(&b)
 			if err := el.Render(w, ctx); err != nil {
 				return fmt.Errorf("glamour: error rendering: %w", err)
 			}
@@ -78,11 +81,16 @@ func (e *LinkElement) renderHrefPart(w io.Writer, ctx RenderContext) error {
 	}
 
 	if e.validURL {
-		token := e.hyperlink + resolveRelativeURL(e.BaseURL, e.URL) + e.resetHyperlink
+		href := resolveRelativeURL(e.BaseURL, e.URL)
+		token := e.hyperlink + href + e.resetHyperlink
+		m := chromeMap(e.hyperlink)
+		m.append(matchedMap(href, e.hrefMap))
+		m.append(chromeMap(e.resetHyperlink))
 		el := &BaseElement{
-			Token:  token,
-			Prefix: prefix,
-			Style:  ctx.options.Styles.Link,
+			Token:    token,
+			Prefix:   prefix,
+			Style:    ctx.options.Styles.Link,
+			tokenMap: matchedMap(token, m),
 		}
 		if err := el.Render(w, ctx); err != nil {
 			return err
