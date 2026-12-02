@@ -3,11 +3,11 @@
     "glamour-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796224127,
-        "narHash": "sha256-3mMeCfW+lQNwL6fpMJCsOJmtlpajoa/EXc6EGPBy6Io=",
+        "lastModified": 1796238203,
+        "narHash": "sha256-o8ybZuPs2tb2ECQxKhKglf8FQstcw5Wgr/QN7nRNe04=",
         "ref": "figaro-offsets",
-        "rev": "ecbebfbad53826c1f47257c16b4b68b2ee1e8bc2",
-        "revCount": 594,
+        "rev": "29162791f08a90297eff08b83629a3e6ef6a5087",
+        "revCount": 595,
         "type": "git",
         "url": "ssh://git@spain/jack/glamour.git"
       },
@@ -20,10 +20,10 @@
     "lipgloss-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796224127,
-        "narHash": "sha256-Ih2UN/H5QQznz1SozqyRIX/DvnKq23qI8yngRPAUNrs=",
+        "lastModified": 1796238194,
+        "narHash": "sha256-uYMLeq3BvOakMbbBh9NmFkqgn5fVAFezEOU8hKLnfHo=",
         "ref": "figaro-offsets",
-        "rev": "ce47d9a19582c24473eaa7497ef5fa7b54400f83",
+        "rev": "d3c6c5614eda88b0966b0fc78d598c294244bcab",
         "revCount": 671,
         "type": "git",
         "url": "ssh://git@spain/jack/lipgloss.git"
@@ -61,10 +61,10 @@
     "x-ansi-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1796224127,
-        "narHash": "sha256-M6F1I7uTkUJE3AP/AxO/z5skEsl/hcaC8Rm4xpN9e9M=",
+        "lastModified": 1796238187,
+        "narHash": "sha256-XtJ5A+2FW6cwtP0dwHZj6EMbabFhieMQ+ohGAkmoCgU=",
         "ref": "figaro-offsets",
-        "rev": "7bc70951131be25b748235265d1da71d1f42b76d",
+        "rev": "8425c94fd3c6841605d867f8fc34187676b8c19f",
         "revCount": 231,
         "type": "git",
         "url": "ssh://git@spain/jack/x-ansi.git"

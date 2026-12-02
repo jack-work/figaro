@@ -38,7 +38,7 @@
           pname = "figaro";
           version = "0.101.1";
           src = self;
-          vendorHash = "sha256-NY0mifpGbDrmwGYlAk54wHzgAK5kR+tVOh5bMKGlybc=";
+          vendorHash = "sha256-oivNy2bW2TkyKEYquKxZhWpytPKsojzjhbbtXWGQGAU=";
 
           overrideModAttrs = old: {
             postPatch = (old.postPatch or "") + ''
