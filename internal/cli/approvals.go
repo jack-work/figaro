@@ -20,11 +20,7 @@ import (
 	"github.com/jack-work/figaro/sdk"
 )
 
-var approvalsVerb = &cmdkit.Command{
-	Name:  "approvals",
-	Group: "System",
-	Short: "Serve the owner approvals page: elicit.* requests on role forms, approved by template patch",
-	Usage: "approvals serve --listen <addr> --forms <@role,...> --admin <user> --origin <url> --peer <ip,...> [--edge-secret-file <file>] [--spa-dir <dir>] [--audit <file>]",
+var approvalsVerb = verb("approvals", &cmdkit.Command{
 	Long: `A figaro asks for an owner-held change by writing elicit.<id> on its role
 form. This page lists those requests and offers Approve and Deny. Approve
 builds the patch from a fixed per-verb template and the live values, shows it
@@ -43,17 +39,6 @@ Remote-User read.
          figaro.ttl    system.ttl on a figaro
          role.model    system.provider + system.model on a role form
                        (takes effect at the next succession)`,
-	Flags: []cmdkit.FlagDef{
-		{Long: "listen", Description: "address to serve on, e.g. 127.0.0.1:7482"},
-		{Long: "forms", Description: "comma-separated role forms whose elicit.* requests are listed"},
-		{Long: "admin", Description: "the Remote-User the proxy must name"},
-		{Long: "origin", Description: "the Origin a POST must carry, e.g. https://order.kelliher.info"},
-		{Long: "peer", Description: "comma-separated addresses the proxy connects from"},
-		{Long: "edge-secret-file", Description: "file holding the secret the proxy sends (default $CREDENTIALS_DIRECTORY/edge)"},
-		{Long: "spa-dir", Description: "serve this directory at /app/ (the single-page front end; the HTML page at / stays as the fallback)"},
-		{Long: "audit", Description: "append-only audit file (default ~/.local/state/figaro-approvals/audit.log)"},
-	},
-	ArgsMin: 1,
 	Run: func(ctx *cmdkit.RunContext) error {
 		if ctx.Args[0] != "serve" {
 			return fmt.Errorf("approvals: want serve, not %q", ctx.Args[0])
@@ -97,7 +82,7 @@ Remote-User read.
 			ReadHeaderTimeout: 10 * time.Second}
 		return srv.ListenAndServe()
 	},
-}
+})
 
 func parsePeers(raw string) ([]netip.Addr, error) {
 	var out []netip.Addr
