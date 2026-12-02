@@ -19,6 +19,62 @@ func Wrap(s string, width int, breakpoints string) string {
 	return buf.String()
 }
 
+// WrapTrace is [Wrap] that also reports which parts of the result are
+// copies of s: the spans cover every copied byte, in order. Bytes of the
+// result outside every span were inserted (a newline at a break, or the
+// style and link resets and restores around a newline); bytes of s outside
+// every span are whitespace dropped at a break.
+func WrapTrace(s string, width int, breakpoints string) (string, []ansi.Span) {
+	var buf bytes.Buffer
+	wrapped, breaks := ansi.WrapTrace(s, width, breakpoints)
+	var pens []ansi.Span
+	w := NewWrapWriter(&buf)
+	w.Trace(&pens)
+	_, _ = io.WriteString(w, wrapped)
+	out := buf.String()
+	_ = w.Close()
+	return out, ComposeSpans(pens, breaks)
+}
+
+// ComposeSpans maps outer spans (from b to a) through inner spans (from a
+// to s), giving spans from b to s.
+func ComposeSpans(outer, inner []ansi.Span) []ansi.Span {
+	var out []ansi.Span
+	k := 0
+	for _, o := range outer {
+		for k < len(inner) && inner[k].Out+inner[k].Len <= o.In {
+			k++
+		}
+		for j := k; j < len(inner) && inner[j].Out < o.In+o.Len; j++ {
+			from := max(o.In, inner[j].Out)
+			to := min(o.In+o.Len, inner[j].Out+inner[j].Len)
+			if from >= to {
+				continue
+			}
+			out = appendSpan(out, ansi.Span{
+				Out: o.Out + from - o.In,
+				In:  inner[j].In + from - inner[j].Out,
+				Len: to - from,
+			})
+		}
+	}
+	return out
+}
+
+func appendSpan(spans []ansi.Span, s ansi.Span) []ansi.Span {
+	if s.Len == 0 {
+		return spans
+	}
+	if k := len(spans) - 1; k >= 0 {
+		last := &spans[k]
+		if last.Out+last.Len == s.Out && last.In+last.Len == s.In {
+			last.Len += s.Len
+			return spans
+		}
+	}
+	return append(spans, s)
+}
+
 // WrapWriter is a writer that writes to a buffer and keeps track of the
 // current pen style and link state for the purpose of wrapping with newlines.
 //
@@ -33,6 +89,21 @@ type WrapWriter struct {
 	styleSet bool
 	out      []byte
 	sgr      [][]byte
+	trace    *[]ansi.Span
+	read     int
+	written  int
+}
+
+// Trace makes the writer append to spans, for every byte it copies from its
+// input, where in its output that byte went, counting from the first write.
+func (w *WrapWriter) Trace(spans *[]ansi.Span) {
+	w.trace = spans
+}
+
+func (w *WrapWriter) copied(out, in, n int) {
+	if w.trace != nil {
+		*w.trace = appendSpan(*w.trace, ansi.Span{Out: w.written + out, In: w.read + in, Len: n})
+	}
 }
 
 // NewWrapWriter returns a new [WrapWriter].
@@ -79,14 +150,14 @@ func (w *WrapWriter) Write(p []byte) (int, error) {
 	for i := 0; i < len(p); {
 		c := p[i]
 		if w.p.State() != parser.GroundState {
-			out = w.feed(c, out)
+			out = w.feed(c, out, i)
 			i++
 			continue
 		}
 		switch c {
 		case '\n':
 			w.settle()
-			out = w.newline(out)
+			out = w.newline(out, i)
 			i++
 		case ansi.ESC:
 			n, kind := scanEscape(p[i:])
@@ -96,13 +167,15 @@ func (w *WrapWriter) Write(p []byte) (int, error) {
 					w.sgr = w.sgr[:0]
 				}
 				w.sgr = append(w.sgr, p[i:i+n])
+				w.copied(len(out), i, n)
 				out = append(out, p[i:i+n]...)
 			case escapeInert:
+				w.copied(len(out), i, n)
 				out = append(out, p[i:i+n]...)
 			default:
 				w.settle()
-				for _, c := range p[i : i+n] {
-					out = w.feed(c, out)
+				for k, c := range p[i : i+n] {
+					out = w.feed(c, out, i+k)
 				}
 			}
 			i += n
@@ -113,12 +186,15 @@ func (w *WrapWriter) Write(p []byte) (int, error) {
 			} else {
 				j = len(p)
 			}
+			w.copied(len(out), i, j-i)
 			out = append(out, p[i:j]...)
 			i = j
 		}
 	}
 	w.settle()
 	w.out = out
+	w.read += len(p)
+	w.written += len(out)
 	if len(out) == 0 {
 		return len(p), nil
 	}
@@ -137,21 +213,23 @@ func (w *WrapWriter) settle() {
 	w.sgr = w.sgr[:0]
 }
 
-func (w *WrapWriter) feed(c byte, out []byte) []byte {
+func (w *WrapWriter) feed(c byte, out []byte, in int) []byte {
 	w.p.Advance(c)
 	if c == '\n' {
-		return w.newline(out)
+		return w.newline(out, in)
 	}
+	w.copied(len(out), in, 1)
 	return append(out, c)
 }
 
-func (w *WrapWriter) newline(out []byte) []byte {
+func (w *WrapWriter) newline(out []byte, in int) []byte {
 	if !w.style.IsZero() {
 		out = append(out, ansi.ResetStyle...)
 	}
 	if !w.link.IsZero() {
 		out = append(out, ansi.ResetHyperlink()...)
 	}
+	w.copied(len(out), in, 1)
 	out = append(out, '\n')
 	if !w.link.IsZero() {
 		out = append(out, ansi.SetHyperlink(w.link.URL, w.link.Params)...)
