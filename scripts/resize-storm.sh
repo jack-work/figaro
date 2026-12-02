@@ -122,6 +122,8 @@ import json, sys
 marks, t0, t1, ticks, rss, toggles, out = sys.argv[1:8]
 t0, t1 = int(t0), int(t1)
 frames = []
+events = []
+settles = []
 for line in open(marks):
     try:
         m = json.loads(line)
@@ -129,10 +131,21 @@ for line in open(marks):
         continue
     if m.get("m") == "frame":
         frames.append(m["t"])
+    elif m.get("m") == "resize.event":
+        events.append(m["t"])
+    elif m.get("m") == "resize.settle":
+        settles.append(m)
 in_storm = [t for t in frames if t0 <= t <= t1]
 after = [t for t in frames if t1 < t <= t1 + 2_400_000_000]
 settle_ms = (max(after) - t1) / 1e6 if after else None
 first_ms = (min(after) - t1) / 1e6 if after else None
+ev = [t for t in events if t0 <= t <= t1 + 2_400_000_000]
+gaps = sorted((b - a) / 1e6 for a, b in zip(ev, ev[1:]))
+def pct(xs, q):
+    return xs[min(len(xs) - 1, round(q * (len(xs) - 1)))] if xs else None
+st = [m for m in settles if t0 <= m["t"] <= t1 + 2_400_000_000]
+last_event = max(ev) if ev else None
+after_last = [t for t in frames if last_event is not None and t > last_event]
 tg = [tuple(int(x) for x in p.split(",")) for p in toggles.split()]
 json.dump({
     "storm_cpu_ms": int(ticks) * 10,
@@ -140,6 +153,13 @@ json.dump({
     "frames_after_last_resize": len(after),
     "settle_ms": settle_ms,
     "first_frame_after_ms": first_ms,
+    "events": len(ev),
+    "settles": len(st),
+    "events_per_settle": (len(ev) / len(st)) if st else None,
+    "event_gap_ms_p50": pct(gaps, 0.5),
+    "event_gap_ms_p95": pct(gaps, 0.95),
+    "last_event_to_first_frame_ms": ((min(after_last) - last_event) / 1e6) if after_last else None,
+    "last_event_to_last_frame_ms": ((max(after_last) - last_event) / 1e6) if after_last else None,
     "peak_rss_kb": int(rss),
     "toggle_cpu_ms": [[a * 10, b * 10] for a, b in tg],
 }, open(out, "w"))
