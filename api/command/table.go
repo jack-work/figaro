@@ -857,6 +857,7 @@ var table = []Command{
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Optional: true, Choices: keysChoices},
 			{Name: "arg", Kind: Word, Optional: true},
+			{Name: "arg2", Kind: Word, Optional: true},
 			{Name: "layer", Kind: Word, Optional: true},
 		},
 		Flags: []Flag{
