@@ -367,6 +367,12 @@ func (t *Table) String() string {
 		Render(strings.TrimSuffix(sb.String(), "\n"))
 }
 
+// Layout returns the column widths and the row heights, header first, that
+// the last String call laid the table out with.
+func (t *Table) Layout() (widths, heights []int) {
+	return append([]int(nil), t.widths...), append([]int(nil), t.heights...)
+}
+
 // computeHeight computes the height of the table in its current configuration.
 func (t *Table) computeHeight() int {
 	hasHeaders := len(t.headers) > 0
