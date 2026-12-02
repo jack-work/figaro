@@ -8,6 +8,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"charm.land/glamour/v2/ansi"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -145,10 +146,17 @@ func trimBlankEdges(rows []string) []string {
 // visiblyBlank discounts escapes: glamour pads a block_quote with a row of styled spaces.
 func visiblyBlank(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if c := s[i]; c == 0x1b {
+		switch c := s[i]; {
+		case c == 0x1b:
 			for i++; i < len(s) && !((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z')); i++ {
 			}
-		} else if c > ' ' {
+		case c >= 0x80:
+			_, n := ansi.ReadSourceMark(s[i:])
+			if n == 0 {
+				return false
+			}
+			i += n - 1
+		case c > ' ':
 			return false
 		}
 	}

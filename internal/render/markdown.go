@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
@@ -55,6 +56,10 @@ type markdownRenderer struct {
 }
 
 func newMarkdownRenderer(width int) *markdownRenderer {
+	return newRenderer(width, false)
+}
+
+func newRenderer(width int, sourceOffsets bool) *markdownRenderer {
 	st := styles.DarkStyleConfig
 	indent := uint(listMarkerCells)
 	st.List.StyleBlock.Indent = &indent
@@ -73,7 +78,7 @@ func newMarkdownRenderer(width int) *markdownRenderer {
 		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 	)
 	md.SetRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(
-		ansi.NewRenderer(ansi.Options{WordWrap: max(width+2, 1), TableWrap: &tableWrap, Styles: st, PreserveNewLines: true}), 1000))))
+		ansi.NewRenderer(ansi.Options{WordWrap: max(width+2, 1), TableWrap: &tableWrap, Styles: st, PreserveNewLines: true, SourceOffsets: sourceOffsets}), 1000))))
 	var marker xansi.Style
 	if c := st.Document.Color; c != nil {
 		marker = marker.ForegroundColor(lipgloss.Color(*c))
@@ -82,15 +87,20 @@ func newMarkdownRenderer(width int) *markdownRenderer {
 }
 
 func (r *markdownRenderer) Render(md string) (string, error) {
-	source := r.holdHyphens([]byte(layoutMarks.Replace(md)))
+	out, _, err := r.render([]byte(layoutMarks.Replace(md)))
+	return out, err
+}
+
+func (r *markdownRenderer) render(source []byte) (string, []byte, error) {
+	source = r.holdHyphens(source)
 	doc := r.md.Parser().Parse(text.NewReader(source))
 	softBreaksAsSpaces(doc, source)
 	layout := layOutLists(doc)
 	var buf bytes.Buffer
 	if err := r.md.Renderer().Render(&buf, source, doc); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return layout.apply(buf.String(), r.marker, r.width), nil
+	return layout.apply(buf.String(), r.marker, r.width), source, nil
 }
 
 func (r *markdownRenderer) holdHyphens(source []byte) []byte {
@@ -267,11 +277,40 @@ func placeMarker(row, marker string, style xansi.Style) string {
 	col := xansi.StringWidth(row[:at])
 	label := marker + " "
 	from := max(col-xansi.StringWidth(label), 0)
-	return xansi.Truncate(row, from, "") + style.Styled(label) + xansi.TruncateLeft(row, col, "")
+	return xansi.Truncate(row, from, "") + style.Styled(label) + markBefore(row, col) + xansi.TruncateLeft(row, col, "")
+}
+
+func markBefore(row string, col int) string {
+	if !strings.ContainsRune(row, '\uFFF9') {
+		return ""
+	}
+	mark, cell := "", 0
+	for i := 0; i < len(row); {
+		if row[i] == 0x1b {
+			i = skipEscape(row, i)
+			continue
+		}
+		if off, n := ansi.ReadSourceMark(row[i:]); n > 0 {
+			mark = ""
+			if off >= 0 {
+				mark = row[i : i+n]
+			}
+			i += n
+			continue
+		}
+		_, n := utf8.DecodeRuneInString(row[i:])
+		w := xansi.StringWidth(row[i : i+n])
+		if cell >= col && w > 0 {
+			break
+		}
+		cell += w
+		i += n
+	}
+	return mark
 }
 
 func onlyRules(row string) bool {
-	return strings.Trim(StripEscapes(row), " │") == ""
+	return strings.Trim(stripSourceMarks(StripEscapes(row)), " │") == ""
 }
 
 func drawQuoteBars(row string) string {
