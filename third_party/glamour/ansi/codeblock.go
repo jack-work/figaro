@@ -3,6 +3,7 @@ package ansi
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/alecthomas/chroma/v2"
@@ -26,6 +27,7 @@ var mutex = sync.Mutex{}
 type CodeBlockElement struct {
 	Code     string
 	Language string
+	span     sourceSpan
 }
 
 func chromaStyle(style StylePrimitive) string {
@@ -134,9 +136,17 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if len(theme) > 0 {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
 
-		err := quick.Highlight(iw, e.Code, e.Language, formatter, theme)
+		var code io.Writer = iw
+		var highlighted strings.Builder
+		if len(e.span.text) > 0 {
+			code = &highlighted
+		}
+		err := quick.Highlight(code, e.Code, e.Language, formatter, theme)
 		if err != nil {
 			return fmt.Errorf("glamour: error highlighting code: %w", err)
+		}
+		if len(e.span.text) > 0 {
+			_, _ = io.WriteString(iw, markRendered(e.span, highlighted.String()))
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
 		return nil
@@ -144,7 +154,7 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 
 	// fallback rendering
 	el := &BaseElement{
-		Token: e.Code,
+		Token: markedAs(e.Code, e.span),
 		Style: rules.StylePrimitive,
 	}
 

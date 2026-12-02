@@ -59,13 +59,13 @@ func styledText(rules StylePrimitive, s string) string {
 	// strings. Needs further investigation.
 	style := ansi.Style{}
 	if rules.Upper != nil && *rules.Upper {
-		s = cases.Upper(language.English).String(s)
+		s = transformMarked(s, cases.Upper(language.English).String)
 	}
 	if rules.Lower != nil && *rules.Lower {
-		s = cases.Lower(language.English).String(s)
+		s = transformMarked(s, cases.Lower(language.English).String)
 	}
 	if rules.Title != nil && *rules.Title {
-		s = cases.Title(language.English).String(s)
+		s = transformMarked(s, cases.Title(language.English).String)
 	}
 	if rules.Color != nil {
 		style = style.ForegroundColor(lipgloss.Color(*rules.Color))
@@ -138,7 +138,7 @@ func (e *BaseElement) doRender(w io.Writer, st1, st2 StylePrimitive) error {
 			return err
 		}
 	}
-	_, _ = renderText(w, st2, escapeReplacer.Replace(s))
+	_, _ = renderText(w, st2, replaceEscapes(s))
 	return nil
 }
 

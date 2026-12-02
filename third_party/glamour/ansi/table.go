@@ -197,10 +197,11 @@ func (e *TableCellElement) Render(_ io.Writer, ctx RenderContext) error {
 		}
 	}
 
+	cell := perWordMarks(b.String())
 	if e.Head {
-		ctx.table.header = append(ctx.table.header, b.String())
+		ctx.table.header = append(ctx.table.header, cell)
 	} else {
-		ctx.table.row = append(ctx.table.row, b.String())
+		ctx.table.row = append(ctx.table.row, cell)
 	}
 
 	return nil

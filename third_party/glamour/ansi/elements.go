@@ -172,12 +172,17 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		n := node.(*ast.Text)
 		s := string(n.Segment.Value(source))
 
+		var span sourceSpan
+		if ctx.options.SourceOffsets {
+			span.addSegment(source, n.Segment)
+		}
 		if n.HardLineBreak() || (n.SoftLineBreak()) {
 			s += "\n"
+			span.add('\n', offUnmapped)
 		}
 		return Element{
 			Renderer: &BaseElement{
-				Token: html.UnescapeString(s),
+				Token: tr.sourceToken(html.UnescapeString(s), span.unescapeHTML()),
 				Style: ctx.options.Styles.Text,
 			},
 		}
@@ -204,7 +209,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 
 		return Element{
 			Renderer: &BaseElement{
-				Token: html.UnescapeString(s),
+				Token: tr.sourceToken(html.UnescapeString(s), tr.inlineSpan(n, source).unescapeHTML()),
 				Style: style,
 			},
 		}
@@ -250,6 +255,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				URL:      string(n.Destination),
 				Children: children,
 				SkipHref: isFooterLinks,
+				href:     tr.destinationSpan(n, source),
 			},
 		}
 	case ast.KindAutoLink:
@@ -264,8 +270,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			nn = nn.NextSibling()
 		}
 
+		label := tr.labelSpan(n.Label(source), source)
 		if len(children) == 0 {
-			children = append(children, &BaseElement{Token: u})
+			children = append(children, &BaseElement{Token: tr.sourceToken(u, label)})
 		}
 
 		if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(u), "mailto:") {
@@ -297,6 +304,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				URL:      u,
 				SkipText: !isEmail, // For non-email links, skip text (show only href)
 				SkipHref: isEmail,  // For email links, skip href (hide mailto: URL)
+				href:     label.under(u),
 			}
 		}
 		return Element{Renderer: renderer}
@@ -306,6 +314,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		n := node.(*ast.Image)
 		text := string(n.Text(source)) //nolint: staticcheck
 		isFooterLinks := !ctx.options.InlineTableLinks && isInsideTable(node)
+		if !isFooterLinks {
+			text = tr.sourceToken(text, tr.inlineSpan(n, source))
+		}
 
 		if isFooterLinks {
 			if text == "" {
@@ -343,6 +354,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			Renderer: &CodeBlockElement{
 				Code:     s,
 				Language: string(n.Language(source)),
+				span:     tr.linesSpan(n.Lines(), source, s),
 			},
 		}
 
@@ -358,6 +370,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			Entering: "\n",
 			Renderer: &CodeBlockElement{
 				Code: s,
+				span: tr.linesSpan(n.Lines(), source, s),
 			},
 		}
 
@@ -366,7 +379,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		s := string(n.Text(source)) //nolint: staticcheck
 		return Element{
 			Renderer: &CodeSpanElement{
-				Text:  html.UnescapeString(s),
+				Text:  tr.sourceToken(html.UnescapeString(s), tr.inlineSpan(n, source).unescapeHTML()),
 				Style: cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.Code, false).StylePrimitive,
 			},
 		}

@@ -20,6 +20,7 @@ type LinkElement struct {
 
 	hyperlink, resetHyperlink string
 	validURL                  bool
+	href                      sourceSpan
 }
 
 // Render renders a LinkElement.
@@ -78,7 +79,8 @@ func (e *LinkElement) renderHrefPart(w io.Writer, ctx RenderContext) error {
 	}
 
 	if e.validURL {
-		token := e.hyperlink + resolveRelativeURL(e.BaseURL, e.URL) + e.resetHyperlink
+		href := resolveRelativeURL(e.BaseURL, e.URL)
+		token := e.hyperlink + markedAs(href, e.href) + e.resetHyperlink
 		el := &BaseElement{
 			Token:  token,
 			Prefix: prefix,

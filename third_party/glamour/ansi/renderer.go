@@ -20,6 +20,7 @@ type Options struct {
 	TableWrap        *bool
 	InlineTableLinks bool
 	PreserveNewLines bool
+	SourceOffsets    bool
 	Styles           StyleConfig
 	ChromaFormatter  string
 }

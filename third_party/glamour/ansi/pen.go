@@ -218,7 +218,12 @@ func resetsPen(seq []byte) bool {
 
 func wrap(s string, width int, breakpoints string) string {
 	var buf bytes.Buffer
-	wrapped := ansi.Wrap(s, width, breakpoints)
+	var wrapped string
+	if hasSourceMarks(s) {
+		wrapped = remarkWrapped(s, ansi.Wrap(stripSourceMarks(s), width, breakpoints))
+	} else {
+		wrapped = ansi.Wrap(s, width, breakpoints)
+	}
 	w := newPenWriter(&buf)
 	_, _ = io.WriteString(w, wrapped)
 	out := buf.String()
