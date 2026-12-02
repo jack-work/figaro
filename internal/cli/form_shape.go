@@ -351,7 +351,9 @@ func (s *viewShape) marked(n *formNode, k viewRowKey) bool {
 func (s *viewShape) actionHint() string {
 	var hints []string
 	for _, a := range s.hint.Actions {
-		hints = append(hints, a.Key+" "+a.Label)
+		if key := keyForAction(modeList, a.Action); key != "" {
+			hints = append(hints, key+" "+a.Label)
+		}
 	}
 	return strings.Join(hints, " · ")
 }

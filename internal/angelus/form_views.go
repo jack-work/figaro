@@ -11,8 +11,8 @@ import (
 var purgeParams, _ = json.Marshal(rpc.KillRequest{Recursive: true, Now: true})
 
 var ariaRowActions = []rpc.ViewAction{
-	{Key: "Enter", Label: "attend", Local: rpc.ViewAttend},
-	{Key: "x", Label: "kill", Method: rpc.MethodKill, Confirm: true},
+	{Action: "activate", Label: "attend", Local: rpc.ViewAttend},
+	{Action: "delete", Label: "kill", Method: rpc.MethodKill, Confirm: true},
 }
 
 var formViews = map[string]rpc.FormView{
@@ -22,8 +22,8 @@ var formViews = map[string]rpc.FormView{
 		Sort:  "purge_at",
 		Label: "mantra",
 		Actions: []rpc.ViewAction{
-			{Key: "r", Label: "restore", Method: rpc.MethodReapedRestore},
-			{Key: "X", Label: "purge now", Method: rpc.MethodKill, Params: purgeParams, Confirm: true},
+			{Action: "restore", Label: "restore", Method: rpc.MethodReapedRestore},
+			{Action: "delete-now", Label: "purge now", Method: rpc.MethodKill, Params: purgeParams, Confirm: true},
 		},
 	},
 	rpc.TroupeFormID: {
@@ -62,7 +62,7 @@ var formViews = map[string]rpc.FormView{
 		Label: "name",
 		Mark:  &rpc.ViewMark{GroupSubject: models.ProviderKey, RowSubject: models.ModelKey},
 		Actions: []rpc.ViewAction{
-			{Key: "Enter", Label: "use this model", Method: rpc.MethodModelsPick, Target: rpc.TargetSubject,
+			{Action: "activate", Label: "use this model", Method: rpc.MethodModelsPick, Target: rpc.TargetSubject,
 				Args: map[string]rpc.ViewArg{"provider": rpc.ArgGroup, "model": rpc.ArgRow}},
 		},
 	},
@@ -80,7 +80,7 @@ var navView = rpc.FormView{
 	Aside:   "mantra",
 	Sort:    "n",
 	Mark:    &rpc.ViewMark{Key: "here", Equals: "true"},
-	Actions: []rpc.ViewAction{{Key: "Enter", Label: "attend", Local: rpc.ViewAttend}},
+	Actions: []rpc.ViewAction{{Action: "activate", Label: "attend", Local: rpc.ViewAttend}},
 }
 
 func formViewOf(id string) *rpc.FormView {

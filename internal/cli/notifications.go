@@ -212,7 +212,10 @@ func (v *notificationsView) Items(width int) []pitRow {
 	if len(rows) == 0 {
 		msg := "  nothing yet"
 		if v.filter != filterAll {
-			msg = "  no " + v.filter.String() + " (f shows more)"
+			msg = "  no " + v.filter.String()
+			if key := keyForAction(modeList, "notifications-filter"); key != "" {
+				msg += " (" + key + " shows more)"
+			}
 		}
 		return []pitRow{staticRow(msg)}
 	}
@@ -229,13 +232,12 @@ func (v *notificationsView) Activate(id string) {
 	v.expanded[id] = !v.expanded[id]
 }
 
-func (v *notificationsView) Key(b byte) bool {
-	switch b {
-	case 'f':
-		v.filter = (v.filter + 1) % 3
-		return true
+func (v *notificationsView) TakesAction(name string) bool {
+	if name != "notifications-filter" {
+		return false
 	}
-	return false
+	v.filter = (v.filter + 1) % 3
+	return true
 }
 
 func (v *notificationsView) AriaOf(id string) string {

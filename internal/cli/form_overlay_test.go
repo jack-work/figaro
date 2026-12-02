@@ -21,7 +21,7 @@ var overlayView = &rpc.FormView{
 	Through: "forks",
 	Label:   "mantra",
 	Overlay: &rpc.ViewOverlay{Form: rpc.TopologyFormID, Key: "parent"},
-	Actions: []rpc.ViewAction{{Key: "x", Label: "kill", Method: rpc.MethodKill, Confirm: true}},
+	Actions: []rpc.ViewAction{{Action: "delete", Label: "kill", Method: rpc.MethodKill, Confirm: true}},
 }
 
 // b forks from a; c forks from b but is drawn under a, which only the
@@ -130,11 +130,11 @@ func TestXClearsOnTheOverrideAndKillsElsewhere(t *testing.T) {
 		return onOverride
 	}
 	v.act = func(rpc.ViewAction) { acted++ }
-	if !v.OwnsKey('x') || !v.Key('x') || cleared != 1 || acted != 0 {
+	if !v.TakesAction("delete") || cleared != 1 || acted != 0 {
 		t.Errorf("x on the override: cleared %d, acted %d", cleared, acted)
 	}
 	onOverride = false
-	if !v.Key('x') || acted != 1 {
+	if !v.TakesAction("delete") || acted != 1 {
 		t.Errorf("x off the override did not reach the view's action: acted %d", acted)
 	}
 }

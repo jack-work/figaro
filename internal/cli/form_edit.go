@@ -205,32 +205,25 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (v *formView) Key(b byte) bool {
-	if b == 'c' && v.change != nil {
+func (v *formView) TakesAction(name string) bool {
+	if name == "change-value" && v.change != nil {
 		v.change()
 		return true
 	}
-	if b == 'x' && v.clear != nil && v.clear() {
+	if name == "delete" && v.clear != nil && v.clear() {
 		return true
 	}
 	if v.act == nil {
 		return false
 	}
-	a, ok := v.actionFor(b)
+	a, ok := v.actionNamed(name)
 	if ok {
 		v.act(a)
 	}
 	return ok
 }
 
-func actionKeyIs(a rpc.ViewAction, b byte) bool {
-	if a.Key == "Enter" {
-		return b == '\r' || b == '\n'
-	}
-	return a.Key == string(b)
-}
-
-func (v *formView) actionFor(b byte) (rpc.ViewAction, bool) {
+func (v *formView) actionNamed(name string) (rpc.ViewAction, bool) {
 	v.mu.Lock()
 	view := v.view
 	v.mu.Unlock()
@@ -238,19 +231,11 @@ func (v *formView) actionFor(b byte) (rpc.ViewAction, bool) {
 		return rpc.ViewAction{}, false
 	}
 	for _, a := range view.Actions {
-		if actionKeyIs(a, b) {
+		if a.Action == name {
 			return a, true
 		}
 	}
 	return rpc.ViewAction{}, false
-}
-
-func (v *formView) OwnsKey(b byte) bool {
-	if b == 'x' && v.hasOverlay() {
-		return true
-	}
-	_, ok := v.actionFor(b)
-	return ok
 }
 
 func (v *formView) rowKeyOf(path string) (viewRowKey, bool) {
@@ -263,7 +248,7 @@ func (v *formView) rowKeyOf(path string) (viewRowKey, bool) {
 func (v *formView) armAction(a rpc.ViewAction, row string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	key := a.Key + "\x00" + row
+	key := a.Action + "\x00" + row
 	if !a.Confirm || v.armed == key {
 		v.armed = ""
 		return true
@@ -358,7 +343,7 @@ func pitAct(in *interactiveInput, a rpc.ViewAction, send actOn) {
 		return
 	}
 	if !v.armAction(a, name) {
-		t.setCommandNote("press " + a.Key + " again to " + a.Label + " " + name)
+		t.setCommandNote("press " + keyForAction(modeList, a.Action) + " again to " + a.Label + " " + name)
 		return
 	}
 	go func() {

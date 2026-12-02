@@ -113,13 +113,13 @@ func TestNotificationsView(t *testing.T) {
 	}
 
 	t.Run("f cycles the filter", func(t *testing.T) {
-		if !v.Key('f') || len(v.Items(80)) != 2 {
+		if !v.TakesAction("notifications-filter") || len(v.Items(80)) != 2 {
 			t.Fatal("warnings and up should be two rows")
 		}
-		if !v.Key('f') || len(v.Items(80)) != 1 {
+		if !v.TakesAction("notifications-filter") || len(v.Items(80)) != 1 {
 			t.Fatal("errors alone should be one row")
 		}
-		v.Key('f')
+		v.TakesAction("notifications-filter")
 		if len(v.Items(80)) != 3 {
 			t.Fatal("f wraps back to everything")
 		}

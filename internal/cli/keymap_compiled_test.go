@@ -110,18 +110,6 @@ func everyChord() []chord {
 	return out
 }
 
-func chordEvent(c chord) keyEvent {
-	switch c.kind {
-	case chordNav:
-		return keyEvent{nav: c.nav}
-	case chordCtrlLetter:
-		return keyEvent{ctrl: c.b}
-	case chordMeta:
-		return keyEvent{meta: c.b}
-	}
-	return keyEvent{b: c.b}
-}
-
 // golden compares got against testdata/keymap/<name>, or rewrites it under
 // -update-keymap. Rewriting is how a DELIBERATE change is recorded; the diff in the
 // commit is the review.

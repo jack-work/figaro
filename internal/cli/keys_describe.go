@@ -235,3 +235,29 @@ func prefixRowsIn(prefix string, mode keyMode) []keyEffectiveRow {
 	}
 	return out
 }
+
+func keyForAction(mode keyMode, action string) string {
+	for i := range liveRows {
+		bd := &liveRows[i]
+		if bd.action != action || bd.modes&(1<<mode) == 0 || bd.prefix != "" {
+			continue
+		}
+		if got := pagerIndex.lookup(mode, chordEvent(bd.chord)); got == nil || got.action != action {
+			continue
+		}
+		return helpChordSpelling(bd)
+	}
+	return ""
+}
+
+func chordEvent(c chord) keyEvent {
+	switch c.kind {
+	case chordNav:
+		return keyEvent{nav: c.nav}
+	case chordCtrlLetter:
+		return keyEvent{ctrl: c.b}
+	case chordMeta:
+		return keyEvent{meta: c.b}
+	}
+	return keyEvent{b: c.b}
+}

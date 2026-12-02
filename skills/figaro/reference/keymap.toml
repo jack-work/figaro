@@ -165,6 +165,7 @@ bind = [
     { keys = "X", do = "delete-now" },
     { keys = "n", do = "find-next" },
     { keys = "N", do = "find-prev" },
+    { keys = "f", do = "notifications-filter" },
 ]
 
 [[layer]]
@@ -181,6 +182,8 @@ bind = [
     { keys = ":", do = "command" },
     { keys = "o", do = "sort-by-key" },
     { keys = "O", do = "sort-reset" },
+    { keys = "r", do = "restore" },
+    { keys = "c", do = "change-value" },
     { keys = "0x0e", do = "down" },
     { keys = "0x10", do = "up" },
 ]

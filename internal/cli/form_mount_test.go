@@ -25,7 +25,7 @@ var thingsHint = &rpc.FormView{
 	Sort:    "-n",
 	Label:   "name",
 	RowAria: "id",
-	Actions: []rpc.ViewAction{{Key: "x", Label: "drop", Method: "things.drop"}},
+	Actions: []rpc.ViewAction{{Action: "delete", Label: "drop", Method: "things.drop"}},
 }
 
 type fakeMounts struct {
@@ -527,7 +527,7 @@ func TestASearchReachesIntoLoadedMounts(t *testing.T) {
 		"items.b.n", `2`, "items.b.name", `"beta"`, "items.b.id", `"38f4563ac90d4206364a64c0a4f4c4fa"`,
 	)
 	hint := *thingsHint
-	hint.Actions = []rpc.ViewAction{{Key: "Enter", Label: "attend", Local: rpc.ViewAttend}}
+	hint.Actions = []rpc.ViewAction{{Action: "activate", Label: "attend", Local: rpc.ViewAttend}}
 	f.hint = &hint
 	in, lt, v := mountedPit(t, f, "here")
 	var attended string

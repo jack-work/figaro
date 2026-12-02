@@ -269,7 +269,7 @@ func TestSendToARowOfAMountedAriasView(t *testing.T) {
 		"items.b.n", `2`, "items.b.name", `"beta"`, "items.b.id", `"`+beta+`"`,
 	)
 	hint := *thingsHint
-	hint.Actions = []rpc.ViewAction{{Key: "Enter", Label: "attend", Local: rpc.ViewAttend}}
+	hint.Actions = []rpc.ViewAction{{Action: "activate", Label: "attend", Local: rpc.ViewAttend}}
 	f.hint = &hint
 	in, lt, _ := mountedPit(t, f, "here")
 	r := &rowSendRig{in: in, lt: lt}

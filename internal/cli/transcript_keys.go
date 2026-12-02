@@ -3,8 +3,6 @@ package cli
 import (
 	"strconv"
 	"strings"
-
-	"github.com/jack-work/figaro/internal/cmdkit"
 )
 
 func focusTranscriptKey(t *transcript) {
@@ -156,10 +154,6 @@ func (t *transcript) dispatch(ev keyEvent) {
 			t.collapseHead()
 			break
 		}
-		if kv, ok := t.pit.live.(cmdkit.KeyView); ok && ev.nav == navNone && ev.b != 0 && kv.Key(ev.b) {
-			t.render()
-			return
-		}
 		t.closePanels()
 	case modePanel:
 		if t.focused == focusTranscript && !pitCancels(ev) {
@@ -171,10 +165,6 @@ func (t *transcript) dispatch(ev keyEvent) {
 		}
 		if act := pagerAct.pager(modePanel, ev); act != nil {
 			act(t)
-			t.render()
-			return
-		}
-		if kv, ok := t.pit.live.(cmdkit.KeyView); ok && ev.nav == navNone && kv.Key(ev.b) {
 			t.render()
 			return
 		}
@@ -373,12 +363,13 @@ func pagerPitDrop(t *transcript) { t.dropSelected(true) }
 
 func pagerPitDropNow(t *transcript) { t.dropSelected(false) }
 
-type keyOwner interface {
-	OwnsKey(b byte) bool
+type actionView interface {
+	TakesAction(name string) bool
 }
 
 func (t *transcript) viewTakesKey(ev keyEvent) bool {
-	if ev.nav != navNone || ev.b == 0 {
+	bd := pagerIndex.lookup(t.mode(), ev)
+	if bd == nil {
 		return false
 	}
 	live := any(t.pit.live)
@@ -387,12 +378,18 @@ func (t *transcript) viewTakesKey(ev keyEvent) bool {
 			live = r.forRow(row.id)
 		}
 	}
-	o, ok := live.(keyOwner)
-	if !ok || !o.OwnsKey(ev.b) {
-		return false
+	v, ok := live.(actionView)
+	return ok && v.TakesAction(bd.action)
+}
+
+func pagerRestore(t *transcript) { t.pending = "r" }
+
+func pagerViewKeyUnclaimed(t *transcript) {
+	if t.headFocused() {
+		t.collapseHead()
+		return
 	}
-	kv, ok := live.(cmdkit.KeyView)
-	return ok && kv.Key(ev.b)
+	t.closePanels()
 }
 
 func (t *transcript) takeCountDigit(ev keyEvent) bool {

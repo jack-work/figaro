@@ -54,7 +54,7 @@ type ViewLocal string
 const ViewAttend ViewLocal = "attend"
 
 type ViewAction struct {
-	Key     string             `json:"key"`
+	Action  string             `json:"action"`
 	Label   string             `json:"label"`
 	Method  string             `json:"method,omitempty"`
 	Local   ViewLocal          `json:"local,omitempty"`

@@ -97,8 +97,8 @@ var actingView = &rpc.FormView{
 	Rows: []string{"items.*"},
 	Open: []string{"items"},
 	Actions: []rpc.ViewAction{
-		{Key: "r", Label: "restore", Method: rpc.MethodReapedRestore},
-		{Key: "X", Label: "purge now", Method: rpc.MethodKill, Confirm: true},
+		{Action: "restore", Label: "restore", Method: rpc.MethodReapedRestore},
+		{Action: "delete-now", Label: "purge now", Method: rpc.MethodKill, Confirm: true},
 	},
 }
 
@@ -108,10 +108,10 @@ func TestAViewKeyRunsItsAction(t *testing.T) {
 	v.setView(actingView)
 	var got []string
 	v.act = func(a rpc.ViewAction) { got = append(got, a.Method) }
-	if !v.Key('r') || !v.Key('X') {
+	if !v.TakesAction("restore") || !v.TakesAction("delete-now") {
 		t.Fatal("a view key was left to the host")
 	}
-	if v.Key('z') {
+	if v.TakesAction("zzz") {
 		t.Error("a key the view does not bind was taken")
 	}
 	if len(got) != 2 || got[0] != rpc.MethodReapedRestore || got[1] != rpc.MethodKill {
@@ -210,7 +210,7 @@ var modelsHint = &rpc.FormView{
 	Skip: "hidden",
 	Mark: &rpc.ViewMark{GroupSubject: "system.provider", RowSubject: "system.model"},
 	Actions: []rpc.ViewAction{
-		{Key: "Enter", Label: "use this model", Method: rpc.MethodModelsPick, Target: rpc.TargetSubject,
+		{Action: "activate", Label: "use this model", Method: rpc.MethodModelsPick, Target: rpc.TargetSubject,
 			Args: map[string]rpc.ViewArg{"provider": rpc.ArgGroup, "model": rpc.ArgRow}},
 	},
 }
@@ -258,14 +258,14 @@ func TestEnterOnAModelPicksItForTheSubject(t *testing.T) {
 	})
 	v := modelsView(t, snap, "", "")
 	v.Items(120)
-	if !v.OwnsKey('\r') || !v.OwnsKey('\n') {
-		t.Fatal("Enter is not the view's")
+	if _, ok := v.actionNamed("activate"); !ok {
+		t.Fatal("activate is not the view's")
 	}
 	k, ok := v.rowKeyOf("openrouter.upstreams.x-ai.models.grok-4.1")
 	if !ok || k.group != "openrouter" || k.row != "x-ai/grok-4.1" {
 		t.Fatalf("row key = %+v %v, want openrouter / x-ai/grok-4.1 intact", k, ok)
 	}
-	a, _ := v.actionFor('\r')
+	a, _ := v.actionNamed("activate")
 	params, target, err := actionCall(a, k, "subject-aria")
 	if err != nil {
 		t.Fatal(err)
@@ -425,8 +425,8 @@ var ariasHint = &rpc.FormView{
 	Label:   "mantra",
 	Mark:    &rpc.ViewMark{Key: "id", KeySubject: "aria_id"},
 	Actions: []rpc.ViewAction{
-		{Key: "Enter", Label: "attend", Local: rpc.ViewAttend},
-		{Key: "x", Label: "kill", Method: rpc.MethodKill, Confirm: true},
+		{Action: "activate", Label: "attend", Local: rpc.ViewAttend},
+		{Action: "delete", Label: "kill", Method: rpc.MethodKill, Confirm: true},
 	},
 }
 
@@ -670,7 +670,7 @@ func TestEnterOnADeepModelPicksItsFullRoute(t *testing.T) {
 	v := modelsView(t, nestedModelsFixture(t), "", "")
 	got := modelRowKeys(t, v)
 	k := got["rou2.upstreams.copilot.upstreams.anthropic.models.claude-opus-5"]
-	a, _ := v.actionFor('\r')
+	a, _ := v.actionNamed("activate")
 	params, _, err := actionCall(a, k, "subject-aria")
 	if err != nil {
 		t.Fatal(err)

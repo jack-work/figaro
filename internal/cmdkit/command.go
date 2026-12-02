@@ -121,12 +121,4 @@ type ScreenView interface {
 	Rows(w, h int) []string
 }
 
-// KeyView takes keystrokes the host does not own.
-type KeyView interface {
-	LiveView
-	// Key must mutate and return, never repaint: the pager dispatches keys
-	// under its render lock. False leaves the key to the host.
-	Key(b byte) bool
-}
-
 type LiveFunc func(ctx *RunContext) (LiveView, error)
