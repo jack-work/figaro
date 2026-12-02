@@ -90,7 +90,11 @@ Never run a migration against `~/.local/state/figaro/arias` directly. A
 migration rewrites the store in place, and unlike a bad build it cannot be
 undone by rebuilding.
 
-Pre-set env vars win, so presets compose:
+An isolated shell assigns its path knobs itself, so an exported
+`FIGARO_RUNTIME_DIR` (the user environment sets one on some hosts) can never
+point it at the real daemon. `FIGARO_DEV_INHERIT=1` keeps pre-set values
+instead, so presets compose: `FIGARO_DEV_INHERIT=1 FIGARO_RUNTIME_DIR=/var/tmp/x/run
+nix develop .#clean`. The hush knobs always keep a pre-set value:
 `FIGARO_HUSH_APP=figaro nix develop .#clean`. `$FIGARO_DEV_ROOT` is stable
 across entries rather than a fresh tmpdir; `rm -rf $FIGARO_STATE_DIR` for a
 clean slate. Inside a shell, `which figaro` must print `/nix/store/...`, never
@@ -101,8 +105,8 @@ data. The presets isolate by category, but any knob can be overridden per
 invocation, and non-interactive work is what `--command` is for:
 
 ```sh
-FIGARO_RUNTIME_DIR=/var/tmp/x/run FIGARO_STATE_DIR=/var/tmp/x/state \
-  FIGARO_CONFIG_DIR=$HOME/.config/figaro \
+FIGARO_DEV_INHERIT=1 FIGARO_RUNTIME_DIR=/var/tmp/x/run \
+  FIGARO_STATE_DIR=/var/tmp/x/state FIGARO_CONFIG_DIR=$HOME/.config/figaro \
   nix develop .#share-hush --command bash -c 'figaro send -A -r -S system.ttl=1h -- "…"'
 ```
 

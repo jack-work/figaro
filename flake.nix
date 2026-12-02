@@ -284,23 +284,25 @@
           # Translate a knob value into a shell snippet that either
           # exports the env var or leaves it inherited. "@dev" is
           # expanded to a path under $FIGARO_DEV_ROOT.
-          #
-          # All branches use `: "''${VAR:=...}"` instead of `export
-          # VAR=...` so a pre-set env var from the caller's shell
-          # wins. This makes the presets composable from outside:
-          # `FIGARO_HUSH_APP=figaro nix develop .#clean` will keep
-          # the caller's value rather than overwriting it.
           mkKnob = envVar: subdir: value:
             if value == null then ''
               # ${envVar}: inheriting real user environment
             ''
             else if value == "@dev" then ''
-              : "''${${envVar}:=$FIGARO_DEV_ROOT/${subdir}}"
+              if [ -n "''${FIGARO_DEV_INHERIT:-}" ]; then
+                : "''${${envVar}:=$FIGARO_DEV_ROOT/${subdir}}"
+              else
+                ${envVar}="$FIGARO_DEV_ROOT/${subdir}"
+              fi
               export ${envVar}
               mkdir -p "''${${envVar}}"
             ''
             else ''
-              : "''${${envVar}:=${value}}"
+              if [ -n "''${FIGARO_DEV_INHERIT:-}" ]; then
+                : "''${${envVar}:=${value}}"
+              else
+                ${envVar}="${value}"
+              fi
               export ${envVar}
             '';
           mkHushKnob = value:
