@@ -59,7 +59,11 @@ capabilities.
   snapshot. An older client sends no incarnation and so always gets a
   snapshot, which is all its `since` was worth before: each new view
   restarted its versions at 1. A newer client reads incarnation 0 from an
-  older daemon and never resumes from it.
+  older daemon and never resumes from it, and a delta that comes back
+  naming no incarnation is thrown away for a whole read. The pager keeps
+  the last list it saw, per daemon and per figaro, in the cache directory
+  (`forms/` under `FIGARO_CACHE_DIR`), paints it at once on open and then
+  resumes from it; deleting the directory costs one whole read.
 - **`figaro.normalize` changed shape in 0.56.** The request takes
   `dry_run` (`segments` is gone); the response lists `detached` figaros and
   `dropped` overrides (`id`, `handle`, `under`, `reason`) instead of a
