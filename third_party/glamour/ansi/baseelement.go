@@ -19,6 +19,8 @@ type BaseElement struct {
 	Prefix string
 	Suffix string
 	Style  StylePrimitive
+
+	tokenMap runeMap
 }
 
 func formatToken(format string, token string) (string, error) {
@@ -57,7 +59,10 @@ func styledText(rules StylePrimitive, s string) string {
 	// XXX: We're using [ansi.Style] instead of [lipgloss.Style] because
 	// Lip Gloss has a weird bug where it adds spaces when rendering joined
 	// strings. Needs further investigation.
-	style := ansi.Style{}
+	return styleOf(rules).Styled(casedText(rules, s))
+}
+
+func casedText(rules StylePrimitive, s string) string {
 	if rules.Upper != nil && *rules.Upper {
 		s = cases.Upper(language.English).String(s)
 	}
@@ -67,6 +72,11 @@ func styledText(rules StylePrimitive, s string) string {
 	if rules.Title != nil && *rules.Title {
 		s = cases.Title(language.English).String(s)
 	}
+	return s
+}
+
+func styleOf(rules StylePrimitive) ansi.Style {
+	style := ansi.Style{}
 	if rules.Color != nil {
 		style = style.ForegroundColor(lipgloss.Color(*rules.Color))
 	}
@@ -91,8 +101,20 @@ func styledText(rules StylePrimitive, s string) string {
 	if rules.Blink != nil && *rules.Blink {
 		style = style.Blink(true)
 	}
+	return style
+}
 
-	return style.Styled(s)
+func (ctx RenderContext) renderMapped(w io.Writer, rules StylePrimitive, s string, m runeMap) {
+	if !m.mapped() {
+		_, _ = renderText(w, rules, s)
+		return
+	}
+	if len(s) == 0 {
+		return
+	}
+	cased := casedText(rules, s)
+	out := styleOf(rules).Styled(cased)
+	ctx.writeMapped(w, out, alignSequence(m.transformed(cased), out))
 }
 
 // StyleOverrideRender renders a BaseElement with an overridden style.
@@ -101,7 +123,7 @@ func (e *BaseElement) StyleOverrideRender(w io.Writer, ctx RenderContext, style 
 	st1 := cascadeStylePrimitives(bs.Current().Style.StylePrimitive, style)
 	st2 := cascadeStylePrimitives(bs.With(e.Style), style)
 
-	return e.doRender(w, st1, st2)
+	return e.doRender(w, ctx, st1, st2)
 }
 
 // Render renders a BaseElement.
@@ -109,10 +131,10 @@ func (e *BaseElement) Render(w io.Writer, ctx RenderContext) error {
 	bs := ctx.blockStack
 	st1 := bs.Current().Style.StylePrimitive
 	st2 := bs.With(e.Style)
-	return e.doRender(w, st1, st2)
+	return e.doRender(w, ctx, st1, st2)
 }
 
-func (e *BaseElement) doRender(w io.Writer, st1, st2 StylePrimitive) error {
+func (e *BaseElement) doRender(w io.Writer, ctx RenderContext, st1, st2 StylePrimitive) error {
 	_, _ = renderText(w, st1, e.Prefix)
 	defer func() {
 		_, _ = renderText(w, st1, e.Suffix)
@@ -131,14 +153,22 @@ func (e *BaseElement) doRender(w io.Writer, st1, st2 StylePrimitive) error {
 	}()
 
 	s := e.Token
+	m := e.tokenMap
 	if len(st2.Format) > 0 {
 		var err error
 		s, err = formatToken(st2.Format, s)
 		if err != nil {
 			return err
 		}
+		if m.mapped() {
+			m = m.formatted(st2.Format, s)
+		}
 	}
-	_, _ = renderText(w, st2, escapeReplacer.Replace(s))
+	out := escapeReplacer.Replace(s)
+	if m.mapped() {
+		m = matchedMap(out, m.unescapePunct())
+	}
+	ctx.renderMapped(w, st2, out, m)
 	return nil
 }
 

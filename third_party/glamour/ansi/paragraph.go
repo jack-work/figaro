@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"charm.land/lipgloss/v2"
 )
 
 // A ParagraphElement is used to render individual paragraphs.
@@ -45,9 +43,12 @@ func (e *ParagraphElement) Finish(w io.Writer, ctx RenderContext) error {
 		if !ctx.options.PreserveNewLines {
 			blk = strings.ReplaceAll(blk, "\n", " ")
 		}
-		flow := lipgloss.Wrap(blk, int(bs.Width(ctx)), "")
+		flow, ranges := ctx.wrapBlock(bs.Current().Block, blk, int(bs.Width(ctx)), "")
 
 		_, err := io.WriteString(mw, flow)
+		if len(ranges) > 0 {
+			ctx.mapThrough(w, ranges, 0, mw.spans())
+		}
 		if err != nil {
 			return fmt.Errorf("glamour: error writing to writer: %w", err)
 		}
@@ -58,6 +59,7 @@ func (e *ParagraphElement) Finish(w io.Writer, ctx RenderContext) error {
 	_, _ = renderText(w, bs.Parent().Style.StylePrimitive, rules.BlockSuffix)
 
 	bs.Current().Block.Reset()
+	ctx.forget(bs.Current().Block)
 	bs.Pop()
 	return nil
 }

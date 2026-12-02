@@ -172,13 +172,20 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		n := node.(*ast.Text)
 		s := string(n.Segment.Value(source))
 
+		var m runeMap
+		if ctx.mapping() {
+			m.addSegment(source, n.Segment)
+		}
 		if n.HardLineBreak() || (n.SoftLineBreak()) {
 			s += "\n"
+			m.add('\n', srcChrome)
 		}
+		token := html.UnescapeString(s)
 		return Element{
 			Renderer: &BaseElement{
-				Token: html.UnescapeString(s),
-				Style: ctx.options.Styles.Text,
+				Token:    token,
+				Style:    ctx.options.Styles.Text,
+				tokenMap: matchedMap(token, m.unescapeHTML()),
 			},
 		}
 
@@ -202,10 +209,12 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		s := string(n.Text(source)) //nolint: staticcheck
 		style := ctx.options.Styles.Strikethrough
 
+		token := html.UnescapeString(s)
 		return Element{
 			Renderer: &BaseElement{
-				Token: html.UnescapeString(s),
-				Style: style,
+				Token:    token,
+				Style:    style,
+				tokenMap: matchedMap(token, tr.inlineMap(n, source).unescapeHTML()),
 			},
 		}
 
@@ -250,6 +259,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				URL:      string(n.Destination),
 				Children: children,
 				SkipHref: isFooterLinks,
+				hrefMap:  tr.destinationMap(n, source),
 			},
 		}
 	case ast.KindAutoLink:
@@ -264,8 +274,9 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			nn = nn.NextSibling()
 		}
 
+		label := tr.labelMap(n.Label(source), source)
 		if len(children) == 0 {
-			children = append(children, &BaseElement{Token: u})
+			children = append(children, &BaseElement{Token: u, tokenMap: matchedMap(u, label)})
 		}
 
 		if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(u), "mailto:") {
@@ -297,6 +308,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 				URL:      u,
 				SkipText: !isEmail, // For non-email links, skip text (show only href)
 				SkipHref: isEmail,  // For email links, skip href (hide mailto: URL)
+				hrefMap:  label.under(u),
 			}
 		}
 		return Element{Renderer: renderer}
@@ -320,8 +332,13 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			text = linkWithSuffix(tl, ctx.table.tableImages)
 		}
 
+		var textMap runeMap
+		if !isFooterLinks {
+			textMap = matchedMap(text, tr.inlineMap(n, source))
+		}
 		return Element{
 			Renderer: &ImageElement{
+				textMap:  textMap,
 				Text:     text,
 				BaseURL:  ctx.options.BaseURL,
 				URL:      string(n.Destination),
@@ -343,6 +360,7 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 			Renderer: &CodeBlockElement{
 				Code:     s,
 				Language: string(n.Language(source)),
+				codeMap:  matchedMap(s, tr.linesMap(n.Lines(), source)),
 			},
 		}
 
@@ -357,17 +375,20 @@ func (tr *ANSIRenderer) NewElement(node ast.Node, source []byte) Element {
 		return Element{
 			Entering: "\n",
 			Renderer: &CodeBlockElement{
-				Code: s,
+				Code:    s,
+				codeMap: matchedMap(s, tr.linesMap(n.Lines(), source)),
 			},
 		}
 
 	case ast.KindCodeSpan:
 		n := node.(*ast.CodeSpan)
 		s := string(n.Text(source)) //nolint: staticcheck
+		code := html.UnescapeString(s)
 		return Element{
 			Renderer: &CodeSpanElement{
-				Text:  html.UnescapeString(s),
-				Style: cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.Code, false).StylePrimitive,
+				textMap: matchedMap(code, tr.inlineMap(n, source).unescapeHTML()),
+				Text:    code,
+				Style:   cascadeStyle(ctx.blockStack.Current().Style, ctx.options.Styles.Code, false).StylePrimitive,
 			},
 		}
 

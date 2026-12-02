@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-
-	"charm.land/lipgloss/v2"
 )
 
 // BlockElement provides a render buffer for children of a block element.
@@ -33,7 +31,8 @@ func (e *BlockElement) Finish(w io.Writer, ctx RenderContext) error {
 	bs := ctx.blockStack
 
 	if e.Margin { //nolint: nestif
-		s := lipgloss.Wrap(
+		s, ranges := ctx.wrapBlock(
+			bs.Current().Block,
 			bs.Current().Block.String(),
 			int(bs.Width(ctx)),
 			" ,.;-+|",
@@ -41,7 +40,11 @@ func (e *BlockElement) Finish(w io.Writer, ctx RenderContext) error {
 
 		mw := NewMarginWriter(ctx, w, bs.Current().Style)
 		defer mw.Close() //nolint:errcheck
-		if _, err := io.WriteString(mw, s); err != nil {
+		_, err := io.WriteString(mw, s)
+		if len(ranges) > 0 {
+			ctx.mapThrough(w, ranges, 0, mw.spans())
+		}
+		if err != nil {
 			return fmt.Errorf("glamour: error writing to writer: %w", err)
 		}
 
@@ -51,16 +54,14 @@ func (e *BlockElement) Finish(w io.Writer, ctx RenderContext) error {
 			}
 		}
 	} else {
-		_, err := bs.Parent().Block.Write(bs.Current().Block.Bytes())
-		if err != nil {
-			return fmt.Errorf("glamour: error writing to writer: %w", err)
-		}
+		ctx.copyMapped(bs.Parent().Block, bs.Current().Block)
 	}
 
 	_, _ = renderText(w, bs.Current().Style.StylePrimitive, e.Style.Suffix)
 	_, _ = renderText(w, bs.Parent().Style.StylePrimitive, e.Style.BlockSuffix)
 
 	bs.Current().Block.Reset()
+	ctx.forget(bs.Current().Block)
 	bs.Pop()
 	return nil
 }

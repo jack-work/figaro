@@ -1,6 +1,7 @@
 package ansi
 
 import (
+	"bytes"
 	"html"
 	"strings"
 
@@ -15,16 +16,21 @@ type RenderContext struct {
 	table      *TableElement
 
 	stripper *bluemonday.Policy
+	maps     *sourceMaps
 }
 
 // NewRenderContext returns a new RenderContext.
 func NewRenderContext(options Options) RenderContext {
-	return RenderContext{
+	ctx := RenderContext{
 		options:    options,
 		blockStack: &BlockStack{},
 		table:      &TableElement{},
 		stripper:   bluemonday.StrictPolicy(),
 	}
+	if options.SourceOffsets {
+		ctx.maps = &sourceMaps{of: map[*bytes.Buffer][]SourceRange{}}
+	}
+	return ctx
 }
 
 // SanitizeHTML sanitizes HTML content.

@@ -1,6 +1,7 @@
 package ansi
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/url"
@@ -20,6 +21,7 @@ type Options struct {
 	TableWrap        *bool
 	InlineTableLinks bool
 	PreserveNewLines bool
+	SourceOffsets    bool
 	Styles           StyleConfig
 	ChromaFormatter  string
 }
@@ -97,11 +99,24 @@ func (r *ANSIRenderer) renderNode(w util.BufWriter, source []byte, node ast.Node
 		return ast.WalkContinue, nil
 	}
 
+	if node.Type() == ast.TypeDocument && entering && r.context.maps != nil {
+		r.context.maps.of = map[*bytes.Buffer][]SourceRange{}
+		r.context.maps.final = nil
+		r.context.maps.base = 0
+	}
+
 	e := r.NewElement(node, source)
 	if entering { //nolint: nestif
 		// everything below the Document element gets rendered into a block buffer
 		if bs.Len() > 0 {
 			writeTo = io.Writer(bs.Current().Block)
+		} else if r.context.maps != nil {
+			before := &bytes.Buffer{}
+			writeTo = before
+			defer func() {
+				r.context.maps.base += before.Len()
+				_, _ = w.Write(before.Bytes())
+			}()
 		}
 
 		_, _ = io.WriteString(writeTo, e.Entering)
@@ -119,8 +134,13 @@ func (r *ANSIRenderer) renderNode(w util.BufWriter, source []byte, node ast.Node
 
 		// if we're finished rendering the entire document,
 		// flush to the real writer
+		var document *bytes.Buffer
 		if node.Type() == ast.TypeDocument {
 			writeTo = w
+			if r.context.maps != nil {
+				document = &bytes.Buffer{}
+				writeTo = document
+			}
 		}
 
 		if e.Finisher != nil {
@@ -128,6 +148,14 @@ func (r *ANSIRenderer) renderNode(w util.BufWriter, source []byte, node ast.Node
 			if err != nil {
 				return ast.WalkStop, fmt.Errorf("glamour: error finishing render: %w", err)
 			}
+		}
+
+		if document != nil {
+			for _, rg := range r.context.rangesOf(document) {
+				base := r.context.maps.base
+				r.context.maps.final = append(r.context.maps.final, SourceRange{Start: rg.Start + base, End: rg.End + base, Src: rg.Src})
+			}
+			_, _ = w.Write(document.Bytes())
 		}
 
 		_, _ = io.WriteString(bs.Current().Block, e.Exiting)

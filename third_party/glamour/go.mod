@@ -35,3 +35,7 @@ require (
 	golang.org/x/sync v0.18.0 // indirect
 	golang.org/x/sys v0.45.0 // indirect
 )
+
+replace charm.land/lipgloss/v2 => ../lipgloss
+
+replace github.com/charmbracelet/x/ansi => ../x/ansi

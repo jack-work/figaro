@@ -12,6 +12,8 @@ type ImageElement struct {
 	URL      string
 	Child    ElementRenderer
 	TextOnly bool
+
+	textMap runeMap
 }
 
 // Render renders an ImageElement.
@@ -26,9 +28,13 @@ func (e *ImageElement) Render(w io.Writer, ctx RenderContext) error {
 
 	if len(e.Text) > 0 {
 		token := hyperlink + e.Text + resetHyperlink
+		m := chromeMap(hyperlink)
+		m.append(e.textMap)
+		m.append(chromeMap(resetHyperlink))
 		el := &BaseElement{
-			Token: token,
-			Style: style,
+			Token:    token,
+			Style:    style,
+			tokenMap: matchedMap(token, m),
 		}
 		err := el.Render(w, ctx)
 		if err != nil {

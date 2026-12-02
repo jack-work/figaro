@@ -20,6 +20,9 @@ type TableElement struct {
 
 	tableImages []tableLink
 	tableLinks  []tableLink
+
+	cellMaps [][]runeMap
+	rowMap   []runeMap
 }
 
 // A TableRowElement is used to render a single row in a table.
@@ -138,9 +141,13 @@ func (e *TableElement) Finish(_ io.Writer, ctx RenderContext) error {
 	e.setBorders(ctx)
 
 	ow := ctx.blockStack.Current().Block
-	if _, err := ow.WriteString(ctx.table.lipgloss.String()); err != nil {
-		return fmt.Errorf("glamour: error writing to buffer: %w", err)
+	out := ctx.table.lipgloss.String()
+	var ranges []SourceRange
+	if ctx.mapping() {
+		ranges = tableRanges(out, ctx.table.lipgloss, ctx.table.cellMaps)
+		ctx.table.cellMaps = nil
 	}
+	ctx.writeMapped(ow, out, ranges)
 
 	_, _ = renderText(ow, ctx.blockStack.With(rules.StylePrimitive), rules.Suffix)
 	_, _ = renderText(ow, ctx.blockStack.Current().Style.StylePrimitive, rules.BlockSuffix)
@@ -159,6 +166,8 @@ func (e *TableRowElement) Finish(_ io.Writer, ctx RenderContext) error {
 
 	ctx.table.lipgloss.Row(ctx.table.row...)
 	ctx.table.row = []string{}
+	ctx.table.cellMaps = append(ctx.table.cellMaps, ctx.table.rowMap)
+	ctx.table.rowMap = nil
 	return nil
 }
 
@@ -170,6 +179,8 @@ func (e *TableHeadElement) Finish(_ io.Writer, ctx RenderContext) error {
 
 	ctx.table.lipgloss.Headers(ctx.table.header...)
 	ctx.table.header = []string{}
+	ctx.table.cellMaps = append(ctx.table.cellMaps, ctx.table.rowMap)
+	ctx.table.rowMap = nil
 	return nil
 }
 
@@ -188,15 +199,21 @@ func (e *TableCellElement) Render(_ io.Writer, ctx RenderContext) error {
 				return fmt.Errorf("glamour: error rendering: %w", err)
 			}
 			el := &BaseElement{
-				Token: bb.String(),
-				Style: style,
+				Token:    bb.String(),
+				Style:    style,
+				tokenMap: runeMapOf(bb.String(), ctx.rangesOf(&bb)),
 			}
+			ctx.forget(&bb)
 			if err := el.Render(&b, ctx); err != nil {
 				return err
 			}
 		}
 	}
 
+	if ctx.mapping() {
+		ctx.table.rowMap = append(ctx.table.rowMap, runeMapOf(b.String(), ctx.rangesOf(&b)))
+		ctx.forget(&b)
+	}
 	if e.Head {
 		ctx.table.header = append(ctx.table.header, b.String())
 	} else {
