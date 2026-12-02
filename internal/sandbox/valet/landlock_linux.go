@@ -37,6 +37,8 @@ const (
 		unix.LANDLOCK_ACCESS_FS_MAKE_BLOCK
 )
 
+var errFenceMissesThreads = errors.New("fence: landlock cannot restrict every thread of this process")
+
 func LandlockABI() int {
 	abi, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if errno != 0 {
@@ -127,9 +129,7 @@ func (f Fence) Lock() error {
 			return fmt.Errorf("fence: landlock restrict: %w", errno)
 		}
 		if _, _, errno = unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, rfd, unix.LANDLOCK_RESTRICT_SELF_TSYNC, 0); errno != 0 {
-			if _, _, errno = unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, rfd, 0, 0); errno != 0 {
-				return fmt.Errorf("fence: landlock restrict: %w", errno)
-			}
+			return fmt.Errorf("%w: %w", errFenceMissesThreads, errno)
 		}
 	}
 	return nil

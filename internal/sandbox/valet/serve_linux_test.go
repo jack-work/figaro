@@ -52,6 +52,9 @@ func newWorld(t *testing.T) world {
 	if err := Available(); err != nil {
 		t.Skip(err)
 	}
+	if !fenceHoldsEveryThread() {
+		t.Skip("this build cannot restrict every thread (cgo, and Landlock without TSYNC), so the fence refuses to open")
+	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -285,6 +288,10 @@ func runLandlockHelper() {
 		Grants:  []Mount{{Path: roDir, Write: false}},
 	}
 	if err := f.Lock(); err != nil {
+		if errors.Is(err, errFenceMissesThreads) {
+			fmt.Println("landlock-refused")
+			os.Exit(0)
+		}
 		fmt.Fprintln(os.Stderr, "lock:", err)
 		os.Exit(2)
 	}
@@ -371,9 +378,26 @@ func TestLandlockEnforcesReadOnlyAndAbstractSocketScope(t *testing.T) {
 		AmbientCaps:                []uintptr{unix.CAP_SYS_ADMIN},
 	}
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "landlock-ok") {
+	if err != nil {
 		t.Fatalf("landlock helper failed: %v\n%s", err, out)
 	}
+	switch {
+	case strings.Contains(string(out), "landlock-ok"):
+	case strings.Contains(string(out), "landlock-refused"):
+		if fenceHoldsEveryThread() {
+			t.Fatalf("the fence refused to lock although every thread can be restricted at once:\n%s", out)
+		}
+	default:
+		t.Fatalf("landlock helper said neither ok nor refused:\n%s", out)
+	}
+}
+
+func fenceHoldsEveryThread() bool {
+	if _, _, errno := syscall.AllThreadsSyscall(unix.SYS_GETPID, 0, 0, 0); errno != unix.ENOTSUP {
+		return true
+	}
+	abi := LandlockABI()
+	return abi == 0 || abi >= 8
 }
 
 // A tool holding rw on a tree can replace the parent of a nested grant with a
