@@ -28,6 +28,7 @@ func IsDiffFence(line string) bool {
 type FencedLine struct {
 	Text string
 	Diff bool
+	At   int
 }
 
 // A diff region opens on a diff fence and closes on the next fence of any
@@ -36,7 +37,10 @@ func FencedLines(text string) []FencedLine {
 	raw := strings.Split(text, "\n")
 	out := make([]FencedLine, 0, len(raw))
 	inDiff := false
+	at := 0
 	for _, l := range raw {
+		lineAt := at
+		at += len(l) + 1
 		tag, isFence := fenceTag(l)
 		switch {
 		case isFence && inDiff:
@@ -46,7 +50,7 @@ func FencedLines(text string) []FencedLine {
 			inDiff = true
 			continue
 		}
-		out = append(out, FencedLine{Text: l, Diff: inDiff})
+		out = append(out, FencedLine{Text: l, Diff: inDiff, At: lineAt})
 	}
 	return out
 }
