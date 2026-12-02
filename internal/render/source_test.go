@@ -154,3 +154,26 @@ func BenchmarkRenderMessageSource(b *testing.B) {
 		}
 	}
 }
+
+func TestAColumnPastTheRowIsUnmapped(t *testing.T) {
+	m := pieces([]int{-1, 4, 5, 6}, func(at int) int { return at })
+	if at, ok := m.At(3); !ok || at != 6 {
+		t.Fatalf("the last column maps to %d, %v; want 6", at, ok)
+	}
+	for _, col := range []int{4, 5, 40} {
+		if at, ok := m.At(col); ok {
+			t.Errorf("column %d past a row of 4 maps to %d", col, at)
+		}
+	}
+	for name, md := range sourceDocs(t) {
+		for _, w := range sourceWidths {
+			rows, maps := ProseSource(md, w)
+			for i, row := range rows {
+				end := len(visibleRunes(row))
+				if at, ok := maps[i].At(end); ok {
+					t.Fatalf("%s w%d row %d: column %d past the row maps to %d", name, w, i, end, at)
+				}
+			}
+		}
+	}
+}
