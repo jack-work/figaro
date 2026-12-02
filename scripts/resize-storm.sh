@@ -93,9 +93,23 @@ EOF
 STORM_LIST=$(widths_for_storm)
 
 run_one() {
-  local r=$1 profile=${2:-0} marks="$OUT/$UNIT-marks-$r.jsonl" pid t0 t1 c0 c1 w
+  local r=$1 profile=${2:-0} marks="$OUT/$UNIT-marks-$r.jsonl" pid t0 t1 c0 c1 w rss
   : > "$marks"
   dp_pane "$FULL_W" "$PANE_H" "r$r" >/dev/null || return 1
+  local storm_ticks toggles=""
+  if [ "${DRIVER:-tmux}" = pty ]; then
+    local res="$OUT/$UNIT-pty-$r.json" i
+    rm -f "$res"
+    dp_run "exec env FIGARO_MARKS=$marks python3 $HERE/resize-storm-pty.py $res $STORM_MS $FULL_W $SPLIT_W $PANE_H $ROUNDTRIPS 0 $STORM_LIST -- figaro listen $ARIA"
+    for i in $(seq 600); do [ -s "$res" ] && break; sleep 1; done
+    [ -s "$res" ] || { echo "storm: no pty result" >&2; return 1; }
+    t0=$(python3 -c "import json;print(json.load(open('$res'))['storm_start_ns'])")
+    t1=$(python3 -c "import json;print(json.load(open('$res'))['storm_end_ns'])")
+    storm_ticks=$(python3 -c "import json;print(json.load(open('$res'))['storm_cpu_ms']//10)")
+    toggles=$(python3 -c "import json;print(' '.join('%d,%d'%(a//10,b//10) for a,b in json.load(open('$res'))['toggle_cpu_ms']))")
+    rss=$(python3 -c "import json;print(json.load(open('$res'))['peak_rss_kb'])")
+    pid=0
+  else
   dp_run "exec env FIGARO_MARKS=$marks figaro listen $ARIA"
   sleep 4
   dp_stable >/dev/null 2>&1
@@ -107,8 +121,8 @@ run_one() {
   t1=$(now_ns)
   sleep 2.5
   c1=$(cpu_ticks "$pid")
-  local storm_ticks=$((c1 - c0))
-  local toggles="" k a b
+  storm_ticks=$((c1 - c0))
+  local k a b
   for k in $(seq "$ROUNDTRIPS"); do
     a=$(cpu_ticks "$pid"); dp_resize "$SPLIT_W" "$PANE_H" >/dev/null; sleep 0.7
     b=$(cpu_ticks "$pid"); dp_resize "$FULL_W" "$PANE_H" >/dev/null; sleep 0.7
@@ -117,6 +131,7 @@ run_one() {
   done
   local rss
   rss=$(awk '/VmHWM/{print $2}' "/proc/$pid/status")
+  fi
   python3 - "$marks" "$t0" "$t1" "$storm_ticks" "$rss" "$toggles" "$OUT/$UNIT-run-$r.json" <<'EOF'
 import json, sys
 marks, t0, t1, ticks, rss, toggles, out = sys.argv[1:8]
@@ -165,7 +180,7 @@ json.dump({
 }, open(out, "w"))
 print(out, open(out).read())
 EOF
-  kill "$pid" 2>/dev/null
+  [ "$pid" != 0 ] && kill "$pid" 2>/dev/null
   dp_tmux kill-session -t "$DP_SESS" 2>/dev/null
 }
 
@@ -173,7 +188,7 @@ uptime | sed 's/^/storm: load /'
 for r in $(seq "$RUNS"); do
   run_one "$r" 0 || echo "storm: run $r failed" >&2
 done
-run_one profile 1 || echo "storm: profile run failed" >&2
+[ "${DRIVER:-tmux}" = pty ] || run_one profile 1 || echo "storm: profile run failed" >&2
 cp "$DP_DIR"/state/freeze/cpu-*.pprof "$OUT/" 2>/dev/null
 for f in "$OUT"/cpu-*.pprof; do [ -e "$f" ] && mv "$f" "$OUT/$UNIT-$(basename "$f")"; done
 uptime | sed 's/^/storm: load end /'
