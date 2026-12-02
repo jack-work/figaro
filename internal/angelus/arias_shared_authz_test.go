@@ -124,3 +124,27 @@ func TestAPolicyReloadClosesTheOldViewsSoFollowersReopen(t *testing.T) {
 		}
 	}
 }
+
+func TestAViewKeyedOnAFigaroIdlesOutSoonerThanTheOwnersPager(t *testing.T) {
+	r := newNarrowRig(t)
+	h := r.hs.h
+	owner, _ := h.ariasWatchFor(r.ownerCtx, rpc.AriasFormID)
+	tool, _ := h.ariasWatchFor(authz.WithToolOf(r.ownerCtx, r.z), rpc.AriasFormID)
+	h.arias.mu.Lock()
+	owner.used = time.Now().Add(-time.Minute)
+	tool.used = time.Now().Add(-time.Minute)
+	h.arias.mu.Unlock()
+	h.ariasTick()
+	h.arias.mu.Lock()
+	defer h.arias.mu.Unlock()
+	kept := map[*ariasWatch]bool{}
+	for _, w := range h.arias.watches {
+		kept[w] = true
+	}
+	if !kept[owner] {
+		t.Fatal("the owner's view idled out after a minute; it resumes the pager across longer gaps")
+	}
+	if kept[tool] {
+		t.Fatal("a view keyed on a figaro's scopes is still held a minute after its last read: each holds a full row copy")
+	}
+}

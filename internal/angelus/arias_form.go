@@ -27,6 +27,7 @@ const (
 	ariasTick      = time.Second
 	ariasReconcile = time.Minute
 	ariasIdle      = 10 * time.Minute
+	ariasToolIdle  = 30 * time.Second
 	ariasPair      = 250 * time.Millisecond
 )
 
@@ -86,6 +87,7 @@ type ariasWatch struct {
 	build       sync.Mutex
 	ctx         context.Context
 	reader      ariasReader
+	idle        time.Duration
 	generation  uint64
 	fingerprint string
 	members     sync.Map
@@ -181,6 +183,7 @@ var callerFormIDs = []string{rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.Topolog
 func isCallerFormID(id string) bool { return slices.Contains(callerFormIDs, id) }
 
 type ariasIdentity struct {
+	tool        bool
 	key         string
 	reader      ariasReader
 	fingerprint string
@@ -192,6 +195,7 @@ func (h *handlers) ariasKey(ctx context.Context) string { return h.ariasIdentity
 func (h *handlers) ariasIdentityOf(ctx context.Context) ariasIdentity {
 	sub, err := authz.SubjectOf(ctx)
 	id := ariasIdentity{reader: ariasReader{sub: sub, known: err == nil}, fingerprint: authz.FigaroOf(ctx)}
+	id.tool = id.fingerprint != ""
 	groups := slices.Clone(sub.Groups)
 	slices.Sort(groups)
 	if p := h.angelus.Policies; p != nil {
@@ -237,7 +241,11 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 }
 
 func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
-	w := &ariasWatch{ctx: ctx, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, checkedAt: time.Now(), forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
+	idle := ariasIdle
+	if who.tool {
+		idle = ariasToolIdle
+	}
+	w := &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, checkedAt: time.Now(), forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
 	for _, id := range callerFormIDs {
 		w.forms[id] = newCallerForm(id, w.incarnation)
 	}
@@ -317,7 +325,7 @@ func (h *handlers) ariasTick() bool {
 			global = global || w.global
 			continue
 		}
-		if time.Since(w.used) > ariasIdle {
+		if time.Since(w.used) > w.idle {
 			delete(a.watches, key)
 		}
 	}
