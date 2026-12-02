@@ -3,12 +3,29 @@ package angelus
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/store"
 )
+
+type enumerations struct {
+	*store.XwalBackend
+	n atomic.Int32
+}
+
+func (e *enumerations) Conversations() []store.NodeView {
+	e.n.Add(1)
+	return e.XwalBackend.Conversations()
+}
+
+func (e *enumerations) UnreapedConversations() []store.NodeView {
+	e.n.Add(1)
+	return e.XwalBackend.UnreapedConversations()
+}
 
 func holdsRow(snap form.Snapshot, id string) bool {
 	for k, v := range snap.All() {
@@ -87,5 +104,40 @@ func TestOpeningAriasReadsNoReapedConversation(t *testing.T) {
 		if holdsRow(resp.Snapshot, id) {
 			t.Fatalf("reaped conversation %s shown in @arias", id)
 		}
+	}
+}
+
+func TestTenFigarosOpeningAriasListTheStoreOnce(t *testing.T) {
+	s := ariasStoreOf(t, 12, 3)
+	h := s.handlers(t)
+	counter := &enumerations{XwalBackend: s.backend}
+	h.angelus.Backend = counter
+	for _, id := range s.live[:10] {
+		openArias(t, h, authz.WithToolOf(ownerCtx(), id), rpc.FormRequest{})
+	}
+	if n := counter.n.Load(); n != 1 {
+		t.Fatalf("ten figaros opening @arias listed the store %d times, want once", n)
+	}
+}
+
+func TestANarrowedFigaroSeesOnlyItsGrantsInTheSharedList(t *testing.T) {
+	r := newNarrowRig(t)
+	h := r.hs.h
+	owner := openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+	for _, id := range []string{r.x, r.y, r.z} {
+		if !holdsRow(owner.Snapshot, id) {
+			t.Fatalf("the owner's @arias lacks %s", id)
+		}
+	}
+	narrowed := openArias(t, h, authz.WithToolOf(r.ownerCtx, r.z), rpc.FormRequest{})
+	if holdsRow(narrowed.Snapshot, r.x) {
+		t.Fatal("a figaro granted only y and itself sees x in @arias: the shared list leaked past its scopes")
+	}
+	if !holdsRow(narrowed.Snapshot, r.y) || !holdsRow(narrowed.Snapshot, r.z) {
+		t.Fatal("a figaro granted y and itself does not see them in @arias")
+	}
+	again := openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+	if !holdsRow(again.Snapshot, r.x) {
+		t.Fatal("the owner lost x after a narrowed figaro opened @arias")
 	}
 }

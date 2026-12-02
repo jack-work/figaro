@@ -543,6 +543,13 @@ func (p *Policies) Figaro(figaro string) FigaroView {
 	return v
 }
 
+func (v FigaroView) Fingerprint() string {
+	if v.figaro == "" {
+		return ""
+	}
+	return fmt.Sprintf("%t\x00%v\x00%v", v.held, v.err, v.eff)
+}
+
 func (v FigaroView) Allow(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 	d := v.p.Allow(s, verb, r)
 	if !d.Allowed {

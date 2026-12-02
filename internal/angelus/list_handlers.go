@@ -24,8 +24,9 @@ func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{
 }
 
 type listScope struct {
-	only     map[string]bool
-	unreaped bool
+	only      map[string]bool
+	unreaped  bool
+	unchecked bool
 }
 
 type unreapedLister interface {
@@ -166,10 +167,15 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 		}
 	}
 
-	filtered, refused, listedOnly := h.readable(ctx, result)
-	if len(filtered) != len(result) {
-		result = filtered
-		enrichments = pageEnrichments(result, enrichments)
+	var refused unreadableRows
+	var listedOnly map[string]bool
+	if !scope.unchecked {
+		var filtered []rpc.FigaroInfoResponse
+		filtered, refused, listedOnly = h.readable(ctx, result)
+		if len(filtered) != len(result) {
+			result = filtered
+			enrichments = pageEnrichments(result, enrichments)
+		}
 	}
 
 	var nextBefore string

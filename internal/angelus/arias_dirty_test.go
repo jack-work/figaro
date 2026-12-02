@@ -139,7 +139,7 @@ func TestAChangeTheJournalMissedShowsAtTheReconcile(t *testing.T) {
 	if got := rowMantra(w, ids[0]); got == "unheard" {
 		t.Fatal("the deaf journal reported the change, so this test proves nothing")
 	}
-	w.fullAt = time.Now().Add(-ariasReconcile)
+	r.h.ariasShared.fullAt = time.Now().Add(-ariasReconcile)
 	r.h.rebuildArias(w)
 	if got := rowMantra(w, ids[0]); got != "unheard" {
 		t.Fatalf("after the reconcile the row's mantra = %q, want unheard", got)
@@ -185,7 +185,8 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 
 	whole := newAriasWatch(ctx)
 	whole.recent.asked, whole.global = true, true
-	r.h.rebuildArias(whole)
+	fresh := &handlers{angelus: r.h.angelus}
+	fresh.rebuildArias(whole)
 	if g, _ := w.forms[rpc.GlobalAriasFormID].form.Snapshot(); !strings.Contains(fmt.Sprint(flat(g)), child) {
 		t.Fatal("the global form never listed the grandchild, so it was not compared")
 	}
