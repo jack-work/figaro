@@ -122,6 +122,10 @@ func TestMain(m *testing.M) {
 				"  path (see refuseSelfSpawn in angelus_client.go). Aborting generation 1.\n")
 		os.Exit(3)
 	}
+	cache, err := os.MkdirTemp("", "figaro-cli-cache-")
+	if err == nil {
+		_ = os.Setenv("FIGARO_CACHE_DIR", cache)
+	}
 	reap := testreap.Start()
 	// No test may reach the OS keyring (a test vault that saves its passphrase
 	// there can overwrite figaro:default), and none may inherit a dev shell's
@@ -131,6 +135,9 @@ func TestMain(m *testing.M) {
 	// A case's Cleanup has not run until m.Run returns.
 	if !smokeParticipation() && code == 0 {
 		code = 1
+	}
+	if cache != "" {
+		_ = os.RemoveAll(cache)
 	}
 	os.Exit(code)
 }
