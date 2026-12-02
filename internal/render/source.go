@@ -333,11 +333,14 @@ func renderLockedSource(text string, width int) ([]srcRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(rows) == 0 || (len(rows) == 1 && rows[0].s == "") {
+		return nil, nil
+	}
 	for len(rows) > 0 && rows[len(rows)-1].s == "" {
 		rows = rows[:len(rows)-1]
 	}
 	if len(rows) == 0 {
-		return nil, nil
+		return []srcRow{}, nil
 	}
 	held := heldBack(stripped, source)
 	for _, row := range rows {
