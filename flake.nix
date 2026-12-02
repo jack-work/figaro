@@ -34,7 +34,7 @@
           pname = "figaro";
           version = "0.100.0";
           src = self;
-          vendorHash = "sha256-9Ig3NFGertWivWChuQXJUsx/YVeIGBWPhdK/XWIwN1o=";
+          vendorHash = "sha256-6VaB2nlq61CFY25L+6aO6aYttk03qO4G0SGOSsoWd8U=";
 
           subPackages = [ "cmd/figaro" ];
           env.CGO_ENABLED = 0;
@@ -168,7 +168,7 @@
           fmt = pkgs.runCommand "figaro-fmt" {
             nativeBuildInputs = [ figaro.go ];
           } ''
-            unformatted=$(cd ${self} && gofmt -l .)
+            unformatted=$(cd ${self} && find . -path ./third_party -prune -o -name '*.go' -print | xargs gofmt -l)
             if [ -n "$unformatted" ]; then
               echo "gofmt -l lists files that are not formatted:" >&2
               echo "$unformatted" >&2
