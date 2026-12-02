@@ -50,11 +50,16 @@ func isSGR(seq string) bool {
 
 type markdownRenderer struct {
 	md     goldmark.Markdown
+	ansi   *ansi.ANSIRenderer
 	marker xansi.Style
 	width  int
 }
 
 func newMarkdownRenderer(width int) *markdownRenderer {
+	return newRenderer(width, false)
+}
+
+func newRenderer(width int, sourceOffsets bool) *markdownRenderer {
 	st := styles.DarkStyleConfig
 	indent := uint(listMarkerCells)
 	st.List.StyleBlock.Indent = &indent
@@ -72,13 +77,13 @@ func newMarkdownRenderer(width int) *markdownRenderer {
 		goldmark.WithExtensions(extension.GFM, extension.DefinitionList),
 		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 	)
-	md.SetRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(
-		ansi.NewRenderer(ansi.Options{WordWrap: max(width+2, 1), TableWrap: &tableWrap, Styles: st, PreserveNewLines: true}), 1000))))
+	ar := ansi.NewRenderer(ansi.Options{WordWrap: max(width+2, 1), TableWrap: &tableWrap, Styles: st, PreserveNewLines: true, SourceOffsets: sourceOffsets})
+	md.SetRenderer(renderer.NewRenderer(renderer.WithNodeRenderers(util.Prioritized(ar, 1000))))
 	var marker xansi.Style
 	if c := st.Document.Color; c != nil {
 		marker = marker.ForegroundColor(lipgloss.Color(*c))
 	}
-	return &markdownRenderer{md: md, marker: marker, width: width}
+	return &markdownRenderer{md: md, ansi: ar, marker: marker, width: width}
 }
 
 func (r *markdownRenderer) Render(md string) (string, error) {
@@ -91,6 +96,18 @@ func (r *markdownRenderer) Render(md string) (string, error) {
 		return "", err
 	}
 	return layout.apply(buf.String(), r.marker, r.width), nil
+}
+
+func (r *markdownRenderer) renderSource(stripped []byte) ([]srcRow, []byte, error) {
+	source := r.holdHyphens(stripped)
+	doc := r.md.Parser().Parse(text.NewReader(source))
+	softBreaksAsSpaces(doc, source)
+	layout := layOutLists(doc)
+	var buf bytes.Buffer
+	if err := r.md.Renderer().Render(&buf, source, doc); err != nil {
+		return nil, nil, err
+	}
+	return layout.applyRows(sourceRows(buf.String(), r.ansi.SourceRanges()), r.marker, r.width), source, nil
 }
 
 func (r *markdownRenderer) holdHyphens(source []byte) []byte {
@@ -236,30 +253,41 @@ func endsItemText(p gast.Node) bool {
 }
 
 func (l listLayout) apply(out string, marker xansi.Style, width int) string {
-	rows := settleQuoteCloses(strings.Split(out, "\n"))
+	rows := l.applyRows(sourceRows(out, nil), marker, width)
+	kept := make([]string, len(rows))
+	for i, r := range rows {
+		kept[i] = r.s
+	}
+	return strings.Join(kept, "\n")
+}
+
+func (l listLayout) applyRows(rows []srcRow, marker xansi.Style, width int) []srcRow {
+	rows = settleQuoteCloses(rows)
 	kept := rows[:0]
 	item, para := 0, 0
 	for _, row := range rows {
 		gapEnds := false
-		for n := strings.Count(row, paragraphMark); n > 0; n-- {
+		for n := strings.Count(row.s, paragraphMark); n > 0; n-- {
 			if para < len(l.keepGap) && !l.keepGap[para] {
 				gapEnds = true
 			}
 			para++
 		}
-		if barred := drawQuoteBars(row); barred != row {
-			row = xansi.Truncate(barred, max(width, 1), "")
+		if barred := drawQuoteBars(row.s); barred != row.s {
+			row = row.replaced(barred)
+			row = row.to(xansi.Truncate(row.s, max(width, 1), ""))
 		}
-		if gapEnds && onlyRules(layoutMarks.Replace(row)) {
+		if gapEnds && onlyRules(layoutMarks.Replace(row.s)) {
 			continue
 		}
-		if n := strings.Count(row, itemMark); n > 0 && item < len(l.markers) {
-			row = placeMarker(row, l.markers[item], marker)
+		if n := strings.Count(row.s, itemMark); n > 0 && item < len(l.markers) {
+			row = row.to(placeMarker(row.s, l.markers[item], marker))
 			item += n
 		}
-		kept = append(kept, strings.ReplaceAll(stripLayoutMarks(row), heldHyphen, "-"))
+		row = row.dropping(stripLayoutMarks(row.s))
+		kept = append(kept, row.replaced(strings.ReplaceAll(row.s, heldHyphen, "-")))
 	}
-	return strings.Join(kept, "\n")
+	return kept
 }
 
 func placeMarker(row, marker string, style xansi.Style) string {
@@ -303,29 +331,29 @@ func blankQuoted(row string) bool {
 	return quoteDepth(row) > 0 && visiblyBlank(layoutMarks.Replace(row))
 }
 
-func settleQuoteCloses(rows []string) []string {
+func settleQuoteCloses(rows []srcRow) []srcRow {
 	kept := rows[:0]
 	for i, row := range rows {
-		if blankQuoted(row) && (len(kept) == 0 || quoteDepth(kept[len(kept)-1]) < quoteDepth(row)) && i+1 < len(rows) {
-			rows[i+1] = quotedBlankAt(row, 0) + rows[i+1]
+		if blankQuoted(row.s) && (len(kept) == 0 || quoteDepth(kept[len(kept)-1].s) < quoteDepth(row.s)) && i+1 < len(rows) {
+			rows[i+1] = rows[i+1].to(quotedBlankAt(row.s, 0) + rows[i+1].s)
 			continue
 		}
 		kept = append(kept, row)
 	}
 	rows = kept
 	for i, row := range rows {
-		if !blankQuoted(row) {
+		if !blankQuoted(row.s) {
 			continue
 		}
 		next := 0
 		for _, below := range rows[i+1:] {
-			if !blankQuoted(below) {
-				next = quoteDepth(below)
+			if !blankQuoted(below.s) {
+				next = quoteDepth(below.s)
 				break
 			}
 		}
-		if next < quoteDepth(row) {
-			rows[i] = quotedBlankAt(row, next)
+		if next < quoteDepth(row.s) {
+			rows[i] = row.to(quotedBlankAt(row.s, next))
 		}
 	}
 	return rows
