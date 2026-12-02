@@ -1,15 +1,20 @@
 package angelus
 
 import (
+	"context"
+	"encoding/json"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/jkrpc"
 )
 
 type enumerations struct {
@@ -139,5 +144,112 @@ func TestANarrowedFigaroSeesOnlyItsGrantsInTheSharedList(t *testing.T) {
 	again := openArias(t, h, r.ownerCtx, rpc.FormRequest{})
 	if !holdsRow(again.Snapshot, r.x) {
 		t.Fatal("the owner lost x after a narrowed figaro opened @arias")
+	}
+}
+
+func patchedIDs(t *testing.T, resp rpc.FormResponse) map[string]bool {
+	t.Helper()
+	ids := map[string]bool{}
+	for _, p := range resp.Patches {
+		for _, e := range p.Patch.Entries() {
+			if strings.HasSuffix(e.Key, ".id") {
+				continue
+			}
+			ids[e.Key] = true
+		}
+	}
+	return ids
+}
+
+func TestAReopenWithItsIncarnationGetsOnlyTheRowsChangedSince(t *testing.T) {
+	s := ariasStoreOf(t, 6, 2)
+	h := s.handlers(t)
+	held := openArias(t, h, ownerCtx(), rpc.FormRequest{})
+	if held.Incarnation == 0 {
+		t.Fatal("an @arias read carries no incarnation, so a client cannot tell a resumable version from a new form")
+	}
+	setMantra(t, s.backend, s.live[3], "changed since")
+	again := openArias(t, h, ownerCtx(), rpc.FormRequest{Since: held.Version, Incarnation: held.Incarnation})
+	if !again.Delta || again.Incarnation != held.Incarnation {
+		t.Fatalf("a reopen naming its incarnation got delta=%v incarnation=%d, want the delta in %d", again.Delta, again.Incarnation, held.Incarnation)
+	}
+	keys := patchedIDs(t, again)
+	if len(keys) != 1 {
+		t.Fatalf("one changed mantra came back as %v, want that one key", keys)
+	}
+	for k := range keys {
+		if !strings.HasSuffix(k, ".mantra") {
+			t.Fatalf("the delta touched %s, want a mantra", k)
+		}
+	}
+	stranger := openArias(t, h, ownerCtx(), rpc.FormRequest{Since: held.Version, Incarnation: held.Incarnation + 1})
+	if stranger.Delta {
+		t.Fatal("a version from another incarnation was answered with a delta")
+	}
+	bare := openArias(t, h, ownerCtx(), rpc.FormRequest{Since: held.Version})
+	if bare.Delta {
+		t.Fatal("a since with no incarnation, as an older client sends, was answered with a delta")
+	}
+}
+
+func TestAPolicyReloadGivesAFullSnapshotNeverADelta(t *testing.T) {
+	s := ariasStoreOf(t, 4, 1)
+	h := s.handlers(t)
+	held := openArias(t, h, ownerCtx(), rpc.FormRequest{})
+	if err := h.angelus.Policies.Reload(s.policy); err != nil {
+		t.Fatal(err)
+	}
+	again := openArias(t, h, ownerCtx(), rpc.FormRequest{Since: held.Version, Incarnation: held.Incarnation})
+	if again.Delta {
+		t.Fatal("after a policy reload a client holding the old incarnation got a delta")
+	}
+	if again.Incarnation <= held.Incarnation {
+		t.Fatalf("the incarnation went from %d to %d across a policy reload, want it to grow", held.Incarnation, again.Incarnation)
+	}
+	for _, id := range s.live {
+		if !holdsRow(again.Snapshot, id) {
+			t.Fatalf("the snapshot after a reload lacks %s", id)
+		}
+	}
+}
+
+func TestARestartedDaemonAnswersAnOldVersionWithASnapshot(t *testing.T) {
+	s := ariasStoreOf(t, 3, 1)
+	held := openArias(t, s.handlers(t), ownerCtx(), rpc.FormRequest{})
+	again := openArias(t, s.handlers(t), ownerCtx(), rpc.FormRequest{Since: held.Version, Incarnation: held.Incarnation})
+	if again.Delta || again.Incarnation == held.Incarnation {
+		t.Fatalf("a new daemon answered (%d, %d) with delta=%v in incarnation %d", held.Incarnation, held.Version, again.Delta, again.Incarnation)
+	}
+}
+
+func TestAriasDeltasCarryTheIncarnationTheirReadsDo(t *testing.T) {
+	s := ariasStoreOf(t, 3, 1)
+	h := s.handlers(t)
+	server, client := net.Pipe()
+	f := &follower{hubs: map[*ariaHub]struct{}{}}
+	f.srv = jkrpc.NewServer(jkrpc.NewConn(server), nil)
+	t.Cleanup(f.close)
+	deltas := make(chan rpc.FormDelta, 16)
+	c := jkrpc.NewClient(jkrpc.NewConn(client), func(method string, raw json.RawMessage) {
+		var d rpc.FormDelta
+		if method == rpc.MethodFormDelta && json.Unmarshal(raw, &d) == nil {
+			deltas <- d
+		}
+	})
+	t.Cleanup(func() { c.Close() })
+	ctx := context.WithValue(ownerCtx(), followerKey{}, f)
+	if _, err := h.callerFormMethod(ctx, rpc.AriasFormID, rpc.MethodFollow, nil); err != nil {
+		t.Fatal(err)
+	}
+	held := openArias(t, h, ownerCtx(), rpc.FormRequest{})
+	setMantra(t, s.backend, s.live[1], "followed")
+	h.ariasTick()
+	select {
+	case d := <-deltas:
+		if d.Incarnation != held.Incarnation {
+			t.Fatalf("a delta carried incarnation %d, its read %d: a mirror ordering on (incarnation, version) drops it", d.Incarnation, held.Incarnation)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no delta reached the follower")
 	}
 }
