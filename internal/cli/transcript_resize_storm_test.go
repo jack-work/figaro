@@ -24,7 +24,7 @@ func TestAResizeStormOfSixtyWidthsRendersOnceAfterTheLastEvent(t *testing.T) {
 	var settled time.Duration
 	done := make(chan struct{})
 	var lastEvent time.Time
-	d := newResizeDebounce(resizeQuiet, func(w, h int) {
+	d := newResizeDebounce(resizeQuiet, 0, func(w, h int) {
 		mu.Lock()
 		defer mu.Unlock()
 		applies++

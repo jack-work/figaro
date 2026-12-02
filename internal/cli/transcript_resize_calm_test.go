@@ -11,7 +11,7 @@ func TestAStormOfResizeEventsAppliesOnlyTheLastSizeOnce(t *testing.T) {
 	var mu sync.Mutex
 	var applied [][2]int
 	done := make(chan struct{}, 4)
-	d := newResizeDebounce(20*time.Millisecond, func(w, h int) {
+	d := newResizeDebounce(20*time.Millisecond, 0, func(w, h int) {
 		mu.Lock()
 		applied = append(applied, [2]int{w, h})
 		mu.Unlock()
@@ -36,7 +36,7 @@ func TestAStormOfResizeEventsAppliesOnlyTheLastSizeOnce(t *testing.T) {
 
 func TestAStoppedDebounceNeverApplies(t *testing.T) {
 	applied := make(chan struct{}, 1)
-	d := newResizeDebounce(10*time.Millisecond, func(int, int) { applied <- struct{}{} })
+	d := newResizeDebounce(10*time.Millisecond, 0, func(int, int) { applied <- struct{}{} })
 	d.Event(80, 24)
 	d.Stop()
 	select {
@@ -189,7 +189,7 @@ func TestEveryResizeEventAndTheSettleThatFollowsAreMarked(t *testing.T) {
 	}
 	defer func() { markResize = prev }()
 	applied := make(chan struct{}, 1)
-	d := newResizeDebounce(15*time.Millisecond, func(int, int) { applied <- struct{}{} })
+	d := newResizeDebounce(15*time.Millisecond, 0, func(int, int) { applied <- struct{}{} })
 	defer d.Stop()
 	for w := 70; w < 75; w++ {
 		d.Event(w, 30)

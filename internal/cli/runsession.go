@@ -169,7 +169,7 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 				go lt.backfillRows(&mu)
 			}
 		}
-		quiet := newResizeDebounce(resizeQuiet, settleResize)
+		quiet := newResizeDebounce(resizeQuiet, resizeMaxWait, settleResize)
 		defer quiet.Stop()
 		defer tc.OnResize(quiet.Event)()
 	}
