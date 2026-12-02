@@ -49,6 +49,17 @@ capabilities.
   that caller's global listing. Pager `:ls -g` mounts it and reports
   `ls -g requires @arias-global` if the daemon lacks it. Other list scopes
   keep using `@arias`; no request fields or disk formats change.
+- **Caller-computed forms carry an `incarnation`** (`@arias`,
+  `@arias-global`, `@topology`, `@recent`). Every read and every delta names
+  the incarnation of the caller's view, which changes when the daemon
+  restarts, when the policy reloads, and when a view nobody used for ten
+  minutes is dropped. `figaro.form` takes `incarnation` beside `since`: a
+  read answers a delta only when the two name the view it would answer
+  from, and anything else (another incarnation, or none) gets the whole
+  snapshot. An older client sends no incarnation and so always gets a
+  snapshot, which is all its `since` was worth before: each new view
+  restarted its versions at 1. A newer client reads incarnation 0 from an
+  older daemon and never resumes from it.
 - **`figaro.normalize` changed shape in 0.56.** The request takes
   `dry_run` (`segments` is gone); the response lists `detached` figaros and
   `dropped` overrides (`id`, `handle`, `under`, `reason`) instead of a

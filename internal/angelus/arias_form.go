@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -23,13 +24,21 @@ import (
 const (
 	ariasTick      = time.Second
 	ariasReconcile = time.Minute
-	ariasIdle      = 30 * time.Second
+	ariasIdle      = 10 * time.Minute
 	ariasPair      = 250 * time.Millisecond
 )
 
 type callerForm struct {
 	form *store.Form
 	hub  *ariaHub
+}
+
+type incarnation struct{ atomic.Uint64 }
+
+func newIncarnation() *incarnation {
+	i := &incarnation{}
+	i.Store(figaro.NextIncarnation())
+	return i
 }
 
 type ariasShared struct {
@@ -55,6 +64,7 @@ type ariasWatch struct {
 	build       sync.Mutex
 	ctx         context.Context
 	forms       map[string]callerForm
+	incarnation *incarnation
 	used        time.Time
 	built       bool
 	builtAt     time.Time
@@ -147,18 +157,18 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 }
 
 func newAriasWatch(ctx context.Context) *ariasWatch {
-	w := &ariasWatch{ctx: ctx, forms: make(map[string]callerForm, len(callerFormIDs)), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
+	w := &ariasWatch{ctx: ctx, forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
 	for _, id := range callerFormIDs {
-		w.forms[id] = newCallerForm(id)
+		w.forms[id] = newCallerForm(id, w.incarnation)
 	}
 	return w
 }
 
-func newCallerForm(id string) callerForm {
+func newCallerForm(id string, inc *incarnation) callerForm {
 	f := callerForm{form: store.NewMemForm(), hub: newAriaHub(id)}
 	f.form.OnCommit(func(c store.Commit) {
 		_ = f.hub.Notify(rpc.MethodFormDelta, rpc.FormDelta{
-			Schema: rpc.FormDeltaSchema, AriaID: id, Version: c.Version,
+			Schema: rpc.FormDeltaSchema, AriaID: id, Incarnation: inc.Load(), Version: c.Version,
 			Patch: c.Patch, At: time.Now().UnixMilli(),
 		})
 	})
@@ -174,7 +184,13 @@ func newCallerForm(id string) callerForm {
 		if req.Intrinsic != "" && req.Intrinsic != figaro.IntrinsicState {
 			return nil, true, fmt.Errorf("%s has no intrinsic %q", id, req.Intrinsic)
 		}
-		return figaro.FormResponseOf(f.form.Since(req.Since), ""), true, nil
+		since := req.Since
+		if req.Incarnation != inc.Load() {
+			since = 0
+		}
+		resp := figaro.FormResponseOf(f.form.Since(since), "")
+		resp.Incarnation = inc.Load()
+		return resp, true, nil
 	}
 	f.hub.access = func(context.Context, string, json.RawMessage) *rpc.FormAccess {
 		return &rpc.FormAccess{Mode: rpc.FormReadOnly}
@@ -388,6 +404,9 @@ func (h *handlers) deriveArias(w *ariasWatch) {
 		w.rows = h.visible(w.ctx, s.rows, nil)
 		w.unlisted = h.visibleForms(w.ctx, s.forms)
 		w.globalRows, w.globalAt = nil, 0
+		if w.built && s.policy != w.policy {
+			w.incarnation.Store(figaro.NextIncarnation())
+		}
 		clear(w.layouts)
 		clear(w.flat)
 		w.fullAt, fresh = w.builtAt, true

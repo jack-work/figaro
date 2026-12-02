@@ -130,7 +130,7 @@ func BenchmarkAriasOpen(b *testing.B) {
 		b.Run(name+"/reopen", func(b *testing.B) {
 			bytes := 0
 			for i := 0; i < b.N; i++ {
-				resp := openArias(b, h, ownerCtx(), rpc.FormRequest{Since: held.Version})
+				resp := openArias(b, h, ownerCtx(), rpc.FormRequest{Since: held.Version, Incarnation: held.Incarnation})
 				raw, _ := json.Marshal(resp)
 				bytes = len(raw)
 			}
