@@ -179,3 +179,22 @@ func TestAColumnPastTheRowIsUnmapped(t *testing.T) {
 		}
 	}
 }
+
+func TestIndentedCodeEndingTheMessageIsMapped(t *testing.T) {
+	for _, md := range []string{"x\n\n    code at the end", "x\n\n\tcode at the end"} {
+		rows, maps := ProseSource(md, 40)
+		want := utf8.RuneCountInString(md[:strings.Index(md, "code")])
+		found := false
+		for i, row := range rows {
+			col := strings.Index(string(visibleRunes(row)), "code")
+			if col < 0 {
+				continue
+			}
+			at, ok := maps[i].At(utf8.RuneCountInString(string(visibleRunes(row))[:col]))
+			found = ok && at == want
+		}
+		if !found {
+			t.Errorf("%q: the code is unmapped", md)
+		}
+	}
+}
