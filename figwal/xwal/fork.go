@@ -132,7 +132,9 @@ func (t *Trunks) forkFlatFrom(parentKey string, snap forkSnapshot, kind string, 
 	if err := t.commitNode(child, nodeMarker{from: parentKey, kind: kind, trunk: trunk, bases: written}, sc); err != nil {
 		return "", err
 	}
+	t.birthStep("marker")
 	t.idx.SpawnFlat(parentKey, child, trunk, kind)
+	t.birthStep("published")
 	if !mintTrunk {
 		return child, nil
 	}
