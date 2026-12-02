@@ -28,5 +28,6 @@ func TestTwoIssuersNamingOnePrincipalGetTwoWatches(t *testing.T) {
 	sb, _ := authz.SubjectOf(b)
 	require.Equal(t, sa.Principal, sb.Principal, "the fixture needs two issuers that name one principal")
 	require.NotEqual(t, authz.IssuerOf(a), authz.IssuerOf(b))
-	require.NotEqual(t, ariasKey(a), ariasKey(b))
+	h := &handlers{angelus: &Angelus{}}
+	require.NotEqual(t, h.ariasKey(a), h.ariasKey(b))
 }

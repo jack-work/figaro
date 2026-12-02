@@ -32,6 +32,25 @@ type callerForm struct {
 	hub  *ariaHub
 }
 
+type ariasShared struct {
+	mu          sync.Mutex
+	built       bool
+	fullAt      time.Time
+	seq         uint64
+	policy      uint64
+	peers       int
+	live        map[string]uint64
+	rows        map[string]rpc.FigaroInfoResponse
+	forms       map[string]rpc.FigaroInfoResponse
+	global      map[string]rpc.FigaroInfoResponse
+	globalBuilt bool
+	version     uint64
+	whole       uint64
+	formsAt     uint64
+	globalWhole uint64
+	changed     map[string]uint64
+}
+
 type ariasWatch struct {
 	build       sync.Mutex
 	ctx         context.Context
@@ -42,13 +61,11 @@ type ariasWatch struct {
 	fullAt      time.Time
 	recent      recentWant
 	global      bool
-	globalBuilt bool
 	globalShown bool
 
-	seq        uint64
+	at         uint64
 	policy     uint64
-	peers      int
-	live       map[string]uint64
+	globalAt   uint64
 	rows       map[string]rpc.FigaroInfoResponse
 	unlisted   map[string]rpc.FigaroInfoResponse
 	globalRows map[string]rpc.FigaroInfoResponse
@@ -92,15 +109,19 @@ var callerFormIDs = []string{rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.Topolog
 
 func isCallerFormID(id string) bool { return slices.Contains(callerFormIDs, id) }
 
-func ariasKey(ctx context.Context) string {
+func (h *handlers) ariasKey(ctx context.Context) string {
 	sub, _ := authz.SubjectOf(ctx)
 	groups := slices.Clone(sub.Groups)
 	slices.Sort(groups)
-	return strings.Join(append([]string{string(authz.DoorOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), authz.FigaroOf(ctx)}, groups...), "\x00")
+	scopes := authz.FigaroOf(ctx)
+	if h.angelus.Policies != nil {
+		scopes = h.angelus.Policies.Figaro(scopes).Fingerprint()
+	}
+	return strings.Join(append([]string{string(authz.DoorOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), scopes}, groups...), "\x00")
 }
 
 func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, bool) {
-	key := ariasKey(ctx)
+	key := h.ariasKey(ctx)
 	a := &h.arias
 	a.mu.Lock()
 	if a.watches == nil {
@@ -176,6 +197,7 @@ func (h *handlers) ariasTick() bool {
 	a := &h.arias
 	a.mu.Lock()
 	var live []*ariasWatch
+	global := false
 	for key, w := range a.watches {
 		if !h.ariasMayWatch(w) {
 			delete(a.watches, key)
@@ -185,6 +207,7 @@ func (h *handlers) ariasTick() bool {
 		if w.followed() {
 			w.used = time.Now()
 			live = append(live, w)
+			global = global || w.global
 			continue
 		}
 		if time.Since(w.used) > ariasIdle {
@@ -197,8 +220,12 @@ func (h *handlers) ariasTick() bool {
 		return false
 	}
 	a.mu.Unlock()
+	if len(live) == 0 {
+		return true
+	}
+	h.refreshShared(global)
 	for _, w := range live {
-		h.rebuildArias(w)
+		h.deriveArias(w)
 	}
 	return true
 }
@@ -219,47 +246,179 @@ type changeJournal interface {
 	ChangedSince(seq uint64) ([]string, uint64)
 }
 
-func (h *handlers) rebuildArias(w *ariasWatch) {
-	w.build.Lock()
-	defer w.build.Unlock()
-	w.builtAt = time.Now()
+func (h *handlers) refreshShared(global bool) {
+	s := &h.ariasShared
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	peers := h.peerCount()
 	live := h.liveSignatures()
 	policy := h.policyGeneration()
 	journal, journaled := h.angelus.Backend.(changeJournal)
-	var fresh bool
-	var dirty map[string]bool
 	switch {
-	case !journaled || !w.built || policy != w.policy || time.Since(w.fullAt) >= ariasReconcile:
+	case !journaled || !s.built || policy != s.policy || time.Since(s.fullAt) >= ariasReconcile:
 		var seq uint64
 		if journaled {
 			seq = journal.ChangeSeq()
 		}
-		h.listWholly(w)
-		clear(w.layouts)
-		clear(w.flat)
-		w.seq, w.fullAt, fresh = seq, w.builtAt, true
+		s.version++
+		s.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
+		s.forms = rowsByID(h.formRows())
+		s.global, s.globalBuilt = nil, false
+		s.changed = map[string]uint64{}
+		s.whole, s.formsAt = s.version, s.version
+		s.seq, s.fullAt = seq, time.Now()
 	default:
-		ids, seq := journal.ChangedSince(w.seq)
-		dirty = liveChanges(w.live, live)
+		ids, seq := journal.ChangedSince(s.seq)
+		dirty := liveChanges(s.live, live)
 		for _, id := range ids {
 			dirty[id] = true
 		}
-		w.seq = seq
+		s.seq = seq
 		if len(dirty) > 0 {
-			h.relist(w, dirty)
-			fresh = true
+			h.relistShared(dirty)
 		}
 	}
-	fresh = fresh || peers != w.peers
-	w.live, w.peers, w.policy, w.built = live, peers, policy, true
-	if w.global && !w.globalBuilt {
-		h.listGlobal(w)
+	if s.built && peers != s.peers {
+		s.version++
 	}
-	if !fresh && (!w.recent.asked || w.recent.built) && (!w.global || w.globalShown) {
+	s.live, s.peers, s.policy, s.built = live, peers, policy, true
+	if global && !s.globalBuilt {
+		s.version++
+		s.global = rowsByID(h.sharedListing(rpc.ListRequest{Global: true}, nil))
+		s.globalBuilt, s.globalWhole = true, s.version
+	}
+}
+
+func (h *handlers) sharedListing(req rpc.ListRequest, only map[string]bool) []rpc.FigaroInfoResponse {
+	res, err := h.listing(context.Background(), req, listScope{only: only, unreaped: true, unchecked: true})
+	if err != nil {
+		return nil
+	}
+	return res.Figaros
+}
+
+func (h *handlers) relistShared(dirty map[string]bool) {
+	s := &h.ariasShared
+	s.version++
+	fresh := rowsByID(h.sharedListing(rpc.ListRequest{}, dirty))
+	formsChanged := false
+	for id := range dirty {
+		if now, ok := fresh[id]; ok {
+			s.rows[id] = now
+		} else {
+			delete(s.rows, id)
+		}
+		s.changed[id] = s.version
+		if _, ok := s.forms[id]; ok || h.isForm(id) {
+			formsChanged = true
+		}
+	}
+	if formsChanged {
+		s.forms = rowsByID(h.formRows())
+		s.formsAt = s.version
+	}
+	if !s.globalBuilt {
 		return
 	}
-	if w.global {
+	global := rowsByID(h.sharedListing(rpc.ListRequest{Global: true}, dirty))
+	for id := range dirty {
+		if r, ok := global[id]; ok {
+			s.global[id] = r
+		} else {
+			delete(s.global, id)
+		}
+	}
+}
+
+func (h *handlers) visible(ctx context.Context, rows map[string]rpc.FigaroInfoResponse, only map[string]bool) map[string]rpc.FigaroInfoResponse {
+	pick := make([]rpc.FigaroInfoResponse, 0, len(rows))
+	for id, r := range rows {
+		if only == nil || only[id] {
+			pick = append(pick, r)
+		}
+	}
+	kept, _, listedOnly := h.readable(ctx, pick)
+	out := make(map[string]rpc.FigaroInfoResponse, len(kept))
+	for _, r := range kept {
+		if listedOnly[r.ID] {
+			r = r.ListingRow()
+		}
+		out[r.ID] = r
+	}
+	return out
+}
+
+func (h *handlers) visibleForms(ctx context.Context, forms map[string]rpc.FigaroInfoResponse) map[string]rpc.FigaroInfoResponse {
+	kept, _, _ := h.readable(ctx, sortedRows(forms))
+	return rowsByID(kept)
+}
+
+func (h *handlers) revisit(ctx context.Context, into, from map[string]rpc.FigaroInfoResponse, dirty map[string]bool) {
+	seen := h.visible(ctx, from, dirty)
+	for id := range dirty {
+		if r, ok := seen[id]; ok {
+			into[id] = r
+		} else {
+			delete(into, id)
+		}
+	}
+}
+
+func (h *handlers) rebuildArias(w *ariasWatch) {
+	h.refreshShared(w.wantsGlobal())
+	h.deriveArias(w)
+}
+
+func (w *ariasWatch) wantsGlobal() bool {
+	w.build.Lock()
+	defer w.build.Unlock()
+	return w.global
+}
+
+func (h *handlers) deriveArias(w *ariasWatch) {
+	w.build.Lock()
+	defer w.build.Unlock()
+	w.builtAt = time.Now()
+	s := &h.ariasShared
+	s.mu.Lock()
+	var dirty map[string]bool
+	fresh, globalFresh := false, false
+	switch {
+	case !w.built || s.whole > w.at || s.policy != w.policy || time.Since(w.fullAt) >= ariasReconcile:
+		w.rows = h.visible(w.ctx, s.rows, nil)
+		w.unlisted = h.visibleForms(w.ctx, s.forms)
+		w.globalRows, w.globalAt = nil, 0
+		clear(w.layouts)
+		clear(w.flat)
+		w.fullAt, fresh = w.builtAt, true
+	case s.version != w.at:
+		dirty = map[string]bool{}
+		for id, at := range s.changed {
+			if at > w.at {
+				dirty[id] = true
+			}
+		}
+		h.revisit(w.ctx, w.rows, s.rows, dirty)
+		if s.formsAt > w.at {
+			w.unlisted = h.visibleForms(w.ctx, s.forms)
+		}
+		if w.globalRows != nil && len(dirty) > 0 {
+			h.revisit(w.ctx, w.globalRows, s.global, dirty)
+			globalFresh = true
+		}
+		fresh = true
+	}
+	if w.global && s.globalBuilt && w.globalAt < s.globalWhole {
+		w.globalRows, w.globalAt = h.visible(w.ctx, s.global, nil), s.globalWhole
+		globalFresh = true
+	}
+	w.at, w.policy, w.built = s.version, s.policy, true
+	peers := s.peers
+	s.mu.Unlock()
+	if !fresh && !globalFresh && (!w.recent.asked || w.recent.built) && (!w.global || w.globalShown) {
+		return
+	}
+	if w.global && (fresh || globalFresh || !w.globalShown) {
 		w.patchArias(rpc.GlobalAriasFormID, sortedRows(w.globalRows), peers, 0, dirty)
 		w.globalShown = true
 	}
@@ -285,60 +444,6 @@ func (w *ariasWatch) patch(id string, next form.Snapshot) {
 	cur, _ := f.Snapshot()
 	if patch := next.Diff(cur); !patch.IsIdentity() {
 		_, _, _ = f.ApplyEffect(patch, 0)
-	}
-}
-
-func (h *handlers) listWholly(w *ariasWatch) {
-	rows, _ := h.ariasRows(w.ctx)
-	w.rows = rowsByID(rows)
-	w.unlisted = rowsByID(h.unlistedForms(w.ctx, nil))
-	w.globalBuilt = false
-}
-
-func (h *handlers) listGlobal(w *ariasWatch) {
-	res, err := h.listing(w.ctx, rpc.ListRequest{Global: true}, listScope{unreaped: true})
-	if err != nil {
-		return
-	}
-	w.globalRows = rowsByID(res.Figaros)
-	w.globalBuilt = true
-}
-
-func (h *handlers) relist(w *ariasWatch, dirty map[string]bool) {
-	res, err := h.listing(w.ctx, rpc.ListRequest{}, listScope{only: dirty, unreaped: true})
-	if err != nil {
-		return
-	}
-	fresh := rowsByID(res.Figaros)
-	formsChanged := false
-	for id := range dirty {
-		if now, ok := fresh[id]; ok {
-			w.rows[id] = now
-		} else {
-			delete(w.rows, id)
-		}
-		if _, ok := w.unlisted[id]; ok || h.isForm(id) {
-			formsChanged = true
-		}
-	}
-	if formsChanged {
-		w.unlisted = rowsByID(h.unlistedForms(w.ctx, nil))
-	}
-	if !w.globalBuilt {
-		return
-	}
-	res, err = h.listing(w.ctx, rpc.ListRequest{Global: true}, listScope{only: dirty, unreaped: true})
-	if err != nil {
-		w.globalBuilt = false
-		return
-	}
-	global := rowsByID(res.Figaros)
-	for id := range dirty {
-		if r, ok := global[id]; ok {
-			w.globalRows[id] = r
-		} else {
-			delete(w.globalRows, id)
-		}
 	}
 }
 
@@ -420,15 +525,6 @@ func unreaped(rows []rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
 		}
 	}
 	return out
-}
-
-func (h *handlers) ariasRows(ctx context.Context) ([]rpc.FigaroInfoResponse, int) {
-	peers := h.peerCount()
-	res, err := h.listing(ctx, rpc.ListRequest{}, listScope{unreaped: true})
-	if err != nil {
-		return nil, peers
-	}
-	return res.Figaros, peers
 }
 
 type ariasRow struct {

@@ -96,7 +96,7 @@ func BenchmarkAriasRebuildDressed(b *testing.B) {
 	b.Run("rebuild", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			w.built = false
+			w.built, h.ariasShared.built = false, false
 			h.rebuildArias(w)
 		}
 	})
