@@ -192,6 +192,9 @@ func pieces(src []int, toRune func(int) int) RowMap {
 			prev = r
 		}
 	}
+	if prev >= 0 {
+		m = append(m, Piece{Col: len(src), Src: -1})
+	}
 	return m
 }
 
