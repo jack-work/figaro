@@ -154,6 +154,9 @@ func (t *transcript) dispatch(ev keyEvent) {
 			t.collapseHead()
 			break
 		}
+		if unboundOnPurpose(modeList, ev) {
+			return
+		}
 		t.closePanels()
 	case modePanel:
 		if t.focused == focusTranscript && !pitCancels(ev) {
@@ -166,6 +169,9 @@ func (t *transcript) dispatch(ev keyEvent) {
 		if act := pagerAct.pager(modePanel, ev); act != nil && !unclaimedViewKey(modePanel, ev) {
 			act(t)
 			t.render()
+			return
+		}
+		if unboundOnPurpose(modePanel, ev) {
 			return
 		}
 		t.closePanels()
@@ -431,4 +437,8 @@ func (t *transcript) runSort(req sortRequest) {
 	t.pit.refreshLive(t.w)
 	t.pit.focus(row.id)
 	t.note(msg)
+}
+
+func unboundOnPurpose(mode keyMode, ev keyEvent) bool {
+	return userUnbound[prefixSlot{"", mode, ev.chord()}]
 }

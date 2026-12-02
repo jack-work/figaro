@@ -213,6 +213,7 @@ func buildKeyIndex() {
 		}
 	}
 	prefixRows = map[prefixSlot]*keyBinding{}
+	userUnbound = userUnbinds(liveLayers)
 	for i := range liveRows {
 		bd := &liveRows[i]
 		if bd.prefix != "" {
@@ -459,4 +460,32 @@ func navName(n navKey) string {
 		return "Right"
 	}
 	return "none"
+}
+
+var userUnbound map[prefixSlot]bool
+
+func userUnbinds(layers []keyLayer) map[prefixSlot]bool {
+	out := map[prefixSlot]bool{}
+	for _, l := range layers {
+		if l.prefix {
+			continue
+		}
+		for _, b := range l.binds {
+			if b.action != "" {
+				continue
+			}
+			spec, err := parseKeySpec(b.keys)
+			if err != nil {
+				continue
+			}
+			for _, c := range spec.chords {
+				for m := keyMode(0); m < numKeyModes; m++ {
+					if l.modes&(1<<m) != 0 {
+						out[prefixSlot{"", m, c}] = true
+					}
+				}
+			}
+		}
+	}
+	return out
 }

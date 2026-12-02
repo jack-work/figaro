@@ -113,7 +113,7 @@ func TestBoundsFollowTheArgs(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		min, max int
-	}{{"set", 2, 2}, {"drop", 1, 2}, {"get", 1, 0}, {"show", 0, 1}, {"troupe", 1, 4}} {
+	}{{"set", 2, 2}, {"drop", 1, 2}, {"get", 1, 0}, {"show", 0, 1}, {"troupe", 1, 4}, {"keys", 0, 4}} {
 		c, _ := Shell(tc.name)
 		if min, max := c.Bounds(); min != tc.min || max != tc.max {
 			t.Errorf("%s bounds = %d..%d, want %d..%d", tc.name, min, max, tc.min, tc.max)
