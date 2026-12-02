@@ -87,7 +87,7 @@ func BenchmarkAriasRebuildDressed(b *testing.B) {
 	}
 	h := &handlers{angelus: a, outfitter: outfit.New(cfg)}
 	ctx := authz.WithPrincipal(context.Background(), rpc.Principal{Kind: rpc.PrincipalUser, ID: "0"})
-	w := newAriasWatch(ctx)
+	w := h.newAriasWatch(ctx)
 	h.rebuildArias(w)
 	if v, _ := h.currentOutfitHash("perf"); v == "" {
 		b.Fatal("the outfit does not resolve, so its hash is never computed")

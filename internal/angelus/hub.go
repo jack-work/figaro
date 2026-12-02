@@ -137,6 +137,19 @@ func (hb *ariaHub) Close() {
 	}
 }
 
+func (hb *ariaHub) evict(f *follower) {
+	hb.mu.Lock()
+	_, held := hb.followers[f]
+	delete(hb.followers, f)
+	hb.mu.Unlock()
+	if !held {
+		return
+	}
+	f.forget(hb)
+	raw, _ := json.Marshal(rpc.AriaClosed{FigaroID: hb.id})
+	_ = f.notify(rpc.MethodAriaClosed, raw)
+}
+
 func (hb *ariaHub) drop() {
 	hb.mu.Lock()
 	hb.closed = true

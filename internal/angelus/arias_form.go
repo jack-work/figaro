@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/recent"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/jkauthz"
 )
 
 const (
@@ -60,9 +62,34 @@ type ariasShared struct {
 	changed     map[string]uint64
 }
 
+type ariasReader struct {
+	sub     jkauthz.Subject
+	known   bool
+	policed bool
+	passes  bool
+	view    authz.FigaroView
+}
+
+func (r ariasReader) readable(rows []rpc.FigaroInfoResponse) ([]rpc.FigaroInfoResponse, unreadableRows, map[string]bool) {
+	switch {
+	case !r.known:
+		return nil, unreadableRows{}, nil
+	case !r.policed && r.passes:
+		return rows, unreadableRows{}, nil
+	case !r.policed:
+		return nil, unreadableRows{}, nil
+	}
+	return readableIn(r.view, r.sub, rows)
+}
+
 type ariasWatch struct {
 	build       sync.Mutex
 	ctx         context.Context
+	reader      ariasReader
+	generation  uint64
+	fingerprint string
+	members     sync.Map
+	checkedAt   time.Time
 	forms       map[string]callerForm
 	incarnation *incarnation
 	used        time.Time
@@ -109,6 +136,40 @@ func (w *ariasWatch) drop() {
 	}
 }
 
+func (w *ariasWatch) close() {
+	for _, f := range w.forms {
+		f.hub.Close()
+	}
+}
+
+func (w *ariasWatch) join(f *follower, figaro string) {
+	if figaro != "" {
+		w.members.Store(f, figaro)
+	}
+}
+
+func (h *handlers) evictChangedMembers(w *ariasWatch) {
+	p := h.angelus.Policies
+	if p == nil {
+		return
+	}
+	w.members.Range(func(k, v any) bool {
+		f, figaro := k.(*follower), v.(string)
+		if f.isClosed() {
+			w.members.Delete(f)
+			return true
+		}
+		if p.Figaro(figaro).Fingerprint() == w.fingerprint {
+			return true
+		}
+		w.members.Delete(f)
+		for _, cf := range w.forms {
+			cf.hub.evict(f)
+		}
+		return true
+	})
+}
+
 type ariasForms struct {
 	mu      sync.Mutex
 	watches map[string]*ariasWatch
@@ -119,19 +180,38 @@ var callerFormIDs = []string{rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.Topolog
 
 func isCallerFormID(id string) bool { return slices.Contains(callerFormIDs, id) }
 
-func (h *handlers) ariasKey(ctx context.Context) string {
-	sub, _ := authz.SubjectOf(ctx)
+type ariasIdentity struct {
+	key         string
+	reader      ariasReader
+	fingerprint string
+	generation  uint64
+}
+
+func (h *handlers) ariasKey(ctx context.Context) string { return h.ariasIdentityOf(ctx).key }
+
+func (h *handlers) ariasIdentityOf(ctx context.Context) ariasIdentity {
+	sub, err := authz.SubjectOf(ctx)
+	id := ariasIdentity{reader: ariasReader{sub: sub, known: err == nil}, fingerprint: authz.FigaroOf(ctx)}
 	groups := slices.Clone(sub.Groups)
 	slices.Sort(groups)
-	scopes := authz.FigaroOf(ctx)
-	if h.angelus.Policies != nil {
-		scopes = h.angelus.Policies.Figaro(scopes).Fingerprint()
+	if p := h.angelus.Policies; p != nil {
+		id.generation = p.Generation()
+		id.reader.policed, id.reader.view = true, p.Figaro(id.fingerprint)
+		id.fingerprint = id.reader.view.Fingerprint()
+	} else if id.reader.known {
+		id.reader.passes = h.passesUnpoliced(ctx, sub)
 	}
-	return strings.Join(append([]string{string(authz.DoorOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), scopes}, groups...), "\x00")
+	id.key = strings.Join(append([]string{string(authz.DoorOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), strconv.FormatUint(id.generation, 10), id.fingerprint}, groups...), "\x00")
+	return id
+}
+
+func (h *handlers) newAriasWatch(ctx context.Context) *ariasWatch {
+	return newAriasWatchAs(ctx, h.ariasIdentityOf(ctx))
 }
 
 func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, bool) {
-	key := h.ariasKey(ctx)
+	who := h.ariasIdentityOf(ctx)
+	key := who.key
 	a := &h.arias
 	a.mu.Lock()
 	if a.watches == nil {
@@ -139,7 +219,7 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 	}
 	w, ok := a.watches[key]
 	if !ok {
-		w = newAriasWatch(context.WithoutCancel(ctx))
+		w = newAriasWatchAs(context.WithoutCancel(ctx), who)
 		w.recent.asked = id == rpc.RecentFormID
 		w.global = id == rpc.GlobalAriasFormID
 		a.watches[key] = w
@@ -156,8 +236,8 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 	return w, !ok
 }
 
-func newAriasWatch(ctx context.Context) *ariasWatch {
-	w := &ariasWatch{ctx: ctx, forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
+func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
+	w := &ariasWatch{ctx: ctx, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, checkedAt: time.Now(), forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
 	for _, id := range callerFormIDs {
 		w.forms[id] = newCallerForm(id, w.incarnation)
 	}
@@ -214,11 +294,22 @@ func (h *handlers) ariasTick() bool {
 	a.mu.Lock()
 	var live []*ariasWatch
 	global := false
+	generation := h.policyGeneration()
+	var check []*ariasWatch
 	for key, w := range a.watches {
 		if !h.ariasMayWatch(w) {
 			delete(a.watches, key)
 			w.drop()
 			continue
+		}
+		if w.generation != generation {
+			delete(a.watches, key)
+			w.close()
+			continue
+		}
+		if time.Since(w.checkedAt) >= ariasReconcile {
+			w.checkedAt = time.Now()
+			check = append(check, w)
 		}
 		if w.followed() {
 			w.used = time.Now()
@@ -236,6 +327,9 @@ func (h *handlers) ariasTick() bool {
 		return false
 	}
 	a.mu.Unlock()
+	for _, w := range check {
+		h.evictChangedMembers(w)
+	}
 	if len(live) == 0 {
 		return true
 	}
@@ -247,14 +341,13 @@ func (h *handlers) ariasTick() bool {
 }
 
 func (h *handlers) ariasMayWatch(w *ariasWatch) bool {
-	sub, err := authz.SubjectOf(w.ctx)
-	if err != nil {
+	if !w.reader.known {
 		return false
 	}
 	if h.angelus.Policies == nil {
-		return h.passesUnpoliced(w.ctx, sub)
+		return w.reader.passes
 	}
-	return h.angelus.Policies.HoldsRole(sub)
+	return h.angelus.Policies.HoldsRole(w.reader.sub)
 }
 
 type changeJournal interface {
@@ -346,14 +439,14 @@ func (h *handlers) relistShared(dirty map[string]bool) {
 	}
 }
 
-func (h *handlers) visible(ctx context.Context, rows map[string]rpc.FigaroInfoResponse, only map[string]bool) map[string]rpc.FigaroInfoResponse {
+func visible(r ariasReader, rows map[string]rpc.FigaroInfoResponse, only map[string]bool) map[string]rpc.FigaroInfoResponse {
 	pick := make([]rpc.FigaroInfoResponse, 0, len(rows))
 	for id, r := range rows {
 		if only == nil || only[id] {
 			pick = append(pick, r)
 		}
 	}
-	kept, _, listedOnly := h.readable(ctx, pick)
+	kept, _, listedOnly := r.readable(pick)
 	out := make(map[string]rpc.FigaroInfoResponse, len(kept))
 	for _, r := range kept {
 		if listedOnly[r.ID] {
@@ -364,13 +457,13 @@ func (h *handlers) visible(ctx context.Context, rows map[string]rpc.FigaroInfoRe
 	return out
 }
 
-func (h *handlers) visibleForms(ctx context.Context, forms map[string]rpc.FigaroInfoResponse) map[string]rpc.FigaroInfoResponse {
-	kept, _, _ := h.readable(ctx, sortedRows(forms))
+func visibleForms(r ariasReader, forms map[string]rpc.FigaroInfoResponse) map[string]rpc.FigaroInfoResponse {
+	kept, _, _ := r.readable(sortedRows(forms))
 	return rowsByID(kept)
 }
 
-func (h *handlers) revisit(ctx context.Context, into, from map[string]rpc.FigaroInfoResponse, dirty map[string]bool) {
-	seen := h.visible(ctx, from, dirty)
+func revisit(r ariasReader, into, from map[string]rpc.FigaroInfoResponse, dirty map[string]bool) {
+	seen := visible(r, from, dirty)
 	for id := range dirty {
 		if r, ok := seen[id]; ok {
 			into[id] = r
@@ -401,8 +494,8 @@ func (h *handlers) deriveArias(w *ariasWatch) {
 	fresh, globalFresh := false, false
 	switch {
 	case !w.built || s.whole > w.at || s.policy != w.policy || time.Since(w.fullAt) >= ariasReconcile:
-		w.rows = h.visible(w.ctx, s.rows, nil)
-		w.unlisted = h.visibleForms(w.ctx, s.forms)
+		w.rows = visible(w.reader, s.rows, nil)
+		w.unlisted = visibleForms(w.reader, s.forms)
 		w.globalRows, w.globalAt = nil, 0
 		if w.built && s.policy != w.policy {
 			w.incarnation.Store(figaro.NextIncarnation())
@@ -417,18 +510,18 @@ func (h *handlers) deriveArias(w *ariasWatch) {
 				dirty[id] = true
 			}
 		}
-		h.revisit(w.ctx, w.rows, s.rows, dirty)
+		revisit(w.reader, w.rows, s.rows, dirty)
 		if s.formsAt > w.at {
-			w.unlisted = h.visibleForms(w.ctx, s.forms)
+			w.unlisted = visibleForms(w.reader, s.forms)
 		}
 		if w.globalRows != nil && len(dirty) > 0 {
-			h.revisit(w.ctx, w.globalRows, s.global, dirty)
+			revisit(w.reader, w.globalRows, s.global, dirty)
 			globalFresh = true
 		}
 		fresh = true
 	}
 	if w.global && s.globalBuilt && w.globalAt < s.globalWhole {
-		w.globalRows, w.globalAt = h.visible(w.ctx, s.global, nil), s.globalWhole
+		w.globalRows, w.globalAt = visible(w.reader, s.global, nil), s.globalWhole
 		globalFresh = true
 	}
 	w.at, w.policy, w.built = s.version, s.policy, true
@@ -791,8 +884,8 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 		if err != nil {
 			return nil, err
 		}
-		if f := followerOf(ctx); f != nil {
-			f.follow(hb, ch)
+		if f := followerOf(ctx); f != nil && f.follow(hb, ch) {
+			w.join(f, authz.FigaroOf(ctx))
 		}
 		return rpc.FollowResponse{OK: true, FigaroID: id}, nil
 	case rpc.MethodForm:
