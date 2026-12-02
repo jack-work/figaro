@@ -390,7 +390,7 @@ actions = ["search", "find-next", "search-hit-next", "search-flat"]
 
 [[section]]
 title = "Pits and forms"
-actions = ["list-pit", "list-home", "list-forms", "recent-pit", "form-pit", "studies", "study-1", "branch-open", "branch-open-all", "sort-by-key", "attend-row", "show-state", "send-to", "delete", "delete-now", "activate"]
+actions = ["list-pit", "list-home", "list-forms", "recent-pit", "form-pit", "studies", "study-1", "branch-open", "branch-open-all", "sort-by-key", "attend-row", "show-state", "send-to", "delete", "delete-now", "restore", "change-value", "notifications-filter", "activate"]
 
 [[section]]
 title = "Reading"
@@ -604,6 +604,9 @@ row = "next / previous comment"
 [action.comment-prev]
 summary = "previous comment"
 
+[action.change-value]
+summary = "change the value of the selected row, where the form allows it"
+
 [action.compose]
 summary = "the composer: type or paste a prompt, newlines and quotes intact (in v it quotes the highlight)"
 
@@ -615,6 +618,9 @@ summary = "drop the selected row, or delete the comment thread, asking first"
 
 [action.delete-now]
 summary = "drop the selected row at once"
+
+[action.notifications-filter]
+summary = "cycle the notifications filter (all, warnings and errors, errors)"
 
 [action.detach]
 summary = "exit; keeps the turn running"
@@ -826,6 +832,9 @@ summary = "travel to the previous question where the terminal reports ^P apart (
 
 [action.send-draft]
 summary = "send the draft (M-Enter where the terminal does not eat it; Windows claims it)"
+
+[action.restore]
+summary = "restore the selected reaped figaro"
 
 [action.send-to]
 summary = "send a line to the selected figaro or role without attending it"

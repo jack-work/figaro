@@ -171,8 +171,8 @@ your changes applied.
 | composer | composer | `i` insert · `a` insert-after · `I` insert-home · `A` insert-end · `h` left · `Home` line-start · `End` line-end · `v` mark-char · `V` mark-line · `/` search · `?` search-back · `n` find-next · `N` find-prev · `F` fullscreen · `:` command · `Esc` cancel · `M-Enter` send-draft · `^S` send-draft |
 | visual | visual | `Esc` cancel · `Enter` activate · `0x0a` activate · `a` attend-row · `M-Enter` open-path · `Y` yank-coordinate · `H` screen-top · `M` screen-middle · `L` screen-bottom · `n` find-next · `N` find-prev |
 | help | list | `*` help-all |
-| pit | pit,list | `a` attend-row · `Enter` activate · `0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev |
-| list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `:` command · `o` sort-by-key · `O` sort-reset · `0x0e` down · `0x10` up |
+| pit | pit,list | `a` attend-row · `Enter` activate · `0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev · `f` notifications-filter |
+| list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `:` command · `o` sort-by-key · `O` sort-reset · `r` restore · `c` change-value · `0x0e` down · `0x10` up |
 | transcript | transcript | `f` prefix:fork · `c` prefix:comment · `a` attend-row · `^` attend-parent · `^O` hop-back · `Tab` hop-forward · `Enter` activate · `0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
 | pager | transcript,pit,list | `M-n` question-next · `M-p` question-prev · `s` sticky · `D` decisions · `Space` prefix:leader · `l` list-pit · `L` list-home · `K` list-forms · `M-l` recent-pit · `H` hang-up · `S` form-pit · `R` studies · `r` prefix:r · `T` focus · `p` pinned · `h` help-pit · `!` status-pit · `Q` queue-pit |
 | reading | transcript,pit,visual,list | `q` leave · `m` more · `/` search · `?` search-back |
@@ -299,6 +299,9 @@ your changes applied.
 | `send-draft` | composer | send the draft (M-Enter where the terminal does not eat it; Windows claims it) |
 | `send-to` | list | send a line to the selected figaro or role without attending it |
 | `show-state` | list | open the selected figaro's state without attending it |
+| `restore` | list | restore the selected reaped figaro |
+| `change-value` | list | change the value of the selected row, where the form allows it |
+| `notifications-filter` | pit,list | cycle the notifications filter (all, warnings and errors, errors) |
 | `accept-snap` | command | submit, leave visual mode, and snap to the live tail |
 | `cmd-home` | command | start of the line |
 | `cmd-end` | command | end of the line |

@@ -215,8 +215,8 @@ var keyActions = []keyAction{
 	named("send-to", atPager(inList, listSendTo)),
 	named("show-state", atPager(inList, listShowState)),
 	named("restore", atPager(inList, pagerRestore)),
-	named("change-value", atPager(inList, pagerViewKeyUnclaimed)),
-	named("notifications-filter", atPager(inPit, pagerViewKeyUnclaimed)),
+	named("change-value", atPager(inList, pagerViewOnly)),
+	named("notifications-filter", atPager(inPit, pagerViewOnly)),
 
 	named("accept-snap", atPager(inBox, boxAcceptSnap)),
 	named("cmd-home", atPager(inBox, cmdHome)),

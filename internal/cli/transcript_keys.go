@@ -145,7 +145,7 @@ func (t *transcript) dispatch(ev keyEvent) {
 			t.render()
 			return
 		}
-		if act := pagerAct.pager(modeList, ev); act != nil {
+		if act := pagerAct.pager(modeList, ev); act != nil && !unclaimedViewKey(modeList, ev) {
 			act(t)
 			t.render()
 			return
@@ -163,7 +163,7 @@ func (t *transcript) dispatch(ev keyEvent) {
 			t.render()
 			return
 		}
-		if act := pagerAct.pager(modePanel, ev); act != nil {
+		if act := pagerAct.pager(modePanel, ev); act != nil && !unclaimedViewKey(modePanel, ev) {
 			act(t)
 			t.render()
 			return
@@ -384,12 +384,13 @@ func (t *transcript) viewTakesKey(ev keyEvent) bool {
 
 func pagerRestore(t *transcript) { t.pending = "r" }
 
-func pagerViewKeyUnclaimed(t *transcript) {
-	if t.headFocused() {
-		t.collapseHead()
-		return
-	}
-	t.closePanels()
+func pagerViewOnly(*transcript) {}
+
+var viewOnlyActions = map[string]bool{"change-value": true, "notifications-filter": true}
+
+func unclaimedViewKey(mode keyMode, ev keyEvent) bool {
+	bd := pagerIndex.lookup(mode, ev)
+	return bd != nil && viewOnlyActions[bd.action]
 }
 
 func (t *transcript) takeCountDigit(ev keyEvent) bool {
