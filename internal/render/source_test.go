@@ -18,6 +18,8 @@ func sourceDocs(t testing.TB) map[string]string {
 	for i, md := range proseCorpus {
 		docs[fmt.Sprintf("prose%d", i)] = md
 	}
+	docs["comment"] = "<!-- c -->"
+	docs["comment-and-text"] = "<!-- c -->\n\ntext after a comment"
 	return docs
 }
 
