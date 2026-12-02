@@ -466,6 +466,7 @@ func (t *transcript) pruneCaches() {
 			delete(t.rowCache, k)
 		}
 	}
+	t.dropWidthStash()
 	for _, state := range []map[nodeRef]bool{t.expanded, t.metaOpen} {
 		for ref := range state {
 			if !keep[ref.turn] {

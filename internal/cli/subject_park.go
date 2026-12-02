@@ -44,6 +44,7 @@ func (t *transcript) park(id string) *parkedSubject {
 		return nil
 	}
 	t.client.Detach()
+	t.dropWidthStash()
 	return &parkedSubject{
 		id: id, client: t.client,
 		rows: t.rowCache, sticky: t.stickyCache, expand: t.expanded, adorn: t.metaOpen,
@@ -58,6 +59,7 @@ func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, b
 	t.setStatus(status)
 	t.switching = 0
 	t.rowCache, t.stickyCache = p.rows, p.sticky
+	t.dropWidthStash()
 	t.expanded, t.metaOpen = p.expand, p.adorn
 	if t.metaOpen == nil {
 		t.metaOpen = map[nodeRef]bool{}

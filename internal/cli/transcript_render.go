@@ -18,6 +18,7 @@ import (
 func (t *transcript) invalidateRows() {
 	t.rowRev++
 	t.rowCache = map[sliceKey]cachedMessage{}
+	t.dropWidthStash()
 	// Whatever voided the committed rows voided the open message's blocks too.
 	t.openMemo = openMemo{}
 }
@@ -443,6 +444,7 @@ func (t *transcript) dropTurnsRows(lts map[int]struct{}) {
 	}
 	t.rowRev++
 	t.openMemo = openMemo{}
+	t.dropWidthStash()
 	for k := range t.rowCache {
 		if _, ok := lts[k.turn()]; ok {
 			delete(t.rowCache, k)
