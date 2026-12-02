@@ -1,39 +1,5 @@
 {
   "nodes": {
-    "glamour-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796238203,
-        "narHash": "sha256-o8ybZuPs2tb2ECQxKhKglf8FQstcw5Wgr/QN7nRNe04=",
-        "ref": "figaro-offsets",
-        "rev": "29162791f08a90297eff08b83629a3e6ef6a5087",
-        "revCount": 595,
-        "type": "git",
-        "url": "ssh://git@spain/jack/glamour.git"
-      },
-      "original": {
-        "ref": "figaro-offsets",
-        "type": "git",
-        "url": "ssh://git@spain/jack/glamour.git"
-      }
-    },
-    "lipgloss-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796238194,
-        "narHash": "sha256-uYMLeq3BvOakMbbBh9NmFkqgn5fVAFezEOU8hKLnfHo=",
-        "ref": "figaro-offsets",
-        "rev": "d3c6c5614eda88b0966b0fc78d598c294244bcab",
-        "revCount": 671,
-        "type": "git",
-        "url": "ssh://git@spain/jack/lipgloss.git"
-      },
-      "original": {
-        "ref": "figaro-offsets",
-        "type": "git",
-        "url": "ssh://git@spain/jack/lipgloss.git"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1775710090,
@@ -52,27 +18,7 @@
     },
     "root": {
       "inputs": {
-        "glamour-src": "glamour-src",
-        "lipgloss-src": "lipgloss-src",
-        "nixpkgs": "nixpkgs",
-        "x-ansi-src": "x-ansi-src"
-      }
-    },
-    "x-ansi-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796238187,
-        "narHash": "sha256-XtJ5A+2FW6cwtP0dwHZj6EMbabFhieMQ+ohGAkmoCgU=",
-        "ref": "figaro-offsets",
-        "rev": "8425c94fd3c6841605d867f8fc34187676b8c19f",
-        "revCount": 231,
-        "type": "git",
-        "url": "ssh://git@spain/jack/x-ansi.git"
-      },
-      "original": {
-        "ref": "figaro-offsets",
-        "type": "git",
-        "url": "ssh://git@spain/jack/x-ansi.git"
+        "nixpkgs": "nixpkgs"
       }
     }
   },

@@ -4,10 +4,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    glamour-src = { url = "git+ssh://git@spain/jack/glamour.git?ref=figaro-offsets"; flake = false; };
-    lipgloss-src = { url = "git+ssh://git@spain/jack/lipgloss.git?ref=figaro-offsets"; flake = false; };
-    x-ansi-src = { url = "git+ssh://git@spain/jack/x-ansi.git?ref=figaro-offsets"; flake = false; };
-
     # figwal is IN THIS TREE, at internal/store/{segment,disk,log,xwal},
     # so it is neither a module requirement nor a flake input and no
     # version, pseudo-version or vendorHash bookkeeping attends a change
@@ -16,7 +12,7 @@
     # THOSE moves.
   };
 
-  outputs = { self, nixpkgs, glamour-src, lipgloss-src, x-ansi-src }:
+  outputs = { self, nixpkgs }:
     let
       supportedSystems = [
         "x86_64-linux"
@@ -38,17 +34,7 @@
           pname = "figaro";
           version = "0.101.1";
           src = self;
-          vendorHash = "sha256-oivNy2bW2TkyKEYquKxZhWpytPKsojzjhbbtXWGQGAU=";
-
-          overrideModAttrs = old: {
-            postPatch = (old.postPatch or "") + ''
-              mkdir -p third_party
-              cp -r ${glamour-src} third_party/glamour
-              cp -r ${lipgloss-src} third_party/lipgloss
-              cp -r ${x-ansi-src} third_party/x-ansi
-              chmod -R u+w third_party
-            '';
-          };
+          vendorHash = "sha256-lsN2zNCr5YibyuI2DIbLlxnIZlBdwm0GscKrjDF5GDE=";
 
           subPackages = [ "cmd/figaro" ];
           env.CGO_ENABLED = 0;

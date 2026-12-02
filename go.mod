@@ -111,8 +111,8 @@ require (
 
 replace github.com/jack-work/figaro/api/sandbox => ./api/sandbox
 
-replace charm.land/glamour/v2 => ./third_party/glamour
+replace charm.land/glamour/v2 => github.com/jack-work/glamour/v2 v2.0.2-0.20261202190323-29162791f08a
 
-replace charm.land/lipgloss/v2 => ./third_party/lipgloss
+replace charm.land/lipgloss/v2 => github.com/jack-work/lipgloss/v2 v2.0.5-0.20261202190314-d3c6c5614eda
 
-replace github.com/charmbracelet/x/ansi => ./third_party/x-ansi
+replace github.com/charmbracelet/x/ansi => github.com/jack-work/x-ansi v0.11.8-0.20261202190307-8425c94fd3c6

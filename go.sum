@@ -101,6 +101,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.28.0 h1:HWRh5R2+9EifMyIHV7ZV+MIZqgz
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.28.0/go.mod h1:JfhWUomR1baixubs02l85lZYYOm7LV6om4ceouMv45c=
 github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUqJM=
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
+github.com/jack-work/glamour/v2 v2.0.2-0.20261202190323-29162791f08a h1:3t5sE0yHJy29XnfPuF3Z7GVlHcllN9uDF5bR/AMQd5g=
+github.com/jack-work/glamour/v2 v2.0.2-0.20261202190323-29162791f08a/go.mod h1:+54UqPU5UEkJBl6nqxKOgRBW9NF0xlN5vyqHM0l9Y1w=
 github.com/jack-work/hush v0.18.2 h1:zuKyz97yXHspoHUdu7GDGwSsg6tCibxzoqzgMVbUXUw=
 github.com/jack-work/hush v0.18.2/go.mod h1:5pdZSYg6BPScq0/a5LfU/YKYAh9BhAclgKUvENgNB4c=
 github.com/jack-work/jkauthz v0.5.1 h1:RUZ2A1lWtr8YM+5YA/s9kwpBvcnrn17JedZn0njsn6Q=
@@ -109,6 +111,10 @@ github.com/jack-work/jkrpc v0.1.0 h1:qx03oLiVLuCL/2j3MDy0KLPvGs0Soja/oaQ4YlM9cVg
 github.com/jack-work/jkrpc v0.1.0/go.mod h1:eY1OORs32+NWXRfbMPaX2q7jg58/7kDPB/PyoKJXZcY=
 github.com/jack-work/largo v0.2.3 h1:O69pCn81ymqiwLd7zpY6+RoPhmAQp+J7FmAovGKK6ww=
 github.com/jack-work/largo v0.2.3/go.mod h1:lE69RHx9tIvcLMsYE70T/UHtYeYFPZJLhoaSdMWxj5s=
+github.com/jack-work/lipgloss/v2 v2.0.5-0.20261202190314-d3c6c5614eda h1:/wWUEFjgoX0PQQ3gStNc/D7Q82RlC37IUcFTiOBCOdE=
+github.com/jack-work/lipgloss/v2 v2.0.5-0.20261202190314-d3c6c5614eda/go.mod h1:GMbMrN7kSN42w6TJzrLjGCo5YRezcnE1gCs5SUmB0wk=
+github.com/jack-work/x-ansi v0.11.8-0.20261202190307-8425c94fd3c6 h1:Ew/umzwSpKM3JhENlFSSJvsx5Xa4sVCSBRLEK6ndGYo=
+github.com/jack-work/x-ansi v0.11.8-0.20261202190307-8425c94fd3c6/go.mod h1:9qGpnAVYz+8ACONkZBUWPtL7lulP9No6p1epAihUZwQ=
 github.com/junegunn/fzf v0.74.5 h1:mpJlCdgGuddKerHrdjvV3cnezEBgyjZAVn8KCo/4OMc=
 github.com/junegunn/fzf v0.74.5/go.mod h1:TBRY54j3mGjAm4JcpDyiUIuDq38QlHvAzrB3GLKxQXM=
 github.com/junegunn/go-shellwords v0.0.0-20250127100254-2aa3b3277741 h1:7dYDtfMDfKzjT+DVfIS4iqknSEKtZpEcXtu6vuaasHs=
