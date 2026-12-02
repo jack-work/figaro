@@ -791,6 +791,25 @@ var table = []Command{
 		},
 	},
 	{
+		Name:  "approvals",
+		Group: "System",
+		Help:  "Serve the owner approvals page: elicit.* requests on role forms, approved by template patch",
+		Usage: "approvals serve --listen <addr> --forms <@role,...> --admin <user> --origin <url> --peer <ip,...> [--edge-secret-file <file>] [--spa-dir <dir>] [--audit <file>]",
+		Args: []Arg{
+			{Name: "verb", Kind: Word, Choices: approvalsChoices},
+		},
+		Flags: []Flag{
+			{Long: "listen", Value: Word, Help: "address to serve on, e.g. 127.0.0.1:7482"},
+			{Long: "forms", Value: Word, Help: "comma-separated role forms whose elicit.* requests are listed"},
+			{Long: "admin", Value: Word, Help: "the Remote-User the proxy must name"},
+			{Long: "origin", Value: Word, Help: "the Origin a POST must carry, e.g. https://order.kelliher.info"},
+			{Long: "peer", Value: Word, Help: "comma-separated addresses the proxy connects from"},
+			{Long: "edge-secret-file", Value: Path, Help: "file holding the secret the proxy sends (default $CREDENTIALS_DIRECTORY/edge)"},
+			{Long: "spa-dir", Value: Path, Help: "serve this directory at /app/ (the single-page front end; the HTML page at / stays as the fallback)"},
+			{Long: "audit", Value: Path, Help: "append-only audit file (default ~/.local/state/figaro-approvals/audit.log)"},
+		},
+	},
+	{
 		Name:  "models",
 		Group: "System",
 		Help:  "List the models every provider offers, from the daemon's catalog",
@@ -1127,6 +1146,10 @@ var keysChoices = []Choice{
 var boxChoices = []Choice{
 	{Name: "serve", Help: "serve a sandbox over a unix socket"},
 	{Name: "exec", Help: "run one command through a box"},
+}
+
+var approvalsChoices = []Choice{
+	{Name: "serve", Help: "serve the approvals page"},
 }
 
 var valetChoices = []Choice{
