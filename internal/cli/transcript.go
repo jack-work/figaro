@@ -196,18 +196,14 @@ type transcript struct {
 	stickyCache map[sliceKey]stickyQuestion
 	// openMemo memoizes each block of the open message, so a tick redraws only
 	// what the stream touched.
-	openMemo openMemo
-	cacheW   int
-	// otherWidths holds the rows of the most recent other widths, so a width
-	// seen again costs no render; anything that changes a message drops it.
+	openMemo    openMemo
+	cacheW      int
 	otherWidths []widthRows
-	// lazy: after a width change only the messages around the viewport are
-	// rendered at once; fillRows renders the rest between frames.
-	lazy      lazyRows
-	selection nodeSelection
-	visual    visualSelection
-	expanded  map[nodeRef]bool
-	metaOpen  map[nodeRef]bool
+	lazy        lazyRows
+	selection   nodeSelection
+	visual      visualSelection
+	expanded    map[nodeRef]bool
+	metaOpen    map[nodeRef]bool
 
 	// index maps line space to message rows so scrolling never materializes
 	// rows it will not paint.
@@ -466,6 +462,8 @@ func (t *transcript) retarget(client *aria.Client, figaroID string, status *sess
 		t.visual = visualSelection{}
 	}
 	t.index = lineIndex{}
+	t.resetLazy()
+	t.dropWidthStash()
 	t.lineKey = t.lineKey[:0]
 	t.frameRefs = t.frameRefs[:0]
 	t.invalidateWindow()

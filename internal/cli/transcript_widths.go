@@ -22,13 +22,42 @@ type widthRows struct {
 }
 
 type pendingRow struct {
-	idx int
-	m   aria.Message
+	idx   int
+	m     aria.Message
+	epoch uint64
 }
 
 type lazyRows struct {
 	on      bool
 	pending []pendingRow
+	epoch   uint64
+	sorted  bool
+	sortMid int
+}
+
+func (t *transcript) resetLazy() {
+	t.lazy = lazyRows{epoch: t.lazy.epoch + 1, pending: t.lazy.pending[:0]}
+}
+
+func (t *transcript) dropPendingWhere(drop func(turn int) bool) {
+	kept := t.lazy.pending[:0]
+	for _, p := range t.lazy.pending {
+		if !drop(keyOf(p.m).turn()) {
+			kept = append(kept, p)
+		}
+	}
+	t.lazy.pending = kept
+	if len(kept) == 0 {
+		t.lazy.on = false
+	}
+}
+
+func (t *transcript) pendingStillHolds(p pendingRow) bool {
+	if p.epoch != t.lazy.epoch || p.idx < 0 || p.idx >= len(t.index.entries) {
+		return false
+	}
+	e := &t.index.entries[p.idx]
+	return e.pending && e.key == keyOf(p.m)
 }
 
 func (t *transcript) clockNow() time.Time {
@@ -174,18 +203,24 @@ func (t *transcript) fillRows(budget time.Duration) (done bool) {
 			return d
 		}
 	}
-	sort.SliceStable(t.lazy.pending, func(a, b int) bool {
-		return dist(t.lazy.pending[a].idx) < dist(t.lazy.pending[b].idx)
-	})
+	if !t.lazy.sorted || t.lazy.sortMid != mid {
+		sort.SliceStable(t.lazy.pending, func(a, b int) bool {
+			return dist(t.lazy.pending[a].idx) < dist(t.lazy.pending[b].idx)
+		})
+		t.lazy.sorted, t.lazy.sortMid = true, mid
+	}
 	deadline := time.Now().Add(budget)
 	n := 0
 	for n < len(t.lazy.pending) {
 		p := t.lazy.pending[n]
+		n++
+		if !t.pendingStillHolds(p) {
+			continue
+		}
 		rows := t.renderMsgBase(p.m)
 		t.rowCache[keyOf(p.m)] = rows
 		e := &t.index.entries[p.idx]
 		e.rows, e.pending = rows.rows, false
-		n++
 		if time.Now().After(deadline) {
 			break
 		}

@@ -87,6 +87,7 @@ func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, b
 		t.visual = visualSelection{}
 	}
 	t.index = lineIndex{}
+	t.resetLazy()
 	t.lineKey = t.lineKey[:0]
 	t.frameRefs = t.frameRefs[:0]
 	t.jump, t.jumpNote = nil, ""

@@ -16,12 +16,11 @@ type lineEntry struct {
 	turn int
 	// key is the slice, not just the turn: a tall turn is several entries and
 	// the viewport anchor must tell them apart.
-	key   sliceKey
-	start int
-	seam  entrySeam
-	open  bool // the live message, re-rendered every frame
-	rows  []transcriptRow
-	// pending: rows are blank placeholders of an estimated height until fillRows renders the message.
+	key     sliceKey
+	start   int
+	seam    entrySeam
+	open    bool // the live message, re-rendered every frame
+	rows    []transcriptRow
 	pending bool
 	// A gap entry has no rows: it renders as exactly one row, synthesized per
 	// frame (transcript.gapRow).
@@ -197,6 +196,7 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 		}
 	}
 	t.lazy.pending = t.lazy.pending[:0]
+	t.lazy.sorted = false
 	ord := 0
 	entries, total := t.index.scratch[:0], 0
 	prevTurn, turnDrawn := -1, false
@@ -215,7 +215,7 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 			open: open, rows: rows, gap: gap, pending: pend != nil,
 		}
 		if pend != nil {
-			t.lazy.pending = append(t.lazy.pending, pendingRow{idx: len(entries), m: *pend})
+			t.lazy.pending = append(t.lazy.pending, pendingRow{idx: len(entries), m: *pend, epoch: t.lazy.epoch})
 		}
 		entries = append(entries, e)
 		total += e.height()
