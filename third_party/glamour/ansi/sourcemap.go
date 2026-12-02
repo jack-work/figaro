@@ -279,19 +279,34 @@ func (ctx RenderContext) copyMapped(dst io.Writer, src *bytes.Buffer) {
 	ctx.writeMapped(dst, src.String(), ctx.rangesOf(src))
 }
 
-func (ctx RenderContext) through(w io.Writer, in string, inRanges []SourceRange, indent int, write func()) {
-	if !ctx.mapping() || len(inRanges) == 0 {
-		write()
+func (ctx RenderContext) mapThrough(dst io.Writer, ranges []SourceRange, base int, spans []xansi.Span) {
+	if len(ranges) == 0 {
 		return
 	}
-	at := bufferLen(w)
-	write()
-	b, ok := w.(*bytes.Buffer)
-	if !ok {
-		return
+	ctx.addRanges(dst, 0, mapRanges(shifted(ranges, base), spans))
+}
+
+func mapRanges(ranges []SourceRange, spans []xansi.Span) []SourceRange {
+	var out []SourceRange
+	k := 0
+	for _, r := range ranges {
+		for k < len(spans) && spans[k].In+spans[k].Len <= r.Start {
+			k++
+		}
+		for j := k; j < len(spans) && spans[j].In < r.End; j++ {
+			from := max(r.Start, spans[j].In)
+			to := min(r.End, spans[j].In+spans[j].Len)
+			if from >= to {
+				continue
+			}
+			out = append(out, SourceRange{
+				Start: spans[j].Out + from - spans[j].In,
+				End:   spans[j].Out + to - spans[j].In,
+				Src:   r.Src + from - r.Start,
+			})
+		}
 	}
-	out := b.String()[at:]
-	ctx.addRanges(w, at, alignLines(placedOf(in, inRanges), out, indent))
+	return out
 }
 
 type placed struct {
@@ -362,82 +377,6 @@ func rangesOfPlaced(v []placed) []SourceRange {
 		out = append(out, SourceRange{Start: p.at, End: p.at + n, Src: p.src})
 	}
 	return out
-}
-
-func alignLines(in []placed, out string, indent int) []SourceRange {
-	inLines := lines(in)
-	outV := placedOf(out, nil)
-	outLines := lines(outV)
-	for i, ol := range outLines {
-		if i >= len(inLines) {
-			break
-		}
-		il := inLines[i]
-		if !mappedPlaced(il) {
-			continue
-		}
-		k := findRun(ol, il, indent)
-		if k < 0 {
-			continue
-		}
-		for t := range il {
-			ol[k+t].src = il[t].src
-		}
-	}
-	return rangesOfPlaced(outV)
-}
-
-func mappedPlaced(v []placed) bool {
-	for _, p := range v {
-		if p.src >= 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func runAt(hay, needle []placed, k int) bool {
-	if k < 0 || k+len(needle) > len(hay) {
-		return false
-	}
-	for t := range needle {
-		if hay[k+t].r != needle[t].r {
-			return false
-		}
-	}
-	return true
-}
-
-func findRun(hay, needle []placed, hint int) int {
-	if runAt(hay, needle, hint) {
-		return hint
-	}
-	for k := 0; k+len(needle) <= len(hay); k++ {
-		if runAt(hay, needle, k) {
-			return k
-		}
-	}
-	return -1
-}
-
-func alignWrapped(iv []placed, out string) []SourceRange {
-	ov := placedOf(out, nil)
-	i, j := 0, 0
-	for i < len(iv) && j < len(ov) {
-		switch {
-		case iv[i].r == ov[j].r:
-			ov[j].src = iv[i].src
-			i++
-			j++
-		case ov[j].r == '\n':
-			j++
-		case unicode.IsSpace(iv[i].r):
-			i++
-		default:
-			return rangesOfPlaced(ov[:j])
-		}
-	}
-	return rangesOfPlaced(ov)
 }
 
 func alignSequence(in runeMap, out string) []SourceRange {
@@ -557,27 +496,12 @@ func shifted(rs []SourceRange, by int) []SourceRange {
 }
 
 func (ctx RenderContext) wrapBlock(block *bytes.Buffer, s string, width int, breakpoints string) (string, []SourceRange) {
-	flow := lipgloss.Wrap(s, width, breakpoints)
 	ranges := ctx.rangesOf(block)
 	if len(ranges) == 0 {
-		return flow, nil
+		return lipgloss.Wrap(s, width, breakpoints), nil
 	}
-	return flow, alignWrapped(placedOf(s, ranges), flow)
-}
-
-func marginIndent(rules StyleBlock) int {
-	n := 0
-	if rules.Indent != nil {
-		n += int(*rules.Indent)
-	}
-	if rules.Margin != nil {
-		n += int(*rules.Margin)
-	}
-	token := " "
-	if rules.IndentToken != nil {
-		token = *rules.IndentToken
-	}
-	return n * utf8.RuneCountInString(token)
+	flow, spans := lipgloss.WrapTrace(s, width, breakpoints)
+	return flow, mapRanges(ranges, spans)
 }
 
 func tableRanges(out string, t *table.Table, cells [][]runeMap) []SourceRange {

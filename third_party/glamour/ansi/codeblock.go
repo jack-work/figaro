@@ -134,6 +134,9 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		_, _ = io.WriteString(w, indent)
 	})
 	defer iw.Close() //nolint:errcheck
+	if e.codeMap.mapped() {
+		iw.traceTo(w, positionOf(w))
+	}
 
 	if len(theme) > 0 {
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockPrefix)
@@ -149,9 +152,9 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 		}
 		if e.codeMap.mapped() {
 			out := highlighted.String()
-			ctx.through(w, out, alignSequence(e.codeMap, out), int(indentation+margin), func() {
-				_, _ = io.WriteString(iw, out)
-			})
+			base := iw.read
+			_, _ = io.WriteString(iw, out)
+			ctx.mapThrough(w, alignSequence(e.codeMap, out), base, iw.spans())
 		}
 		_, _ = renderText(iw, bs.Current().Style.StylePrimitive, rules.BlockSuffix)
 		return nil
@@ -170,10 +173,9 @@ func (e *CodeBlockElement) Render(w io.Writer, ctx RenderContext) error {
 	if err := el.Render(&plain, ctx); err != nil {
 		return err
 	}
-	out := plain.String()
-	ctx.through(w, out, ctx.rangesOf(&plain), int(indentation+margin), func() {
-		_, _ = io.WriteString(iw, out)
-	})
+	base := iw.read
+	_, _ = io.WriteString(iw, plain.String())
+	ctx.mapThrough(w, ctx.rangesOf(&plain), base, iw.spans())
 	ctx.forget(&plain)
 	return nil
 }

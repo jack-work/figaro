@@ -40,10 +40,10 @@ func (e *BlockElement) Finish(w io.Writer, ctx RenderContext) error {
 
 		mw := NewMarginWriter(ctx, w, bs.Current().Style)
 		defer mw.Close() //nolint:errcheck
-		var err error
-		ctx.through(w, s, ranges, marginIndent(bs.Current().Style), func() {
-			_, err = io.WriteString(mw, s)
-		})
+		_, err := io.WriteString(mw, s)
+		if len(ranges) > 0 {
+			ctx.mapThrough(w, ranges, 0, mw.spans())
+		}
 		if err != nil {
 			return fmt.Errorf("glamour: error writing to writer: %w", err)
 		}

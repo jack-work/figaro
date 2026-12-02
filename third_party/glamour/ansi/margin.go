@@ -15,6 +15,7 @@ import (
 // whatever you write to it.
 type MarginWriter struct {
 	iw *IndentWriter
+	pw *PaddingWriter
 }
 
 // NewMarginWriter returns a new MarginWriter.
@@ -45,8 +46,14 @@ func NewMarginWriter(ctx RenderContext, w io.Writer, rules StyleBlock) *MarginWr
 		_, _ = io.WriteString(w, indent)
 	})
 
+	if ctx.mapping() {
+		pw.traceTo(w)
+		iw.traceTo(pw, func() int { return pw.read })
+	}
+
 	return &MarginWriter{
 		iw: iw,
+		pw: pw,
 	}
 }
 
@@ -76,6 +83,10 @@ type PaddingWriter struct {
 	cache   bytes.Buffer
 	padCell string
 	padTo   io.Writer
+
+	read int
+	pen  []ansi.Span
+	sink *offsetSink
 }
 
 // NewPaddingWriter returns a new PaddingWriter.
@@ -89,6 +100,7 @@ func NewPaddingWriter(w io.Writer, padding int, padFunc PaddingFunc) *PaddingWri
 
 // Write writes to the padding writer.
 func (w *PaddingWriter) Write(b []byte) (int, error) {
+	w.read += len(b)
 	for p := b; len(p) > 0; {
 		nl := bytes.IndexByte(p, '\n')
 		if nl < 0 {
@@ -152,6 +164,10 @@ type IndentWriter struct {
 	w          io.Writer
 	pw         *lipgloss.WrapWriter
 	skipIndent bool
+
+	read int
+	pen  []ansi.Span
+	sink *offsetSink
 }
 
 // NewIndentWriter returns a new IndentWriter.
@@ -188,6 +204,7 @@ func (w *IndentWriter) restorePen() {
 
 // Write writes to the indentation writer.
 func (w *IndentWriter) Write(p []byte) (int, error) {
+	w.read += len(p)
 	for rest := p; len(rest) > 0; {
 		if !w.skipIndent {
 			w.resetPen()
@@ -233,4 +250,62 @@ func (w *IndentWriter) Close() error {
 	}
 
 	return werr
+}
+
+type offsetSink struct {
+	w     io.Writer
+	at    func() int
+	read  int
+	spans []ansi.Span
+}
+
+func (s *offsetSink) Write(p []byte) (int, error) {
+	s.spans = appendSpan(s.spans, ansi.Span{Out: s.at(), In: s.read, Len: len(p)})
+	s.read += len(p)
+	return s.w.Write(p)
+}
+
+func appendSpan(spans []ansi.Span, s ansi.Span) []ansi.Span {
+	if s.Len == 0 {
+		return spans
+	}
+	if k := len(spans) - 1; k >= 0 {
+		last := &spans[k]
+		if last.Out+last.Len == s.Out && last.In+last.Len == s.In {
+			last.Len += s.Len
+			return spans
+		}
+	}
+	return append(spans, s)
+}
+
+func positionOf(w io.Writer) func() int {
+	if b, ok := w.(*bytes.Buffer); ok {
+		return b.Len
+	}
+	return func() int { return 0 }
+}
+
+func (w *PaddingWriter) traceTo(dst io.Writer) {
+	w.sink = &offsetSink{w: dst, at: positionOf(dst)}
+	w.w = lipgloss.NewWrapWriter(w.sink)
+	w.w.Trace(&w.pen)
+}
+
+func (w *PaddingWriter) spans() []ansi.Span {
+	return lipgloss.ComposeSpans(w.sink.spans, w.pen)
+}
+
+func (w *IndentWriter) traceTo(dst io.Writer, at func() int) {
+	w.sink = &offsetSink{w: dst, at: at}
+	w.pw = lipgloss.NewWrapWriter(w.sink)
+	w.pw.Trace(&w.pen)
+}
+
+func (w *IndentWriter) spans() []ansi.Span {
+	return lipgloss.ComposeSpans(w.sink.spans, w.pen)
+}
+
+func (w *MarginWriter) spans() []ansi.Span {
+	return lipgloss.ComposeSpans(w.pw.spans(), w.iw.spans())
 }

@@ -37,3 +37,5 @@ require (
 )
 
 replace charm.land/lipgloss/v2 => ../lipgloss
+
+replace github.com/charmbracelet/x/ansi => ../x/ansi

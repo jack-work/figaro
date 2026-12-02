@@ -45,10 +45,10 @@ func (e *ParagraphElement) Finish(w io.Writer, ctx RenderContext) error {
 		}
 		flow, ranges := ctx.wrapBlock(bs.Current().Block, blk, int(bs.Width(ctx)), "")
 
-		var err error
-		ctx.through(w, flow, ranges, marginIndent(rules), func() {
-			_, err = io.WriteString(mw, flow)
-		})
+		_, err := io.WriteString(mw, flow)
+		if len(ranges) > 0 {
+			ctx.mapThrough(w, ranges, 0, mw.spans())
+		}
 		if err != nil {
 			return fmt.Errorf("glamour: error writing to writer: %w", err)
 		}
