@@ -87,15 +87,7 @@ func newSendRig(t *testing.T, baseURL string) *sendRig {
 	write("config/config.toml", "default_outfit = \"default\"\n")
 	write("config/outfits/default.toml", "[system]\nprovider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n")
 
-	var env []string
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "FIGARO_") || strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "HUSH_") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	rig := &sendRig{bin: smokeBinary(t), env: append(env,
+	rig := &sendRig{bin: smokeBinary(t), env: append(hostEnvWithoutKnobs(),
 		"FIGARO_RUNTIME_DIR="+filepath.Join(root, "run"),
 		"FIGARO_NO_ANGELUS_SCOPE=1",
 		"HUSH_NO_AGENT_SCOPE=1",

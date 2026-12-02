@@ -307,7 +307,7 @@ func TestALockstepReplayWithNoDriverExitsNonZero(t *testing.T) {
 	}
 	root := t.TempDir()
 	cmd := exec.Command(lockstepBinary(t), "replay", "--lockstep", filepath.Join(root, "ls.sock"), path)
-	cmd.Env = append(os.Environ(), "FIGARO_RUNTIME_DIR="+root, "FIGARO_STATE_DIR="+root,
+	cmd.Env = append(hostEnvWithoutKnobs(), "FIGARO_RUNTIME_DIR="+root, "FIGARO_STATE_DIR="+root,
 		"FIGARO_CONFIG_DIR="+root, "FIGARO_CACHE_DIR="+root, "FIGARO_NO_SELF_SPAWN=1", "BROWSER=true")
 	start := time.Now()
 	out, err := cmd.CombinedOutput()

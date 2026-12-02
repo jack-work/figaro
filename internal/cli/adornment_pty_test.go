@@ -366,7 +366,7 @@ func newAdornPaneFor(t *testing.T, page aria.Page, ready string) *adornPane {
 		dir, dir, dir, bin, tapePath)
 	start := exec.Command("tmux", "-S", p.sock, "-f", conf, "new-session", "-d",
 		"-x", fmt.Sprint(p.w), "-y", fmt.Sprint(p.h), "sh", "-c", cmd)
-	start.Env = append(os.Environ(), "TMUX=", scope)
+	start.Env = append(hostEnvWithoutKnobs(), "TMUX=", scope)
 	out, err := start.CombinedOutput()
 	if err != nil {
 		t.Skipf("tmux new-session: %v: %s", err, out)

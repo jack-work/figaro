@@ -95,10 +95,6 @@ func (u *unitRig) inUnit(wait bool, args ...string) *exec.Cmd {
 	return u.systemd("systemd-run", append(run, args...)...)
 }
 
-func figaroKnob(k string) bool {
-	return strings.HasPrefix(k, "FIGARO_") || strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "HUSH_")
-}
-
 func (u *unitRig) managerKnobs() []string {
 	u.t.Helper()
 	out, err := u.systemd("systemctl", "show-environment").Output()
