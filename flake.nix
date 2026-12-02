@@ -34,7 +34,7 @@
           pname = "figaro";
           version = "0.100.0";
           src = self;
-          vendorHash = "sha256-QIsXy3oJWv9DKwJ3LkSrnfHWmgxkKch23ORWRDDWgL8=";
+          vendorHash = "sha256-OcdvkfT24QKQTJvYe92WJ2BYQgIceSpmdzAMoxlSpto=";
 
           subPackages = [ "cmd/figaro" ];
           env.CGO_ENABLED = 0;
