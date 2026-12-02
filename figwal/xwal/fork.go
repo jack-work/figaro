@@ -44,37 +44,47 @@ func (t *Trunks) forkRetrying(trunk string, at uint64, sc spawnConfig) (string, 
 }
 
 func (t *Trunks) forkHoldingLineageForTheRead(trunk string, at uint64, sc spawnConfig) (string, error) {
-	unlockLineage := t.lockLineage(trunk)
-	endMutation, err := t.beginSpawn()
+	headKey, snap, endMutation, err := t.readForkBases(trunk, at)
 	if err != nil {
-		unlockLineage()
 		return "", err
 	}
 	defer endMutation()
+	return t.forkFlatFrom(headKey, snap, "conversation", true, sc)
+}
+
+func (t *Trunks) readForkBases(trunk string, at uint64) (string, forkSnapshot, func(), error) {
+	unlockLineage := t.lockLineage(trunk)
+	defer unlockLineage()
+	endMutation, err := t.beginSpawn()
+	if err != nil {
+		return "", forkSnapshot{}, nil, err
+	}
+	headKey, snap, err := t.forkBasesOf(trunk, at)
+	if err != nil {
+		endMutation()
+		return "", forkSnapshot{}, nil, err
+	}
+	return headKey, snap, endMutation, nil
+}
+
+func (t *Trunks) forkBasesOf(trunk string, at uint64) (string, forkSnapshot, error) {
 	headKey, ok := t.idx.Head(trunk)
 	if !ok {
-		unlockLineage()
-		return "", fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
+		return "", forkSnapshot{}, fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
 	}
 	if at > 0 {
 		tail, ownFirst, err := t.mainSpan(headKey)
 		if err != nil {
-			unlockLineage()
-			return "", err
+			return "", forkSnapshot{}, err
 		}
 		if at >= tail {
 			at = 0
 		} else if at < ownFirst {
-			unlockLineage()
-			return "", errForkNeedsTheLineage
+			return "", forkSnapshot{}, errForkNeedsTheLineage
 		}
 	}
 	snap, err := t.channelBases(headKey, at)
-	unlockLineage()
-	if err != nil {
-		return "", err
-	}
-	return t.forkFlatFrom(headKey, snap, "conversation", true, sc)
+	return headKey, snap, err
 }
 
 func (t *Trunks) forkTailLocked(trunk string, sc spawnConfig) (string, error) {
