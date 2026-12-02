@@ -78,6 +78,12 @@ func (f *follower) unfollow(id string) bool {
 	return len(held) > 0
 }
 
+func (f *follower) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
+}
+
 func (f *follower) forget(hb *ariaHub) {
 	f.mu.Lock()
 	delete(f.hubs, hb)

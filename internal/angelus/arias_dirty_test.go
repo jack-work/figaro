@@ -83,7 +83,7 @@ func TestATickWithNothingChangedReadsNoRowOfTwoThousand(t *testing.T) {
 	forkMany(t, r, 2000)
 	reads := &rowReads{XwalBackend: r.backend}
 	r.h.angelus.Backend = reads
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 	reads.reset()
 	for range 3 {
@@ -99,7 +99,7 @@ func TestOneChangedAriaPatchesOnlyItsRow(t *testing.T) {
 	ids := forkMany(t, r, 2000)
 	reads := &rowReads{XwalBackend: r.backend}
 	r.h.angelus.Backend = reads
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 	var patches []form.Patch
 	w.forms[rpc.AriasFormID].form.OnCommit(func(c store.Commit) { patches = append(patches, c.Patch) })
@@ -131,7 +131,7 @@ func TestAChangeTheJournalMissedShowsAtTheReconcile(t *testing.T) {
 	r := newAriasRig(t)
 	ids := forkMany(t, r, 3)
 	r.h.angelus.Backend = deafJournal{r.backend}
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 
 	setMantra(t, r.backend, ids[0], "unheard")
@@ -150,7 +150,7 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	r := newAriasRigOn(t, true)
 	ids := forkMany(t, r, 5)
 	ctx := ownerCtx()
-	w := newAriasWatch(ctx)
+	w := r.h.newAriasWatch(ctx)
 	w.recent.asked, w.global = true, true
 	r.h.rebuildArias(w)
 
@@ -183,7 +183,7 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	}
 	r.h.rebuildArias(w)
 
-	whole := newAriasWatch(ctx)
+	whole := r.h.newAriasWatch(ctx)
 	whole.recent.asked, whole.global = true, true
 	fresh := &handlers{angelus: r.h.angelus}
 	fresh.rebuildArias(whole)

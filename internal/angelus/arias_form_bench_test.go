@@ -60,7 +60,7 @@ func BenchmarkAriasTick(b *testing.B) {
 		}
 		h := &handlers{angelus: a}
 		ctx := authz.WithPrincipal(context.Background(), rpc.Principal{Kind: rpc.PrincipalUser, ID: "0"})
-		w := newAriasWatch(ctx)
+		w := h.newAriasWatch(ctx)
 		h.rebuildArias(w)
 		snap, _ := w.forms[rpc.AriasFormID].form.Snapshot()
 		leaves := 0
@@ -102,7 +102,7 @@ func BenchmarkAriasTick(b *testing.B) {
 				runtime.GC()
 				runtime.ReadMemStats(&before)
 				for j := range watches {
-					watches[j] = newAriasWatch(ctx)
+					watches[j] = h.newAriasWatch(ctx)
 					h.rebuildArias(watches[j])
 				}
 				runtime.GC()
