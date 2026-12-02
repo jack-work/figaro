@@ -139,6 +139,23 @@ func (t *Trunks) forkFlatFrom(parentKey string, snap forkSnapshot, kind string, 
 	return trunk, nil
 }
 
+func (t *Trunks) flushedBasesOf(parentKey string) (forkSnapshot, error) {
+	for range forkAttemptsUnlocked {
+		snap, err := t.channelBases(parentKey, 0)
+		if err != nil {
+			return forkSnapshot{}, err
+		}
+		if err := t.syncLoadedHead(parentKey); err != nil {
+			return forkSnapshot{}, fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
+		}
+		err = t.refuseMovedBases(parentKey, snap)
+		if !errors.Is(err, errForkBaseMoved) {
+			return snap, err
+		}
+	}
+	return forkSnapshot{}, errForkBaseMoved
+}
+
 // forkFlatNamed is forkFlat with a caller-chosen node name (stumps).
 func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	if t.removalPending(name) {
@@ -147,12 +164,9 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 			return fmt.Errorf("xwal: node %q is still being removed; a head still reads it", name)
 		}
 	}
-	snap, err := t.channelBases(parentKey, 0)
+	snap, err := t.flushedBasesOf(parentKey)
 	if err != nil {
 		return err
-	}
-	if err := t.syncLoadedHead(parentKey); err != nil {
-		return fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
 	}
 	written, err := t.writeChannelForks(name, snap.bases)
 	if err != nil {
