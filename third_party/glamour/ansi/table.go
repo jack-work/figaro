@@ -48,8 +48,9 @@ func (e *TableElement) Render(w io.Writer, ctx RenderContext) error {
 		margin = *rules.Margin
 	}
 
+	indent := styledText(bs.Current().Style.StylePrimitive, " ")
 	iw := NewIndentWriter(w, int(indentation+margin), func(_ io.Writer) {
-		_, _ = renderText(w, bs.Current().Style.StylePrimitive, " ")
+		_, _ = io.WriteString(w, indent)
 	})
 	defer iw.Close() //nolint:errcheck
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -15,7 +14,6 @@ import (
 // MarginWriter is a Writer that applies indentation and padding around
 // whatever you write to it.
 type MarginWriter struct {
-	w  io.Writer
 	iw *IndentWriter
 }
 
@@ -32,20 +30,22 @@ func NewMarginWriter(ctx RenderContext, w io.Writer, rules StyleBlock) *MarginWr
 		margin = *rules.Margin
 	}
 
+	pad := styledText(rules.StylePrimitive, " ")
 	pw := NewPaddingWriter(w, int(bs.Width(ctx)), func(_ io.Writer) {
-		_, _ = renderText(w, rules.StylePrimitive, " ")
+		_, _ = io.WriteString(w, pad)
 	})
+	pw.padCell, pw.padTo = pad, w
 
 	ic := " "
 	if rules.IndentToken != nil {
 		ic = *rules.IndentToken
 	}
+	indent := styledText(bs.Parent().Style.StylePrimitive, ic)
 	iw := NewIndentWriter(pw, int(indentation+margin), func(_ io.Writer) {
-		_, _ = renderText(w, bs.Parent().Style.StylePrimitive, ic)
+		_, _ = io.WriteString(w, indent)
 	})
 
 	return &MarginWriter{
-		w:  lipgloss.NewWrapWriter(w),
 		iw: iw,
 	}
 }
@@ -61,12 +61,7 @@ func (w *MarginWriter) Write(b []byte) (int, error) {
 
 // Close closes the [MarginWriter].
 func (w *MarginWriter) Close() error {
-	var werr error
-	if c, ok := w.w.(io.WriteCloser); ok {
-		werr = c.Close()
-	}
-
-	return errors.Join(werr, w.iw.Close())
+	return w.iw.Close()
 }
 
 // PaddingFunc is a function that applies padding around whatever you write to it.
@@ -79,6 +74,8 @@ type PaddingWriter struct {
 	PadFunc PaddingFunc
 	w       *lipgloss.WrapWriter
 	cache   bytes.Buffer
+	padCell string
+	padTo   io.Writer
 }
 
 // NewPaddingWriter returns a new PaddingWriter.
@@ -91,40 +88,51 @@ func NewPaddingWriter(w io.Writer, padding int, padFunc PaddingFunc) *PaddingWri
 }
 
 // Write writes to the padding writer.
-func (w *PaddingWriter) Write(p []byte) (int, error) {
-	// Use UTF-8 aware iteration to properly handle multi-byte characters (e.g., CJK)
-	for i := 0; i < len(p); {
-		r, size := utf8.DecodeRune(p[i:])
-		if r == '\n' { //nolint:nestif
-			line := w.cache.String()
-			linew := ansi.StringWidth(line)
-			if w.Padding > 0 && linew < w.Padding {
-				if w.PadFunc != nil {
-					for n := 0; n < w.Padding-linew; n++ {
-						w.PadFunc(w.w)
-					}
-				} else {
-					_, err := io.WriteString(w.w, strings.Repeat(" ", w.Padding-linew))
-					if err != nil {
-						return 0, fmt.Errorf("glamour: error writing padding: %w", err)
-					}
-				}
+func (w *PaddingWriter) Write(b []byte) (int, error) {
+	for p := b; len(p) > 0; {
+		nl := bytes.IndexByte(p, '\n')
+		if nl < 0 {
+			w.cache.Write(p)
+			if _, err := w.w.Write(p); err != nil {
+				return 0, fmt.Errorf("glamour: error writing bytes: %w", err)
 			}
-			w.cache.Reset()
-		} else {
-			// Write complete UTF-8 character bytes to cache
-			w.cache.Write(p[i : i+size])
+			break
 		}
-
-		// Write complete UTF-8 character bytes to output
-		_, err := w.w.Write(p[i : i+size])
-		if err != nil {
+		w.cache.Write(p[:nl])
+		if _, err := w.w.Write(p[:nl]); err != nil {
 			return 0, fmt.Errorf("glamour: error writing bytes: %w", err)
 		}
-		i += size
+		if err := w.pad(); err != nil {
+			return 0, err
+		}
+		if _, err := w.w.Write(p[nl : nl+1]); err != nil {
+			return 0, fmt.Errorf("glamour: error writing bytes: %w", err)
+		}
+		p = p[nl+1:]
 	}
+	return len(b), nil
+}
 
-	return len(p), nil
+func (w *PaddingWriter) pad() error {
+	linew := ansi.StringWidth(w.cache.String())
+	w.cache.Reset()
+	if w.Padding <= 0 || linew >= w.Padding {
+		return nil
+	}
+	if w.padTo != nil {
+		_, err := io.WriteString(w.padTo, strings.Repeat(w.padCell, w.Padding-linew))
+		return err
+	}
+	if w.PadFunc != nil {
+		for n := 0; n < w.Padding-linew; n++ {
+			w.PadFunc(w.w)
+		}
+		return nil
+	}
+	if _, err := io.WriteString(w.w, strings.Repeat(" ", w.Padding-linew)); err != nil {
+		return fmt.Errorf("glamour: error writing padding: %w", err)
+	}
+	return nil
 }
 
 // Close closes the [PaddingWriter].
@@ -180,9 +188,7 @@ func (w *IndentWriter) restorePen() {
 
 // Write writes to the indentation writer.
 func (w *IndentWriter) Write(p []byte) (int, error) {
-	// Use UTF-8 aware iteration to properly handle multi-byte characters (e.g., CJK)
-	for i := 0; i < len(p); {
-		r, size := utf8.DecodeRune(p[i:])
+	for rest := p; len(rest) > 0; {
 		if !w.skipIndent {
 			w.resetPen()
 			if w.IndentFunc != nil {
@@ -200,16 +206,15 @@ func (w *IndentWriter) Write(p []byte) (int, error) {
 			w.restorePen()
 		}
 
-		if r == '\n' {
+		line := rest
+		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl+1]
 			w.skipIndent = false
 		}
-
-		// Write complete UTF-8 character bytes to output
-		_, err := w.pw.Write(p[i : i+size])
-		if err != nil {
+		if _, err := w.pw.Write(line); err != nil {
 			return 0, fmt.Errorf("glamour: error writing bytes: %w", err)
 		}
-		i += size
+		rest = rest[len(line):]
 	}
 
 	return len(p), nil
