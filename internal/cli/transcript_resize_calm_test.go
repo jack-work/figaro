@@ -169,3 +169,47 @@ func TestACachedWidthRowSetIsBoundedByTheKeptWidths(t *testing.T) {
 		t.Fatalf("stashed rows %d exceed the bound for %d kept widths of about %d rows", tr.stashedRows(), otherWidthsKept, live)
 	}
 }
+
+func TestEveryResizeEventAndTheSettleThatFollowsAreMarked(t *testing.T) {
+	type rec struct {
+		name string
+		kv   map[string]any
+	}
+	var mu sync.Mutex
+	var got []rec
+	prev := markResize
+	markResize = func(name string, kv ...any) {
+		m := map[string]any{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			m[kv[i].(string)] = kv[i+1]
+		}
+		mu.Lock()
+		got = append(got, rec{name, m})
+		mu.Unlock()
+	}
+	defer func() { markResize = prev }()
+	applied := make(chan struct{}, 1)
+	d := newResizeDebounce(15*time.Millisecond, func(int, int) { applied <- struct{}{} })
+	defer d.Stop()
+	for w := 70; w < 75; w++ {
+		d.Event(w, 30)
+	}
+	<-applied
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 6 {
+		t.Fatalf("%d marks, want 5 events and 1 settle: %v", len(got), got)
+	}
+	for i := range 5 {
+		if got[i].name != "resize.event" || got[i].kv["w"] != 70+i || got[i].kv["h"] != 30 {
+			t.Fatalf("mark %d = %v", i, got[i])
+		}
+	}
+	s := got[5]
+	if s.name != "resize.settle" || s.kv["w"] != 74 || s.kv["events"] != 5 {
+		t.Fatalf("settle mark = %v", s)
+	}
+	if ms, ok := s.kv["ms"].(float64); !ok || ms < 0 {
+		t.Fatalf("settle ms = %v", s.kv["ms"])
+	}
+}

@@ -22,6 +22,8 @@ as a float.
 | `aria.frame` | cli | `bytes`, `parts`, `live`, `deltas` | one `figaro.aria` notification arrived |
 | `frame` | cli | `aria` or `view`, `bytes`, `full`, `content`, `tail`, `rows` | the terminal was written: a painted frame. `content` says the transcript had rows; `tail` says the view was following |
 | `frame.quiet` | cli | `aria` or `view` | a render produced nothing the screen did not already hold |
+| `resize.event` | cli | `w`, `h` | one terminal size change reached the pager (each SIGWINCH delivery) |
+| `resize.settle` | cli | `w`, `h`, `events`, `ms` | the debounced rebuild ran: how many events it coalesced and the time from the burst's first event to now |
 | `submit.qua` | cli | `to`, `len`, `ms`, `active`, `err` | the prompt RPC, from call to reply |
 | `queue.row` | cli | `id`, `state` | the queue intrinsic showed a row in this state |
 | `queue.draw` | cli | `rows` | the drawer's contents CHANGED, and this many rows go on the screen: `0` is the drawer emptying |
