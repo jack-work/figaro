@@ -77,15 +77,41 @@ func (u *unitRig) inUnit(wait bool, args ...string) *exec.Cmd {
 	if wait {
 		run = append(run, "--wait", "--pipe")
 	}
+	set := map[string]bool{}
 	for _, kv := range u.rig.env {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "FIGARO_NO_ANGELUS_SCOPE" || !(strings.HasPrefix(k, "FIGARO_") || strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "HUSH_")) {
+		if k == "FIGARO_NO_ANGELUS_SCOPE" || !figaroKnob(k) {
 			continue
 		}
+		set[k] = true
 		run = append(run, "--setenv", kv)
+	}
+	for _, k := range u.managerKnobs() {
+		if !set[k] {
+			run = append(run, "--property", "UnsetEnvironment="+k)
+		}
 	}
 	run = append(run, "--", u.rig.bin)
 	return u.systemd("systemd-run", append(run, args...)...)
+}
+
+func figaroKnob(k string) bool {
+	return strings.HasPrefix(k, "FIGARO_") || strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "HUSH_")
+}
+
+func (u *unitRig) managerKnobs() []string {
+	u.t.Helper()
+	out, err := u.systemd("systemctl", "show-environment").Output()
+	if err != nil {
+		u.t.Fatalf("systemctl --user show-environment: %v", err)
+	}
+	var keys []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if k, _, ok := strings.Cut(line, "="); ok && figaroKnob(k) {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 func (u *unitRig) daemonPID() int {

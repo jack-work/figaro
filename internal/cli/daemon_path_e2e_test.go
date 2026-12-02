@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,7 +64,20 @@ func (p *pathProvider) toolPath(t *testing.T) string {
 	return ""
 }
 
-func thinPathRig(t *testing.T, providerURL, angelusTable string) *sendRig {
+func thinPathDir(t *testing.T) string {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash on the test's PATH")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(bash, filepath.Join(dir, "bash")); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func thinPathRig(t *testing.T, providerURL, thin, angelusTable string) *sendRig {
 	t.Helper()
 	rig := newSendRig(t, providerURL)
 	var configDir string
@@ -72,7 +86,7 @@ func thinPathRig(t *testing.T, providerURL, angelusTable string) *sendRig {
 			configDir = v
 		}
 		if strings.HasPrefix(kv, "PATH=") {
-			rig.env[i] = "PATH=/usr/bin:/bin"
+			rig.env[i] = "PATH=" + thin
 		}
 	}
 	if angelusTable != "" {
@@ -93,11 +107,11 @@ func TestADaemonSpawnedWithAThinPathGivesToolsTheConfiguredPath(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a daemon; skipped under -short")
 	}
-	extra := t.TempDir()
+	extra, thin := t.TempDir(), thinPathDir(t)
 	prov := newPathProvider(t)
-	rig := thinPathRig(t, prov.srv.URL, "\n[angelus]\npath = [\""+extra+"\", \"/usr/bin\", \"/bin\"]\n")
+	rig := thinPathRig(t, prov.srv.URL, thin, "\n[angelus]\npath = [\""+extra+"\", \""+thin+"\"]\n")
 	turnDoneReason(t, rig, freshAria(t, rig), "show the path")
-	if got, want := prov.toolPath(t), extra+":/usr/bin:/bin"; got != want {
+	if got, want := prov.toolPath(t), extra+":"+thin; got != want {
 		t.Fatalf("tool PATH = %q, want the configured %q", got, want)
 	}
 }
@@ -106,10 +120,11 @@ func TestADevDaemonWithoutConfigKeepsItsSpawnersPath(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a daemon; skipped under -short")
 	}
+	thin := thinPathDir(t)
 	prov := newPathProvider(t)
-	rig := thinPathRig(t, prov.srv.URL, "")
+	rig := thinPathRig(t, prov.srv.URL, thin, "")
 	turnDoneReason(t, rig, freshAria(t, rig), "show the path")
-	if got := prov.toolPath(t); got != "/usr/bin:/bin" {
-		t.Fatalf("a daemon on its own runtime dir took PATH %q, want the spawner's /usr/bin:/bin", got)
+	if got := prov.toolPath(t); got != thin {
+		t.Fatalf("a daemon on its own runtime dir took PATH %q, want the spawner's %s", got, thin)
 	}
 }
