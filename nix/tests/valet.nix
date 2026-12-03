@@ -82,6 +82,7 @@ pkgs.testers.runNixOSTest {
         fig_id = json.loads(out.strip().splitlines()[-1])["aria_id"]
         if grants:
             as_figaro(f"figaro set --id {fig_id} system.grants.paths {shlex.quote(json.dumps(list(grants)))}")
+            as_figaro(f"figaro set --id {fig_id} system.cwd {shlex.quote(json.dumps(grants[0]['path']))}")
         as_figaro(f"figaro send -f --id {fig_id} -- {shlex.quote(name)}")
         machine.wait_until_succeeds(
             f"runuser -u figaro -- env HOME=/var/lib/figaro figaro status {fig_id} -j | grep -Eq '\"state\": ?\"idle\"'", timeout=90)

@@ -207,14 +207,13 @@ pkgs.testers.runNixOSTest {
         work = shlex.quote(json.dumps([{"path": "/home/alice/dev/work", "mode": "rw", "until": until}]))
         fig = json.loads(alice("figaro new -j -O bare -S system.cwd=/home/alice/dev/work").strip().splitlines()[-1])["aria_id"]
         alice(f"figaro set --id {fig} system.grants.paths {work}")
+        alice(f"figaro set --id {fig} system.cwd '\"/home/alice/dev/work\"'")
         alice(f"figaro send -f --id {fig} -- probe")
         idle(fig)
         state = json.loads(alice(f"figaro state show {fig} -j"))
         assert state["system"]["sandbox"] == "valet-alice", state
         shown = alice(f"figaro show {fig}")
         print(shown)
-        print(house.succeed("journalctl -u figaro.service -o cat | grep -E 'box.open|grant' || true"))
-        print(house.succeed("journalctl _UID=1000 -o cat | grep -E 'valet:' || true"))
         assert "uid=1000" in shown and "pwd=/home/alice/dev/work" in shown and "wrote" in shown, shown
         assert "door-absent" in shown and "DOOR-VISIBLE" not in shown, shown
         assert house.succeed("stat -c %U /home/alice/dev/work/written").strip() == "alice"
