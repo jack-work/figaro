@@ -371,8 +371,8 @@ func (t *Trunks) CheckLineage(trunk, channel string) error {
 			if err != nil {
 				return err
 			}
-			stamp := [2]int64{fi.Size(), fi.ModTime().UnixNano()}
-			if seen, ok := verifiedSegments.Load(path); ok && seen.([2]int64) == stamp {
+			stamp, stamped := segment.StampOf(fi)
+			if seen, ok := verifiedSegments.Load(path); ok && stamped && seen.(segment.Stamp).Same(stamp) {
 				continue
 			}
 			at, bad, err := corruptAt(path, codec, i < len(bases)-1)
@@ -382,7 +382,9 @@ func (t *Trunks) CheckLineage(trunk, channel string) error {
 			if bad {
 				return fmt.Errorf("segment %s: %w", path, &segment.CorruptFrameError{Offset: at})
 			}
-			verifiedSegments.Store(path, stamp)
+			if stamped {
+				verifiedSegments.Store(path, stamp)
+			}
 		}
 	}
 	return nil

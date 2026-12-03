@@ -1,6 +1,7 @@
 package xwal
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -285,5 +286,48 @@ func TestACrashAfterABirthsCommitKeepsTheChildAndItsFirstRecord(t *testing.T) {
 	_, payload, err := reopened.Read(child, "ir", mainTailOf(t, reopened, child))
 	if err != nil || string(payload) != `{"birth":true}` {
 		t.Fatalf("after a crash past the commit the child's first record reads %s (err %v)", payload, err)
+	}
+}
+
+func TestTheLineageCheckRescansASegmentReplacedWithTheSameSizeAndTime(t *testing.T) {
+	dir := t.TempDir()
+	s := bufferedStore(t, dir)
+	defer s.Close()
+	a := seededParent(t, s)
+	s.syncDirty()
+	if err := s.CheckLineage(a, "ir"); err != nil {
+		t.Fatal(err)
+	}
+	segs, _ := filepath.Glob(filepath.Join(dir, "ir", s.head(a), "*.jsonl"))
+	if len(segs) == 0 {
+		t.Fatal("fixture: the parent has no ir segment")
+	}
+	path := segs[0]
+	old, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := bytes.Index(b, []byte(`"_hash":"`)) + len(`"_hash":"`)
+	if b[i] == '0' {
+		b[i] = '1'
+	} else {
+		b[i] = '0'
+	}
+	tmp := path + ".replace"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckLineage(a, "ir"); err == nil {
+		t.Fatal("a corrupt segment renamed over a checked one with the same size and time passed the lineage check")
 	}
 }
