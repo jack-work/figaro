@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/api/sandbox"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -156,15 +157,43 @@ func TestAGrantChangeEndsTheBoxSessionsOfExactlyTheFigarosItReaches(t *testing.T
 	}
 }
 
-func TestAForkIsBornWithoutItsParentsPersonalGrantsUnlessTheBirthNamesThem(t *testing.T) {
-	plain := forkDress(form.Patch{}, "parent", false, form.Patch{}, false, "")
-	e, ok := plain.Entry(form.PathGrantsKey)
-	if !ok || !e.IsRemoval() {
-		t.Fatalf("a fork's birth keeps %s: %+v", form.PathGrantsKey, e)
+func TestASuccessorIsBornWithoutItsPredecessorsPathGrants(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	pred, err := b.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
 	}
-	named := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: json.RawMessage(`[]`)}, nil)
-	dressed := forkDress(named, "parent", false, form.Patch{}, false, "")
-	if e, ok := dressed.Entry(form.PathGrantsKey); !ok || e.IsRemoval() {
-		t.Fatalf("a birth that names %s lost it: %+v", form.PathGrantsKey, e)
+	setForm(t, b, pred, map[string]json.RawMessage{form.PathGrantsKey: grantsJSON(t, form.PathGrant{Path: "/srv/own", Mode: "rw", Until: time.Now().Add(time.Hour)})})
+	seat := newForm(t, b, map[string]json.RawMessage{"name": quoted("seat"), "target-aria": quoted(pred)})
+	out, err := callForkAsFigaro(t, hs, pred, rpc.ForkRequest{FigaroID: pred, Seat: seat, Abdicates: true, RetireTTL: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := b.FormState(out.Alternative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := snap.Get(form.PathGrantsKey); has {
+		t.Fatal("a successor carries its predecessor's path grants")
+	}
+}
+
+func TestAReapedRoleGrantsNothing(t *testing.T) {
+	b, err := store.NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	holder := newForm(t, b, nil)
+	role := newForm(t, b, map[string]json.RawMessage{"target-aria": quoted(holder), form.PathGrantsKey: grantsJSON(t, form.PathGrant{Path: "/srv/seat", Mode: "ro", Until: time.Now().Add(time.Hour)})})
+	if err := b.UpdateMeta(role, func(m *store.AriaMeta) { m.ReapedAtMS = time.Now().UnixMilli() }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := (&Angelus{Backend: b}).pathGrants(holder, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a reaped role still grants %+v", got)
 	}
 }

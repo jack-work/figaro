@@ -37,6 +37,10 @@ func (b *XwalBackend) livenessChanged(id string, meta *AriaMeta) {
 	if f := b.feed.Load(); f != nil && f.Liveness != nil {
 		f.Liveness(id, meta.CountsAt(time.Now().UnixMilli()))
 	}
+	b.rolesMu.Lock()
+	target := b.roles.byForm[id]
+	b.rolesMu.Unlock()
+	b.grantsChanged(target)
 }
 
 func (b *XwalBackend) grantsChanged(ids ...string) {

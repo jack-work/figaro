@@ -122,20 +122,32 @@ func (b *XwalBackend) roleFromState(formID string) {
 	if err != nil {
 		return
 	}
-	b.roleNoted(formID, listedValue(snap, targetAriaKey))
+	target := listedValue(snap, targetAriaKey)
+	b.rolesMu.Lock()
+	was := b.roles.byForm[formID]
+	b.rolesMu.Unlock()
+	if _, grants := snap.Get(form.PathGrantsKey); grants && was != target {
+		b.grantsChanged(was, target)
+	}
+	b.roleNoted(formID, target)
 	b.nameNoted(formID, listedValue(snap, nameKey))
 	b.boxNoted(formID, listedValue(snap, sandboxKey))
 }
 
 func (b *XwalBackend) rolesForgotten(ids []string) {
 	b.rolesMu.Lock()
-	defer b.rolesMu.Unlock()
+	var held []string
 	for _, id := range ids {
+		if target := b.roles.byForm[id]; target != "" {
+			held = append(held, target)
+		}
 		b.store.changes.mark(b.roles.byForm[id])
 		delete(b.roles.byForm, id)
 		delete(b.roles.names, id)
 		delete(b.roles.boxes, id)
 	}
+	b.rolesMu.Unlock()
+	b.grantsChanged(held...)
 }
 
 func (b *XwalBackend) FormsNamed(name string) (roles, forms []string, ready bool) {

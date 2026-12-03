@@ -25,6 +25,9 @@ func (a *Angelus) pathGrants(id string, now time.Time) ([]sandbox.Grant, error) 
 		return nil, err
 	}
 	for _, role := range held {
+		if meta, _ := a.Backend.Meta(role); meta != nil && (meta.ReapedAtMS > 0 || meta.RetiredAtMS > 0) {
+			continue
+		}
 		rsnap, err := a.Backend.FormState(role)
 		if err != nil {
 			return nil, fmt.Errorf("role %s: %w", role, err)
