@@ -113,7 +113,19 @@ PY
   done < "$OUT/cold.txt"
 }
 
+short_forks() {
+  local short i
+  short="$(dp_daemon_env new -j 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["aria_id"])')" || return
+  dp_daemon_env set --id "$short" system.provider '"gateway"' >/dev/null
+  dp_daemon_env set --id "$short" system.model '"auto"' >/dev/null
+  dp_daemon_env send --id "$short" -- "one" >/dev/null 2>&1
+  for i in $(seq "$RUNS"); do
+    fork_once short idle fork "$short" --stay -j
+  done
+}
+
 cold_forks
+short_forks
 run_kinds idle
 
 busy() {
