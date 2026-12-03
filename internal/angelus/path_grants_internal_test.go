@@ -11,6 +11,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/api/sandbox"
+	sandboxpkg "github.com/jack-work/figaro/internal/sandbox"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -195,5 +196,19 @@ func TestAReapedRoleGrantsNothing(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("a reaped role still grants %+v", got)
+	}
+}
+
+type liveWorkspace struct {
+	sandbox.Sandbox
+	ws string
+}
+
+func (l liveWorkspace) Workspace() string { return l.ws }
+
+func TestTheToolsCwdFollowsTheWorkspaceOfTheRenewedSession(t *testing.T) {
+	opened := sandboxpkg.Opened{Sandbox: liveWorkspace{ws: "/home/alice/dev/work"}, Workspace: "/tmp"}
+	if got := cwdFromForm(nil, opened)(); got != "/home/alice/dev/work" {
+		t.Fatalf("cwd %q: the workspace of the first session outlived a renew", got)
 	}
 }

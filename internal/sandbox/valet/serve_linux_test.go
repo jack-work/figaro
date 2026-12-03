@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -462,5 +463,68 @@ func TestAStrangerIsJudgedBeforeItSpeaksAndNotWaitedOn(t *testing.T) {
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("the valet waited %s on a silent stranger", took)
+	}
+}
+
+func TestARenewedBoxReopensWithTheGrantsItHasNow(t *testing.T) {
+	w := newWorld(t)
+	sock := filepath.Join(w.dir, "renew.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var mu sync.Mutex
+	var fences []*exec.Cmd
+	go func() {
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			cmd, err := w.v.Answer(nc.(*net.UnixConn), time.Now())
+			nc.Close()
+			if err == nil {
+				mu.Lock()
+				fences = append(fences, cmd)
+				mu.Unlock()
+			}
+		}
+	}()
+	var granted []sandbox.Grant
+	grants := func() ([]sandbox.Grant, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return granted, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	b, err := box.Provider{Name: "valet", Socket: sock}.Open(ctx, sandbox.Spec{Figaro: "3006ff4b42cafe", Workspace: w.granted, Grants: grants})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		b.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, cmd := range fences {
+			cmd.Wait()
+		}
+	})
+	probe := "pwd; cat " + filepath.Join(w.granted, "file") + " 2>/dev/null || echo ungranted"
+	if got := strings.TrimSpace(run(t, b, probe)); !strings.HasSuffix(got, "ungranted") {
+		t.Fatalf("before the grant: %q", got)
+	}
+	mu.Lock()
+	granted = []sandbox.Grant{{Path: w.granted, Write: true, Until: time.Now().Add(time.Hour)}}
+	mu.Unlock()
+	if err := b.(interface{ Renew() error }).Renew(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := b.FS().Stat(w.granted); err != nil || !info.IsDir() {
+		t.Fatalf("after the grant and a renew the workspace is not a directory in the box: %v", err)
+	}
+	if got := strings.TrimSpace(run(t, b, probe)); got != w.granted+"\ngranted" {
+		t.Fatalf("after the grant and a renew: %q", got)
 	}
 }

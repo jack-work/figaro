@@ -51,7 +51,7 @@ in
     maxGrant = mkOption {
       type = types.str;
       default = "7d";
-      description = "The longest grant the valet honours, counted from when it was made.";
+      description = "The longest grant the valet honours, counted from the call that opens the box.";
     };
 
     hide = mkOption {
@@ -61,7 +61,7 @@ in
       description = ''
         Paths no tool sees and no grant may hold, beside the built-in
         ~/.ssh, ~/.gnupg, figaro's own state, cache and config, and the
-        valet's grant table: a grant that holds one, or lies inside one, is
+        valet's state: a grant that holds one, or lies inside one, is
         dropped for every call. systemd specifiers (%h, %u) expand.
       '';
     };

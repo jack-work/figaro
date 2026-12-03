@@ -78,7 +78,7 @@ pkgs.testers.runNixOSTest {
         return {"path": path, "mode": mode, "until": until}
 
     def call(name, grants=()):
-        out = as_figaro(f"figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted")
+        out = as_figaro("figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted")
         fig_id = json.loads(out.strip().splitlines()[-1])["aria_id"]
         if grants:
             as_figaro(f"figaro set --id {fig_id} system.grants.paths {shlex.quote(json.dumps(list(grants)))}")

@@ -195,6 +195,9 @@ func cwdFromForm(cbState *form.State, box sandbox.Opened) func() string {
 				slog.Error("system.cwd is not usable in the sandbox, falling back to the workspace", "cwd", *s)
 			}
 		}
+		if live, ok := box.Sandbox.(interface{ Workspace() string }); ok {
+			return live.Workspace()
+		}
 		return box.Workspace
 	}
 }

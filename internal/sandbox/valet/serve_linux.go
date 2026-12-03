@@ -101,6 +101,7 @@ func (v Valet) Answer(nc *net.UnixConn, now time.Time) (*exec.Cmd, error) {
 	for _, r := range admitted.Refused {
 		fmt.Fprintf(v.Log, "valet: %s: grant refused: %s\n", o.Scope, r)
 	}
+	fmt.Fprintf(v.Log, "valet: %s: %d of %d grants admitted\n", o.Scope, len(admitted.Grants), len(o.Grants))
 	fence, err := v.fenceFor(o.Scope, admitted.Grants)
 	if err != nil {
 		return refuse(fmt.Errorf("valet: %w", err))

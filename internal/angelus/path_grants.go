@@ -65,7 +65,15 @@ func (a *Angelus) rolesHeldBy(id string) ([]string, error) {
 }
 
 func (a *Angelus) grantsOf(id string) func() ([]sandbox.Grant, error) {
-	return func() ([]sandbox.Grant, error) { return a.pathGrants(id, time.Now()) }
+	return func() ([]sandbox.Grant, error) {
+		gs, err := a.pathGrants(id, time.Now())
+		if err != nil {
+			slog.Error("box.open: the figaro's grants cannot be read", "figaro", id, "err", err)
+			return nil, err
+		}
+		slog.Info("box.open", "figaro", id, "grants", len(gs))
+		return gs, nil
+	}
 }
 
 type renewer interface{ Renew() error }

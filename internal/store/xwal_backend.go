@@ -874,15 +874,40 @@ func (b *XwalBackend) CreateConversation(outfitID string, opts ...BirthOption) (
 	return id, nil
 }
 func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
-	return b.ForkAt(ariaID, 0)
+	cont, alt, err = b.store.Fork(ariaID)
+	return b.bareForked(cont, alt, err)
 }
 
 func (b *XwalBackend) ForkAt(ariaID string, atMainLT uint64) (cont, alt string, err error) {
-	alt, _, err = b.ForkWith(ariaID, atMainLT, withoutGrants(message.Patch{}))
+	cont, alt, err = b.store.ForkAt(ariaID, atMainLT)
+	return b.bareForked(cont, alt, err)
+}
+
+func (b *XwalBackend) bareForked(cont, alt string, err error) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	return ariaID, alt, nil
+	if err := b.refuseInheritedGrants(alt); err != nil {
+		return "", "", err
+	}
+	b.inheritStudies(alt)
+	b.born(cont)
+	b.born(alt)
+	return cont, alt, nil
+}
+
+func (b *XwalBackend) refuseInheritedGrants(id string) error {
+	snap, err := b.FormState(id)
+	if err != nil {
+		return fmt.Errorf("fork: the branch's form cannot be read to drop its parent's path grants: %w", err)
+	}
+	if _, has := snap.Get(form.PathGrantsKey); !has {
+		return nil
+	}
+	if _, err := b.ApplyFormPrivileged(id, withoutGrants(message.Patch{})); err != nil {
+		return fmt.Errorf("fork: the branch %s kept its parent's path grants: %w", id, err)
+	}
+	return nil
 }
 
 // inheritStudies is fork's half of the backref set: the id whose bound form
