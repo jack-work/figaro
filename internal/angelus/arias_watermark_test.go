@@ -202,3 +202,33 @@ func TestAFigaroOnTheSharedListKeepsItsWatchAndChecksOnlyChangedRows(t *testing.
 		t.Fatalf("the reopened figaro checked %d rows, want only the one that changed", checked)
 	}
 }
+
+// The shared list goes only to readers that read every row: a figaro that
+// reads all rows but one, or only a few, keeps a list of its own, whether it
+// opens first, after the owner, or again after its watch was dropped.
+func TestAReaderThatCannotReadEveryRowIsNeverServedTheSharedList(t *testing.T) {
+	r := newNarrowRig(t)
+	h := r.hs.h
+	most := mintConversation(t, &handlers{angelus: h.angelus})
+	grantScopes(t, h, most, "*:aria:"+r.x, "*:aria:"+r.y, "*:aria:self")
+	few := r.z
+	for round := range 3 {
+		if round == 1 {
+			openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+		}
+		if round == 2 {
+			forgetWatches(h)
+		}
+		for name, id := range map[string]string{"all rows but one": most, "a few rows": few} {
+			as := authz.WithToolOf(r.ownerCtx, id)
+			resp := openArias(t, h, as, rpc.FormRequest{})
+			w, _ := h.ariasWatchFor(as, rpc.AriasFormID)
+			if w.isShared() {
+				t.Fatalf("round %d: a figaro reading %s was served the shared list", round, name)
+			}
+			if holdsRow(resp.Snapshot, r.z) && id == most {
+				t.Fatalf("round %d: a figaro without a grant on z sees it", round)
+			}
+		}
+	}
+}
