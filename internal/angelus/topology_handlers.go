@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"slices"
 	"strings"
@@ -462,6 +463,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 	}
 	runFork := func() error {
+		markBirth := mark.Span("fork.birth", "interior", interior)
 		parentMeta := h.forkMetaSnapshot(req.FigaroID)
 		// The branch and its dressing are one call: a patch sent afterwards
 		// can be acked on the parent and miss the child.
@@ -478,11 +480,14 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			}
 		}
 		reapedBefore := h.angelus.isReaped(req.FigaroID)
+		markStore := mark.Span("fork.store", "interior", interior)
 		alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, mintedBy(ctx), ariaIDStamp())
+		markStore()
 		release()
 		if err != nil {
 			return err
 		}
+		defer markBirth()
 		if cerr := h.refuseForkOfAMovedBoard(ctx, req.FigaroID, judged.Version); cerr != nil {
 			h.discardBirth(alt)
 			alt = ""
