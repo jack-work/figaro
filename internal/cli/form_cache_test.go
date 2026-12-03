@@ -268,3 +268,20 @@ func TestADeltaFromADaemonThatIgnoresTheIncarnationIsReadWhole(t *testing.T) {
 	daemon.answers <- &rpc.FormResponse{Version: 41, Snapshot: snapOf(t, map[string]string{"arias.a.mantra": "older daemon"})}
 	pollFor(t, "the whole list", func() bool { return shownKey(r, "arias.a.mantra") == "older daemon" })
 }
+
+// A pager opens the list many times; the cached copy on disk is decoded once
+// per change of the file, not once per open.
+func TestAListOpenedAgainInOnePagerIsNotDecodedAgain(t *testing.T) {
+	cache := ariasCache(t)
+	cache.save(cachedForm{Incarnation: 7, Version: 40, Snapshot: syntheticAriasList(200, 2)})
+	if _, ok := cache.load(); !ok {
+		t.Fatal("the saved list does not load")
+	}
+	if allocs := testing.AllocsPerRun(5, func() { cache.load() }); allocs > 20 {
+		t.Fatalf("loading an unchanged cached list allocates %.0f objects: it is decoded again", allocs)
+	}
+	cache.save(cachedForm{Incarnation: 7, Version: 41, Snapshot: syntheticAriasList(10, 0)})
+	if held, _ := cache.load(); held.Version != 41 {
+		t.Fatalf("after a save the cache loads version %d, want 41", held.Version)
+	}
+}

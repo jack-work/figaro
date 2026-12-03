@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -39,13 +40,48 @@ func formCacheOf(ep sdk.Addr) *formCache {
 	return &formCache{path: filepath.Join(boot.CacheDir(), "forms", hex.EncodeToString(sum[:16])+".json")}
 }
 
+type heldCache struct {
+	mod  time.Time
+	size int64
+	held cachedForm
+}
+
+var decodedCaches struct {
+	sync.Mutex
+	byPath map[string]heldCache
+}
+
 func (c *formCache) load() (cachedForm, bool) {
+	st, err := os.Stat(c.path)
+	if err != nil {
+		return cachedForm{}, false
+	}
+	decodedCaches.Lock()
+	if d, ok := decodedCaches.byPath[c.path]; ok && d.mod.Equal(st.ModTime()) && d.size == st.Size() {
+		decodedCaches.Unlock()
+		return d.held, true
+	}
+	decodedCaches.Unlock()
 	var held cachedForm
 	raw, err := os.ReadFile(c.path)
 	if err != nil || json.Unmarshal(raw, &held) != nil || held.Incarnation == 0 {
 		return cachedForm{}, false
 	}
+	c.remember(held)
 	return held, true
+}
+
+func (c *formCache) remember(held cachedForm) {
+	st, err := os.Stat(c.path)
+	if err != nil {
+		return
+	}
+	decodedCaches.Lock()
+	defer decodedCaches.Unlock()
+	if decodedCaches.byPath == nil {
+		decodedCaches.byPath = map[string]heldCache{}
+	}
+	decodedCaches.byPath[c.path] = heldCache{mod: st.ModTime(), size: st.Size(), held: held}
 }
 
 func (c *formCache) save(held cachedForm) {
@@ -60,8 +96,8 @@ func (c *formCache) save(held cachedForm) {
 		return
 	}
 	tmp := c.path + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, c.path)
+	if os.WriteFile(tmp, raw, 0o600) == nil && os.Rename(tmp, c.path) == nil {
+		c.remember(held)
 	}
 }
 
