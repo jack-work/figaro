@@ -273,7 +273,6 @@ func (t *Trunks) validateBirth(snap forkSnapshot) error {
 }
 
 func (t *Trunks) dropUnpublished(child string, bases map[string]forkBase) {
-	t.commits.drop([]string{child})
 	for name := range bases {
 		_ = os.RemoveAll(t.channelDir(name, child))
 	}

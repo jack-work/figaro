@@ -298,13 +298,17 @@ func (t *Trunks) commitPending(key string, e *pendingCommit) error {
 	if err != nil {
 		return err
 	}
-	var wg sync.WaitGroup
-	errs := make([]error, len(channels))
-	for i, ch := range channels {
+	var dirs []string
+	for _, ch := range channels {
 		dir := t.channelDir(ch, key)
 		if ch != t.main && !pathExists(dir) {
 			continue
 		}
+		dirs = append(dirs, dir, filepath.Dir(dir))
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(dirs))
+	for i, dir := range dirs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
