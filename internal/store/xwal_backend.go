@@ -756,9 +756,7 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if pm, _ := b.Meta(parent); pm != nil && pm.RetiredAtMS > 0 {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(RetiredKey)))
 	}
-	if !patch.IsIdentity() {
-		patch = withoutGrants(patch)
-	}
+	patch = withoutGrants(patch)
 	inherited, _ := b.FormState(parent)
 	if inherited.Has(SystemSuccessionFailedKey) {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{SystemSuccessionFailedKey}))
@@ -830,7 +828,7 @@ func (b *XwalBackend) RecordBaseTurn(trunk string, baseLT, turn uint64, exact bo
 // a form. Same form-cache hygiene as ForkWith.
 func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...BirthOption) (string, uint64, error) {
 	patch = b.withRoute(parent, patch)
-	if parent != "" && !patch.IsIdentity() {
+	if parent != "" {
 		patch = withoutGrants(patch)
 	}
 	inherited, _ := b.FormState(parent)

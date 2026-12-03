@@ -257,3 +257,26 @@ func TestAnInteriorForkGetsNoGrantItsParentHeldThen(t *testing.T) {
 		}
 	}
 }
+
+func TestAGuestCannotWritePathGrantsAsADottedMember(t *testing.T) {
+	r := newRigWith(t, guestPolicy)
+	source := grantedForm(t, r)
+	made, err := r.create(asGuest(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, _ := json.Marshal(map[string]json.RawMessage{"grants.paths": pathGrantsOn(t)})
+	dotted := form.Build(form.Snapshot{}, map[string]json.RawMessage{"system": inner}, nil)
+	if _, err := r.h[rpc.MethodSet](asGuest(), withAria(t, made.FigaroID, rpc.SetRequest{Patch: dotted})); err == nil {
+		t.Error("set: a guest wrote system.grants.paths as a dotted member")
+	}
+	if out, err := r.call(asGuest(), rpc.MethodFork, rpc.ForkRequest{FigaroID: made.FigaroID, Patch: &dotted}); err == nil {
+		t.Errorf("fork -S: a guest's birth patch with a dotted member was accepted (child %v)", out)
+	}
+	if out, err := r.call(asGuest(), rpc.MethodFormBind, rpc.FormBindRequest{Parent: source, Patch: &dotted}); err == nil {
+		t.Errorf("form.bind: a guest's birth patch with a dotted member was accepted (child %v)", out)
+	}
+	if got := pathGrantsRaw(t, r, made.FigaroID); got != nil {
+		t.Fatalf("the guest's figaro holds %s", got)
+	}
+}
