@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -231,4 +233,42 @@ func TestAReaderThatCannotReadEveryRowIsNeverServedTheSharedList(t *testing.T) {
 			}
 		}
 	}
+}
+
+type slowListing struct {
+	*store.XwalBackend
+	slow atomic.Bool
+}
+
+func (s *slowListing) UnreapedConversations() []store.NodeView {
+	if s.slow.Load() {
+		time.Sleep(600 * time.Millisecond)
+	}
+	return s.XwalBackend.UnreapedConversations()
+}
+
+// The minute's whole relist is the tick's: it builds it before taking the
+// lock opens and follows wait on, and an open leaves it to the tick unless
+// the tick has missed two minutes, so an open during a slow relist is not
+// held for it.
+func TestAnOpenDoesNotWaitForTheTicksWholeRelist(t *testing.T) {
+	s := ariasStoreOf(t, 12, 3)
+	h := s.handlers(t)
+	slow := &slowListing{XwalBackend: s.backend}
+	h.angelus.Backend = slow
+	followAs(t, h, ownerCtx())
+	openArias(t, h, ownerCtx(), rpc.FormRequest{})
+	h.ariasShared.mu.Lock()
+	h.ariasShared.fullAt = time.Now().Add(-3 * ariasReconcile / 2)
+	h.ariasShared.mu.Unlock()
+	slow.slow.Store(true)
+	ticked := make(chan struct{})
+	go func() { h.ariasTick(); close(ticked) }()
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	openArias(t, h, authz.WithToolOf(ownerCtx(), s.live[3]), rpc.FormRequest{})
+	if waited := time.Since(start); waited > 300*time.Millisecond {
+		t.Fatalf("an open during the tick's whole relist took %v: it waited for the relist", waited)
+	}
+	<-ticked
 }

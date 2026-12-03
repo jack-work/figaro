@@ -141,8 +141,19 @@ func TestAChangeTheJournalMissedShowsAtTheReconcile(t *testing.T) {
 	}
 	r.h.ariasShared.fullAt = time.Now().Add(-ariasReconcile)
 	r.h.rebuildArias(w)
+	if got := rowMantra(w, ids[0]); got == "unheard" {
+		t.Fatal("an open did the minute's reconcile, which is the tick's to do")
+	}
+	followAs(t, r.h, ownerCtx())
+	r.h.ariasTick()
 	if got := rowMantra(w, ids[0]); got != "unheard" {
-		t.Fatalf("after the reconcile the row's mantra = %q, want unheard", got)
+		t.Fatalf("after the tick's reconcile the row's mantra = %q, want unheard", got)
+	}
+	setMantra(t, r.backend, ids[1], "heard late")
+	r.h.ariasShared.fullAt = time.Now().Add(-2 * ariasReconcile)
+	r.h.rebuildArias(w)
+	if got := rowMantra(w, ids[1]); got != "heard late" {
+		t.Fatalf("with no tick for two minutes an open did not reconcile: mantra = %q", got)
 	}
 }
 

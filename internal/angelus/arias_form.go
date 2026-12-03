@@ -459,9 +459,10 @@ func (h *handlers) ariasTick() bool {
 	if len(live) == 0 {
 		return true
 	}
+	pre := h.prelistIfDue()
 	h.ariasShared.moving.Lock()
 	defer h.ariasShared.moving.Unlock()
-	changed := h.refreshShared(global)
+	changed := h.refreshSharedFrom(global, pre)
 	sharedLive := false
 	for _, w := range live {
 		if changed || time.Since(w.checkedAt) >= ariasReconcile {
@@ -510,7 +511,32 @@ type changeJournal interface {
 	ChangedSince(seq uint64) ([]string, uint64)
 }
 
-func (h *handlers) refreshShared(global bool) bool {
+type prelisted struct {
+	policy uint64
+	seq    uint64
+	live   map[string]uint64
+	rows   map[string]rpc.FigaroInfoResponse
+	forms  map[string]rpc.FigaroInfoResponse
+}
+
+func (h *handlers) prelistIfDue() *prelisted {
+	s := &h.ariasShared
+	s.mu.Lock()
+	due := s.built && time.Since(s.fullAt) >= ariasReconcile
+	s.mu.Unlock()
+	journal, journaled := h.angelus.Backend.(changeJournal)
+	if !due || !journaled {
+		return nil
+	}
+	p := &prelisted{policy: h.policyGeneration(), seq: journal.ChangeSeq(), live: h.liveSignatures()}
+	p.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
+	p.forms = rowsByID(h.formRows())
+	return p
+}
+
+func (h *handlers) refreshShared(global bool) bool { return h.refreshSharedFrom(global, nil) }
+
+func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 	s := &h.ariasShared
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -519,15 +545,23 @@ func (h *handlers) refreshShared(global bool) bool {
 	live := h.liveSignatures()
 	policy := h.policyGeneration()
 	journal, journaled := h.angelus.Backend.(changeJournal)
+	reconcile := 2 * ariasReconcile
+	if pre != nil {
+		reconcile = ariasReconcile
+	}
 	switch {
-	case !journaled || !s.built || policy != s.policy || time.Since(s.fullAt) >= ariasReconcile:
+	case !journaled || !s.built || policy != s.policy || time.Since(s.fullAt) >= reconcile:
 		var seq uint64
 		if journaled {
 			seq = journal.ChangeSeq()
 		}
 		s.version++
-		s.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
-		s.forms = rowsByID(h.formRows())
+		if pre != nil && pre.policy == policy && s.built && policy == s.policy {
+			s.rows, s.forms, seq, live = pre.rows, pre.forms, pre.seq, pre.live
+		} else {
+			s.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
+			s.forms = rowsByID(h.formRows())
+		}
 		s.global, s.globalBuilt = nil, false
 		s.changed = map[string]uint64{}
 		s.whole, s.formsAt = s.version, s.version
