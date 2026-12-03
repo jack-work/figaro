@@ -163,6 +163,7 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 	release := t.holdBirth(p.parent, plainBases(snap.bases))
 	defer release()
 	t.cutMu.RUnlock()
+	t.birthStep("read")
 
 	child, err := t.mintNode()
 	if err != nil {

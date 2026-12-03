@@ -225,3 +225,27 @@ func TestAQuarantineReleaseRefusesWhileAForkOfItsFigaroIsBorn(t *testing.T) {
 		t.Fatalf("release = %v, want ErrNotQuarantined", err)
 	}
 }
+
+func TestABirthWhoseReadWasTakenBackIsRetriedNotPublished(t *testing.T) {
+	dir := t.TempDir()
+	s := openBatchStore(t, dir)
+	defer s.Close()
+	tr := seedBatchTrunk(t, s, 12)
+	reads := 0
+	s.Trunks.testBirthStep = func(step string) {
+		if step != "read" {
+			return
+		}
+		reads++
+		if reads == 1 {
+			_ = s.Trunks.DiscardFrom(tr, batchChannel, 12)
+		}
+	}
+	defer func() { s.Trunks.testBirthStep = nil }()
+	if _, err := s.Fork(tr, 0); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("the birth read its bases %d time(s); a take-back after the first read must send it back to read again", reads)
+	}
+}
