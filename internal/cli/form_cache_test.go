@@ -285,3 +285,35 @@ func TestAListOpenedAgainInOnePagerIsNotDecodedAgain(t *testing.T) {
 		t.Fatalf("after a save the cache loads version %d, want 41", held.Version)
 	}
 }
+
+// The decoded copy is the file it was read from: another file put in its
+// place with the same size and time, as a coarse clock or a copy can leave,
+// is read again.
+func TestAnotherCacheFileOfTheSameSizeAndTimeIsReadAgain(t *testing.T) {
+	cache := ariasCache(t)
+	cache.save(cachedForm{Incarnation: 7, Version: 40, Snapshot: snapOf(t, map[string]string{"arias.a.mantra": "first"})})
+	if _, ok := cache.load(); !ok {
+		t.Fatal("the saved list does not load")
+	}
+	st, err := os.Stat(cache.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := json.Marshal(cachedForm{Incarnation: 7, Version: 41, Snapshot: snapOf(t, map[string]string{"arias.a.mantra": "other"})})
+	if len(other) != int(st.Size()) {
+		t.Fatalf("the other file is %d bytes, the first %d: not a same-size rewrite", len(other), st.Size())
+	}
+	tmp := cache.path + ".other"
+	if err := os.WriteFile(tmp, other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tmp, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, cache.path); err != nil {
+		t.Fatal(err)
+	}
+	if held, _ := cache.load(); held.Version != 41 {
+		t.Fatalf("a different file of the same size and time loads as version %d, the copy decoded before", held.Version)
+	}
+}

@@ -5,12 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -41,8 +41,7 @@ func formCacheOf(ep sdk.Addr) *formCache {
 }
 
 type heldCache struct {
-	mod  time.Time
-	size int64
+	file os.FileInfo
 	held cachedForm
 }
 
@@ -51,37 +50,42 @@ var decodedCaches struct {
 	byPath map[string]heldCache
 }
 
+func sameFile(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
+}
+
 func (c *formCache) load() (cachedForm, bool) {
-	st, err := os.Stat(c.path)
+	f, err := os.Open(c.path)
+	if err != nil {
+		return cachedForm{}, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
 	if err != nil {
 		return cachedForm{}, false
 	}
 	decodedCaches.Lock()
-	if d, ok := decodedCaches.byPath[c.path]; ok && d.mod.Equal(st.ModTime()) && d.size == st.Size() {
+	if d, ok := decodedCaches.byPath[c.path]; ok && sameFile(d.file, st) {
 		decodedCaches.Unlock()
 		return d.held, true
 	}
 	decodedCaches.Unlock()
 	var held cachedForm
-	raw, err := os.ReadFile(c.path)
+	raw, err := io.ReadAll(f)
 	if err != nil || json.Unmarshal(raw, &held) != nil || held.Incarnation == 0 {
 		return cachedForm{}, false
 	}
-	c.remember(held)
+	c.remember(st, held)
 	return held, true
 }
 
-func (c *formCache) remember(held cachedForm) {
-	st, err := os.Stat(c.path)
-	if err != nil {
-		return
-	}
+func (c *formCache) remember(file os.FileInfo, held cachedForm) {
 	decodedCaches.Lock()
 	defer decodedCaches.Unlock()
 	if decodedCaches.byPath == nil {
 		decodedCaches.byPath = map[string]heldCache{}
 	}
-	decodedCaches.byPath[c.path] = heldCache{mod: st.ModTime(), size: st.Size(), held: held}
+	decodedCaches.byPath[c.path] = heldCache{file: file, held: held}
 }
 
 func (c *formCache) save(held cachedForm) {
@@ -96,8 +100,12 @@ func (c *formCache) save(held cachedForm) {
 		return
 	}
 	tmp := c.path + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil && os.Rename(tmp, c.path) == nil {
-		c.remember(held)
+	if os.WriteFile(tmp, raw, 0o600) != nil {
+		return
+	}
+	st, err := os.Stat(tmp)
+	if err == nil && os.Rename(tmp, c.path) == nil {
+		c.remember(st, held)
 	}
 }
 
