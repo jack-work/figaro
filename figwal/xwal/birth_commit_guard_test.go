@@ -330,3 +330,33 @@ func TestARemovedChildLeavesNoBirthPending(t *testing.T) {
 		t.Fatal("a removed child still defers its directory syncs")
 	}
 }
+
+func TestOnlyTheDirectoriesOfABirthInFlightDeferTheirSyncs(t *testing.T) {
+	s := tickedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	sibling, err := s.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.ForkTail(a, CommitWithFirstSegment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []string{"ir", "chalkboard"} {
+		if !s.commits.defers(s.channelDir(ch, s.head(child))) {
+			t.Fatalf("the birth in flight does not defer its %s directory", ch)
+		}
+		for _, other := range []string{a, sibling} {
+			if s.commits.defers(s.channelDir(ch, s.head(other))) {
+				t.Fatalf("a birth in flight defers the %s directory of %s, which is not being born", ch, other)
+			}
+		}
+	}
+	if err := s.CommitBirth(child); err != nil {
+		t.Fatal(err)
+	}
+	if s.commits.defers(s.channelDir("ir", s.head(child))) {
+		t.Fatal("a committed birth still defers its directory syncs")
+	}
+}
