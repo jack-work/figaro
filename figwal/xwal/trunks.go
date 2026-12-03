@@ -51,6 +51,7 @@ type Trunks struct {
 	testStoreClose    func()
 	testAppendBorrow  func()
 	testHeadSync      func(key string) error
+	testBirthStep     func(step string)
 	testBatchSync     func(sync func() error) error
 }
 
@@ -420,4 +421,10 @@ func ownFirstIdx(x *XWAL) uint64 {
 		return fb
 	}
 	return 1
+}
+
+func (t *Trunks) birthStep(step string) {
+	if t.testBirthStep != nil {
+		t.testBirthStep(step)
+	}
 }

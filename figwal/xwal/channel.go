@@ -197,6 +197,7 @@ func (x *XWAL) DiscardFrom(channelName string, channelLT uint64) error {
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
+	discardGeneration(ch.dir).Add(1)
 	if err := l.DiscardFrom(channelLT); err != nil {
 		return err
 	}
@@ -226,6 +227,7 @@ func (x *XWAL) TruncateFrom(channelName string, channelLT uint64) error {
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
+	discardGeneration(ch.dir).Add(1)
 	if err := l.TruncateFrom(channelLT); err != nil {
 		return err
 	}

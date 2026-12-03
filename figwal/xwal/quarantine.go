@@ -34,6 +34,8 @@ type QuarantineRelease struct {
 
 var ErrNotQuarantined = errors.New("xwal: no quarantined segment matches")
 
+var ErrBirthInFlight = errors.New("xwal: a fork of this figaro is being born; retry")
+
 func (t *Trunks) channelDir(channel, key string) string {
 	if channel == t.main {
 		return t.irDir(key)
@@ -122,6 +124,15 @@ func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir
 	t.mu.RUnlock()
 	if !ok {
 		return QuarantineRelease{}, fmt.Errorf("xwal: no figaro %q", trunk)
+	}
+	if apply {
+		lineage := map[string]bool{leaf: true}
+		for _, k := range t.lineageKeys(leaf) {
+			lineage[k] = true
+		}
+		if t.drainBirthsOn(lineage) {
+			return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrBirthInFlight, trunk)
+		}
 	}
 	var mine, elsewhere []Quarantined
 	for _, q := range all {
