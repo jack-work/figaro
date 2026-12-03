@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# THE PAGER'S COST OF A RESIZE STORM, in a real pty, against a fake provider.
-#
-#   scripts/resize-storm.sh <unit> <repo-dir> <out-dir>
-#
-# <repo-dir> is a figaro checkout whose dev shell supplies the binary under test
-# (run it once for the base checkout and once for the head, then compare the two
-# result files with scripts/resize-storm-compare.py). Everything runs through
-# scripts/devpane.sh: private tmux socket, isolated store, config, hush and
-# runtime dir, a local fake gateway, and no real model.
-#
-# A run is one pager: start it on a 400-turn-style transcript, then
-#   storm   60 different widths in about 3 s, then wait for the last paint
-#   toggle  full screen <-> split, 20 round trips
-# and the numbers are pager CPU from /proc/<pid>/stat, the marks the pager
-# writes (FIGARO_MARKS), and peak RSS.
 set -uo pipefail
 
 UNIT=${1:?unit}
