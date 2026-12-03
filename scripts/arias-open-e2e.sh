@@ -74,7 +74,7 @@ pager_run() {
   k0=$(now_ns)
   dp_key l
   for i in $(seq 500); do
-    if dp_cap | grep -q '── arias ('; then
+    if dp_cap | grep -q ' arias ('; then
       k1=$(now_ns); list_ms=$(( (k1 - k0) / 1000 )); break
     fi
     sleep 0.005
@@ -154,7 +154,7 @@ daemon_pid() {
   local p
   for p in /proc/[0-9]*; do
     tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "FIGARO_RUNTIME_DIR=$DP_DIR/run" || continue
-    tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -qE "listen|bash|nix" && continue
+    tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q "angelus\|daemon" || continue
     echo "${p#/proc/}"; return 0
   done
   return 1
