@@ -146,5 +146,22 @@ run_kinds busy
 rm -f "$OUT/.busy"
 wait "$BUSY"
 
+profile_kind() {
+  local kind="$1"; shift
+  local sock i
+  sock="$(dp_daemon_env doctor pprof on 2>/dev/null | awk '/^pprof/ {print $2}')"
+  [ -S "$sock" ] || { echo "forkbench: no pprof socket" >&2; return; }
+  curl -s --unix-socket "$sock" -o "$OUT/cpu-$kind.pprof" "http://x/debug/pprof/profile?seconds=8" &
+  local c=$!
+  for i in $(seq 40); do dp_daemon_env "$@" >/dev/null 2>&1; done
+  wait "$c"
+  dp_daemon_env doctor pprof off >/dev/null 2>&1
+}
+
+if [ -n "${FORKBENCH_PROFILE:-}" ]; then
+  profile_kind interior fork "$PID_:$(( PTURNS / 2 + 1 ))" --stay -j
+  profile_kind tail fork "$PID_" --stay -j
+fi
+
 python3 "$(dirname "$0")/forkbench-report.py" "$OUT" | tee "$OUT/report.txt"
 dp_down

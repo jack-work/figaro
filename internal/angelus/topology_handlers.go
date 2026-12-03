@@ -488,6 +488,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			return err
 		}
 		defer markBirth()
+		markStep := mark.Span("fork.step", "step", "board-clamp-place")
 		if cerr := h.refuseForkOfAMovedBoard(ctx, req.FigaroID, judged.Version); cerr != nil {
 			h.discardBirth(alt)
 			alt = ""
@@ -517,23 +518,32 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 				slog.Warn("fork: stays under the owner of its cut", "alt", alt, "under", forkOwner.Trunk, "err", merr)
 			}
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "sandbox")
 		if gerr := h.grantSandboxOn(ctx, alt); gerr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return gerr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "studies")
 		if serr := h.alignForkStudies(alt, req.FigaroID, req.Studies); serr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return serr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "unreadable")
 		if serr := h.dropUnreadableStudies(alt); serr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return serr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "meta")
 		cont = req.FigaroID
 		h.seedForkMeta(parentMeta, req.FigaroID, alt, atMainLT, interior, forkOwner)
+		markStep()
 		return nil
 	}
 
