@@ -52,6 +52,8 @@ type Trunks struct {
 	testStoreClose    func()
 	testAppendBorrow  func()
 	testHeadSync      func(key string) error
+	testSyncFile      func(path string) error
+	testNodeDirErr    func(dir string) error
 	testBirthStep     func(step string)
 	testBatchSync     func(sync func() error) error
 }
@@ -278,7 +280,7 @@ func (t *Trunks) Close() error {
 	if err := t.syncForkCaches(); err != nil {
 		return err
 	}
-	if err := t.syncPendingBirths(); err != nil {
+	if err := t.syncPendingBirths(0); err != nil {
 		return err
 	}
 	t.hotMu.Lock()

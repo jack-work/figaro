@@ -253,7 +253,7 @@ func committedBirth(t *testing.T, s *Store, parent string, step string, dir stri
 
 func TestACrashBeforeABirthsCommitLeavesNoChildAndAWholeStore(t *testing.T) {
 	dir := t.TempDir()
-	s := bufferedStore(t, dir)
+	s := tickedStore(t, dir)
 	defer s.Close()
 	a := seededParent(t, s)
 	want := parentRecords(t, s, a)
@@ -271,7 +271,7 @@ func TestACrashBeforeABirthsCommitLeavesNoChildAndAWholeStore(t *testing.T) {
 
 func TestACrashAfterABirthsCommitKeepsTheChildAndItsFirstRecord(t *testing.T) {
 	dir := t.TempDir()
-	s := bufferedStore(t, dir)
+	s := tickedStore(t, dir)
 	defer s.Close()
 	a := seededParent(t, s)
 	want := parentRecords(t, s, a)
