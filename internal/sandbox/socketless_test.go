@@ -50,7 +50,7 @@ func TestALeasedBoxOpensWithoutASocketAndExecutesNothing(t *testing.T) {
 	if err := os.WriteFile(canary, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	box, err := Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, name, "a1", host)
+	box, err := Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, name, "a1", host, nil)
 	if err != nil {
 		t.Fatalf("a leased box did not open: %v", err)
 	}

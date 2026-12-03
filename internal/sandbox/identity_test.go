@@ -82,7 +82,7 @@ func TestEveryProviderKindIsOpenedForItsFigaro(t *testing.T) {
 			case "box":
 				loaded, name = boxConfig(t), "idbox"
 			}
-			sb, err := Open(context.Background(), host, loaded, name, figaroID, t.TempDir())
+			sb, err := Open(context.Background(), host, loaded, name, figaroID, t.TempDir(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

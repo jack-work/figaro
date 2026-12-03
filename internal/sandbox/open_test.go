@@ -15,7 +15,7 @@ import (
 // A form left on the removed bwrap provider must not fall back to local,
 // which confines nothing; it is refused with the way out.
 func TestBwrapIsRefusedAsRemoved(t *testing.T) {
-	_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, "bwrap", "a1", t.TempDir())
+	_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, "bwrap", "a1", t.TempDir(), nil)
 	if err == nil {
 		t.Fatal("opened a bwrap sandbox")
 	}
@@ -27,7 +27,7 @@ func TestBwrapIsRefusedAsRemoved(t *testing.T) {
 }
 
 func TestAnUnknownSandboxIsRefused(t *testing.T) {
-	_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, "nowhere", "a1", t.TempDir())
+	_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, "nowhere", "a1", t.TempDir(), nil)
 	if err == nil || !strings.Contains(err.Error(), `unknown provider "nowhere"`) {
 		t.Fatalf("err %v", err)
 	}
@@ -38,7 +38,7 @@ func TestAnUnknownSandboxIsRefused(t *testing.T) {
 func TestLocalFallsBackToTheDaemonsDirectory(t *testing.T) {
 	daemon, _ := os.Getwd()
 	for _, kind := range []string{"", "local"} {
-		box, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, kind, "a1", filepath.Join(t.TempDir(), "gone"))
+		box, err := Open(context.Background(), local.NewHost(local.DefaultTTL), nil, kind, "a1", filepath.Join(t.TempDir(), "gone"), nil)
 		if err != nil {
 			t.Fatalf("%q: %v", kind, err)
 		}
@@ -61,7 +61,7 @@ func TestLocalIsRefusedWhenTheDaemonRunsNoToolsAsItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"", "local"} {
-		_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, kind, "a1", t.TempDir())
+		_, err := Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, kind, "a1", t.TempDir(), nil)
 		if !errors.Is(err, ErrLocalToolsOff) {
 			t.Fatalf("%q opened under local_tools = false: %v", kind, err)
 		}
@@ -78,7 +78,7 @@ func TestBwrapPointsOnlyAtABoxWhereLocalIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, "bwrap", "a1", t.TempDir())
+	_, err = Open(context.Background(), local.NewHost(local.DefaultTTL), loaded, "bwrap", "a1", t.TempDir(), nil)
 	if err == nil || !strings.Contains(err.Error(), "box") || strings.Contains(err.Error(), "to local") {
 		t.Fatalf("bwrap under local_tools = false: %v", err)
 	}

@@ -42,6 +42,7 @@ type openReq struct {
 	Scope     string            `json:"scope"`
 	Workspace string            `json:"workspace,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
+	Grants    []sandbox.Grant   `json:"grants,omitempty"`
 }
 
 type openResp struct {

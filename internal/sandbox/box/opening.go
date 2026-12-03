@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 
+	"github.com/jack-work/figaro/api/sandbox"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -18,6 +19,7 @@ type Opening struct {
 	Read      []byte
 	Scope     string
 	Workspace string
+	Grants    []sandbox.Grant
 	id        *int64
 }
 
@@ -58,7 +60,7 @@ func parseOpening(read, line []byte) (Opening, error) {
 	if err := json.Unmarshal(msg.Params, &req); err != nil {
 		return Opening{}, fmt.Errorf("box: %s: %w", mOpen, err)
 	}
-	return Opening{Read: read, Scope: req.Scope, Workspace: req.Workspace, id: msg.ID}, nil
+	return Opening{Read: read, Scope: req.Scope, Workspace: req.Workspace, Grants: req.Grants, id: msg.ID}, nil
 }
 
 func (o Opening) Refuse(w io.Writer, refusal error) error {

@@ -138,6 +138,9 @@ func forkDress(dress form.Patch, parent string, capByDefault bool, policy form.P
 	if e, ok := dress.Entry(form.FanoutQuotaKey); !ok || e.IsRemoval() {
 		dress = form.Merge(dress, form.Build(form.Snapshot{}, nil, []string{form.FanoutQuotaKey}))
 	}
+	if _, ok := dress.Entry(form.PathGrantsKey); !ok {
+		dress = form.Merge(dress, form.Build(form.Snapshot{}, nil, []string{form.PathGrantsKey}))
+	}
 	stamps := map[string]json.RawMessage{form.ForkedFromKey: json.RawMessage(`"` + parent + `"`)}
 	if ownerMade {
 		stamps[form.OwnerMadeKey] = json.RawMessage(`true`)

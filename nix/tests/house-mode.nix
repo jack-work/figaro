@@ -118,6 +118,7 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import json
+    import shlex
 
     def as_user(user, cmd):
         return house.succeed(f"su - {user} -c {json.dumps(cmd)}")
@@ -201,8 +202,10 @@ pkgs.testers.runNixOSTest {
         assert doc["mode"] == "house" and doc["valet"]["answers"] is True, doc
 
     with subtest("a figaro naming no sandbox runs in the owner's valet: its tool is alice, fenced"):
-        alice("mkdir -p ~/dev/work && figaro valet grant '*' ~/dev/work rw --for 1h")
-        fig = json.loads(alice("figaro new -j -O bare -S system.cwd=/home/alice/dev/work -- probe").strip().splitlines()[-1])["aria_id"]
+        alice("mkdir -p ~/dev/work")
+        until = house.succeed("date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ").strip()
+        work = shlex.quote("system.grants.paths=" + json.dumps([{"path": "/home/alice/dev/work", "mode": "rw", "until": until}]))
+        fig = json.loads(alice(f"figaro new -j -O bare -S system.cwd=/home/alice/dev/work -S {work} -- probe").strip().splitlines()[-1])["aria_id"]
         idle(fig)
         state = json.loads(alice(f"figaro state show {fig} -j"))
         assert state["system"]["sandbox"] == "valet-alice", state

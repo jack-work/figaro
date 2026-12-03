@@ -74,9 +74,19 @@ func noted(m *map[string]string, id, v string) {
 }
 
 func (b *XwalBackend) roleCommitted(formID string, patch message.Patch, after form.Snapshot) {
+	target := listedValue(after, targetAriaKey)
 	if reaches(patch, targetAriaKey) {
-		b.roleNoted(formID, listedValue(after, targetAriaKey))
+		b.rolesMu.Lock()
+		was := b.roles.byForm[formID]
+		b.rolesMu.Unlock()
+		b.roleNoted(formID, target)
 		b.limitsChanged(formID)
+		if _, grants := after.Get(form.PathGrantsKey); grants && was != target {
+			b.grantsChanged(was, target)
+		}
+	}
+	if reaches(patch, form.PathGrantsKey) {
+		b.grantsChanged(formID, target)
 	}
 	if reaches(patch, nameKey) {
 		b.nameNoted(formID, listedValue(after, nameKey))

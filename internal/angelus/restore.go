@@ -138,14 +138,15 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 	loaded, _ := h.settings()
 	reg, closeBox := tool.NewRegistry(), func() {}
 	if !logged {
-		box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, cbStr("system.sandbox"), ariaID, cbStr("system.cwd"))
+		box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, cbStr("system.sandbox"), ariaID, cbStr("system.cwd"), h.angelus.grantsOf(ariaID))
 		if err != nil {
 			return nil, fmt.Errorf("restore %s: sandbox: %w", ariaID, err)
 		}
 		reg = h.toolsIn(cbStr("system.sandbox"), ariaID, func() *tool.Registry {
 			return tool.DefaultRegistry(box, cwdFromForm(cb, box), tool.WithImageBudget(loaded.InlineImageBudget()))
 		})
-		closeBox = func() { box.Close() }
+		forget := h.angelus.boxes.opened(ariaID, box.Sandbox)
+		closeBox = func() { forget(); box.Close() }
 	}
 	agent := figaro.NewAgent(figaro.Config{
 		ID:              ariaID,

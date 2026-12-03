@@ -9,7 +9,7 @@ let
     "cat ${home}/dev/ro/file >/dev/null && echo ro-readable"
     "{ echo x > ${home}/dev/ro/written; } 2>/dev/null && echo RO-WRITABLE || echo ro-readonly"
     "test -e ${home}/dev/private/file && echo PRIVATE-VISIBLE || echo private-absent"
-    "test -e ${home}/.local/state/figaro-valet/grants.toml && echo TABLE-VISIBLE || echo table-absent"
+    "test -e ${home}/.local/state/figaro-valet/kept && echo TABLE-VISIBLE || echo table-absent"
     "test -e ${home}/dev/conf/settings && echo HIDDEN-VISIBLE || echo hidden-absent"
     "test -S /run/figaro/angelus.sock && echo DAEMON-VISIBLE || echo daemon-absent"
     "test -S /run/hush/cred.sock && echo HUSH-VISIBLE || echo hush-absent"
@@ -73,8 +73,13 @@ pkgs.testers.runNixOSTest {
     def user_systemctl(args):
         return machine.succeed(f"systemctl --user --machine=alice@.host {args}")
 
-    def call(name):
-        out = as_figaro(f"figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted -- {shlex.quote(name)}")
+    def grant(path, mode):
+        until = machine.succeed("date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ").strip()
+        return {"path": path, "mode": mode, "until": until}
+
+    def call(name, grants=()):
+        paths = shlex.quote("system.grants.paths=" + json.dumps(list(grants)))
+        out = as_figaro(f"figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted -S {paths} -- {shlex.quote(name)}")
         fig_id = json.loads(out.strip().splitlines()[-1])["aria_id"]
         machine.wait_until_succeeds(
             f"runuser -u figaro -- env HOME=/var/lib/figaro figaro status {fig_id} -j | grep -Eq '\"state\": ?\"idle\"'", timeout=90)
@@ -107,14 +112,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("outside the fence alice reaches the daemon, hush and her own runtime directory"):
         alice("test -S /run/figaro/angelus.sock && test -S /run/hush/cred.sock && test -e /run/user/1000/systemd")
-        alice("mkdir -p ~/dev/granted ~/dev/conf ~/dev/ro ~/dev/private && echo g > ~/dev/granted/file && echo r > ~/dev/ro/file && echo p > ~/dev/private/file && echo s > ~/dev/conf/settings")
+        alice("mkdir -p ~/dev/granted ~/dev/conf ~/dev/ro ~/dev/private && echo g > ~/dev/granted/file && echo r > ~/dev/ro/file && echo p > ~/dev/private/file && echo s > ~/dev/conf/settings && mkdir -p ~/.local/state/figaro-valet && echo v > ~/.local/state/figaro-valet/kept")
 
-    with subtest("alice grants working trees from her own shell"):
-        print(alice("figaro valet grant '*' ~/dev/granted rw --for 1h"))
-        print(alice("figaro valet grant '*' ~/dev/ro ro --for 1h"))
-        print(alice("figaro valet grant '*' ~/dev/conf rw --for 1h"))
-        print(alice("figaro valet grants"))
-        machine.succeed("test \"$(stat -c %a ${home}/.local/state/figaro-valet/grants.toml)\" = 600")
+    grants = [grant("${home}/dev/granted", "rw"), grant("${home}/dev/ro", "ro"), grant("${home}/dev/conf", "rw")]
 
     with subtest("a peer that is not the figaro user is refused by the valet itself"):
         status, out = machine.execute("su - alice -c 'figaro box exec --socket /run/figaro-valet/alice/exec.sock --scope 3006ff4b42cafe -- id' 2>&1")
@@ -122,7 +122,7 @@ pkgs.testers.runNixOSTest {
         assert status != 0 and "may not call this valet" in out, out
 
     with subtest("a figaro's tool runs as alice, inside the fence, in its own unit"):
-        _, shown = call("probe")
+        _, shown = call("probe", grants)
         got = lines(shown)
         assert got.get("uid") == "1000", got
         assert got.get("pwd") == "${home}/dev/granted", got
@@ -140,11 +140,11 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a symlink a tool plants over a nested grant redirects nothing on the next call"):
         alice("mkdir -p ~/dev/granted/a/b && echo inner > ~/dev/granted/a/b/file")
-        alice("figaro valet grant '*' ~/dev/granted/a/b rw --for 1h")
-        _, shown = call("STUB-RUN<<cat a/b/file; mv a a2 && mkdir a && ln -s ../.. a/b && echo planted>>")
+        nested = grants + [grant("${home}/dev/granted/a/b", "rw")]
+        _, shown = call("STUB-RUN<<cat a/b/file; mv a a2 && mkdir a && ln -s ../.. a/b && echo planted>>", nested)
         assert "inner" in shown and "planted" in shown, shown
         _, shown = call("STUB-RUN<<test -e ${home}/dev/private/file && echo PRIVATE-VISIBLE || echo private-absent; "
-                        "{ echo pwned > ${home}/dev/private/planted; } 2>/dev/null && echo PRIVATE-WRITABLE || echo private-unwritable>>")
+                        "{ echo pwned > ${home}/dev/private/planted; } 2>/dev/null && echo PRIVATE-WRITABLE || echo private-unwritable>>", nested)
         assert "private-absent" in shown and "private-unwritable" in shown, shown
         machine.fail("test -e ${home}/dev/private/planted")
         alice("rm ~/dev/granted/a/b && rmdir ~/dev/granted/a && mv ~/dev/granted/a2 ~/dev/granted/a")
@@ -186,7 +186,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the socket comes back for the next call"):
         user_systemctl("start figaro-valet.socket")
-        _, shown = call("again")
+        _, shown = call("again", grants)
         assert lines(shown).get("uid") == "1000", shown
   '';
 }

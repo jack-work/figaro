@@ -82,8 +82,17 @@ func (b *Box) dial(ctx context.Context) (*link, error) {
 		<-l.rpc.Done()
 		l.drop(b.prov)
 	}()
+	req := openReq{Scope: b.spec.Figaro, Workspace: b.spec.Workspace, Env: b.spec.Env}
+	if b.spec.Grants != nil {
+		gs, err := b.spec.Grants()
+		if err != nil {
+			l.rpc.Close()
+			return nil, fmt.Errorf("box %s: grants: %w", b.prov.Name, err)
+		}
+		req.Grants = gs
+	}
 	var resp openResp
-	if err := l.rpc.Call(ctx, mOpen, openReq{Scope: b.spec.Figaro, Workspace: b.spec.Workspace, Env: b.spec.Env}, &resp); err != nil {
+	if err := l.rpc.Call(ctx, mOpen, req, &resp); err != nil {
 		l.rpc.Close()
 		return nil, fmt.Errorf("box %s: open: %w", b.prov.Name, fromWire(err))
 	}
@@ -275,6 +284,13 @@ func (b *Box) Workspace() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.ws
+}
+
+func (b *Box) Renew() error {
+	b.mu.Lock()
+	l := b.cur
+	b.mu.Unlock()
+	return l.rpc.Close()
 }
 
 func (b *Box) Close() error {

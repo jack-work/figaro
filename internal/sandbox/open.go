@@ -20,12 +20,12 @@ type Opened struct {
 	Workspace string
 }
 
-func Open(ctx context.Context, host *local.Host, loaded *config.Loaded, kind, aria, workspace string) (Opened, error) {
+func Open(ctx context.Context, host *local.Host, loaded *config.Loaded, kind, aria, workspace string, grants func() ([]api.Grant, error)) (Opened, error) {
 	if b, ok := loaded.Box(kind); ok {
 		if b.Exec == "" {
 			return Opened{Sandbox: socketless{box: kind}}, nil
 		}
-		return openBox(ctx, kind, b, aria, workspace)
+		return openBox(ctx, kind, b, aria, workspace, grants)
 	}
 	switch kind {
 	case "", "local":
@@ -53,8 +53,8 @@ func Open(ctx context.Context, host *local.Host, loaded *config.Loaded, kind, ar
 	return Opened{Sandbox: box, Workspace: workspace}, nil
 }
 
-func openBox(ctx context.Context, name string, b config.BoxConfig, aria, workspace string) (Opened, error) {
-	opened, err := box.Provider{Name: name, Socket: b.Exec}.Open(ctx, api.Spec{Figaro: aria, Workspace: workspace, Env: ariaEnv(aria)})
+func openBox(ctx context.Context, name string, b config.BoxConfig, aria, workspace string, grants func() ([]api.Grant, error)) (Opened, error) {
+	opened, err := box.Provider{Name: name, Socket: b.Exec}.Open(ctx, api.Spec{Figaro: aria, Workspace: workspace, Env: ariaEnv(aria), Grants: grants})
 	if err != nil {
 		return Opened{}, err
 	}

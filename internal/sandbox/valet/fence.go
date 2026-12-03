@@ -15,6 +15,7 @@ type Valet struct {
 	Door     string
 	Hide     []string
 	Self     string
+	Host     string
 	Log      io.Writer
 }
 

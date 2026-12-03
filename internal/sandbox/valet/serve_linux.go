@@ -34,8 +34,9 @@ const (
 )
 
 type Plan struct {
-	Fence Fence  `json:"fence"`
-	Read  []byte `json:"read"`
+	Fence Fence     `json:"fence"`
+	Read  []byte    `json:"read"`
+	Until time.Time `json:"until,omitzero"`
 }
 
 var scopeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -96,15 +97,15 @@ func (v Valet) Answer(nc *net.UnixConn, now time.Time) (*exec.Cmd, error) {
 	if err := Available(); err != nil {
 		return refuse(err)
 	}
-	tab, err := Load(v.State)
+	admitted := v.Admit(o.Scope, o.Grants, now)
+	for _, r := range admitted.Refused {
+		fmt.Fprintf(v.Log, "valet: %s: grant refused: %s\n", o.Scope, r)
+	}
+	fence, err := v.fenceFor(o.Scope, admitted.Grants)
 	if err != nil {
 		return refuse(fmt.Errorf("valet: %w", err))
 	}
-	fence, err := v.fenceFor(o.Scope, tab.For(o.Scope, now, v.MaxGrant))
-	if err != nil {
-		return refuse(fmt.Errorf("valet: %w", err))
-	}
-	cmd, err := v.start(nc, Plan{Fence: fence, Read: o.Read})
+	cmd, err := v.start(nc, Plan{Fence: fence, Read: o.Read, Until: admitted.Until})
 	if err != nil {
 		return refuse(fmt.Errorf("valet: start the fence: %w", err))
 	}
@@ -268,6 +269,15 @@ func RunFenced(ctx context.Context) error {
 		if err := srv.CallBackThrough(plan.Fence.Door); err != nil {
 			return err
 		}
+	}
+	if !plan.Until.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, plan.Until)
+		defer cancel()
+		go func() {
+			<-ctx.Done()
+			nc.Close()
+		}()
 	}
 	srv.ServeConn(ctx, nc, plan.Read)
 	return nil

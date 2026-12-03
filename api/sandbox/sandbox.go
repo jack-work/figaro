@@ -60,7 +60,15 @@ type Spec struct {
 	// Env is what every process starts with. A provider that claims
 	// Isolation.Env adds nothing from the daemon's environment; one that
 	// does not lays Env over what the daemon has.
-	Env map[string]string
+	Env    map[string]string
+	Grants func() ([]Grant, error)
+}
+
+type Grant struct {
+	Path  string    `json:"path"`
+	Write bool      `json:"write,omitempty"`
+	Until time.Time `json:"until"`
+	Node  string    `json:"node,omitempty"`
 }
 
 // FigaroHeader carries Spec.Figaro on every request to a provider reached

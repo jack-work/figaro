@@ -44,6 +44,7 @@ func TestMain(m *testing.M) {
 
 type world struct {
 	dir, state, granted, readonly, secret, hidden, door string
+	grants                                              []sandbox.Grant
 	v                                                   Valet
 }
 
@@ -75,6 +76,7 @@ func newWorld(t *testing.T) world {
 		filepath.Join(w.hidden, "key"):    "hidden\n",
 		filepath.Join(w.readonly, "file"): "readonly\n",
 		filepath.Join(w.secret, "file"):   "secret\n",
+		filepath.Join(w.state, "kept"):    "valet state\n",
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -85,12 +87,11 @@ func newWorld(t *testing.T) world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	tab := Table{}
-	tab.Add(Grant{Figaro: Anyone, Path: w.granted, Mode: "rw", Granted: time.Now(), Expires: time.Now().Add(time.Hour)})
-	tab.Add(Grant{Figaro: "3006ff4b42ca", Path: w.readonly, Mode: "ro", Granted: time.Now(), Expires: time.Now().Add(time.Hour)})
-	tab.Add(Grant{Figaro: Anyone, Path: w.hidden, Mode: "rw", Granted: time.Now(), Expires: time.Now().Add(time.Hour)})
-	if err := tab.Save(w.state); err != nil {
-		t.Fatal(err)
+	until := time.Now().Add(time.Hour)
+	w.grants = []sandbox.Grant{
+		{Path: w.granted, Write: true, Until: until},
+		{Path: w.readonly, Until: until},
+		{Path: w.hidden, Write: true, Until: until},
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -108,7 +109,7 @@ func newWorld(t *testing.T) world {
 	return w
 }
 
-func (w world) open(t *testing.T, figaro, workspace string) (sandbox.Sandbox, *exec.Cmd, error) {
+func (w world) open(t *testing.T, figaro, workspace string, grants ...sandbox.Grant) (sandbox.Sandbox, *exec.Cmd, error) {
 	t.Helper()
 	sock := filepath.Join(w.dir, "exec.sock")
 	os.Remove(sock)
@@ -134,7 +135,7 @@ func (w world) open(t *testing.T, figaro, workspace string) (sandbox.Sandbox, *e
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	b, openErr := box.Provider{Name: "valet", Socket: sock}.Open(ctx, sandbox.Spec{Figaro: figaro, Workspace: workspace})
+	b, openErr := box.Provider{Name: "valet", Socket: sock}.Open(ctx, sandbox.Spec{Figaro: figaro, Workspace: workspace, Grants: func() ([]sandbox.Grant, error) { return grants, nil }})
 	a := <-got
 	if a.cmd != nil {
 		t.Cleanup(func() { a.cmd.Wait() })
@@ -161,7 +162,7 @@ func run(t *testing.T, b sandbox.Sandbox, command string) string {
 
 func TestAToolSeesOnlyWhatItsFigaroWasGranted(t *testing.T) {
 	w := newWorld(t)
-	b, _, err := w.open(t, "3006ff4b42cafe", w.granted)
+	b, _, err := w.open(t, "3006ff4b42cafe", w.granted, w.grants...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestAToolSeesOnlyWhatItsFigaroWasGranted(t *testing.T) {
 		"cat " + filepath.Join(w.readonly, "file"),
 		"{ echo x > " + filepath.Join(w.readonly, "new") + "; } 2>/dev/null || echo readonly-refused",
 		"test -e " + filepath.Join(w.secret, "file") + " && echo SECRET-VISIBLE || echo secret-absent",
-		"test -e " + GrantsPath(w.state) + " && echo TABLE-VISIBLE || echo table-absent",
+		"test -e " + filepath.Join(w.state, "kept") + " && echo TABLE-VISIBLE || echo table-absent",
 		"test -e " + filepath.Join(w.hidden, "key") + " && echo HIDDEN-VISIBLE || echo hidden-absent",
 		"test -S " + w.door + " && echo DAEMON-VISIBLE || echo daemon-absent",
 		"test -e /run/user && echo RUNTIME-VISIBLE || echo runtime-absent",
@@ -387,15 +388,8 @@ func TestASymlinkPlantedOverANestedGrantRedirectsNothing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(inner, "file"), []byte("inner\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tab, err := Load(w.state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tab.Add(Grant{Figaro: "3006ff4b42ca", Path: inner, Mode: "rw", Granted: time.Now(), Expires: time.Now().Add(time.Hour)})
-	if err := tab.Save(w.state); err != nil {
-		t.Fatal(err)
-	}
-	first, _, err := w.open(t, "3006ff4b42cafe", w.granted)
+	nested := append(w.grants, sandbox.Grant{Path: inner, Write: true, Until: time.Now().Add(time.Hour)})
+	first, _, err := w.open(t, "3006ff4b42cafe", w.granted, nested...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +397,7 @@ func TestASymlinkPlantedOverANestedGrantRedirectsNothing(t *testing.T) {
 		t.Fatalf("the first call could not plant the swap: %q", got)
 	}
 	first.Close()
-	second, _, err := w.open(t, "3006ff4b42cafe", w.granted)
+	second, _, err := w.open(t, "3006ff4b42cafe", w.granted, nested...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +423,7 @@ func TestAGrantHoldingAHideIsDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.v.Hide = append(w.v.Hide, vault)
-	b, _, err := w.open(t, "3006ff4b42cafe", "")
+	b, _, err := w.open(t, "3006ff4b42cafe", "", w.grants...)
 	if err != nil {
 		t.Fatal(err)
 	}

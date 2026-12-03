@@ -65,6 +65,7 @@ type Angelus struct {
 
 	fanout     *fanoutCache
 	fanoutOnce sync.Once
+	boxes      liveBoxes
 
 	reclaimOnce sync.Once
 	reclaim     *reclaimer

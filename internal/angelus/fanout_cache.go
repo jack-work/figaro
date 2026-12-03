@@ -645,6 +645,7 @@ func (a *Angelus) fanoutCounts() *fanoutCache {
 			Born:     func(id, parent string) { c.put(a.fanoutNodeOf(id, parent)) },
 			Liveness: c.setLive,
 			Limits:   func(id string) { a.fanoutLimitsChanged(c, id) },
+			Grants:   a.boxes.renew,
 		})
 		c.reset(a.fanoutNodes(), a.fanoutRoles())
 	})

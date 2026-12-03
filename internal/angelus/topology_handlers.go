@@ -240,7 +240,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 	if err := h.providerAllowedIn(formStr("system.sandbox"), provName); err != nil {
 		return nil, err
 	}
-	box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, formStr("system.sandbox"), id, formStr("system.cwd"))
+	box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, formStr("system.sandbox"), id, formStr("system.cwd"), h.angelus.grantsOf(id))
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
@@ -273,7 +273,8 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 	}
 
 	agent.OnTeardown(h.bindAgentToHub(id, agent))
-	agent.OnTeardown(func() { box.Close() })
+	forget := h.angelus.boxes.opened(id, box.Sandbox)
+	agent.OnTeardown(func() { forget(); box.Close() })
 	agent.Redeliver()
 
 	slog.Info("created figaro",
