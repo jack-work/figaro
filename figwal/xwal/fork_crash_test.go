@@ -218,3 +218,72 @@ func TestACrashDuringACutOfTheForkedParentKeepsTheForksState(t *testing.T) {
 		t.Fatalf("after the crash the fork reads state %s (err %v), want %s", got, err, fx.state[child])
 	}
 }
+
+func committedBirth(t *testing.T, s *Store, parent string, step string, dir string) (string, string) {
+	t.Helper()
+	child, err := s.ForkTail(parent, CommitWithFirstSegment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lt, err := s.Append(child, "ir", 0, []byte(`{"birth":true}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteChannelThrough(child, "ir", lt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SyncChannelThrough(child, "ir", lt); err != nil {
+		t.Fatal(err)
+	}
+	var crashed string
+	s.Trunks.testBirthStep = func(at string) {
+		if at == step && crashed == "" {
+			crashed = copyStoreDir(t, dir)
+		}
+	}
+	defer func() { s.Trunks.testBirthStep = nil }()
+	if err := s.CommitBirth(child); err != nil {
+		t.Fatal(err)
+	}
+	if crashed == "" {
+		t.Fatalf("the commit never reached %q", step)
+	}
+	return child, crashed
+}
+
+func TestACrashBeforeABirthsCommitLeavesNoChildAndAWholeStore(t *testing.T) {
+	dir := t.TempDir()
+	s := bufferedStore(t, dir)
+	defer s.Close()
+	a := seededParent(t, s)
+	want := parentRecords(t, s, a)
+	child, crashed := committedBirth(t, s, a, "commit", dir)
+	probeCrashCopy(t, crashed, want)
+	reopened, err := OpenStore(crashed, testStoreOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if _, ok := reopened.Trunks.InfoLight(child); ok {
+		t.Fatalf("a birth killed before its commit is listed after recovery: %s", child)
+	}
+}
+
+func TestACrashAfterABirthsCommitKeepsTheChildAndItsFirstRecord(t *testing.T) {
+	dir := t.TempDir()
+	s := bufferedStore(t, dir)
+	defer s.Close()
+	a := seededParent(t, s)
+	want := parentRecords(t, s, a)
+	child, crashed := committedBirth(t, s, a, "committed", dir)
+	probeCrashCopy(t, crashed, want, child)
+	reopened, err := OpenStore(crashed, testStoreOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	_, payload, err := reopened.Read(child, "ir", mainTailOf(t, reopened, child))
+	if err != nil || string(payload) != `{"birth":true}` {
+		t.Fatalf("after a crash past the commit the child's first record reads %s (err %v)", payload, err)
+	}
+}

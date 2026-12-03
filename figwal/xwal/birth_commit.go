@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -70,17 +71,82 @@ func (p *pendingBirths) takeAll() []string {
 	return out
 }
 
+type pendingCommits struct {
+	mu    sync.Mutex
+	nodes map[string]string
+}
+
+func (p *pendingCommits) put(key, tmp string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.nodes == nil {
+		p.nodes = map[string]string{}
+	}
+	p.nodes[key] = tmp
+}
+
+func (p *pendingCommits) marker(key string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	tmp, ok := p.nodes[key]
+	return tmp, ok
+}
+
+func (p *pendingCommits) take(key string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	tmp, ok := p.nodes[key]
+	delete(p.nodes, key)
+	return tmp, ok
+}
+
+func (p *pendingCommits) keys() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.nodes))
+	for k := range p.nodes {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (p *pendingCommits) defers(dir string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.nodes) == 0 {
+		return false
+	}
+	for key := range p.nodes {
+		if filepath.Base(dir) == fsName(key) {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Trunks) commitNode(key string, m nodeMarker, sc spawnConfig) error {
 	if !sc.commitWithFirstSegment {
 		return writeNodeMarker(t.irDir(key), m)
 	}
-	dir := t.irDir(key)
-	t.births.add(dir)
-	if err := replaceFileSynced(filepath.Join(dir, nodeMarkerName), nodeMarkerBody(m)); err != nil {
-		t.births.take(dir)
+	tmp, err := writeTempFile(t.irDir(key), nodeMarkerName, nodeMarkerBody(m))
+	if err != nil {
 		return err
 	}
+	t.commits.put(key, tmp)
 	return nil
+}
+
+func (t *Trunks) SyncBirthMarker(trunk TrunkID) error {
+	key, ok := t.idx.Head(trunk)
+	if !ok {
+		return fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
+	}
+	tmp, ok := t.commits.marker(key)
+	if !ok {
+		return nil
+	}
+	return syncFile(tmp)
 }
 
 func (t *Trunks) CommitBirth(trunk TrunkID) error {
@@ -91,9 +157,45 @@ func (t *Trunks) CommitBirth(trunk TrunkID) error {
 	return t.commitNodeDir(key)
 }
 
+func (t *Trunks) commitPending(key, tmp string) error {
+	if err := syncFile(tmp); err != nil {
+		t.commits.put(key, tmp)
+		return err
+	}
+	t.birthStep("commit")
+	if err := os.Rename(tmp, filepath.Join(t.irDir(key), nodeMarkerName)); err != nil {
+		t.commits.put(key, tmp)
+		return err
+	}
+	channels, err := channelNames(t.root)
+	if err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, len(channels))
+	for i, ch := range channels {
+		dir := t.channelDir(ch, key)
+		if ch != t.main && !pathExists(dir) {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = t.syncNodeDir(dir)
+		}()
+	}
+	wg.Wait()
+	t.births.take(t.irDir(key))
+	t.birthStep("committed")
+	return errors.Join(errs...)
+}
+
 func (t *Trunks) commitNodeDir(key string) error {
 	if key == "" {
 		return nil
+	}
+	if tmp, ok := t.commits.take(key); ok {
+		return t.commitPending(key, tmp)
 	}
 	dir := t.irDir(key)
 	if !t.births.take(dir) {
@@ -108,6 +210,13 @@ func (t *Trunks) commitNodeDir(key string) error {
 
 func (t *Trunks) syncPendingBirths() error {
 	var errs []error
+	for _, key := range t.commits.keys() {
+		if tmp, ok := t.commits.take(key); ok {
+			if err := t.commitPending(key, tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, fmt.Errorf("xwal: commit birth %s: %w", key, err))
+			}
+		}
+	}
 	for _, dir := range t.births.takeAll() {
 		err := t.syncNodeDir(dir)
 		if err == nil || errors.Is(err, fs.ErrNotExist) {

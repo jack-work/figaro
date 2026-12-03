@@ -44,6 +44,7 @@ type Trunks struct {
 
 	forkCaches forkCaches
 	births     pendingBirths
+	commits    pendingCommits
 
 	testAfterReadLock func()
 	testSyncNodeDir   func(dir string)
@@ -132,6 +133,7 @@ func createTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
 	t.cfg.newSegment = t.births.segmentSynced
+	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
 	t.cfg.channelGen = channelGenFor(t.registryRoot)
 	if err := t.rebuild(); err != nil {
@@ -204,6 +206,7 @@ func openTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
 	t.cfg.newSegment = t.births.segmentSynced
+	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
 	t.cfg.channelGen = channelGenFor(t.registryRoot)
 	if err := t.rebuild(); err != nil {

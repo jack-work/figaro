@@ -524,8 +524,12 @@ func (s *XwalStore) forkWithKind(parent string, atMainLT uint64, patch message.P
 
 func (s *XwalStore) syncBirth(child string, mainLT, version uint64) error {
 	var wg sync.WaitGroup
-	var irErr, formErr error
-	wg.Add(2)
+	var irErr, formErr, markerErr error
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		markerErr = s.trunks.SyncBirthMarker(child)
+	}()
 	go func() {
 		defer wg.Done()
 		irErr = s.syncChannel(child, chanIR, mainLT)
@@ -535,7 +539,7 @@ func (s *XwalStore) syncBirth(child string, mainLT, version uint64) error {
 		formErr = s.syncChannel(child, chanForm, version)
 	}()
 	wg.Wait()
-	return errors.Join(irErr, formErr)
+	return errors.Join(irErr, formErr, markerErr)
 }
 
 func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, kind string, b birthSpec) (child string, version uint64, stamped message.Patch, mainLT uint64, err error) {

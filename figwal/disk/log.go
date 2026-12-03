@@ -49,6 +49,10 @@ type Options struct {
 	OnSegmentOpen   func(prevHeader []byte, sealed [][]byte) ([]byte, error)
 	MayBeAbsent     bool
 	AfterNewSegment func(dir string)
+	// DefersDirSync names directories whose new segments leave their
+	// directory fsync to the caller, who syncs the directory once for a
+	// whole birth.
+	DefersDirSync func(dir string) bool
 }
 
 type Log struct {
@@ -695,7 +699,10 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 			return err
 		}
 	}
-	// fsync the directory so the new dentry survives a crash.
+	if l.opts.DefersDirSync != nil && l.opts.DefersDirSync(l.dir) {
+		l.active = s
+		return nil
+	}
 	if err := syncDir(l.dir); err != nil {
 		s.Close()
 		return err
