@@ -130,6 +130,27 @@ func TestANewIncarnationReplacesTheCachedList(t *testing.T) {
 	}
 }
 
+// Views of different readers carry incarnations minted at different times,
+// so a whole list from the daemon can name a smaller one than the cache
+// holds (a figaro moved from a list of its own to the daemon's shared one).
+// The whole list is what the daemon serves this caller now: it replaces the
+// cache, or every later open asks with a stale incarnation and reads whole.
+func TestAWholeListReplacesTheCacheWhateverItsIncarnation(t *testing.T) {
+	cache := ariasCache(t)
+	cache.save(cachedForm{Incarnation: 9, Version: 40, Snapshot: snapOf(t, map[string]string{"arias.own.mantra": "narrow"})})
+	daemon := newFakeDaemon()
+	tr := newResumingTransport(cache, daemon.fetch, noSet, nil)
+	r := replica.New("pit-test", tr, replica.Options{})
+	t.Cleanup(r.Close)
+	r.Reload()
+	<-daemon.calls
+	daemon.answers <- &rpc.FormResponse{Incarnation: 7, Version: 3, Snapshot: snapOf(t, map[string]string{"arias.shared.mantra": "whole"})}
+	pollFor(t, "the snapshot to land", func() bool { return shownKey(r, "arias.shared.mantra") == "whole" })
+	if held, _ := cache.load(); held.Incarnation != 7 || held.Version != 3 {
+		t.Fatalf("the cache holds incarnation %d version %d, want the daemon's 7 and 3", held.Incarnation, held.Version)
+	}
+}
+
 func TestWithNoCacheTheFirstReadAsksForTheWholeList(t *testing.T) {
 	cache := ariasCache(t)
 	daemon := newFakeDaemon()

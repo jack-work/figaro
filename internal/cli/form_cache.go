@@ -14,6 +14,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/boot"
+	"github.com/jack-work/figaro/internal/mark"
 	"github.com/jack-work/figaro/sdk"
 )
 
@@ -99,14 +100,18 @@ func (t *resumingTransport) Load(ctx context.Context, client string) (*rpc.FormR
 	t.primed = false
 	t.mu.Unlock()
 	if primed {
+		mark.Mark("form.load", "from", "cache", "version", held.Version)
 		resp := &rpc.FormResponse{Snapshot: held.Snapshot, Access: held.Access, View: held.View}
 		t.present(resp)
 		return resp, nil
 	}
+	done := mark.Span("form.load", "from", "daemon", "since", held.Version)
 	resp, err := t.fetch(ctx, client, held.Version, held.Incarnation)
 	if err != nil {
+		done("err", err.Error())
 		return nil, err
 	}
+	done("delta", resp.Delta, "version", resp.Version, "patches", len(resp.Patches))
 	if resp.Delta {
 		if resp.Incarnation != held.Incarnation || held.Incarnation == 0 {
 			return t.fetch(ctx, client, 0, 0)
@@ -125,9 +130,16 @@ func (t *resumingTransport) Load(ctx context.Context, client string) (*rpc.FormR
 		}
 		resp = &whole
 	}
-	t.keep(cachedForm{Incarnation: resp.Incarnation, Version: resp.Version, Snapshot: resp.Snapshot, Access: resp.Access, View: resp.View})
+	t.replace(cachedForm{Incarnation: resp.Incarnation, Version: resp.Version, Snapshot: resp.Snapshot, Access: resp.Access, View: resp.View})
 	t.present(resp)
 	return resp, nil
+}
+
+func (t *resumingTransport) replace(held cachedForm) {
+	t.mu.Lock()
+	t.held = held
+	t.mu.Unlock()
+	t.cache.save(held)
 }
 
 func (t *resumingTransport) present(resp *rpc.FormResponse) {
@@ -138,7 +150,7 @@ func (t *resumingTransport) present(resp *rpc.FormResponse) {
 
 func (t *resumingTransport) keep(held cachedForm) {
 	t.mu.Lock()
-	if held.Incarnation < t.held.Incarnation || held.Incarnation == t.held.Incarnation && held.Version < t.held.Version {
+	if held.Incarnation == t.held.Incarnation && held.Version < t.held.Version {
 		t.mu.Unlock()
 		return
 	}
