@@ -33,6 +33,7 @@ for tag in ("cold", "cached"):
         "first_frame_ms_p95": pct(first, 0.95),
         "last_frame_ms_p50": pct(last, 0.5),
         "last_frame_ms_p95": pct(last, 0.95),
+        "key_to_list_on_screen_ms_max": max(lists) if lists else None,
         "wire_rx_bytes_p50": pct([r["wire_rx_bytes"] for r in runs], 0.5),
         "load_avg": [r.get("load_before") for r in runs],
         "form_loads": [{k: l.get(k) for k in ("from", "delta", "ms", "since", "version", "patches", "bytes")} for l in loads][:4],
@@ -45,9 +46,9 @@ for line in open(f"{out}/{unit}-distinct.txt"):
         seq.append(int(f[2]) / 1000)
     elif f[0] == "par-total-us":
         par.append(int(f[1]) / 1000)
-summary["distinct_cli_wall_ms"] = {"each_p50": pct(seq, 0.5), "each_p95": pct(seq, 0.95), "all_at_once_p50": pct(par, 0.5)}
+summary["distinct_cli_wall_ms"] = {"each_p50": pct(seq, 0.5), "each_p95": pct(seq, 0.95), "each_max": max(seq) if seq else None, "all_at_once_p50": pct(par, 0.5), "all_at_once_max": max(par) if par else None}
 
-reads = []
+reads, waits = [], []
 dm = f"{out}/{unit}-daemon.jsonl"
 if os.path.exists(dm):
     for line in open(dm):
@@ -57,6 +58,8 @@ if os.path.exists(dm):
             continue
         if m.get("m") == "arias.read" and m.get("form") == "@arias":
             reads.append(m)
+        if m.get("m") == "arias.wait":
+            waits.append(m["ms"])
 new = [m["ms"] for m in reads if m.get("new")]
 old = [m["ms"] for m in reads if not m.get("new")]
 summary["daemon_arias_read_ms"] = {
@@ -65,6 +68,9 @@ summary["daemon_arias_read_ms"] = {
     "existing_view_p50": pct(old, 0.5),
     "reads": len(reads),
     "served_shared": sum(1 for m in reads if m.get("shared")),
+    "max": max((m["ms"] for m in reads), default=None),
 }
+summary["daemon_lock_wait_ms"] = {"p50": pct(waits, 0.5), "p95": pct(waits, 0.95), "max": max(waits, default=None), "n": len(waits)}
+summary["stalls_captured"] = sorted(os.path.basename(f) for f in glob.glob(f"{out}/{unit}-stall-*.goroutines"))
 json.dump(summary, open(f"{out}/{unit}-summary.json", "w"), indent=1)
 print(json.dumps(summary, indent=1))

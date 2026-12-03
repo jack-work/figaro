@@ -37,19 +37,31 @@ esac
 load() { awk '{print $1}' /proc/loadavg; }
 now_ns() { date +%s%N; }
 
-export FIGARO_MARKS="$OUT/$UNIT-daemon.jsonl"
+export FIGARO_MARKS="$OUT/$UNIT-daemon.jsonl" FIGARO_PPROF=1
 : > "$FIGARO_MARKS"
 ARIA=$(dp_new)
-unset FIGARO_MARKS
+unset FIGARO_MARKS FIGARO_PPROF
 [ -n "$ARIA" ] || { echo "arias-open: no aria" >&2; dp_down; exit 2; }
 echo "arias-open: daemon up, pager attends $ARIA; load $(load)"
 
+stall_dump() {
+  local tag=$1
+  curl -s --max-time 5 --unix-socket "$DP_DIR/run-pprof/pprof.sock" "http://pprof/debug/pprof/goroutine?debug=2" > "$OUT/$UNIT-stall-$tag.goroutines" 2>/dev/null
+  cp "$OUT/$UNIT-daemon.jsonl" "$OUT/$UNIT-stall-$tag.marks.jsonl" 2>/dev/null
+}
+
 read_arias() {
-  local who=$1 t0 t1 bytes
+  local who=$1 t0 t1 out pid i
+  out=$(mktemp)
   t0=$(now_ns)
-  bytes=$(env -u FIGARO_NO_BIND "${DPENV[@]}" FIGARO_ARIA="$who" "$DP_FIG" state show --id @arias -j 2>/dev/null | wc -c)
+  env -u FIGARO_NO_BIND "${DPENV[@]}" FIGARO_ARIA="$who" "$DP_FIG" state show --id @arias -j > "$out" 2>/dev/null &
+  pid=$!
+  for i in $(seq 300); do kill -0 "$pid" 2>/dev/null || break; sleep 0.01; done
+  if kill -0 "$pid" 2>/dev/null; then stall_dump "$who-$t0"; fi
+  wait "$pid"
   t1=$(now_ns)
-  echo "$(( (t1 - t0) / 1000 )) $bytes"
+  echo "$(( (t1 - t0) / 1000 )) $(wc -c < "$out")"
+  rm -f "$out"
 }
 
 dp_fig state show --id @arias -j > "$OUT/$UNIT-arias.json" 2>/dev/null
