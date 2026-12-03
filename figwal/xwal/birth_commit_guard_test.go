@@ -113,6 +113,9 @@ func TestABirthSyncsEachOfItsDirectoriesOnceAfterItsMarkerAndHoldsBackNoOtherNod
 		t.Fatal(err)
 	}
 	stop()
+	mu.Lock()
+	seen = slices.Clone(seen)
+	mu.Unlock()
 	key := s.head(child)
 	for _, ch := range []string{"ir", "chalkboard"} {
 		want := filepath.Clean(s.channelDir(ch, key))
@@ -446,6 +449,96 @@ func TestABirthsForkMarkersAreSyncedWithItsNodeMarker(t *testing.T) {
 		fork := filepath.Join(s.channelDir(ch, key), ".fork")
 		if !slices.Contains(synced.list(), fork) {
 			t.Fatalf("the birth committed without syncing its %s fork marker (synced %v)", ch, synced.list())
+		}
+	}
+}
+
+func reservedBirths(s *Store) []string {
+	s.commits.mu.Lock()
+	defer s.commits.mu.Unlock()
+	var out []string
+	for k := range s.commits.nodes {
+		out = append(out, k)
+	}
+	return out
+}
+
+func TestABirthIsReservedFromItsMintSoTheTickLeavesItsFilesAlone(t *testing.T) {
+	s := bufferedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	held := holdFirstBirthAt(s.Trunks, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := s.ForkTail(a, CommitWithFirstSegment()); forked <- err }()
+	held.wait(t)
+	reserved := reservedBirths(s)
+	if len(reserved) != 1 {
+		t.Fatalf("a birth whose marker is not yet written is not reserved (pending %v)", reserved)
+	}
+	child := reserved[0]
+	if err := s.Trunks.syncForkCaches(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.forkCaches.peek(child)) == 0 {
+		t.Fatal("the tick's fork-marker flush took a birth's files before its marker was written")
+	}
+	held.release()
+	if err := <-forked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABirthThatFailsLeavesNothingPending(t *testing.T) {
+	s := bufferedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	held := holdFirstBirthAt(s.Trunks, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := s.ForkTail(a, CommitWithFirstSegment()); forked <- err }()
+	held.wait(t)
+	if err := s.Remove(a, false); err != nil {
+		t.Fatal(err)
+	}
+	held.release()
+	if err := <-forked; err == nil {
+		t.Fatal("a fork of a removed parent was published")
+	}
+	if left := reservedBirths(s); len(left) != 0 {
+		t.Fatalf("a birth that was never published left %v pending", left)
+	}
+}
+
+func TestACommitSyncsTheChannelRootsThatGainedTheNode(t *testing.T) {
+	s := tickedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	child, err := s.ForkTail(a, CommitWithFirstSegment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRecords(t, s, child)
+	marker := markerIn(s, child)
+	var mu sync.Mutex
+	var seen []dirSync
+	stop := disk.ObserveDirSyncs(func(d string) {
+		mu.Lock()
+		seen = append(seen, dirSync{filepath.Clean(d), present(marker)})
+		mu.Unlock()
+	})
+	defer stop()
+	if err := s.CommitBirth(child); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	mu.Lock()
+	seen = slices.Clone(seen)
+	mu.Unlock()
+	for _, ch := range []string{"ir", "chalkboard"} {
+		root := filepath.Clean(filepath.Dir(s.channelDir(ch, s.head(child))))
+		if !slices.ContainsFunc(seen, func(e dirSync) bool { return e.dir == root && e.marker }) {
+			t.Fatalf("the commit did not sync the channel root %s, which gained the child's directory", root)
 		}
 	}
 }

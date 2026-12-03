@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -23,8 +24,13 @@ func TestABirthLeftToItsCommitIsInvisibleUntilCommitted(t *testing.T) {
 		_, err := os.Stat(filepath.Join(s.irDir(s.head(trunk)), nodeMarkerName))
 		return err == nil
 	}
+	var syncMu sync.Mutex
 	var synced []string
-	s.testSyncNodeDir = func(dir string) { synced = append(synced, filepath.Clean(dir)) }
+	s.testSyncNodeDir = func(dir string) {
+		syncMu.Lock()
+		synced = append(synced, filepath.Clean(dir))
+		syncMu.Unlock()
+	}
 
 	written, err := s.SpawnUnderRootKind("conversation", CommitWithFirstSegment())
 	if err != nil {
@@ -108,7 +114,13 @@ func TestAForkOfAnUncommittedNodeCommitsTheParentFirst(t *testing.T) {
 	parentDir := filepath.Clean(s.irDir(s.head(parent)))
 	before := markers()
 	synced := map[string]int{}
-	s.testSyncNodeDir = func(d string) { synced[filepath.Clean(d)] = markers() }
+	var syncMu sync.Mutex
+	s.testSyncNodeDir = func(d string) {
+		n := markers()
+		syncMu.Lock()
+		synced[filepath.Clean(d)] = n
+		syncMu.Unlock()
+	}
 	if _, err := s.ForkTail(parent); err != nil {
 		t.Fatal(err)
 	}
