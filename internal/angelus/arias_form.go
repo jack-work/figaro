@@ -63,6 +63,12 @@ type ariasShared struct {
 	globalWhole uint64
 	changed     map[string]uint64
 	view        *ariasView
+	readsAll    map[string]readsAll
+}
+
+type readsAll struct {
+	seen   uint64
+	global bool
 }
 
 type ariasReader struct {
@@ -155,6 +161,7 @@ func (v *ariasView) holds(f *follower) bool {
 }
 
 type ariasWatch struct {
+	key         string
 	ctx         context.Context
 	reader      ariasReader
 	idle        time.Duration
@@ -172,6 +179,7 @@ type ariasWatch struct {
 	globalSeen  bool
 	wantsGlobal bool
 	wantsRecent bool
+	checked     int
 }
 
 func (w *ariasWatch) current() *ariasView {
@@ -372,7 +380,7 @@ func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
+	return &ariasWatch{key: who.key, ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -518,6 +526,9 @@ func (h *handlers) refreshShared(global bool) bool {
 		s.forms = rowsByID(h.formRows())
 		s.global, s.globalBuilt = nil, false
 		s.changed = map[string]uint64{}
+		if policy != s.policy {
+			s.readsAll = nil
+		}
 		s.whole, s.formsAt = s.version, s.version
 		s.seq, s.fullAt = seq, time.Now()
 	default:
@@ -649,7 +660,11 @@ func (h *handlers) placeArias(w *ariasWatch) {
 	var left *ariasView
 	switch {
 	case w.view == nil:
-		if w.shareable && w.readsEveryLocked(s, true) {
+		known, ok := s.readsAll[w.key]
+		if ok {
+			w.seen, w.globalSeen = known.seen, known.global
+		}
+		if w.shareable && w.readsEveryLocked(s, !ok || s.whole > w.seen) {
 			w.view, w.shared = shared, true
 		} else {
 			w.view = newAriasView(w.ctx, w.reader)
@@ -660,6 +675,12 @@ func (h *handlers) placeArias(w *ariasWatch) {
 	if w.shared {
 		w.seen = s.version
 		w.globalSeen = w.globalSeen || s.globalBuilt
+		if s.readsAll == nil {
+			s.readsAll = map[string]readsAll{}
+		}
+		s.readsAll[w.key] = readsAll{seen: w.seen, global: w.globalSeen}
+	} else {
+		delete(s.readsAll, w.key)
 	}
 	v, global, recent := w.view, w.wantsGlobal, w.wantsRecent
 	w.mu.Unlock()
@@ -698,6 +719,7 @@ func (w *ariasWatch) readsEveryLocked(s *ariasShared, full bool) bool {
 		check = append(check, pick(s.global, full || !w.globalSeen)...)
 	}
 	n := len(check)
+	w.checked = n
 	kept, _, listedOnly := w.reader.readable(check)
 	return len(kept) == n && len(listedOnly) == 0
 }
@@ -1107,7 +1129,10 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 		}
 		out, err := w.current().forms[id].hub.route(ctx, method, params)
 		resp, _ := out.(rpc.FormResponse)
-		done("new", built, "shared", w.isShared(), "delta", resp.Delta, "version", resp.Version)
+		w.mu.Lock()
+		checked := w.checked
+		w.mu.Unlock()
+		done("new", built, "shared", w.isShared(), "checked", checked, "delta", resp.Delta, "version", resp.Version)
 		return out, err
 	case rpc.MethodSet:
 		if id == rpc.TopologyFormID {

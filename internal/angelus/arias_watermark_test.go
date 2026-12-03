@@ -171,3 +171,26 @@ func TestAFollowerWhoseScopesChangeIsClosedOnTheNextTick(t *testing.T) {
 		t.Fatal("a follower whose scopes narrowed still follows the wider view after a tick")
 	}
 }
+
+// Whether a reader reads every row is remembered per reader, not per view: a
+// figaro whose view idled out and that opens the list again checks only the
+// rows that changed since, not all of them.
+func TestAReopenedReaderChecksOnlyTheRowsChangedSince(t *testing.T) {
+	s := ariasStoreOf(t, 40, 2)
+	h := s.handlers(t)
+	as := authz.WithToolOf(ownerCtx(), s.live[0])
+	openArias(t, h, as, rpc.FormRequest{})
+	forgetWatches(h)
+	setMantra(t, s.backend, s.live[5], "changed while away")
+	openArias(t, h, as, rpc.FormRequest{})
+	w, _ := h.ariasWatchFor(as, rpc.AriasFormID)
+	w.mu.Lock()
+	checked, shared := w.checked, w.shared
+	w.mu.Unlock()
+	if !shared {
+		t.Fatal("the reopened figaro was not served the shared list")
+	}
+	if checked > 2 {
+		t.Fatalf("the reopened figaro checked %d rows, want only the one that changed", checked)
+	}
+}
