@@ -4,7 +4,6 @@ import (
 	"container/list"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 )
 
@@ -73,24 +72,11 @@ func recallVerified(path string) (*verified, bool) {
 	return el.Value.(*verified), true
 }
 
-func Forget(path string) {
-	verifiedSegments.Lock()
-	defer verifiedSegments.Unlock()
-	if el, ok := verifiedSegments.byPath[path]; ok {
-		forgetLocked(el)
-	}
-}
+type Stamp = fileStamp
 
-func ForgetUnder(dir string) {
-	prefix := strings.TrimSuffix(dir, string(os.PathSeparator)) + string(os.PathSeparator)
-	verifiedSegments.Lock()
-	defer verifiedSegments.Unlock()
-	for path, el := range verifiedSegments.byPath {
-		if strings.HasPrefix(path, prefix) {
-			forgetLocked(el)
-		}
-	}
-}
+func StampOf(fi os.FileInfo) (Stamp, bool) { return stampOf(fi) }
+
+func (a Stamp) Same(b Stamp) bool { return a.matches(b) }
 
 func (s *Segment) markVerified() {
 	fi, err := s.f.Stat()

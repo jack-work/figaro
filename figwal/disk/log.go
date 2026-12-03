@@ -426,7 +426,6 @@ func (l *Log) TruncateFront(beforeIdx uint64) error {
 			if err := ss.close(); err != nil {
 				return err
 			}
-			segment.Forget(ss.Path())
 			if err := os.Remove(ss.Path()); err != nil {
 				return err
 			}
@@ -1029,7 +1028,6 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 		for i := len(segs) - 1; i >= 0; i-- {
 			s := segs[i]
 			if s.base >= fromIdx {
-				segment.Forget(s.path)
 				if err := os.Remove(s.path); err != nil {
 					return err
 				}
@@ -1056,7 +1054,6 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 }
 
 func (l *Log) rewriteSegment(path string, base, keep uint64) error {
-	segment.Forget(path)
 	headered := l.opts.OnSegmentOpen != nil
 	var (
 		old *segment.Segment

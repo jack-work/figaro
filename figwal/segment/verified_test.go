@@ -288,3 +288,30 @@ func TestTheVerifiedSegmentsAreCappedByBytes(t *testing.T) {
 		t.Fatal("the oldest segment was still trusted after the cap evicted it")
 	}
 }
+
+func TestAReadOnlyScanIsRememberedForTheNextOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "00000000000000000001.jsonl")
+	s, err := Create(path, JSONLCodec{}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := payloads(30)
+	for _, p := range want {
+		if _, err := s.Append(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.f.Close()
+	n := scans(t)
+	for range 2 {
+		r, err := OpenReadOnly(path, JSONLCodec{}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readsAll(t, r, want)
+		r.Close()
+	}
+	if *n != 1 {
+		t.Fatalf("a whole read-only scan was not remembered (%d scans for two opens, want 1)", *n)
+	}
+}
