@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
@@ -126,8 +127,12 @@ func (h *handlers) routeRead(ctx context.Context, id, method string, params json
 		return nil, err
 	}
 	if srv := h.liveAgent(id); srv != nil {
+		done := mark.Span("read.route", "aria", id, "method", method, "live", true)
+		defer done()
 		return srv.Handle(ctx, method, params)
 	}
+	done := mark.Span("read.route", "aria", id, "method", method, "live", false)
+	defer done()
 	v, ok, err := h.readFromStore(ctx, id, method, params)
 	if !ok {
 		return nil, fmt.Errorf("%s: not a read", method)

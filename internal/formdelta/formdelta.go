@@ -3,6 +3,7 @@
 package formdelta
 
 import (
+	"github.com/jack-work/figaro/internal/mark"
 	"slices"
 	"strings"
 
@@ -251,7 +252,13 @@ func openStudied(b Backend, fid string, sp versionSpan) *studiedForm {
 		sf.role = true
 	}
 	if sp.seen {
+		done := mark.Span("read.study", "form", fid, "after", sp.minAfter, "upto", sp.maxUpTo)
 		ps, err := lib.PatchesBetween(sp.minAfter, sp.maxUpTo)
+		n := 0
+		for _, p := range ps {
+			n += p.Patch.ApproxBytes()
+		}
+		done("patches", len(ps), "bytes", n)
 		sf.patches, sf.complete = ps, err == nil
 	}
 	return sf

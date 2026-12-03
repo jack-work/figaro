@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"sync"
 
 	"github.com/jack-work/figaro/internal/arialog"
@@ -89,16 +90,20 @@ func (r *AriaReader) Context(id string) ([]message.Message, *aria.Metrics, error
 
 // Page serves sealed history; at.Turn == 0 with before means the tail.
 func (r *AriaReader) Page(id string, at, bound aria.Anchor, budget int, before bool) (aria.Page, error) {
+	sf := mark.Span("read.serverfor", "aria", id)
 	srv, metrics, err := r.serverFor(id)
+	sf()
 	if err != nil {
 		return aria.Page{}, err
 	}
 	var page aria.Page
+	rb := mark.Span("read.slice", "aria", id, "before", before, "budget", budget)
 	if before {
 		page = srv.ReadBefore(at, bound, budget)
 	} else {
 		page = srv.ReadUntil(at, bound, budget)
 	}
+	rb("parts", len(page.Parts))
 	page.Metrics = metrics
 	return page, nil
 }
@@ -156,27 +161,39 @@ func (r *AriaReader) serverFor(id string) (*aria.Server, *aria.Metrics, error) {
 		from, ok = ra.srv.ReopenTail()
 	}
 	if ok {
+		pj := mark.Span("read.project", "aria", id, "from", from)
 		ra.srv.AppendSealed(r.project(id, log, from))
+		pj()
 	} else if err := r.restore(id, ra); err != nil {
 		return nil, nil, err
 	}
+	sm := mark.Span("read.metrics", "aria", id)
 	ra.metrics = r.sidecarMetrics(id, log, tailLT)
+	sm()
 	return ra.srv, ra.metrics, nil
 }
 
 func (r *AriaReader) restore(id string, ra *readAria) error {
+	lg := mark.Span("read.restore.log", "aria", id)
 	msgs, entries, err := r.messages(id)
+	lg("msgs", len(msgs))
 	if err != nil {
 		return err
 	}
 	turns := []aria.Turn(nil)
 	if r.proj != nil {
+		pt := mark.Span("read.restore.uiir", "aria", id)
 		turns = r.proj.Turns(msgs)
+		pt("turns", len(turns))
 		if fb, ok := r.backend.(formdelta.Backend); ok {
+			fd := mark.Span("read.restore.formdelta", "aria", id)
 			formdelta.Attach(turns, formdelta.PerRecord(fb, id, entries))
+			fd()
 		}
 	}
+	rs := mark.Span("read.restore.server", "aria", id)
 	ra.srv.Restore(turns)
+	rs()
 	return nil
 }
 
