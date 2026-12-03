@@ -1086,6 +1086,10 @@ func (w *ariasView) set(id string, keys map[string]json.RawMessage) {
 }
 
 func (h *handlers) callerFormMethod(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
+	var done func(...any)
+	if method == rpc.MethodForm {
+		done = mark.Span("arias.read", "form", id)
+	}
 	w, built := h.ariasWatchFor(ctx, id)
 	switch method {
 	case rpc.MethodFollow:
@@ -1098,13 +1102,12 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 		}
 		return rpc.FollowResponse{OK: true, FigaroID: id}, nil
 	case rpc.MethodForm:
-		done := mark.Span("arias.read", "form", id, "new", built)
 		if !built && (id != rpc.TopologyFormID || !w.builtWithin(ariasPair)) {
 			h.rebuildArias(w)
 		}
 		out, err := w.current().forms[id].hub.route(ctx, method, params)
 		resp, _ := out.(rpc.FormResponse)
-		done("shared", w.isShared(), "delta", resp.Delta, "version", resp.Version)
+		done("new", built, "shared", w.isShared(), "delta", resp.Delta, "version", resp.Version)
 		return out, err
 	case rpc.MethodSet:
 		if id == rpc.TopologyFormID {

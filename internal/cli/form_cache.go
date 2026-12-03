@@ -111,7 +111,10 @@ func (t *resumingTransport) Load(ctx context.Context, client string) (*rpc.FormR
 		done("err", err.Error())
 		return nil, err
 	}
-	done("delta", resp.Delta, "version", resp.Version, "patches", len(resp.Patches))
+	if mark.Enabled() {
+		raw, _ := json.Marshal(resp)
+		done("delta", resp.Delta, "version", resp.Version, "patches", len(resp.Patches), "bytes", len(raw))
+	}
 	if resp.Delta {
 		if resp.Incarnation != held.Incarnation || held.Incarnation == 0 {
 			return t.fetch(ctx, client, 0, 0)
