@@ -172,21 +172,29 @@ func TestAFollowerWhoseScopesChangeIsClosedOnTheNextTick(t *testing.T) {
 	}
 }
 
-// Whether a reader reads every row is remembered per reader, not per view: a
-// figaro whose view idled out and that opens the list again checks only the
-// rows that changed since, not all of them.
-func TestAReopenedReaderChecksOnlyTheRowsChangedSince(t *testing.T) {
+// A figaro served the shared list holds no copy of it, so its watch is kept
+// as long as the owner's pager's: one that opens the list again a minute
+// later checks only the rows changed since, not all of them. A figaro with a
+// list of its own still lets it go after 30 s.
+func TestAFigaroOnTheSharedListKeepsItsWatchAndChecksOnlyChangedRows(t *testing.T) {
 	s := ariasStoreOf(t, 40, 2)
 	h := s.handlers(t)
 	as := authz.WithToolOf(ownerCtx(), s.live[0])
 	openArias(t, h, as, rpc.FormRequest{})
-	forgetWatches(h)
+	w, _ := h.ariasWatchFor(as, rpc.AriasFormID)
+	h.arias.mu.Lock()
+	w.used = time.Now().Add(-time.Minute)
+	h.arias.mu.Unlock()
+	h.ariasTick()
 	setMantra(t, s.backend, s.live[5], "changed while away")
 	openArias(t, h, as, rpc.FormRequest{})
-	w, _ := h.ariasWatchFor(as, rpc.AriasFormID)
-	w.mu.Lock()
-	checked, shared := w.checked, w.shared
-	w.mu.Unlock()
+	again, _ := h.ariasWatchFor(as, rpc.AriasFormID)
+	if again != w {
+		t.Fatal("a figaro on the shared list lost its watch a minute after its last read")
+	}
+	again.mu.Lock()
+	checked, shared := again.checked, again.shared
+	again.mu.Unlock()
 	if !shared {
 		t.Fatal("the reopened figaro was not served the shared list")
 	}

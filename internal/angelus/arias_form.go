@@ -64,12 +64,6 @@ type ariasShared struct {
 	globalWhole uint64
 	changed     map[string]uint64
 	view        *ariasView
-	readsAll    map[string]readsAll
-}
-
-type readsAll struct {
-	seen   uint64
-	global bool
 }
 
 type ariasReader struct {
@@ -162,7 +156,6 @@ func (v *ariasView) holds(f *follower) bool {
 }
 
 type ariasWatch struct {
-	key         string
 	ctx         context.Context
 	reader      ariasReader
 	idle        time.Duration
@@ -381,7 +374,7 @@ func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	return &ariasWatch{key: who.key, ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
+	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -453,7 +446,7 @@ func (h *handlers) ariasTick() bool {
 			global = global || w.wantsGlobalForms()
 			continue
 		}
-		if time.Since(w.used) > w.idle {
+		if time.Since(w.used) > w.idleFor() {
 			delete(a.watches, key)
 		}
 	}
@@ -487,6 +480,13 @@ func (h *handlers) ariasTick() bool {
 		h.deriveArias(shared)
 	}
 	return true
+}
+
+func (w *ariasWatch) idleFor() time.Duration {
+	if w.isShared() {
+		return ariasIdle
+	}
+	return w.idle
 }
 
 func (w *ariasWatch) wantsGlobalForms() bool {
@@ -530,9 +530,6 @@ func (h *handlers) refreshShared(global bool) bool {
 		s.forms = rowsByID(h.formRows())
 		s.global, s.globalBuilt = nil, false
 		s.changed = map[string]uint64{}
-		if policy != s.policy {
-			s.readsAll = nil
-		}
 		s.whole, s.formsAt = s.version, s.version
 		s.seq, s.fullAt = seq, time.Now()
 	default:
@@ -687,11 +684,7 @@ func (h *handlers) placeArias(w *ariasWatch) {
 	var left *ariasView
 	switch {
 	case w.view == nil:
-		known, ok := s.readsAll[w.key]
-		if ok {
-			w.seen, w.globalSeen = known.seen, known.global
-		}
-		if w.shareable && w.readsEveryLocked(s, !ok || s.whole > w.seen) {
+		if w.shareable && w.readsEveryLocked(s, true) {
 			w.view, w.shared = shared, true
 		} else {
 			w.view = newAriasView(w.ctx, w.reader)
@@ -702,12 +695,6 @@ func (h *handlers) placeArias(w *ariasWatch) {
 	if w.shared {
 		w.seen = s.version
 		w.globalSeen = w.globalSeen || s.globalBuilt
-		if s.readsAll == nil {
-			s.readsAll = map[string]readsAll{}
-		}
-		s.readsAll[w.key] = readsAll{seen: w.seen, global: w.globalSeen}
-	} else {
-		delete(s.readsAll, w.key)
 	}
 	v, global, recent := w.view, w.wantsGlobal, w.wantsRecent
 	w.mu.Unlock()
