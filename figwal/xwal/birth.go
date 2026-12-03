@@ -169,6 +169,15 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	published := false
+	if p.sc.commitWithFirstSegment {
+		t.commits.reserve(child)
+		defer func() {
+			if !published {
+				t.commits.drop([]string{child})
+			}
+		}()
+	}
 	trunk := ""
 	if p.mintTrunk {
 		trunk = t.mintTrunk(p.kind)
@@ -200,6 +209,7 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 	}
 	t.birthStep("marker")
 	t.idx.SpawnFlat(p.parent, child, trunk, p.kind)
+	published = true
 	t.birthStep("published")
 	if !p.mintTrunk {
 		return child, child, nil
@@ -263,6 +273,7 @@ func (t *Trunks) validateBirth(snap forkSnapshot) error {
 }
 
 func (t *Trunks) dropUnpublished(child string, bases map[string]forkBase) {
+	t.commits.drop([]string{child})
 	for name := range bases {
 		_ = os.RemoveAll(t.channelDir(name, child))
 	}

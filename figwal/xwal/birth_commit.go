@@ -72,19 +72,31 @@ func (p *pendingBirths) takeAll() []string {
 	return out
 }
 
+type commitAttempt struct {
+	done chan struct{}
+	err  error
+}
+
 type pendingCommit struct {
 	tmp     string
 	since   time.Time
 	synced  bool
 	renamed bool
-	busy    bool
-	done    chan struct{}
-	err     error
+	attempt *commitAttempt
 }
 
 type pendingCommits struct {
 	mu    sync.Mutex
 	nodes map[string]*pendingCommit
+}
+
+func (p *pendingCommits) reserve(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.nodes == nil {
+		p.nodes = map[string]*pendingCommit{}
+	}
+	p.nodes[key] = &pendingCommit{since: time.Now()}
 }
 
 func (p *pendingCommits) put(key, tmp string) {
@@ -100,7 +112,7 @@ func (p *pendingCommits) marker(key string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, ok := p.nodes[key]
-	if !ok || e.synced || e.renamed {
+	if !ok || e.tmp == "" || e.synced || e.renamed {
 		return "", false
 	}
 	return e.tmp, true
@@ -126,28 +138,29 @@ func (p *pendingCommits) set(e *pendingCommit, synced, renamed bool) {
 	e.synced, e.renamed = synced, renamed
 }
 
-func (p *pendingCommits) claim(key string) (e *pendingCommit, owner, ok bool) {
+func (p *pendingCommits) claim(key string) (e *pendingCommit, a *commitAttempt, owner, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e, ok = p.nodes[key]
-	if !ok {
-		return nil, false, false
+	if !ok || e.tmp == "" {
+		return nil, nil, false, false
 	}
-	if e.busy {
-		return e, false, true
+	if e.attempt != nil {
+		return e, e.attempt, false, true
 	}
-	e.busy, e.done, e.err = true, make(chan struct{}), nil
-	return e, true, true
+	e.attempt = &commitAttempt{done: make(chan struct{})}
+	return e, e.attempt, true, true
 }
 
-func (p *pendingCommits) release(key string, e *pendingCommit, err error) {
+func (p *pendingCommits) release(key string, e *pendingCommit, a *commitAttempt, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	e.busy, e.err = false, err
+	a.err = err
+	e.attempt = nil
 	if err == nil && p.nodes[key] == e {
 		delete(p.nodes, key)
 	}
-	close(e.done)
+	close(a.done)
 }
 
 func (p *pendingCommits) pending(key string) bool {
@@ -171,7 +184,7 @@ func (p *pendingCommits) keys(olderThan time.Duration) []string {
 	cutoff := time.Now().Add(-olderThan)
 	out := make([]string, 0, len(p.nodes))
 	for k, e := range p.nodes {
-		if olderThan <= 0 || e.since.Before(cutoff) {
+		if e.tmp != "" && (olderThan <= 0 || e.since.Before(cutoff)) {
 			out = append(out, k)
 		}
 	}
@@ -253,19 +266,16 @@ func (t *Trunks) CommitBirth(trunk TrunkID) error {
 }
 
 func (t *Trunks) commitOwned(key string) (bool, error) {
-	e, owner, ok := t.commits.claim(key)
+	e, a, owner, ok := t.commits.claim(key)
 	if !ok {
 		return false, nil
 	}
 	if !owner {
-		<-e.done
-		if e.err != nil {
-			return true, e.err
-		}
-		return true, nil
+		<-a.done
+		return true, a.err
 	}
 	err := t.commitPending(key, e)
-	t.commits.release(key, e, err)
+	t.commits.release(key, e, a, err)
 	return true, err
 }
 

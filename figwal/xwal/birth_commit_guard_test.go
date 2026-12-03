@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,6 +57,24 @@ func present(path string) bool {
 
 func isMarkerTemp(p string) bool {
 	return strings.HasPrefix(filepath.Base(p), "."+nodeMarkerName+"-")
+}
+
+type fileSyncs struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (f *fileSyncs) add(p string) error {
+	f.mu.Lock()
+	f.paths = append(f.paths, p)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fileSyncs) list() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.paths)
 }
 
 type dirSync struct {
@@ -126,14 +145,14 @@ func TestACommitSyncsTheMarkerItWasNotGivenSynced(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRecords(t, s, child)
-	var synced []string
-	s.Trunks.testSyncFile = func(p string) error { synced = append(synced, p); return nil }
+	var synced fileSyncs
+	s.Trunks.testSyncFile = synced.add
 	checked := false
 	s.Trunks.testBirthStep = func(step string) {
 		if step == "commit" {
 			checked = true
-			if !slices.ContainsFunc(synced, isMarkerTemp) {
-				t.Errorf("the marker is renamed into place with no data fsync behind it (synced %v)", synced)
+			if !slices.ContainsFunc(synced.list(), isMarkerTemp) {
+				t.Errorf("the marker is renamed into place with no data fsync behind it (synced %v)", synced.list())
 			}
 		}
 	}
@@ -155,23 +174,22 @@ func TestSyncBirthMarkerLeavesTheCommitOnlyItsRenameAndDirectories(t *testing.T)
 		t.Fatal(err)
 	}
 	writeRecords(t, s, child)
-	var synced []string
-	committing := false
+	var synced fileSyncs
+	var committing atomic.Bool
 	s.Trunks.testSyncFile = func(p string) error {
-		if committing {
+		if committing.Load() && isMarkerTemp(p) {
 			t.Errorf("the commit synced %s again; SyncBirthMarker had made it durable", p)
 		}
-		synced = append(synced, p)
-		return nil
+		return synced.add(p)
 	}
 	defer func() { s.Trunks.testSyncFile = nil }()
 	if err := s.SyncBirthMarker(child); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(synced, isMarkerTemp) {
-		t.Fatalf("SyncBirthMarker synced %v, not the marker", synced)
+	if !slices.ContainsFunc(synced.list(), isMarkerTemp) {
+		t.Fatalf("SyncBirthMarker synced %v, not the marker", synced.list())
 	}
-	committing = true
+	committing.Store(true)
 	if err := s.CommitBirth(child); err != nil {
 		t.Fatal(err)
 	}
@@ -188,35 +206,44 @@ func TestACommitThatFailsIsRetriedWholeBeforeOrAfterItsRename(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeRecords(t, s, child)
-			failed := false
+			var failed atomic.Bool
 			fail := func() error {
-				if failed {
+				if failed.Swap(true) {
 					return nil
 				}
-				failed = true
 				return errors.New("injected I/O error")
 			}
+			var mu sync.Mutex
 			var dirs []string
 			if at == "marker" {
 				s.Trunks.testSyncFile = func(string) error { return fail() }
 			} else {
 				s.Trunks.testNodeDirErr = func(string) error { return fail() }
 			}
-			s.Trunks.testSyncNodeDir = func(d string) { dirs = append(dirs, d) }
+			s.Trunks.testSyncNodeDir = func(d string) {
+				mu.Lock()
+				dirs = append(dirs, d)
+				mu.Unlock()
+			}
+			count := func() int {
+				mu.Lock()
+				defer mu.Unlock()
+				return len(dirs)
+			}
 			defer func() {
 				s.Trunks.testSyncFile, s.Trunks.testNodeDirErr, s.Trunks.testSyncNodeDir = nil, nil, nil
 			}()
 			if err := s.CommitBirth(child); err == nil {
 				t.Fatal("a commit whose fsync failed reported success")
 			}
-			before := len(dirs)
+			before := count()
 			if err := s.CommitBirth(child); err != nil {
 				t.Fatal(err)
 			}
 			if !present(markerIn(s, child)) {
 				t.Fatal("the retried commit left the marker out of place")
 			}
-			if len(dirs) == before {
+			if count() == before {
 				t.Fatal("the retried commit returned without syncing the child's directories")
 			}
 		})
@@ -358,5 +385,67 @@ func TestOnlyTheDirectoriesOfABirthInFlightDeferTheirSyncs(t *testing.T) {
 	}
 	if s.commits.defers(s.channelDir("ir", s.head(child))) {
 		t.Fatal("a committed birth still defers its directory syncs")
+	}
+}
+
+func TestACommitterWaitingOnAFailedCommitGetsItsError(t *testing.T) {
+	s := tickedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	child, err := s.ForkTail(a, CommitWithFirstSegment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRecords(t, s, child)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	s.Trunks.testSyncFile = func(string) error {
+		first := false
+		once.Do(func() { first = true })
+		if !first {
+			return nil
+		}
+		close(entered)
+		<-release
+		return errors.New("injected I/O error")
+	}
+	defer func() { s.Trunks.testSyncFile = nil }()
+	owner := make(chan error, 1)
+	go func() { owner <- s.CommitBirth(child) }()
+	<-entered
+	waiter := make(chan error, 1)
+	go func() { waiter <- s.CommitBirth(child) }()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if err := <-owner; err == nil {
+		t.Fatal("the commit whose marker fsync failed reported success")
+	}
+	if err := <-waiter; err == nil {
+		t.Fatal("a committer waiting on a failed commit acknowledged the birth as durable")
+	}
+}
+
+func TestABirthsForkMarkersAreSyncedWithItsNodeMarker(t *testing.T) {
+	s := bufferedStore(t, t.TempDir())
+	defer s.Close()
+	a := seededParent(t, s)
+	child, err := s.ForkTail(a, CommitWithFirstSegment())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRecords(t, s, child)
+	var synced fileSyncs
+	s.Trunks.testSyncFile = synced.add
+	defer func() { s.Trunks.testSyncFile = nil }()
+	if err := s.CommitBirth(child); err != nil {
+		t.Fatal(err)
+	}
+	key := s.head(child)
+	for _, ch := range []string{"ir", "chalkboard"} {
+		fork := filepath.Join(s.channelDir(ch, key), ".fork")
+		if !slices.Contains(synced.list(), fork) {
+			t.Fatalf("the birth committed without syncing its %s fork marker (synced %v)", ch, synced.list())
+		}
 	}
 }
