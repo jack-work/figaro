@@ -505,38 +505,31 @@ func (b *XwalBackend) registerForm(ariaID string, opened *Form) (*Form, error) {
 	return opened, nil
 }
 
-func (b *XwalBackend) holdMarks(id string) func() {
-	b.mu.Lock()
-	f := b.forms[id]
-	b.mu.Unlock()
-	if f == nil {
-		return func() {}
-	}
-	f.ckptMu.Lock()
-	return f.ckptMu.Unlock
-}
-
-func (b *XwalBackend) openForkedForm(child, parent string, inherited uint64) {
+func (b *XwalBackend) residentForm(parent string) *formState {
 	if parent == "" {
-		return
-	}
-	if info, ok := b.store.trunks.InfoLight(child); !ok || info.Parent != parent {
-		return
+		return nil
 	}
 	b.mu.Lock()
 	pf := b.forms[parent]
 	b.mu.Unlock()
 	if pf == nil {
+		return nil
+	}
+	st, _ := pf.inheritedAt()
+	return st
+}
+
+func (b *XwalBackend) openForkedForm(child, parent string, st *formState, inherited uint64) {
+	if st == nil || st.version > inherited {
 		return
 	}
-	st, ok := pf.inheritedAt(inherited)
-	if !ok {
+	if info, ok := b.store.trunks.InfoLight(child); !ok || info.Parent != parent {
 		return
 	}
 	if err := b.refuseUnreadableChannel(child, chanForm); err != nil {
 		return
 	}
-	opened, err := openFormFrom(&xwalFormLog{backend: b, ariaID: child}, st, inherited+1)
+	opened, err := openFormFrom(&xwalFormLog{backend: b, ariaID: child}, st, st.version+1)
 	if err != nil {
 		return
 	}
@@ -767,10 +760,9 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(ReapedKey, ReapedUntilKey, ReapedByKey)))
 	}
 	patch = b.withRoute(parent, patch)
-	release := b.holdMarks(parent)
+	warm := b.residentForm(parent)
 	child, version, stamped, err := b.store.ForkWith(parent, atMainLT, patch, opts...)
 	if err != nil {
-		release()
 		return "", 0, err
 	}
 	b.mirrorMintedBy(child, births(opts))
@@ -783,9 +775,8 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 		own++
 	}
 	if atMainLT == 0 && version >= own {
-		b.openForkedForm(child, parent, version-own)
+		b.openForkedForm(child, parent, warm, version-own)
 	}
-	release()
 	b.inheritStudies(child)
 	b.stampCommitted(child, stamped)
 	b.lifetimeAtBirth(child)

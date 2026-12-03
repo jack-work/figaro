@@ -34,7 +34,7 @@ func logCanary(t *testing.T, b *XwalBackend, id string) {
 
 func plantCanary(t *testing.T, pf *Form) {
 	t.Helper()
-	cp, ok := pf.inheritedAt(pf.Read().Version)
+	cp, ok := pf.inheritedAt()
 	if !ok {
 		t.Fatal("fixture: the parent's form is not resident at its own version")
 	}
@@ -173,7 +173,7 @@ func TestAChildOfAnEvictedParentIsOpenedByReplayNotInherited(t *testing.T) {
 
 	b.dropForm(child)
 	b.dropForm(parent)
-	b.openForkedForm(child, parent, inherited)
+	b.openForkedForm(child, parent, b.residentForm(parent), inherited)
 	if residentForm(b, child) != nil {
 		t.Fatal("a child was opened from a parent that was not resident")
 	}
@@ -211,7 +211,7 @@ func TestAParentThatMovedBeforeTheChildOpenedIsNotInherited(t *testing.T) {
 
 	b.dropForm(child)
 	writeBoard(t, b, parent, 100, 3)
-	b.openForkedForm(child, parent, inherited)
+	b.openForkedForm(child, parent, b.residentForm(parent), inherited)
 	if residentForm(b, child) != nil {
 		t.Fatal("a child was opened from a parent that had moved past the version it inherited")
 	}
@@ -236,10 +236,7 @@ func TestInheritedStateIsACopyTheParentCannotReach(t *testing.T) {
 	}
 	writeBoard(t, b, parent, 0, 10)
 	pf, _ := b.form(parent)
-	if _, ok := pf.inheritedAt(pf.Read().Version - 1); ok {
-		t.Fatal("a state at another version was handed out as the inherited prefix")
-	}
-	st, ok := pf.inheritedAt(pf.Read().Version)
+	st, ok := pf.inheritedAt()
 	if !ok {
 		t.Fatal("the current version was refused")
 	}

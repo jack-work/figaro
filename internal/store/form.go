@@ -237,9 +237,9 @@ func openFormFrom(log FormLog, st *formState, from uint64) (*Form, error) {
 	return f, nil
 }
 
-func (f *Form) inheritedAt(version uint64) (*formState, bool) {
+func (f *Form) inheritedAt() (*formState, bool) {
 	st := f.state.Load()
-	if st == nil || st.version != version || f.sealed.Load() {
+	if st == nil || f.sealed.Load() {
 		return nil, false
 	}
 	cp := &formState{
