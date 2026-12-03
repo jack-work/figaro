@@ -281,6 +281,7 @@ func (b *Box) Isolation() sandbox.Isolation {
 }
 
 func (b *Box) Workspace() string {
+	_, _ = b.link(context.Background())
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.ws

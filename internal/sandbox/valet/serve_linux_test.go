@@ -521,6 +521,9 @@ func TestARenewedBoxReopensWithTheGrantsItHasNow(t *testing.T) {
 	if err := b.(interface{ Renew() error }).Renew(); err != nil {
 		t.Fatal(err)
 	}
+	if ws := b.(interface{ Workspace() string }).Workspace(); ws != w.granted {
+		t.Fatalf("after the grant and a renew the box names %q as its workspace, not %s", ws, w.granted)
+	}
 	if info, err := b.FS().Stat(w.granted); err != nil || !info.IsDir() {
 		t.Fatalf("after the grant and a renew the workspace is not a directory in the box: %v", err)
 	}
