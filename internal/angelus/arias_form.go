@@ -163,7 +163,6 @@ type ariasWatch struct {
 	fingerprint string
 	shareable   bool
 	members     sync.Map
-	checkedAt   time.Time
 	used        time.Time
 
 	mu          sync.Mutex
@@ -374,7 +373,7 @@ func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
+	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -467,10 +466,7 @@ func (h *handlers) ariasTick() bool {
 	refreshed := mark.Span("arias.tick.place")
 	sharedLive := false
 	for _, w := range live {
-		if changed || time.Since(w.checkedAt) >= ariasReconcile {
-			w.checkedAt = time.Now()
-			h.evictChangedMembers(w)
-		}
+		h.evictChangedMembers(w)
 		h.placeArias(w)
 		if w.isShared() {
 			sharedLive = true
@@ -676,6 +672,7 @@ func (h *handlers) rebuildArias(w *ariasWatch) {
 	s.moving.Lock()
 	waited()
 	defer s.moving.Unlock()
+	h.evictChangedMembers(w)
 	h.refreshShared(w.wantsGlobalForms())
 	h.placeArias(w)
 	if w.isShared() {

@@ -111,3 +111,39 @@ func TestAFollowerWhoseScopesNarrowedIsNotPushedARowItLost(t *testing.T) {
 		}
 	}
 }
+
+// A follower narrowed after it joined shares its watch with every other
+// figaro of its old scopes. When one of those opens @arias, the list moves
+// for the whole watch, so the opener's own watch is checked for changed
+// members too, not only the others'.
+func TestANarrowedMemberIsNotPushedARowWhenAFigaroOfItsOldScopesOpens(t *testing.T) {
+	for i := range 9 {
+		r := newNarrowRig(t)
+		h := r.hs.h
+		openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+		f := mintConversation(t, &handlers{angelus: h.angelus})
+		grantScopes(t, h, f, "*:*")
+		other := mintConversation(t, &handlers{angelus: h.angelus})
+		grantScopes(t, h, other, "*:*")
+		as := authz.WithToolOf(r.ownerCtx, f)
+		d := followDeltasAs(t, h, as)
+		if w, _ := h.ariasWatchFor(as, rpc.AriasFormID); !w.isShared() {
+			t.Fatal("a figaro with every scope was not served the shared list")
+		}
+		grantScopes(t, h, f, "*:aria:"+r.y)
+		n := mintConversation(t, &handlers{angelus: h.angelus})
+		setMantra(t, h.angelus.Backend, n, "new row")
+		switch i % 3 {
+		case 0:
+			openArias(t, h, authz.WithToolOf(r.ownerCtx, other), rpc.FormRequest{})
+		case 1:
+			openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+		default:
+			followDeltasAs(t, h, authz.WithToolOf(r.ownerCtx, other))
+		}
+		time.Sleep(120 * time.Millisecond)
+		if d.saw(n) {
+			t.Fatalf("round %d (shape %d): the narrowed member was pushed the new row", i, i%3)
+		}
+	}
+}
