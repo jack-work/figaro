@@ -83,6 +83,7 @@ run_kinds() {
   local interior=$(( PTURNS / 2 + 1 ))
   [ "$interior" -lt 1 ] && interior=1
   for i in $(seq "$RUNS"); do
+    fork_once floor "$phase" status "$PID_" -j
     fork_once tail "$phase" fork "$PID_" --stay -j
     fork_once interior "$phase" fork "$PID_:$interior" --stay -j
     if [ "$POWN" -gt 1 ]; then

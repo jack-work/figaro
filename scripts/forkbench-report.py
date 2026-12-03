@@ -17,7 +17,7 @@ def main():
     rows = [json.loads(l) for l in open(os.path.join(out, "forks.jsonl")) if l.strip()]
     print(open(os.path.join(out, "parent.txt")).read().strip())
     print(f"{'kind':10} {'phase':6} {'n':>3} {'fail':>4} {'p50 ms':>8} {'p95 ms':>8} {'max ms':>8} {'load':>5}")
-    for kind in ("cold", "tail", "interior", "flat", "root", "form", "succession"):
+    for kind in ("floor", "cold", "tail", "interior", "flat", "root", "form", "succession"):
         for phase in ("idle", "busy"):
             sel = [r for r in rows if r["kind"] == kind and r["phase"] == phase]
             if not sel:
