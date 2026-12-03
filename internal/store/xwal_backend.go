@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -757,8 +756,10 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if pm, _ := b.Meta(parent); pm != nil && pm.RetiredAtMS > 0 {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(RetiredKey)))
 	}
+	if !patch.IsIdentity() {
+		patch = withoutGrants(patch)
+	}
 	inherited, _ := b.FormState(parent)
-	patch = withoutGrants(inherited, patch)
 	if inherited.Has(SystemSuccessionFailedKey) {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{SystemSuccessionFailedKey}))
 	}
@@ -796,33 +797,8 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	return child, version, nil
 }
 
-func (b *XwalBackend) dropInheritedGrants(id string) {
-	snap, err := b.FormState(id)
-	if err != nil {
-		return
-	}
-	if _, has := snap.Get(form.PathGrantsKey); !has {
-		return
-	}
-	if _, err := b.ApplyFormPrivileged(id, withoutGrants(snap, message.Patch{})); err != nil {
-		slog.Error("fork: the branch kept its parent's path grants", "aria", id, "err", err)
-	}
-}
-
-func withoutGrants(inherited form.Snapshot, patch message.Patch) message.Patch {
-	if _, has := inherited.Get(form.PathGrantsKey); !has && !names(patch, form.PathGrantsKey) {
-		return patch
-	}
+func withoutGrants(patch message.Patch) message.Patch {
 	return form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{form.PathGrantsKey}))
-}
-
-func names(patch message.Patch, key string) bool {
-	for _, e := range patch.Entries() {
-		if e.Key == key || strings.HasPrefix(key, e.Key+".") || strings.HasPrefix(e.Key, key+".") {
-			return true
-		}
-	}
-	return false
 }
 
 // recordForkTurn records the turn a new fork's base falls in, read from the
@@ -854,10 +830,10 @@ func (b *XwalBackend) RecordBaseTurn(trunk string, baseLT, turn uint64, exact bo
 // a form. Same form-cache hygiene as ForkWith.
 func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...BirthOption) (string, uint64, error) {
 	patch = b.withRoute(parent, patch)
-	inherited, _ := b.FormState(parent)
-	if parent != "" {
-		patch = withoutGrants(inherited, patch)
+	if parent != "" && !patch.IsIdentity() {
+		patch = withoutGrants(patch)
 	}
+	inherited, _ := b.FormState(parent)
 	if err := form.CheckKind(inherited, inherited.Apply(patch), true); err != nil {
 		return "", 0, err
 	}
@@ -900,24 +876,15 @@ func (b *XwalBackend) CreateConversation(outfitID string, opts ...BirthOption) (
 	return id, nil
 }
 func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
-	cont, alt, err = b.store.Fork(ariaID)
-	if err == nil {
-		b.dropInheritedGrants(alt)
-		b.inheritStudies(alt)
-		b.born(cont)
-		b.born(alt)
-	}
-	return cont, alt, err
+	return b.ForkAt(ariaID, 0)
 }
+
 func (b *XwalBackend) ForkAt(ariaID string, atMainLT uint64) (cont, alt string, err error) {
-	cont, alt, err = b.store.ForkAt(ariaID, atMainLT)
-	if err == nil {
-		b.dropInheritedGrants(alt)
-		b.inheritStudies(alt)
-		b.born(cont)
-		b.born(alt)
+	alt, _, err = b.ForkWith(ariaID, atMainLT, withoutGrants(message.Patch{}))
+	if err != nil {
+		return "", "", err
 	}
-	return cont, alt, err
+	return ariaID, alt, nil
 }
 
 // inheritStudies is fork's half of the backref set: the id whose bound form

@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/authz"
 )
 
@@ -205,5 +207,53 @@ func TestTheOwnerGrantsANewbornByWritingItsFormAfterBirth(t *testing.T) {
 	}
 	if _, err := r.h[rpc.MethodSet](asGuest(), withAria(t, id, rpc.SetRequest{Patch: same})); err == nil {
 		t.Fatal("a guest wrote path grants after birth")
+	}
+}
+
+func TestAnInteriorForkGetsNoGrantItsParentHeldThen(t *testing.T) {
+	r := newRigWith(t, guestPolicy)
+	made, err := r.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := made.FigaroID
+	if _, err := r.backend.ApplyForm(p, form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: pathGrantsOn(t)}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	ir, err := r.backend.OpenFigIR(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whileGranted uint64
+	for turn := range 2 {
+		for _, role := range []message.Role{message.RoleInput, message.RoleOutput} {
+			e, err := ir.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: role, Content: []message.Content{message.TextContent("turn")}, Timestamp: time.Now().UnixMilli()}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if turn == 0 {
+				whileGranted = e.LT
+			}
+		}
+	}
+	if _, err := r.backend.ApplyForm(p, form.Build(form.Snapshot{}, nil, []string{form.PathGrantsKey})); err != nil {
+		t.Fatal(err)
+	}
+	if pathGrantsRaw(t, r, p) != nil {
+		t.Fatal("the revoke did not land")
+	}
+	for who, ctx := range map[string]context.Context{"owner": asOwner(), "guest": asGuest()} {
+		for at, req := range map[string]rpc.ForkRequest{
+			"by LT":   {FigaroID: p, AtLT: whileGranted},
+			"by turn": {FigaroID: p, AtTurn: 2},
+		} {
+			out, err := r.call(ctx, rpc.MethodFork, req)
+			if err != nil {
+				t.Fatalf("%s forking %s: %v", who, at, err)
+			}
+			if got := pathGrantsRaw(t, r, out.(rpc.ForkResponse).Alternative); got != nil {
+				t.Errorf("%s forking %s: the child holds the revoked grant %s", who, at, got)
+			}
+		}
 	}
 }
