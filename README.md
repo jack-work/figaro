@@ -87,6 +87,8 @@ In practice a hierarchy doubles as an agent management structure: roles, outfits
 
 Drive figaros from the shell (`figaro -- <prompt>`, `figaro send -f`) or from the pager (bare `figaro`). Neither is required; the shell is the quick one.
 
+Or from a phone: figaro web is a browser client that attends one figaro at a time through the gateway in [figaro-forms](https://github.com/jack-work/figaro-forms). How it is built, served and wired to a daemon, and how to host it yourself: [fig web architecture](https://github.com/jack-work/zanni/blob/master/docs/fig-web-architecture.md).
+
 <p align="center"><img src="docs/media/tree-fork-form.gif" alt="in the pager: the tree of figaros, a fuzzy find to a fork, the fork at work, its form taking a change live, and ^O back" width="820"></p>
 
 ## Security: bring your own sandbox
