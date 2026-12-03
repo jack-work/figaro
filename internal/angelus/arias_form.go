@@ -46,6 +46,7 @@ func newIncarnation() *incarnation {
 }
 
 type ariasShared struct {
+	moving      sync.Mutex
 	mu          sync.Mutex
 	built       bool
 	fullAt      time.Time
@@ -465,6 +466,8 @@ func (h *handlers) ariasTick() bool {
 	if len(live) == 0 {
 		return true
 	}
+	h.ariasShared.moving.Lock()
+	defer h.ariasShared.moving.Unlock()
 	changed := h.refreshShared(global)
 	sharedLive := false
 	for _, w := range live {
@@ -480,6 +483,7 @@ func (h *handlers) ariasTick() bool {
 		h.deriveArias(w.current())
 	}
 	if sharedLive {
+		h.placeSharedBut(nil)
 		h.deriveArias(shared)
 	}
 	return true
@@ -630,9 +634,32 @@ func revisit(r ariasReader, into, from map[string]rpc.FigaroInfoResponse, dirty 
 }
 
 func (h *handlers) rebuildArias(w *ariasWatch) {
+	s := &h.ariasShared
+	s.moving.Lock()
+	defer s.moving.Unlock()
 	h.refreshShared(w.wantsGlobalForms())
 	h.placeArias(w)
+	if w.isShared() {
+		h.placeSharedBut(w)
+	}
 	h.deriveArias(w.current())
+}
+
+func (h *handlers) placeSharedBut(w *ariasWatch) {
+	a := &h.arias
+	a.mu.Lock()
+	others := make([]*ariasWatch, 0, len(a.watches))
+	for _, o := range a.watches {
+		if o != w {
+			others = append(others, o)
+		}
+	}
+	a.mu.Unlock()
+	for _, o := range others {
+		if o.isShared() {
+			h.placeArias(o)
+		}
+	}
 }
 
 var allRows = ariasReader{known: true, passes: true}
@@ -1119,8 +1146,13 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 		if err != nil {
 			return nil, err
 		}
-		if f := followerOf(ctx); f != nil && f.follow(w.current().forms[id].hub, ch) {
-			w.join(f, authz.FigaroOf(ctx))
+		if f := followerOf(ctx); f != nil {
+			h.ariasShared.moving.Lock()
+			h.placeArias(w)
+			if f.follow(w.current().forms[id].hub, ch) {
+				w.join(f, authz.FigaroOf(ctx))
+			}
+			h.ariasShared.moving.Unlock()
 		}
 		return rpc.FollowResponse{OK: true, FigaroID: id}, nil
 	case rpc.MethodForm:
