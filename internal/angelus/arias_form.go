@@ -654,6 +654,7 @@ func (h *handlers) placeSharedBut(w *ariasWatch) {
 	a.mu.Unlock()
 	for _, o := range others {
 		if o.isShared() {
+			h.evictChangedMembers(o)
 			h.placeArias(o)
 		}
 	}
@@ -1135,6 +1136,7 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 		}
 		if f := followerOf(ctx); f != nil {
 			h.ariasShared.moving.Lock()
+			h.evictChangedMembers(w)
 			h.placeArias(w)
 			if f.follow(w.current().forms[id].hub, ch) {
 				w.join(f, authz.FigaroOf(ctx))
