@@ -774,17 +774,15 @@ var table = []Command{
 	{
 		Name:  "valet",
 		Group: "System",
-		Help:  "Grant figaros paths for the tools your valet runs as you",
-		Usage: "valet grant <figaro|*> <path> ro|rw [--for 8h] | valet grants [-j] | valet revoke <figaro|*> [<path>] | valet serve [--peer <user>] [--door <path>] [--hide <path>]",
+		Help:  "Run a figaro's tools as you, fenced to the paths its forms grant",
+		Usage: "valet serve [--peer <user>] [--max-grant 7d] [--door <path>] [--hide <path>]",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Choices: valetChoices},
 			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
 		},
 		Flags: []Flag{
-			{Long: "for", Value: Word, Help: "grant: how long the grant lasts (default 8h; d and w suffixes work)"},
-			{Long: "max-grant", Value: Word, Help: "grant, serve: the longest grant to accept or honour (default 7d)"},
+			{Long: "max-grant", Value: Word, Help: "serve: the longest grant to honour, counted from now (default 7d; d and w suffixes work)"},
 			{Long: "state", Value: Word, Help: "the valet's state directory (default ~/.local/state/figaro-valet)"},
-			{Long: "json", Short: "j", Help: "grants: machine-readable output"},
 			{Long: "peer", Value: Word, Repeats: true, Help: "serve: a user or uid that may call the valet; repeats"},
 			{Long: "door", Value: Word, Help: "serve: the daemon's door socket for this box, bound into the fence"},
 			{Long: "hide", Value: Word, Repeats: true, Help: "serve: a path no tool sees; a grant overlapping it is dropped; repeats"},
@@ -1131,8 +1129,5 @@ var boxChoices = []Choice{
 }
 
 var valetChoices = []Choice{
-	{Name: "grant", Help: "let a figaro see a path"},
-	{Name: "grants", Help: "the grants in force"},
-	{Name: "revoke", Help: "take a grant back"},
 	{Name: "serve", Help: "run the valet"},
 }

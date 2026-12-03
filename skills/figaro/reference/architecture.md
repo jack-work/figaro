@@ -955,6 +955,16 @@ sandbox runs in: the birth (new, fork, bind, import) writes it on the form,
 so a house mints into the owner's valet without every outfit saying so. A
 figaro that names `local` is not moved.
 
+Paths a box shows a figaro's tools come from forms. `system.grants.paths`
+(owner-held, each `{path, mode, until, node?}`) on the figaro's own form,
+and on every role form whose `target-aria` is the figaro, are unioned by the
+daemon at `box.open`, expired and other-node entries dropped. The valet
+checks each again (expiry, its `--max-grant`, the host, the home directory,
+its hides) and ends the session at the earliest `until`. A change to a
+role's grants, to a granted role's target, or to a figaro's own grants ends
+the box sessions it reaches; the next tool call opens one with the new set.
+A fork is born without its parent's `system.grants.paths`.
+
 ### Removed: bwrap
 
 `system.sandbox = "bwrap"` named a bubblewrap provider on the daemon's

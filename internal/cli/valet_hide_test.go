@@ -4,26 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 )
-
-func TestValetGrantRefusesWhatTheValetHides(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	ssh := filepath.Join(home, ".ssh")
-	if err := os.MkdirAll(ssh, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	err = runValetGrant(filepath.Join(home, ".local", "state", "figaro-valet"), "*", ssh, "ro", "1h", "")
-	if err == nil || !strings.Contains(err.Error(), "keeps from every tool") {
-		t.Fatalf("granting ~/.ssh: %v", err)
-	}
-}
 
 func TestValetServeCanonicalizesItsHides(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
