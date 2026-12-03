@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Snapshot is a form's state: a JSON object nested where the dotted keys
@@ -523,8 +524,8 @@ func (p *jsonTree) object() (ptree, error) {
 func (p *jsonTree) key() (string, error) {
 	start := p.i
 	escaped := p.str()
-	if !escaped {
-		return string(p.b[start+1 : p.i-1]), nil
+	if body := p.b[start+1 : p.i-1]; !escaped && utf8.Valid(body) {
+		return string(body), nil
 	}
 	var k string
 	err := json.Unmarshal(p.b[start:p.i], &k)

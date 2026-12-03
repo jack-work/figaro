@@ -51,6 +51,8 @@ func randomJSON(rng *rand.Rand, depth int) string {
 				key = "é" + key
 			case 2:
 				key = `\u00e9` + key
+			case 3:
+				key = "bad\xff\xfe" + key
 			}
 			sep := []string{":", " : ", ":\n\t"}[rng.Intn(3)]
 			parts = append(parts, fmt.Sprintf(`"%s"%s%s`, key, sep, randomJSON(rng, depth-1)))
