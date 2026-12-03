@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func scans(t *testing.T) *int {
@@ -16,20 +15,30 @@ func scans(t *testing.T) *int {
 	return n
 }
 
+func payloads(n int) [][]byte {
+	var out [][]byte
+	for i := range n {
+		out = append(out, fmt.Appendf(nil, `{"n":%d,"text":"line %d"}`, i, i))
+	}
+	return out
+}
+
 func writtenSegment(t *testing.T, n int) (string, [][]byte) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "00000000000000000001.jsonl")
+	return path, writeSegmentAt(t, path, payloads(n))
+}
+
+func writeSegmentAt(t *testing.T, path string, want [][]byte) [][]byte {
+	t.Helper()
 	s, err := Create(path, JSONLCodec{}, 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var want [][]byte
-	for i := range n {
-		p := fmt.Appendf(nil, `{"n":%d,"text":"line %d"}`, i, i)
+	for _, p := range want {
 		if _, err := s.Append(p); err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, p)
 	}
 	if err := s.Sync(); err != nil {
 		t.Fatal(err)
@@ -37,7 +46,7 @@ func writtenSegment(t *testing.T, n int) (string, [][]byte) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return path, want
+	return want
 }
 
 func readsAll(t *testing.T, s *Segment, want [][]byte) {
@@ -62,25 +71,64 @@ func TestASegmentVerifiedOnceReopensWithoutAScan(t *testing.T) {
 	}
 	defer s.Close()
 	if *n != 0 {
-		t.Fatalf("a segment closed cleanly was scanned again on open (%d scans)", *n)
+		t.Fatalf("a segment this process wrote and closed was scanned again on open (%d scans)", *n)
 	}
 	readsAll(t, s, want)
-	if _, err := s.Append([]byte(`{"after":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	r, err := OpenReadOnly(path, JSONLCodec{}, 1)
+}
+
+func TestASegmentReplacedWithTheSameSizeAndTimeIsScanned(t *testing.T) {
+	path, _ := writtenSegment(t, 50)
+	old, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	if *n != 1 {
-		t.Fatalf("a segment appended to after its mark was trusted (%d scans, want 1)", *n)
+	other := filepath.Join(t.TempDir(), "00000000000000000001.jsonl")
+	alt := payloads(50)
+	for i := range alt {
+		alt[i] = []byte(fmt.Sprintf(`{"n":%d,"text":"LINE %d"}`, i, i))
 	}
-	readsAll(t, r, append(want, []byte(`{"after":true}`)))
+	writeSegmentAt(t, other, alt)
+	if err := os.Rename(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(path); fi.Size() != old.Size() || !fi.ModTime().Equal(old.ModTime()) {
+		t.Fatalf("fixture: replacement differs in size or time (%d %v vs %d %v)", fi.Size(), fi.ModTime(), old.Size(), old.ModTime())
+	}
+	n := scans(t)
+	s, err := OpenReadOnly(path, JSONLCodec{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if *n != 1 {
+		t.Fatal("a different file under the same path, size and time was trusted with the old offsets")
+	}
+	readsAll(t, s, alt)
+}
+
+func TestAStampMatchesOnlyTheSameFileUnchanged(t *testing.T) {
+	base := fileStamp{dev: 1, ino: 2, size: 3, mtime: 4, ctime: 5}
+	if !base.matches(base) {
+		t.Fatal("a stamp does not match itself")
+	}
+	for name, other := range map[string]fileStamp{
+		"dev":   {dev: 9, ino: 2, size: 3, mtime: 4, ctime: 5},
+		"ino":   {dev: 1, ino: 9, size: 3, mtime: 4, ctime: 5},
+		"size":  {dev: 1, ino: 2, size: 9, mtime: 4, ctime: 5},
+		"mtime": {dev: 1, ino: 2, size: 3, mtime: 9, ctime: 5},
+		"ctime": {dev: 1, ino: 2, size: 3, mtime: 4, ctime: 9},
+	} {
+		if base.matches(other) {
+			t.Fatalf("a stamp differing in %s matches", name)
+		}
+	}
 }
 
 func TestASegmentChangedSinceItWasVerifiedIsScanned(t *testing.T) {
-	for _, change := range []string{"rewritten", "truncated", "torn-tail"} {
+	for _, change := range []string{"rewritten", "truncated", "torn-tail", "appended"} {
 		t.Run(change, func(t *testing.T) {
 			path, want := writtenSegment(t, 50)
 			fi, err := os.Stat(path)
@@ -90,12 +138,10 @@ func TestASegmentChangedSinceItWasVerifiedIsScanned(t *testing.T) {
 			switch change {
 			case "rewritten":
 				b, _ := os.ReadFile(path)
-				time.Sleep(10 * time.Millisecond)
 				if err := os.WriteFile(path, b, 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "truncated":
-				time.Sleep(10 * time.Millisecond)
 				if err := os.Truncate(path, fi.Size()/2); err != nil {
 					t.Fatal(err)
 				}
@@ -104,6 +150,16 @@ func TestASegmentChangedSinceItWasVerifiedIsScanned(t *testing.T) {
 				f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 				f.WriteString(`{"_hash":"tor`)
 				f.Close()
+			case "appended":
+				s, err := Open(path, JSONLCodec{}, 1, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Append([]byte(`{"after":true}`)); err != nil {
+					t.Fatal(err)
+				}
+				s.f.Close()
+				want = append(want, []byte(`{"after":true}`))
 			}
 			n := scans(t)
 			s, err := OpenReadOnly(path, JSONLCodec{}, 1)
@@ -121,7 +177,55 @@ func TestASegmentChangedSinceItWasVerifiedIsScanned(t *testing.T) {
 	}
 }
 
-func TestAHeaderedSegmentKeepsItsHeaderWhenTrusted(t *testing.T) {
+func TestAReadOnlyOpenOfATornSegmentIsNotRemembered(t *testing.T) {
+	path, want := writtenSegment(t, 20)
+	f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	f.WriteString(`{"_hash":"tor`)
+	f.Close()
+	n := scans(t)
+	for range 2 {
+		s, err := OpenReadOnly(path, JSONLCodec{}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readsAll(t, s, want)
+		s.Close()
+	}
+	if *n != 2 {
+		t.Fatalf("a torn segment opened read-only was trusted on its second open (%d scans, want 2)", *n)
+	}
+}
+
+func TestAHandleWhoseFileGrewUnderItIsNotRemembered(t *testing.T) {
+	path, want := writtenSegment(t, 20)
+	a, err := Open(path, JSONLCodec{}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(path, JSONLCodec{}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Append([]byte(`{"by":"b"}`)); err != nil {
+		t.Fatal(err)
+	}
+	b.f.Close()
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n := scans(t)
+	s, err := OpenReadOnly(path, JSONLCodec{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if *n != 1 {
+		t.Fatal("a handle whose file another handle extended was remembered as the whole file")
+	}
+	readsAll(t, s, append(want, []byte(`{"by":"b"}`)))
+}
+
+func TestAHeaderedSegmentKeepsItsHeaderWhenTrustedAndItsModeIsChecked(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "00000000000000000001.jsonl")
 	s, err := Create(path, JSONLCodec{}, 1, 0)
 	if err != nil {
@@ -139,7 +243,6 @@ func TestAHeaderedSegmentKeepsItsHeaderWhenTrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
 	if *n != 0 {
 		t.Fatal("a headered segment closed cleanly was scanned again")
 	}
@@ -147,4 +250,41 @@ func TestAHeaderedSegmentKeepsItsHeaderWhenTrusted(t *testing.T) {
 		t.Fatalf("header %s after a trusted open", r.Header())
 	}
 	readsAll(t, r, [][]byte{[]byte(`{"x":1}`)})
+	r.Close()
+	plain, err := OpenReadOnly(path, JSONLCodec{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	if *n != 1 || plain.Count() != 2 {
+		t.Fatalf("a headered segment opened without a header took the headered offsets (scans %d, count %d, want 1 and 2)", *n, plain.Count())
+	}
+}
+
+func TestTheVerifiedSegmentsAreCappedByBytes(t *testing.T) {
+	saved := verifiedCapBytes
+	verifiedCapBytes = 4 << 10
+	defer func() { verifiedCapBytes = saved }()
+	dir := t.TempDir()
+	var paths []string
+	for i := range 20 {
+		path := filepath.Join(dir, fmt.Sprintf("%020d.jsonl", i+1))
+		writeSegmentAt(t, path, payloads(40))
+		paths = append(paths, path)
+	}
+	verifiedSegments.Lock()
+	held := verifiedSegments.bytes
+	verifiedSegments.Unlock()
+	if held > verifiedCapBytes {
+		t.Fatalf("the verified segments hold %d bytes, over the %d cap", held, verifiedCapBytes)
+	}
+	n := scans(t)
+	s, err := OpenReadOnly(paths[0], JSONLCodec{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if *n != 1 {
+		t.Fatal("the oldest segment was still trusted after the cap evicted it")
+	}
 }

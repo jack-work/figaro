@@ -189,9 +189,7 @@ func (s *Segment) recover() error {
 				"path", s.path, "bytes", tornBytes)
 		}
 	}
-	if tornBytes == 0 {
-		s.markVerified()
-	}
+	s.markVerified()
 	slog.Debug("segment recovered",
 		"codec", s.codec.Name(),
 		"path", s.path,

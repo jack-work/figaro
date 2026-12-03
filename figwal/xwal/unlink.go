@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jack-work/figaro/figwal/segment"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -355,7 +356,9 @@ func (t *Trunks) finishRemoval(c Component, plan string) error {
 	}
 	for _, ch := range names {
 		for _, n := range c.Nodes {
-			if err := os.RemoveAll(filepath.Join(t.root, ch, fsName(n.Key))); err != nil {
+			dir := filepath.Join(t.root, ch, fsName(n.Key))
+			segment.ForgetUnder(dir)
+			if err := os.RemoveAll(dir); err != nil {
 				return err
 			}
 		}
