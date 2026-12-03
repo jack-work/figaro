@@ -666,7 +666,9 @@ func revisit(r ariasReader, into, from map[string]rpc.FigaroInfoResponse, dirty 
 
 func (h *handlers) rebuildArias(w *ariasWatch) {
 	s := &h.ariasShared
+	waited := mark.Span("arias.wait", "for", "rebuild")
 	s.moving.Lock()
+	waited()
 	defer s.moving.Unlock()
 	h.refreshShared(w.wantsGlobalForms())
 	h.placeArias(w)
@@ -1169,7 +1171,9 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 			return nil, err
 		}
 		if f := followerOf(ctx); f != nil {
+			waited := mark.Span("arias.wait", "for", "follow")
 			h.ariasShared.moving.Lock()
+			waited()
 			h.evictChangedMembers(w)
 			h.placeArias(w)
 			if f.follow(w.current().forms[id].hub, ch) {

@@ -30,6 +30,7 @@ as a float.
 | `fanout` | angelus | `aria`, `method` | one notification left the agent |
 | `form.load` | cli | `from` (`cache` or `daemon`), `since`, `version`, `delta`, `patches`, `ms` | a caller-computed form (`@arias` and kin) loaded: painted from the on-disk cache, or read from the daemon with the version the cache held |
 | `arias.read` | angelus | `form`, `new`, `shared`, `delta`, `version`, `ms` | one read of a caller-computed form: `new` when the caller's view was built for it, `shared` when the caller was served the daemon's one list |
+| `arias.wait` | angelus | `for` (`rebuild` or `follow`), `ms` | how long an @arias read or follow waited for the lock the tick and other rebuilds hold while the shared list moves |
 | `list.warm` | angelus | `rows`, `ms` | the boot-time read of every figaro's listing state, so the first list is warm |
 | `mem` | cli | `rss`, `heap_alloc`, `heap_inuse`, `sys`, `gc`, `goroutines`, `window_msgs`, `rowcache_rows` | sampled once a second and at exit |
 
