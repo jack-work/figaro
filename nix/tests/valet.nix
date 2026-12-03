@@ -78,9 +78,11 @@ pkgs.testers.runNixOSTest {
         return {"path": path, "mode": mode, "until": until}
 
     def call(name, grants=()):
-        paths = shlex.quote("system.grants.paths=" + json.dumps(list(grants)))
-        out = as_figaro(f"figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted -S {paths} -- {shlex.quote(name)}")
+        out = as_figaro(f"figaro new -j -O valet -S system.provider=gateway -S system.model=stub -S system.cwd=${home}/dev/granted")
         fig_id = json.loads(out.strip().splitlines()[-1])["aria_id"]
+        if grants:
+            as_figaro(f"figaro set --id {fig_id} system.grants.paths {shlex.quote(json.dumps(list(grants)))}")
+        as_figaro(f"figaro send -f --id {fig_id} -- {shlex.quote(name)}")
         machine.wait_until_succeeds(
             f"runuser -u figaro -- env HOME=/var/lib/figaro figaro status {fig_id} -j | grep -Eq '\"state\": ?\"idle\"'", timeout=90)
         page = json.loads(as_figaro(f"figaro show {fig_id} -j"))

@@ -1,12 +1,14 @@
 package angelus_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
 )
 
 func pathGrantsOn(t *testing.T) json.RawMessage {
@@ -92,15 +94,116 @@ func TestAFormCreatedUnderAGrantedFormIsBornWithoutItsGrants(t *testing.T) {
 	}
 }
 
-func TestABirthThatNamesPathGrantsKeepsThem(t *testing.T) {
-	r := logRig(t, defaultPolicy, nil)
-	parent := grantedFigaro(t, r)
-	named := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: pathGrantsOn(t)}, nil)
-	out, err := r.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent, Patch: &named})
+const guestPolicy = `
+[roles.owner]
+permissions = ["*:*"]
+
+[roles.guest]
+permissions = ["create:*", "mint:*", "fork:*", "read:*", "use:*"]
+
+[[bind]]
+role = "owner"
+principals = ["user:SELF"]
+
+[[bind]]
+role = "guest"
+principals = ["user:guest"]
+`
+
+func asGuest() context.Context { return authz.WithDoor(as("user", "guest"), authz.DoorLocal) }
+
+func birthPatches(t *testing.T, inherited json.RawMessage) map[string]*form.Patch {
+	t.Helper()
+	other, _ := json.Marshal([]form.PathGrant{{Path: "/srv/other", Mode: "rw", Until: time.Now().Add(time.Hour)}})
+	same := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: inherited}, nil)
+	different := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: other}, nil)
+	return map[string]*form.Patch{"no patch": nil, "the same value": &same, "a different value": &different}
+}
+
+func pathGrantsRaw(t *testing.T, r grantRig, id string) json.RawMessage {
+	t.Helper()
+	snap, err := r.backend.FormState(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if child := out.(rpc.ForkResponse).Alternative; !holdsPathGrants(t, r, child) {
-		t.Fatal("the owner's birth patch naming path grants lost them")
+	raw, _ := snap.Get(form.PathGrantsKey)
+	return raw
+}
+
+func TestNoBirthGivesAGuestTheGrantsOfTheFormItIsBornFrom(t *testing.T) {
+	r := newRigWith(t, guestPolicy)
+	source := grantedForm(t, r)
+	inherited := pathGrantsRaw(t, r, source)
+	forked, err := r.create(asGuest(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.backend.ApplyForm(forked.FigaroID, form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: inherited}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	births := map[string]func(*form.Patch) (string, error){
+		"form.bind": func(p *form.Patch) (string, error) {
+			out, err := r.call(asGuest(), rpc.MethodFormBind, rpc.FormBindRequest{Parent: source, Patch: p})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.FormBindResponse).FigaroID, nil
+		},
+		"form.create under a parent": func(p *form.Patch) (string, error) {
+			if p == nil {
+				named := form.Build(form.Snapshot{}, map[string]json.RawMessage{"name": json.RawMessage(`"copy"`)}, nil)
+				p = &named
+			}
+			out, err := r.call(asGuest(), rpc.MethodFormCreate, rpc.FormCreateRequest{Parent: source, Patch: p})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.FormCreateResponse).FormID, nil
+		},
+		"fork -S": func(p *form.Patch) (string, error) {
+			out, err := r.call(asGuest(), rpc.MethodFork, rpc.ForkRequest{FigaroID: forked.FigaroID, Patch: p})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.ForkResponse).Alternative, nil
+		},
+	}
+	for path, birth := range births {
+		for name, patch := range birthPatches(t, inherited) {
+			id, err := birth(patch)
+			if err != nil {
+				if name != "a different value" {
+					t.Errorf("%s with %s was refused: %v", path, name, err)
+				}
+				continue
+			}
+			if got := pathGrantsRaw(t, r, id); got != nil {
+				t.Errorf("%s with %s: the guest's newborn holds %s", path, name, got)
+			}
+		}
+	}
+}
+
+func TestTheOwnerGrantsANewbornByWritingItsFormAfterBirth(t *testing.T) {
+	r := newRigWith(t, guestPolicy)
+	source := grantedForm(t, r)
+	inherited := pathGrantsRaw(t, r, source)
+	same := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.PathGrantsKey: inherited}, nil)
+	out, err := r.call(asOwner(), rpc.MethodFormBind, rpc.FormBindRequest{Parent: source, Patch: &same})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out.(rpc.FormBindResponse).FigaroID
+	if got := pathGrantsRaw(t, r, id); got != nil {
+		t.Fatalf("a birth kept path grants: %s", got)
+	}
+	if _, err := r.h[rpc.MethodSet](asOwner(), withAria(t, id, rpc.SetRequest{Patch: same})); err != nil {
+		t.Fatalf("the owner's write after birth: %v", err)
+	}
+	if pathGrantsRaw(t, r, id) == nil {
+		t.Fatal("the owner's write after birth did not land")
+	}
+	if _, err := r.h[rpc.MethodSet](asGuest(), withAria(t, id, rpc.SetRequest{Patch: same})); err == nil {
+		t.Fatal("a guest wrote path grants after birth")
 	}
 }

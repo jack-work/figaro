@@ -317,6 +317,9 @@ func (b *XwalBackend) mirrorLifetime(id string, c lifetimeChange) {
 	if c.retired != nil || c.reapedRoot != nil || c.ttl != nil {
 		b.livenessChanged(id, &meta)
 	}
+	if c.retired != nil || c.reapedRoot != nil {
+		b.roleLifeChanged(id)
+	}
 	if c.quotaSpoke || c.aliasSpoke {
 		b.limitsChanged(id)
 	}
