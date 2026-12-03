@@ -462,7 +462,9 @@ func (h *handlers) ariasTick() bool {
 	pre := h.prelistIfDue()
 	h.ariasShared.moving.Lock()
 	defer h.ariasShared.moving.Unlock()
+	held := mark.Span("arias.tick", "live", len(live))
 	changed := h.refreshSharedFrom(global, pre)
+	refreshed := mark.Span("arias.tick.place")
 	sharedLive := false
 	for _, w := range live {
 		if changed || time.Since(w.checkedAt) >= ariasReconcile {
@@ -476,10 +478,14 @@ func (h *handlers) ariasTick() bool {
 		}
 		h.deriveArias(w.current())
 	}
+	refreshed()
 	if sharedLive {
+		derived := mark.Span("arias.tick.shared")
 		h.placeSharedBut(nil)
 		h.deriveArias(shared)
+		derived()
 	}
+	held("changed", changed)
 	return true
 }
 
