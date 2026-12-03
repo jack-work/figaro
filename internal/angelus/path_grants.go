@@ -20,15 +20,11 @@ func (a *Angelus) pathGrants(id string, now time.Time) ([]sandbox.Grant, error) 
 	if err != nil {
 		return nil, err
 	}
-	roles, ready := a.roles()
-	if !ready {
-		forms, err := a.scanRoleForms()
-		if err != nil {
-			return nil, err
-		}
-		roles = newRoleSet(forms)
+	held, err := a.rolesHeldBy(id)
+	if err != nil {
+		return nil, err
 	}
-	for _, role := range roles.holding(id) {
+	for _, role := range held {
 		rsnap, err := a.Backend.FormState(role)
 		if err != nil {
 			return nil, fmt.Errorf("role %s: %w", role, err)
@@ -46,6 +42,23 @@ func (a *Angelus) pathGrants(id string, now time.Time) ([]sandbox.Grant, error) 
 		out[i] = sandbox.Grant{Path: g.Path, Write: g.Write(), Until: g.Until, Node: g.Node}
 	}
 	return out, nil
+}
+
+type holderIndex interface {
+	RolesHeldBy(target string) ([]string, bool)
+}
+
+func (a *Angelus) rolesHeldBy(id string) ([]string, error) {
+	if idx, ok := a.Backend.(holderIndex); ok {
+		if held, ready := idx.RolesHeldBy(id); ready {
+			return held, nil
+		}
+	}
+	forms, err := a.scanRoleForms()
+	if err != nil {
+		return nil, err
+	}
+	return newRoleSet(forms).holding(id), nil
 }
 
 func (a *Angelus) grantsOf(id string) func() ([]sandbox.Grant, error) {

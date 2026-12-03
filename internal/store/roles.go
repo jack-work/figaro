@@ -183,6 +183,18 @@ func (b *XwalBackend) RoleForms() (map[string]string, bool) {
 	return out, b.roles.ready
 }
 
+func (b *XwalBackend) RolesHeldBy(target string) ([]string, bool) {
+	b.rolesMu.Lock()
+	defer b.rolesMu.Unlock()
+	var out []string
+	for formID, t := range b.roles.byForm {
+		if t == target {
+			out = append(out, formID)
+		}
+	}
+	return out, b.roles.ready
+}
+
 func (b *XwalBackend) RoleNamesByTarget() map[string][]string {
 	type held struct{ form, target, name string }
 	b.rolesMu.Lock()
