@@ -60,8 +60,7 @@ type XwalBackend struct {
 	idleLibrettos  map[string]uint64
 	librettoSweeps uint64
 	// lastTS is aria id -> newest record timestamp, memoized.
-	lastTS  map[string]int64
-	emptyTS map[string]uint64
+	lastTS map[string]int64
 
 	// ttl holds only nodes carrying system.ttl; nil until the first read seeds
 	// it from the sidecars. Its own lock: the sweep reads it on a ticker and
@@ -1507,7 +1506,6 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 		b.mu.Lock()
 		delete(b.metas, id)
 		delete(b.lastTS, id)
-		delete(b.emptyTS, id)
 		delete(b.labels, id)
 		b.mu.Unlock()
 		b.ttlMu.Lock()
@@ -1626,28 +1624,16 @@ func (b *XwalBackend) LastTS(id string) int64 {
 	if ok {
 		return ts
 	}
-	mark := b.store.changes.of(id)
-	b.mu.Lock()
-	at, empty := b.emptyTS[id]
-	b.mu.Unlock()
-	if empty && at == mark {
-		return 0
-	}
 	ts = b.store.LastTS(id)
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	if ts == 0 {
-		if b.emptyTS == nil {
-			b.emptyTS = map[string]uint64{}
-		}
-		b.emptyTS[id] = mark
 		return 0
 	}
+	b.mu.Lock()
 	if b.lastTS == nil {
 		b.lastTS = map[string]int64{}
 	}
 	b.lastTS[id] = ts
-	delete(b.emptyTS, id)
+	b.mu.Unlock()
 	return ts
 }
 
