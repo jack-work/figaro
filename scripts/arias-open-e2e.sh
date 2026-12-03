@@ -151,13 +151,7 @@ for r in $(seq "$RUNS"); do
 done
 
 daemon_pid() {
-  local p
-  for p in /proc/[0-9]*; do
-    tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "FIGARO_RUNTIME_DIR=$DP_DIR/run" || continue
-    tr '\0' ' ' < "$p/cmdline" 2>/dev/null | grep -q "angelus\|daemon" || continue
-    echo "${p#/proc/}"; return 0
-  done
-  return 1
+  ss -xlpn 2>/dev/null | grep -F "$DP_DIR/run/" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2
 }
 pid=$(daemon_pid)
 echo "arias-open: daemon $pid rss $(awk '/VmRSS/{print $2}' "/proc/$pid/status" 2>/dev/null) kB" | tee "$OUT/$UNIT-rss.txt"
