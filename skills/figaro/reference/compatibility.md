@@ -50,20 +50,25 @@ capabilities.
   `ls -g requires @arias-global` if the daemon lacks it. Other list scopes
   keep using `@arias`; no request fields or disk formats change.
 - **Caller-computed forms carry an `incarnation`** (`@arias`,
-  `@arias-global`, `@topology`, `@recent`). Every read and every delta names
-  the incarnation of the caller's view, which changes when the daemon
-  restarts, when the policy reloads, and when a view nobody used for ten
-  minutes is dropped. `figaro.form` takes `incarnation` beside `since`: a
-  read answers a delta only when the two name the view it would answer
-  from, and anything else (another incarnation, or none) gets the whole
-  snapshot. An older client sends no incarnation and so always gets a
-  snapshot, which is all its `since` was worth before: each new view
-  restarted its versions at 1. A newer client reads incarnation 0 from an
-  older daemon and never resumes from it, and a delta that comes back
-  naming no incarnation is thrown away for a whole read. The pager keeps
-  the last list it saw, per daemon and per figaro, in the cache directory
-  (`forms/` under `FIGARO_CACHE_DIR`), paints it at once on open and then
-  resumes from it; deleting the directory costs one whole read.
+  `@arias-global`, `@topology`, `@recent`). The daemon renders the list
+  once; every caller who may read every row is served that one list, whose
+  incarnation is the daemon's epoch: minted at start and again on a policy
+  reload. Its versions step once per change and never restart while the
+  daemon runs, so `{incarnation, version}` resumes across opens, idle gaps
+  and reconnects. A caller who may read only some rows gets a list filtered
+  for it, with an incarnation of its own, minted when that list is first
+  built and kept ten minutes after its last use (thirty seconds for a
+  figaro's). `figaro.form` takes `incarnation` beside `since`: a read
+  answers a delta only when the two name the list it would answer from, and
+  anything else (another incarnation, or none) gets the whole snapshot. An
+  older client sends no incarnation and so always gets a snapshot. A newer
+  client reads incarnation 0 from an older daemon and never resumes from it,
+  and a delta that comes back naming no incarnation is thrown away for a
+  whole read. Incarnations of different lists are not ordered: a whole
+  snapshot always replaces the cached one. The pager keeps the last list it
+  saw, per daemon and per figaro, in the cache directory (`forms/` under
+  `FIGARO_CACHE_DIR`), paints it at once on open and then resumes from it;
+  deleting the directory costs one whole read.
 - **`figaro.normalize` changed shape in 0.56.** The request takes
   `dry_run` (`segments` is gone); the response lists `detached` figaros and
   `dropped` overrides (`id`, `handle`, `under`, `reason`) instead of a

@@ -14,6 +14,22 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 )
 
+func narrowScopes(tb testing.TB, s ariasStore, n, reads int) []string {
+	tb.Helper()
+	ids := s.live[:n]
+	for j, id := range ids {
+		var scopes []string
+		for k := range reads {
+			scopes = append(scopes, "read:aria:"+s.live[(j*reads+k)%len(s.live)])
+		}
+		g, _ := json.Marshal(scopes)
+		if _, err := s.backend.ApplyForm(id, form.Build(form.Snapshot{}, map[string]json.RawMessage{form.ScopesKey: g}, nil)); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	return ids
+}
+
 func distinctScopes(tb testing.TB, s ariasStore, n int) []string {
 	tb.Helper()
 	ids := s.live[:n]
@@ -87,4 +103,35 @@ func BenchmarkAriasDistinctScopes(b *testing.B) {
 			b.ReportMetric(perView, "heapB/view")
 		})
 	}
+}
+
+// What a caller who may read only some rows costs: fifty figaros, each
+// granted 125 of the 1,250 live rows, the heap each kept view holds.
+func BenchmarkAriasNarrowedViews(b *testing.B) {
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	b.Cleanup(func() { slog.SetDefault(old) })
+
+	s := ariasStoreOf(b, 1250, 5250)
+	ids := narrowScopes(b, s, 50, 125)
+	h := s.handlers(b)
+	openArias(b, h, ownerCtx(), rpc.FormRequest{})
+	b.Run("fifty-kept-views", func(b *testing.B) {
+		var perView float64
+		for i := 0; i < b.N; i++ {
+			fresh := &handlers{angelus: h.angelus}
+			openArias(b, fresh, ownerCtx(), rpc.FormRequest{})
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			for _, id := range ids {
+				openArias(b, fresh, authz.WithToolOf(ownerCtx(), id), rpc.FormRequest{})
+			}
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+			perView = float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)) / float64(len(ids))
+			runtime.KeepAlive(fresh)
+		}
+		b.ReportMetric(perView, "heapB/view")
+	})
 }

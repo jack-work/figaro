@@ -99,7 +99,7 @@ func TestAFollowerWhoseScopesNarrowIsClosedOutOfTheSharedView(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a follower whose scopes narrowed stays on the wider shared view")
 	}
-	if n := w.forms[rpc.AriasFormID].hub.Attached(); n != 0 {
+	if n := w.current().forms[rpc.AriasFormID].hub.Attached(); n != 0 {
 		t.Fatalf("the wider view still holds %d followers", n)
 	}
 }

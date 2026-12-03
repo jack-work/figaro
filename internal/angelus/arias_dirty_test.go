@@ -68,7 +68,7 @@ func setMantra(t *testing.T, b store.Backend, id, mantra string) {
 }
 
 func rowMantra(w *ariasWatch, id string) string {
-	snap, _ := w.forms[rpc.AriasFormID].form.Snapshot()
+	snap, _ := w.current().forms[rpc.AriasFormID].form.Snapshot()
 	for k, v := range snap.All() {
 		if strings.HasSuffix(k, ".id") && strings.Trim(string(v), `"`) == id {
 			m, _ := snap.Get(strings.TrimSuffix(k, ".id") + ".mantra")
@@ -102,7 +102,7 @@ func TestOneChangedAriaPatchesOnlyItsRow(t *testing.T) {
 	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 	var patches []form.Patch
-	w.forms[rpc.AriasFormID].form.OnCommit(func(c store.Commit) { patches = append(patches, c.Patch) })
+	w.current().forms[rpc.AriasFormID].form.OnCommit(func(c store.Commit) { patches = append(patches, c.Patch) })
 
 	changed := ids[1234]
 	setMantra(t, r.backend, changed, "moved")
@@ -151,7 +151,8 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	ids := forkMany(t, r, 5)
 	ctx := ownerCtx()
 	w := r.h.newAriasWatch(ctx)
-	w.recent.asked, w.global = true, true
+	w.want(rpc.RecentFormID)
+	w.want(rpc.GlobalAriasFormID)
 	r.h.rebuildArias(w)
 
 	child, _, err := r.backend.ForkWith(ids[2], 0, form.Build(form.Snapshot{}, map[string]json.RawMessage{
@@ -184,15 +185,16 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	r.h.rebuildArias(w)
 
 	whole := r.h.newAriasWatch(ctx)
-	whole.recent.asked, whole.global = true, true
+	whole.want(rpc.RecentFormID)
+	whole.want(rpc.GlobalAriasFormID)
 	fresh := &handlers{angelus: r.h.angelus}
 	fresh.rebuildArias(whole)
-	if g, _ := w.forms[rpc.GlobalAriasFormID].form.Snapshot(); !strings.Contains(fmt.Sprint(flat(g)), child) {
+	if g, _ := w.current().forms[rpc.GlobalAriasFormID].form.Snapshot(); !strings.Contains(fmt.Sprint(flat(g)), child) {
 		t.Fatal("the global form never listed the grandchild, so it was not compared")
 	}
 	for _, id := range callerFormIDs {
-		got, _ := w.forms[id].form.Snapshot()
-		want, _ := whole.forms[id].form.Snapshot()
+		got, _ := w.current().forms[id].form.Snapshot()
+		want, _ := whole.current().forms[id].form.Snapshot()
 		if g, w := flat(got), flat(want); !maps.Equal(g, w) {
 			t.Errorf("%s after the ticks differs from a whole listing:\n got %v\nwant %v", id, g, w)
 		}

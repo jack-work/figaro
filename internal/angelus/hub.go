@@ -137,6 +137,23 @@ func (hb *ariaHub) Close() {
 	}
 }
 
+func (hb *ariaHub) holds(f *follower) bool {
+	hb.mu.Lock()
+	defer hb.mu.Unlock()
+	_, ok := hb.followers[f]
+	return ok
+}
+
+func (hb *ariaHub) release(f *follower) {
+	hb.mu.Lock()
+	_, held := hb.followers[f]
+	delete(hb.followers, f)
+	hb.mu.Unlock()
+	if held {
+		f.forget(hb)
+	}
+}
+
 func (hb *ariaHub) evict(f *follower) {
 	hb.mu.Lock()
 	_, held := hb.followers[f]

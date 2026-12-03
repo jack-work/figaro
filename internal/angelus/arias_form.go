@@ -18,6 +18,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/mark"
 	"github.com/jack-work/figaro/internal/recent"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkauthz"
@@ -61,6 +62,7 @@ type ariasShared struct {
 	formsAt     uint64
 	globalWhole uint64
 	changed     map[string]uint64
+	view        *ariasView
 }
 
 type ariasReader struct {
@@ -83,18 +85,12 @@ func (r ariasReader) readable(rows []rpc.FigaroInfoResponse) ([]rpc.FigaroInfoRe
 	return readableIn(r.view, r.sub, rows)
 }
 
-type ariasWatch struct {
+type ariasView struct {
 	build       sync.Mutex
 	ctx         context.Context
 	reader      ariasReader
-	idle        time.Duration
-	generation  uint64
-	fingerprint string
-	members     sync.Map
-	checkedAt   time.Time
 	forms       map[string]callerForm
 	incarnation *incarnation
-	used        time.Time
 	built       bool
 	builtAt     time.Time
 	fullAt      time.Time
@@ -112,62 +108,183 @@ type ariasWatch struct {
 	flat       map[string]map[string]json.RawMessage
 }
 
+func newAriasView(ctx context.Context, reader ariasReader) *ariasView {
+	v := &ariasView{ctx: ctx, reader: reader, forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
+	for _, id := range callerFormIDs {
+		v.forms[id] = newCallerForm(id, v.incarnation)
+	}
+	return v
+}
+
 type recentWant struct {
 	asked bool
 	built bool
 }
 
-func (w *ariasWatch) followed() bool {
-	for _, f := range w.forms {
-		if f.hub.Attached() > 0 {
+func (v *ariasView) builtWithin(d time.Duration) bool {
+	v.build.Lock()
+	defer v.build.Unlock()
+	return v.built && time.Since(v.builtAt) < d
+}
+
+func (v *ariasView) wantsGlobal() bool {
+	v.build.Lock()
+	defer v.build.Unlock()
+	return v.global
+}
+
+func (v *ariasView) askGlobal() {
+	v.build.Lock()
+	v.global = true
+	v.build.Unlock()
+}
+
+func (v *ariasView) askRecent() {
+	v.build.Lock()
+	v.recent.asked = true
+	v.build.Unlock()
+}
+
+func (v *ariasView) holds(f *follower) bool {
+	for _, cf := range v.forms {
+		if cf.hub.holds(f) {
 			return true
 		}
 	}
 	return false
 }
 
+type ariasWatch struct {
+	ctx         context.Context
+	reader      ariasReader
+	idle        time.Duration
+	generation  uint64
+	fingerprint string
+	shareable   bool
+	members     sync.Map
+	checkedAt   time.Time
+	used        time.Time
+
+	mu          sync.Mutex
+	view        *ariasView
+	shared      bool
+	seen        uint64
+	globalSeen  bool
+	wantsGlobal bool
+	wantsRecent bool
+}
+
+func (w *ariasWatch) current() *ariasView {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.view
+}
+
+func (w *ariasWatch) isShared() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.shared
+}
+
+func (w *ariasWatch) followed(shared *ariasView) bool {
+	v := w.current()
+	if v == nil {
+		return false
+	}
+	held := false
+	w.members.Range(func(k, _ any) bool {
+		f := k.(*follower)
+		switch {
+		case f.isClosed():
+			w.members.Delete(f)
+		case v.holds(f):
+			held = true
+		case v != shared && shared.holds(f):
+			w.evict(shared, f)
+		default:
+			w.members.Delete(f)
+		}
+		return true
+	})
+	return held
+}
+
 func (w *ariasWatch) builtWithin(d time.Duration) bool {
-	w.build.Lock()
-	defer w.build.Unlock()
-	return w.built && time.Since(w.builtAt) < d
+	v := w.current()
+	return v != nil && v.builtWithin(d)
+}
+
+func (w *ariasWatch) followers() []*follower {
+	var out []*follower
+	w.members.Range(func(k, _ any) bool {
+		out = append(out, k.(*follower))
+		return true
+	})
+	return out
 }
 
 func (w *ariasWatch) drop() {
-	for _, f := range w.forms {
-		f.hub.drop()
+	v, shared := w.current(), w.isShared()
+	if v == nil {
+		return
+	}
+	if !shared {
+		for _, f := range v.forms {
+			f.hub.drop()
+		}
+		return
+	}
+	for _, f := range w.followers() {
+		for _, cf := range v.forms {
+			cf.hub.release(f)
+		}
+		w.members.Delete(f)
 	}
 }
 
 func (w *ariasWatch) close() {
-	for _, f := range w.forms {
-		f.hub.Close()
+	v, shared := w.current(), w.isShared()
+	if v == nil {
+		return
+	}
+	if !shared {
+		for _, f := range v.forms {
+			f.hub.Close()
+		}
+		return
+	}
+	for _, f := range w.followers() {
+		w.evict(v, f)
+	}
+}
+
+func (w *ariasWatch) evict(v *ariasView, f *follower) {
+	w.members.Delete(f)
+	for _, cf := range v.forms {
+		cf.hub.evict(f)
 	}
 }
 
 func (w *ariasWatch) join(f *follower, figaro string) {
-	if figaro != "" {
-		w.members.Store(f, figaro)
-	}
+	w.members.Store(f, figaro)
 }
 
 func (h *handlers) evictChangedMembers(w *ariasWatch) {
 	p := h.angelus.Policies
-	if p == nil {
+	v := w.current()
+	if p == nil || v == nil {
 		return
 	}
-	w.members.Range(func(k, v any) bool {
-		f, figaro := k.(*follower), v.(string)
+	w.members.Range(func(k, val any) bool {
+		f, figaro := k.(*follower), val.(string)
 		if f.isClosed() {
 			w.members.Delete(f)
 			return true
 		}
-		if p.Figaro(figaro).Fingerprint() == w.fingerprint {
+		if figaro == "" || p.Figaro(figaro).ReadKey() == w.fingerprint {
 			return true
 		}
-		w.members.Delete(f)
-		for _, cf := range w.forms {
-			cf.hub.evict(f)
-		}
+		w.evict(v, f)
 		return true
 	})
 }
@@ -201,7 +318,7 @@ func (h *handlers) ariasIdentityOf(ctx context.Context) ariasIdentity {
 	if p := h.angelus.Policies; p != nil {
 		id.generation = p.Generation()
 		id.reader.policed, id.reader.view = true, p.Figaro(id.fingerprint)
-		id.fingerprint = id.reader.view.Fingerprint()
+		id.fingerprint = id.reader.view.ReadKey()
 	} else if id.reader.known {
 		id.reader.passes = h.passesUnpoliced(ctx, sub)
 	}
@@ -224,11 +341,10 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 	w, ok := a.watches[key]
 	if !ok {
 		w = newAriasWatchAs(context.WithoutCancel(ctx), who)
-		w.recent.asked = id == rpc.RecentFormID
-		w.global = id == rpc.GlobalAriasFormID
 		a.watches[key] = w
 	}
 	w.used = time.Now()
+	w.want(id)
 	if !a.ticking {
 		a.ticking = true
 		go h.tickArias()
@@ -240,16 +356,23 @@ func (h *handlers) ariasWatchFor(ctx context.Context, id string) (*ariasWatch, b
 	return w, !ok
 }
 
+func (w *ariasWatch) want(id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch id {
+	case rpc.GlobalAriasFormID:
+		w.wantsGlobal = true
+	case rpc.RecentFormID:
+		w.wantsRecent = true
+	}
+}
+
 func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	idle := ariasIdle
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	w := &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, checkedAt: time.Now(), forms: make(map[string]callerForm, len(callerFormIDs)), incarnation: newIncarnation(), layouts: map[string]map[string]*ariasRow{}, flat: map[string]map[string]json.RawMessage{}}
-	for _, id := range callerFormIDs {
-		w.forms[id] = newCallerForm(id, w.incarnation)
-	}
-	return w
+	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb, checkedAt: time.Now()}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -303,7 +426,7 @@ func (h *handlers) ariasTick() bool {
 	var live []*ariasWatch
 	global := false
 	generation := h.policyGeneration()
-	var check []*ariasWatch
+	shared := h.sharedView()
 	for key, w := range a.watches {
 		if !h.ariasMayWatch(w) {
 			delete(a.watches, key)
@@ -315,14 +438,10 @@ func (h *handlers) ariasTick() bool {
 			w.close()
 			continue
 		}
-		if time.Since(w.checkedAt) >= ariasReconcile {
-			w.checkedAt = time.Now()
-			check = append(check, w)
-		}
-		if w.followed() {
+		if w.followed(shared) {
 			w.used = time.Now()
 			live = append(live, w)
-			global = global || w.global
+			global = global || w.wantsGlobalForms()
 			continue
 		}
 		if time.Since(w.used) > w.idle {
@@ -335,17 +454,33 @@ func (h *handlers) ariasTick() bool {
 		return false
 	}
 	a.mu.Unlock()
-	for _, w := range check {
-		h.evictChangedMembers(w)
-	}
 	if len(live) == 0 {
 		return true
 	}
-	h.refreshShared(global)
+	changed := h.refreshShared(global)
+	sharedLive := false
 	for _, w := range live {
-		h.deriveArias(w)
+		if changed || time.Since(w.checkedAt) >= ariasReconcile {
+			w.checkedAt = time.Now()
+			h.evictChangedMembers(w)
+		}
+		h.placeArias(w)
+		if w.isShared() {
+			sharedLive = true
+			continue
+		}
+		h.deriveArias(w.current())
+	}
+	if sharedLive {
+		h.deriveArias(shared)
 	}
 	return true
+}
+
+func (w *ariasWatch) wantsGlobalForms() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.wantsGlobal
 }
 
 func (h *handlers) ariasMayWatch(w *ariasWatch) bool {
@@ -363,10 +498,11 @@ type changeJournal interface {
 	ChangedSince(seq uint64) ([]string, uint64)
 }
 
-func (h *handlers) refreshShared(global bool) {
+func (h *handlers) refreshShared(global bool) bool {
 	s := &h.ariasShared
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	was := s.version
 	peers := h.peerCount()
 	live := h.liveSignatures()
 	policy := h.policyGeneration()
@@ -404,6 +540,7 @@ func (h *handlers) refreshShared(global bool) {
 		s.global = rowsByID(h.sharedListing(rpc.ListRequest{Global: true}, nil))
 		s.globalBuilt, s.globalWhole = true, s.version
 	}
+	return s.version != was
 }
 
 func (h *handlers) sharedListing(req rpc.ListRequest, only map[string]bool) []rpc.FigaroInfoResponse {
@@ -482,17 +619,90 @@ func revisit(r ariasReader, into, from map[string]rpc.FigaroInfoResponse, dirty 
 }
 
 func (h *handlers) rebuildArias(w *ariasWatch) {
-	h.refreshShared(w.wantsGlobal())
-	h.deriveArias(w)
+	h.refreshShared(w.wantsGlobalForms())
+	h.placeArias(w)
+	h.deriveArias(w.current())
 }
 
-func (w *ariasWatch) wantsGlobal() bool {
-	w.build.Lock()
-	defer w.build.Unlock()
-	return w.global
+var allRows = ariasReader{known: true, passes: true}
+
+func (h *handlers) sharedView() *ariasView {
+	s := &h.ariasShared
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return h.sharedViewLocked()
 }
 
-func (h *handlers) deriveArias(w *ariasWatch) {
+func (h *handlers) sharedViewLocked() *ariasView {
+	s := &h.ariasShared
+	if s.view == nil {
+		s.view = newAriasView(context.Background(), allRows)
+	}
+	return s.view
+}
+
+func (h *handlers) placeArias(w *ariasWatch) {
+	s := &h.ariasShared
+	s.mu.Lock()
+	shared := h.sharedViewLocked()
+	w.mu.Lock()
+	var left *ariasView
+	switch {
+	case w.view == nil:
+		if w.shareable && w.readsEveryLocked(s, true) {
+			w.view, w.shared = shared, true
+		} else {
+			w.view = newAriasView(w.ctx, w.reader)
+		}
+	case w.shared && !w.readsEveryLocked(s, s.whole > w.seen):
+		left, w.view, w.shared = w.view, newAriasView(w.ctx, w.reader), false
+	}
+	if w.shared {
+		w.seen = s.version
+		w.globalSeen = w.globalSeen || s.globalBuilt
+	}
+	v, global, recent := w.view, w.wantsGlobal, w.wantsRecent
+	w.mu.Unlock()
+	s.mu.Unlock()
+	if global {
+		v.askGlobal()
+	}
+	if recent {
+		v.askRecent()
+	}
+	if left == nil && v != shared {
+		left = shared
+	}
+	if left == nil {
+		return
+	}
+	for _, f := range w.followers() {
+		if left.holds(f) {
+			w.evict(left, f)
+		}
+	}
+}
+
+func (w *ariasWatch) readsEveryLocked(s *ariasShared, full bool) bool {
+	pick := func(rows map[string]rpc.FigaroInfoResponse, all bool) []rpc.FigaroInfoResponse {
+		out := make([]rpc.FigaroInfoResponse, 0, len(rows))
+		for id, r := range rows {
+			if all || s.changed[id] > w.seen {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	check := slices.Concat(pick(s.rows, full), pick(s.forms, full || s.formsAt > w.seen))
+	if s.globalBuilt {
+		check = append(check, pick(s.global, full || !w.globalSeen)...)
+	}
+	n := len(check)
+	kept, _, listedOnly := w.reader.readable(check)
+	return len(kept) == n && len(listedOnly) == 0
+}
+
+func (h *handlers) deriveArias(w *ariasView) {
 	w.build.Lock()
 	defer w.build.Unlock()
 	w.builtAt = time.Now()
@@ -559,7 +769,7 @@ func (h *handlers) deriveArias(w *ariasWatch) {
 	}
 }
 
-func (w *ariasWatch) patch(id string, next form.Snapshot) {
+func (w *ariasView) patch(id string, next form.Snapshot) {
 	f := w.forms[id].form
 	cur, _ := f.Snapshot()
 	if patch := next.Diff(cur); !patch.IsIdentity() {
@@ -793,7 +1003,7 @@ func ariasRowKeys(r *rpc.FigaroInfoResponse, at *ariasRow) map[string]json.RawMe
 	return keys
 }
 
-func (w *ariasWatch) patchArias(id string, rows []rpc.FigaroInfoResponse, peers, more int, dirty map[string]bool) {
+func (w *ariasView) patchArias(id string, rows []rpc.FigaroInfoResponse, peers, more int, dirty map[string]bool) {
 	prev := w.layouts[id]
 	next := ariasLayout(rows, prev, dirty)
 	top := ariasTop(peers, more)
@@ -842,7 +1052,7 @@ func (w *ariasWatch) patchArias(id string, rows []rpc.FigaroInfoResponse, peers,
 	w.set(id, set)
 }
 
-func (w *ariasWatch) patchKeys(id string, keys map[string]json.RawMessage) {
+func (w *ariasView) patchKeys(id string, keys map[string]json.RawMessage) {
 	prev, seen := w.flat[id]
 	w.flat[id] = keys
 	if !seen {
@@ -864,7 +1074,7 @@ func (w *ariasWatch) patchKeys(id string, keys map[string]json.RawMessage) {
 	w.set(id, set)
 }
 
-func (w *ariasWatch) set(id string, keys map[string]json.RawMessage) {
+func (w *ariasView) set(id string, keys map[string]json.RawMessage) {
 	if len(keys) == 0 {
 		return
 	}
@@ -877,40 +1087,35 @@ func (w *ariasWatch) set(id string, keys map[string]json.RawMessage) {
 
 func (h *handlers) callerFormMethod(ctx context.Context, id, method string, params json.RawMessage) (any, error) {
 	w, built := h.ariasWatchFor(ctx, id)
-	if id == rpc.GlobalAriasFormID && !built {
-		w.build.Lock()
-		w.global = true
-		w.build.Unlock()
-	}
-	if id == rpc.RecentFormID && !built {
-		w.askRecent()
-	}
-	hb := w.forms[id].hub
 	switch method {
 	case rpc.MethodFollow:
 		ch, err := followChannels(params)
 		if err != nil {
 			return nil, err
 		}
-		if f := followerOf(ctx); f != nil && f.follow(hb, ch) {
+		if f := followerOf(ctx); f != nil && f.follow(w.current().forms[id].hub, ch) {
 			w.join(f, authz.FigaroOf(ctx))
 		}
 		return rpc.FollowResponse{OK: true, FigaroID: id}, nil
 	case rpc.MethodForm:
+		done := mark.Span("arias.read", "form", id, "new", built)
 		if !built && (id != rpc.TopologyFormID || !w.builtWithin(ariasPair)) {
 			h.rebuildArias(w)
 		}
-		return hb.route(ctx, method, params)
+		out, err := w.current().forms[id].hub.route(ctx, method, params)
+		resp, _ := out.(rpc.FormResponse)
+		done("shared", w.isShared(), "delta", resp.Delta, "version", resp.Version)
+		return out, err
 	case rpc.MethodSet:
 		if id == rpc.TopologyFormID {
 			h.rebuildArias(w)
-			res, err := h.arrange(ctx, w.forms[id].form, params)
+			res, err := h.arrange(ctx, w.current().forms[id].form, params)
 			if err != nil {
 				return nil, err
 			}
 			if res.Outcome == rpc.OutcomeApplied {
 				h.rebuildArias(w)
-				res.Version = w.forms[id].form.Read().Version
+				res.Version = w.current().forms[id].form.Read().Version
 			}
 			return res, nil
 		}
