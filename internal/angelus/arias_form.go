@@ -515,23 +515,24 @@ type changeJournal interface {
 }
 
 type prelisted struct {
-	policy uint64
-	seq    uint64
-	live   map[string]uint64
-	rows   map[string]rpc.FigaroInfoResponse
-	forms  map[string]rpc.FigaroInfoResponse
+	version uint64
+	policy  uint64
+	seq     uint64
+	live    map[string]uint64
+	rows    map[string]rpc.FigaroInfoResponse
+	forms   map[string]rpc.FigaroInfoResponse
 }
 
 func (h *handlers) prelistIfDue() *prelisted {
 	s := &h.ariasShared
 	s.mu.Lock()
-	due := s.built && time.Since(s.fullAt) >= ariasReconcile
+	due, version := s.built && time.Since(s.fullAt) >= ariasReconcile, s.version
 	s.mu.Unlock()
 	journal, journaled := h.angelus.Backend.(changeJournal)
 	if !due || !journaled {
 		return nil
 	}
-	p := &prelisted{policy: h.policyGeneration(), seq: journal.ChangeSeq(), live: h.liveSignatures()}
+	p := &prelisted{version: version, policy: h.policyGeneration(), seq: journal.ChangeSeq(), live: h.liveSignatures()}
 	p.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
 	p.forms = rowsByID(h.formRows())
 	return p
@@ -549,8 +550,10 @@ func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 	policy := h.policyGeneration()
 	journal, journaled := h.angelus.Backend.(changeJournal)
 	reconcile := 2 * ariasReconcile
-	if pre != nil {
+	if pre != nil && pre.version == s.version {
 		reconcile = ariasReconcile
+	} else {
+		pre = nil
 	}
 	switch {
 	case !journaled || !s.built || policy != s.policy || time.Since(s.fullAt) >= reconcile:

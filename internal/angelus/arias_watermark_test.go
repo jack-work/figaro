@@ -272,3 +272,37 @@ func TestAnOpenDoesNotWaitForTheTicksWholeRelist(t *testing.T) {
 	}
 	<-ticked
 }
+
+func sharedHolds(h *handlers, id string) bool {
+	s := &h.ariasShared
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.rows[id]
+	return ok
+}
+
+// The tick's whole relist is built before it takes the lock; a row an open
+// patched in while it was built must not vanish when the relist is swapped
+// in. A relist built before the list moved is dropped.
+func TestTheTicksRelistDoesNotRewindARowAnOpenPatchedIn(t *testing.T) {
+	r := newNarrowRig(t)
+	h := r.hs.h
+	openArias(t, h, r.ownerCtx, rpc.FormRequest{})
+	s := &h.ariasShared
+	s.mu.Lock()
+	s.fullAt = time.Now().Add(-3 * ariasReconcile / 2)
+	s.mu.Unlock()
+	pre := h.prelistIfDue()
+	if pre == nil {
+		t.Fatal("the relist was not due")
+	}
+	x := mintConversation(t, &handlers{angelus: h.angelus})
+	h.refreshShared(false)
+	if !sharedHolds(h, x) {
+		t.Fatal("the open did not patch the new row in")
+	}
+	h.refreshSharedFrom(false, pre)
+	if !sharedHolds(h, x) {
+		t.Fatal("swapping in a relist built before the open dropped the row the open patched in")
+	}
+}
