@@ -56,6 +56,7 @@ func TestAKeyedChannelBecomesUnkeyedAndATailForkInheritsAgain(t *testing.T) {
 	if _, err := s2.Append(string(trunk), "chalkboard", 0, []byte(`{"k":"v"}`), nil); err != nil {
 		t.Fatal(err)
 	}
+	durableNow(t, s2)
 	child, err := s2.Fork(string(trunk), 0) // 0 == at the tail
 	if err != nil {
 		t.Fatal(err)

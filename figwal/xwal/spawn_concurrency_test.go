@@ -57,7 +57,7 @@ func TestASpawnDoesNotWaitOnAnotherSpawn(t *testing.T) {
 	if _, _, err := f.Append(second, 0, []byte(`"m"`), nil); err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(f, "synced")
+	held := holdFirstBirthAt(f, "settled")
 	defer held.release()
 	heldDone := make(chan error, 1)
 	go func() { _, err := f.ForkTail(first); heldDone <- err }()
@@ -87,7 +87,7 @@ func TestAForkDoesNotWaitOnItsParentsAppendsNorTheyOnIt(t *testing.T) {
 	if _, _, err := f.Append(trunk, 0, []byte(`"m"`), nil); err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(f, "synced")
+	held := holdFirstBirthAt(f, "settled")
 	defer held.release()
 	forked := make(chan error, 1)
 	go func() { _, err := f.ForkTail(trunk); forked <- err }()
@@ -123,7 +123,7 @@ func TestARemovalDoesNotWaitForABirthAndTheLateBirthIsDiscarded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(f, "synced")
+	held := holdFirstBirthAt(f, "settled")
 	defer held.release()
 	forked := make(chan error, 1)
 	go func() { _, err := f.ForkTail(victim); forked <- err }()
@@ -174,7 +174,7 @@ func TestARetainPinsTheBaseOfABirthInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(fx.f, "synced")
+	held := holdFirstBirthAt(fx.f, "settled")
 	defer held.release()
 	born := make(chan TrunkID, 1)
 	go func() {
@@ -207,7 +207,7 @@ func TestARetainPinsTheBaseOfABirthInFlight(t *testing.T) {
 
 func TestAQuarantineReleaseRefusesWhileAForkOfItsFigaroIsBorn(t *testing.T) {
 	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
-	held := holdFirstBirthAt(f, "synced")
+	held := holdFirstBirthAt(f, "settled")
 	defer held.release()
 	forked := make(chan error, 1)
 	go func() { _, err := f.ForkTail(trunk); forked <- err }()

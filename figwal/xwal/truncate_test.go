@@ -82,6 +82,7 @@ func TestTruncateFromCutsAcrossSegments(t *testing.T) {
 func TestTruncateFromStopsAtTheForkBase(t *testing.T) {
 	s, id := truncateStore(t)
 	fillNotes(t, s, id, 30)
+	durableNow(t, s)
 	child, err := s.Fork(id, 20)
 	if err != nil {
 		t.Fatal(err)

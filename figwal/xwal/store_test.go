@@ -107,6 +107,7 @@ func TestStoreForkExplicit(t *testing.T) {
 		}
 		lts = append(lts, lt)
 	}
+	durableNow(t, s)
 	alt, err := s.Fork(tr, lts[1])
 	if err != nil {
 		t.Fatal(err)

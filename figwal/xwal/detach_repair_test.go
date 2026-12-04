@@ -116,6 +116,7 @@ func newDetachFixture(t *testing.T, ownRecords bool) *detachFixture {
 		t.Fatal(err)
 	}
 	appendTurns(t, s, parent, "p", 3)
+	durableNow(t, s)
 	child, err := s.Fork(parent, 0)
 	if err != nil {
 		t.Fatal(err)

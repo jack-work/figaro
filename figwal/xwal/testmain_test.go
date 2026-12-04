@@ -36,6 +36,7 @@ func cleanupTrunks(t *testing.T, trunks *Trunks) {
 
 func forkAppend(t *testing.T, f *Trunks, trunk TrunkID, atMainLT uint64, payload []byte) (TrunkID, uint64) {
 	t.Helper()
+	durableNow(t, f)
 	alt, err := f.ForkAt(trunk, atMainLT)
 	if err != nil {
 		t.Fatalf("fork %s@%d: %v", trunk, atMainLT, err)

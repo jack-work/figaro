@@ -28,6 +28,7 @@ func TestReducibleForkInheritsThroughTheFork(t *testing.T) {
 	forkAt := set("b", "2")
 	set("c", "3") // after the fork point; the child must not see it
 
+	durableNow(t, f)
 	alt, err := f.ForkAt(trunk, forkAt)
 	if err != nil {
 		t.Fatalf("fork: %v", err)

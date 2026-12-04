@@ -439,3 +439,55 @@ func TestAPeerIsRefusedANodeAnotherTrunksCouldNotFlush(t *testing.T) {
 		}
 	}
 }
+
+func TestATopologyChangeWhileAHeadCannotFlushKeepsItsAckedTail(t *testing.T) {
+	dir := t.TempDir()
+	s := bufferedStore(t, dir)
+	tr, err := s.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	durableNow(t, s)
+	lt, err := s.Append(tr, "ir", 0, []byte(`{"acked":true}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, _ := s.HeadNode(tr)
+	var mu sync.Mutex
+	failing := true
+	s.Trunks.testHeadSync = func(key string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing && key == node {
+			return fmt.Errorf("input/output error")
+		}
+		return nil
+	}
+	if err := s.CreateStump("z@1"); err != nil {
+		t.Fatalf("a create refused while a head cannot flush: %v", err)
+	}
+	if err := s.Refresh(); err != nil {
+		t.Fatalf("a topology change refused while a head cannot flush: %v", err)
+	}
+	if _, _, err := s.Read(tr, "ir", lt); err == nil || !strings.Contains(err.Error(), "could not flush") {
+		t.Fatalf("while its tail cannot flush the node reads with %v, want the could-not-flush refusal", err)
+	}
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	s.Trunks.testHeadSync = nil
+	if _, payload, err := s.Read(tr, "ir", lt); err != nil || string(payload) != `{"acked":true}` {
+		t.Fatalf("once the flush succeeds the acked record reads %s (err %v)", payload, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := OpenStore(dir, testStoreOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if _, payload, err := s2.Read(tr, "ir", lt); err != nil || string(payload) != `{"acked":true}` {
+		t.Fatalf("after the flush succeeds and the store reopens the acked record reads %s (err %v)", payload, err)
+	}
+}

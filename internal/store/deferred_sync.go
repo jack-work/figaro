@@ -61,6 +61,18 @@ func (s *syncers) all() []*channelSyncer {
 	return out
 }
 
+func (s *syncers) of(aria string) []*channelSyncer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*channelSyncer
+	for key, cs := range s.by {
+		if key.aria == aria {
+			out = append(out, cs)
+		}
+	}
+	return out
+}
+
 func (s *syncers) forget(aria string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -149,6 +161,22 @@ func (cs *channelSyncer) run() {
 	}
 }
 
+func (cs *channelSyncer) idleBy(deadline time.Time) {
+	cs.mu.Lock()
+	if !cs.running {
+		cs.mu.Unlock()
+		return
+	}
+	idle := cs.idle
+	cs.mu.Unlock()
+	t := time.NewTimer(time.Until(deadline))
+	defer t.Stop()
+	select {
+	case <-idle:
+	case <-t.C:
+	}
+}
+
 func (cs *channelSyncer) flush() {
 	cs.mu.Lock()
 	if !cs.running {
@@ -174,6 +202,13 @@ func (s *XwalStore) syncChannel(aria, channel string, idx uint64) error {
 		return s.trunks.SyncChannelThrough(aria, channel, through)
 	})
 	return cs.through(idx, syncWaitBudget)
+}
+
+func (s *XwalStore) awaitParentSyncs(aria string) {
+	deadline := time.Now().Add(syncWaitBudget)
+	for _, cs := range s.syncs.of(aria) {
+		cs.idleBy(deadline)
+	}
 }
 
 // FlushSyncs waits until every deferred channel sync has reached disk.
