@@ -515,24 +515,23 @@ type changeJournal interface {
 }
 
 type prelisted struct {
-	version uint64
-	policy  uint64
-	seq     uint64
-	live    map[string]uint64
-	rows    map[string]rpc.FigaroInfoResponse
-	forms   map[string]rpc.FigaroInfoResponse
+	policy uint64
+	seq    uint64
+	live   map[string]uint64
+	rows   map[string]rpc.FigaroInfoResponse
+	forms  map[string]rpc.FigaroInfoResponse
 }
 
 func (h *handlers) prelistIfDue() *prelisted {
 	s := &h.ariasShared
 	s.mu.Lock()
-	due, version := s.built && time.Since(s.fullAt) >= ariasReconcile, s.version
+	due := s.built && time.Since(s.fullAt) >= ariasReconcile
 	s.mu.Unlock()
 	journal, journaled := h.angelus.Backend.(changeJournal)
 	if !due || !journaled {
 		return nil
 	}
-	p := &prelisted{version: version, policy: h.policyGeneration(), seq: journal.ChangeSeq(), live: h.liveSignatures()}
+	p := &prelisted{policy: h.policyGeneration(), seq: journal.ChangeSeq(), live: h.liveSignatures()}
 	p.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
 	p.forms = rowsByID(h.formRows())
 	return p
@@ -550,10 +549,8 @@ func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 	policy := h.policyGeneration()
 	journal, journaled := h.angelus.Backend.(changeJournal)
 	reconcile := 2 * ariasReconcile
-	if pre != nil && pre.version == s.version {
+	if pre != nil {
 		reconcile = ariasReconcile
-	} else {
-		pre = nil
 	}
 	switch {
 	case !journaled || !s.built || policy != s.policy || time.Since(s.fullAt) >= reconcile:
@@ -562,8 +559,9 @@ func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 			seq = journal.ChangeSeq()
 		}
 		s.version++
-		if pre != nil && pre.policy == policy && s.built && policy == s.policy {
-			s.rows, s.forms, seq, live = pre.rows, pre.forms, pre.seq, pre.live
+		swapped := pre != nil && journaled && pre.policy == policy && s.built && policy == s.policy
+		if swapped {
+			s.rows, s.forms, seq = pre.rows, pre.forms, pre.seq
 		} else {
 			s.rows = rowsByID(h.sharedListing(rpc.ListRequest{}, nil))
 			s.forms = rowsByID(h.formRows())
@@ -572,16 +570,11 @@ func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 		s.changed = map[string]uint64{}
 		s.whole, s.formsAt = s.version, s.version
 		s.seq, s.fullAt = seq, time.Now()
+		if swapped {
+			h.replayShared(journal, pre.live, live)
+		}
 	default:
-		ids, seq := journal.ChangedSince(s.seq)
-		dirty := liveChanges(s.live, live)
-		for _, id := range ids {
-			dirty[id] = true
-		}
-		s.seq = seq
-		if len(dirty) > 0 {
-			h.relistShared(dirty)
-		}
+		h.replayShared(journal, s.live, live)
 	}
 	if s.built && peers != s.peers {
 		s.version++
@@ -593,6 +586,19 @@ func (h *handlers) refreshSharedFrom(global bool, pre *prelisted) bool {
 		s.globalBuilt, s.globalWhole = true, s.version
 	}
 	return s.version != was
+}
+
+func (h *handlers) replayShared(journal changeJournal, was, now map[string]uint64) {
+	s := &h.ariasShared
+	ids, seq := journal.ChangedSince(s.seq)
+	dirty := liveChanges(was, now)
+	for _, id := range ids {
+		dirty[id] = true
+	}
+	s.seq = seq
+	if len(dirty) > 0 {
+		h.relistShared(dirty)
+	}
 }
 
 func (h *handlers) sharedListing(req rpc.ListRequest, only map[string]bool) []rpc.FigaroInfoResponse {

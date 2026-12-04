@@ -3,6 +3,7 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -304,5 +305,50 @@ func TestTheTicksRelistDoesNotRewindARowAnOpenPatchedIn(t *testing.T) {
 	h.refreshSharedFrom(false, pre)
 	if !sharedHolds(h, x) {
 		t.Fatal("swapping in a relist built before the open dropped the row the open patched in")
+	}
+}
+
+// Under churn, a change on every tick, the tick's relist still lands: it is
+// swapped in and the changes made while it was built are replayed in the same
+// step, instead of the relist being thrown away and redone under the lock.
+func TestUnderChurnTheTicksRelistLandsWithoutListingUnderTheLock(t *testing.T) {
+	s := ariasStoreOf(t, 12, 3)
+	h := s.handlers(t)
+	counter := &enumerations{XwalBackend: s.backend}
+	h.angelus.Backend = counter
+	openArias(t, h, ownerCtx(), rpc.FormRequest{})
+	sh := &h.ariasShared
+	sh.mu.Lock()
+	stale := time.Now().Add(-3 * ariasReconcile / 2)
+	sh.fullAt = stale
+	sh.mu.Unlock()
+	landed := false
+	for tick := range 2 {
+		pre := h.prelistIfDue()
+		if pre == nil {
+			t.Fatalf("tick %d: the relist was not built though it was due", tick)
+		}
+		mantra := fmt.Sprintf("churn %d", tick)
+		setMantra(t, s.backend, s.live[tick], mantra)
+		before := counter.n.Load()
+		sh.moving.Lock()
+		h.refreshSharedFrom(false, pre)
+		sh.moving.Unlock()
+		if counter.n.Load() != before {
+			t.Fatalf("tick %d listed every row under the lock", tick)
+		}
+		sh.mu.Lock()
+		landed = sh.fullAt.After(stale)
+		row := sh.rows[s.live[tick]]
+		sh.mu.Unlock()
+		if landed && row.Mantra != mantra {
+			t.Fatalf("tick %d: the relist landed without the change made while it was built (mantra %q)", tick, row.Mantra)
+		}
+		if landed {
+			break
+		}
+	}
+	if !landed {
+		t.Fatal("under a change per tick the relist did not land within two ticks")
 	}
 }

@@ -48,6 +48,10 @@ MUTANTS = [
      "TestTheTickClosesANarrowedMemberOutBeforeItMovesItsOwnList"),
     ("M8 follow: joins a dropped watch (currency check removed)", swap("\tif a.watches[w.key] != w || w.generation != h.policyGeneration() {", "\tif false {"),
      "TestAFollowWhoseWatchWasDroppedJoinsTheCurrentOne"),
+    ("M10 swap: the prelist thrown away, relisted under the lock", swap("\t\tswapped := pre != nil && journaled &&", "\t\tswapped := false && pre != nil && journaled &&"),
+     "TestUnderChurnTheTicksRelistLandsWithoutListingUnderTheLock"),
+    ("M11 swap: changes made while it was built not replayed", swap("\t\tif swapped {\n\t\t\th.replayShared(journal, pre.live, live)\n\t\t}\n", ""),
+     "TestTheTicksRelistDoesNotRewindARowAnOpenPatchedIn|TestUnderChurnTheTicksRelistLandsWithoutListingUnderTheLock"),
     ("M9 tick: policy generation check removed", swap("\t\tif w.generation != generation {", "\t\tif false && w.generation != generation {"),
      "TestAPolicyReloadClosesTheOldViewsSoFollowersReopen"),
 ]
