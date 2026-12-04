@@ -108,3 +108,89 @@ func TestAReopenListsNoBirthThatWasNeverCommitted(t *testing.T) {
 	}
 	f.Close()
 }
+
+func TestARebuildAddsNoNodeForABirthNotYetPublished(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "f")
+	f, err := createTrunks(dir, trunksCfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupTrunks(t, f)
+	parent, err := f.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := holdFirstBirthAt(f, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(string(parent), CommitWithFirstSegment()); forked <- err }()
+	held.wait(t)
+	f.commits.mu.Lock()
+	var reserved string
+	for k := range f.commits.nodes {
+		reserved = k
+	}
+	f.commits.mu.Unlock()
+	if reserved == "" {
+		t.Fatal("fixture: no birth is reserved")
+	}
+	if err := f.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if f.node(reserved) != nil {
+		t.Fatalf("a rebuild added %s, a birth reserved but not yet published", reserved)
+	}
+	held.release()
+	if err := <-forked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARebuildDuringACommitThatAlreadyRenamedItsMarkerSucceeds(t *testing.T) {
+	f, _, _, pending := pendingBirthWithPeer(t)
+	var rebuildErr error
+	ran := false
+	f.testBirthStep = func(step string) {
+		if step == "committed" && !ran {
+			ran = true
+			rebuildErr = f.Refresh()
+		}
+	}
+	defer func() { f.testBirthStep = nil }()
+	if err := f.CommitBirth(pending); err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Fatal("the commit never reached its end")
+	}
+	if rebuildErr != nil {
+		t.Fatalf("a rebuild while the committed birth was still pending failed: %v", rebuildErr)
+	}
+	if f.head(string(pending)) == "" {
+		t.Fatal("the birth is not in the index after the rebuild")
+	}
+}
+
+func TestTheLineageCheckScansAnUnchangedSegmentOnce(t *testing.T) {
+	dir := t.TempDir()
+	s := bufferedStore(t, dir)
+	defer s.Close()
+	a := seededParent(t, s)
+	s.syncDirty()
+	scanned := map[string]int{}
+	testLineageScan = func(p string) { scanned[p]++ }
+	defer func() { testLineageScan = nil }()
+	for range 2 {
+		if err := s.CheckLineage(a, "ir"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(scanned) == 0 {
+		t.Fatal("fixture: the lineage check scanned nothing")
+	}
+	for p, n := range scanned {
+		if n != 1 {
+			t.Fatalf("an unchanged segment %s was scanned %d times by two checks, want once", p, n)
+		}
+	}
+}

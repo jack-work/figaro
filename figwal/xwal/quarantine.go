@@ -390,7 +390,12 @@ func (t *Trunks) CheckLineage(trunk, channel string) error {
 	return nil
 }
 
+var testLineageScan func(path string)
+
 func corruptAt(path string, codec segment.SegmentCodec, sealed bool) (int64, bool, error) {
+	if testLineageScan != nil {
+		testLineageScan(path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, false, err
