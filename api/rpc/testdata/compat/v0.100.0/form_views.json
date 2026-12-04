@@ -1,0 +1,195 @@
+{
+  "@arias": {
+    "rows": [
+      "arias.*",
+      "**.forks.*"
+    ],
+    "row_aria": "id",
+    "mount": "id",
+    "open": [
+      "arias",
+      "**.forks"
+    ],
+    "sort": "-recency",
+    "label": "mantra",
+    "badge": "role",
+    "through": "forks",
+    "mark": {
+      "key": "id",
+      "key_subject": "aria_id"
+    },
+    "overlay": {
+      "form": "@topology",
+      "key": "parent"
+    },
+    "actions": [
+      {
+        "key": "Enter",
+        "label": "attend",
+        "local": "attend"
+      },
+      {
+        "key": "x",
+        "label": "kill",
+        "method": "figaro.kill",
+        "confirm": true
+      }
+    ]
+  },
+  "@arias-global": {
+    "rows": [
+      "arias.*",
+      "**.forks.*"
+    ],
+    "row_aria": "id",
+    "mount": "id",
+    "open": [
+      "arias",
+      "**.forks"
+    ],
+    "sort": "-recency",
+    "label": "mantra",
+    "badge": "role",
+    "through": "forks",
+    "mark": {
+      "key": "id",
+      "key_subject": "aria_id"
+    },
+    "overlay": {
+      "form": "@topology",
+      "key": "parent"
+    },
+    "actions": [
+      {
+        "key": "Enter",
+        "label": "attend",
+        "local": "attend"
+      },
+      {
+        "key": "x",
+        "label": "kill",
+        "method": "figaro.kill",
+        "confirm": true
+      }
+    ]
+  },
+  "@models": {
+    "rows": [
+      "*.models.*",
+      "*.upstreams.**.models.*"
+    ],
+    "via": "upstreams",
+    "open": [
+      "*",
+      "**.models",
+      "**.upstreams",
+      "**.upstreams.*"
+    ],
+    "label": "name",
+    "skip": "hidden",
+    "mark": {
+      "group_subject": "system.provider",
+      "row_subject": "system.model"
+    },
+    "actions": [
+      {
+        "key": "Enter",
+        "label": "use this model",
+        "method": "figaro.models.pick",
+        "target": "subject",
+        "args": {
+          "model": "row",
+          "provider": "group"
+        }
+      }
+    ]
+  },
+  "@reaped": {
+    "rows": [
+      "items.*"
+    ],
+    "open": [
+      "items"
+    ],
+    "sort": "purge_at",
+    "label": "mantra",
+    "actions": [
+      {
+        "key": "r",
+        "label": "restore",
+        "method": "figaro.reaped.restore"
+      },
+      {
+        "key": "X",
+        "label": "purge now",
+        "method": "figaro.kill",
+        "params": {
+          "figaro_id": "",
+          "recursive": true,
+          "now": true
+        },
+        "confirm": true
+      }
+    ]
+  },
+  "@recent": {
+    "rows": [
+      "*"
+    ],
+    "row_aria": "id",
+    "mount": "id",
+    "sort": "-active_at",
+    "label": "title",
+    "aside": "active_at",
+    "mark": {
+      "key": "id",
+      "key_subject": "aria_id"
+    },
+    "actions": [
+      {
+        "key": "Enter",
+        "label": "attend",
+        "local": "attend"
+      },
+      {
+        "key": "x",
+        "label": "kill",
+        "method": "figaro.kill",
+        "confirm": true
+      }
+    ]
+  },
+  "@troupe": {
+    "rows": [
+      "*"
+    ],
+    "mount": "form",
+    "mark": {
+      "key": "self",
+      "equals": "true"
+    }
+  },
+  "nav": {
+    "rows": [
+      "entries.*"
+    ],
+    "row_aria": "id",
+    "open": [
+      "entries"
+    ],
+    "sort": "n",
+    "label": "name",
+    "aside": "mantra",
+    "mark": {
+      "key": "here",
+      "equals": "true"
+    },
+    "actions": [
+      {
+        "key": "Enter",
+        "label": "attend",
+        "local": "attend"
+      }
+    ]
+  }
+}

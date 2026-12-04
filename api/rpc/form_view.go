@@ -64,6 +64,49 @@ type ViewAction struct {
 	Args    map[string]ViewArg `json:"args,omitempty"`
 }
 
+var legacyViewKeys = map[string]string{
+	"Enter": "activate",
+	"x":     "delete",
+	"r":     "restore",
+	"X":     "delete-now",
+}
+
+var WireLegacyNames = map[string][]string{
+	"ViewAction": {"key"},
+}
+
+type viewActionBody ViewAction
+
+type viewActionJSON struct {
+	viewActionBody
+	Key string `json:"key,omitempty"`
+}
+
+func legacyViewKeyOf(action string) string {
+	for key, name := range legacyViewKeys {
+		if name == action {
+			return key
+		}
+	}
+	return ""
+}
+
+func (a ViewAction) MarshalJSON() ([]byte, error) {
+	return json.Marshal(viewActionJSON{viewActionBody(a), legacyViewKeyOf(a.Action)})
+}
+
+func (a *ViewAction) UnmarshalJSON(b []byte) error {
+	var w viewActionJSON
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	if w.Action == "" && w.Key != "" {
+		w.Action = legacyViewKeys[w.Key]
+	}
+	*a = ViewAction(w.viewActionBody)
+	return nil
+}
+
 func MatchPath(patterns []string, segs []string) (group string, ok bool) {
 	for _, p := range patterns {
 		pat := strings.Split(p, ".")
