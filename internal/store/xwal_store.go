@@ -543,6 +543,7 @@ func (s *XwalStore) syncBirth(child string, mainLT, version uint64) error {
 }
 
 func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, kind string, b birthSpec) (child string, version uint64, stamped message.Patch, mainLT uint64, err error) {
+	s.awaitParentSyncs(parent)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -684,6 +685,7 @@ func (s *XwalStore) CreateConversation(outfitID string) (string, error) {
 
 // Fork: the aria id is stable (cont == id); only the alternative is new.
 func (s *XwalStore) Fork(id string) (cont, alt string, err error) {
+	s.awaitParentSyncs(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	alt, err = s.trunks.ForkTail(id)
@@ -696,6 +698,7 @@ func (s *XwalStore) Fork(id string) (cont, alt string, err error) {
 // ForkAt shares [1..atMainLT] and mints an empty alternative diverging at
 // atMainLT+1; cont == id. At or past the tail it degenerates to a tail fork.
 func (s *XwalStore) ForkAt(id string, atMainLT uint64) (cont, alt string, err error) {
+	s.awaitParentSyncs(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	alt, err = s.forkAtLocked(id, atMainLT)
