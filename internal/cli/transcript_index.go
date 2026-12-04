@@ -16,11 +16,12 @@ type lineEntry struct {
 	turn int
 	// key is the slice, not just the turn: a tall turn is several entries and
 	// the viewport anchor must tell them apart.
-	key   sliceKey
-	start int
-	seam  entrySeam
-	open  bool // the live message, re-rendered every frame
-	rows  []transcriptRow
+	key     sliceKey
+	start   int
+	seam    entrySeam
+	open    bool // the live message, re-rendered every frame
+	rows    []transcriptRow
+	pending bool
 	// A gap entry has no rows: it renders as exactly one row, synthesized per
 	// frame (transcript.gapRow).
 	gap *aria.Gap
@@ -182,14 +183,24 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 		// The raised floor decides which message is live.
 		live = t.openMessage()
 	}
-	if t.cacheW != t.w { // width changed: cached rows are stale
-		t.rowCache = map[sliceKey]cachedMessage{}
-		t.stickyCache = map[sliceKey]stickyQuestion{}
-		t.cacheW = t.w
+	t.swapWidthCaches()
+	var lo, hi int
+	lazy := t.lazy.on
+	var was map[sliceKey]int
+	oldW := t.index.stamp.shape.w
+	if lazy {
+		was = t.heightsByKey()
+		var ok bool
+		if lo, hi, ok = t.lazyBounds(was, oldW); !ok {
+			lazy = false
+		}
 	}
+	t.lazy.pending = t.lazy.pending[:0]
+	t.lazy.sorted = false
+	ord := 0
 	entries, total := t.index.scratch[:0], 0
 	prevTurn, turnDrawn := -1, false
-	add := func(turn int, key sliceKey, rows []transcriptRow, open bool, gap *aria.Gap) {
+	add := func(turn int, key sliceKey, rows []transcriptRow, open bool, gap *aria.Gap, pend *aria.Message) {
 		seam := seamNone
 		switch {
 		case total > 0 && turn != prevTurn:
@@ -201,7 +212,10 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 		turnDrawn = turnDrawn || len(rows) > 0
 		e := lineEntry{
 			turn: turn, key: key, start: total, seam: seam,
-			open: open, rows: rows, gap: gap,
+			open: open, rows: rows, gap: gap, pending: pend != nil,
+		}
+		if pend != nil {
+			t.lazy.pending = append(t.lazy.pending, pendingRow{idx: len(entries), m: *pend, epoch: t.lazy.epoch})
 		}
 		entries = append(entries, e)
 		total += e.height()
@@ -211,21 +225,32 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 	// (forEachMessage).
 	t.client.ForEachSegment(t.from, windowEnd, func(m aria.Message) bool {
 		rows, ok := t.rowCache[keyOf(m)]
-		if !ok {
+		var pend *aria.Message
+		switch {
+		case ok:
+		case lazy && (ord < lo || ord > hi):
+			rows = cachedMessage{rows: make([]transcriptRow, t.estimatedRows(keyOf(m), was, oldW))}
+			held := m
+			pend = &held
+		default:
 			rows = t.renderMsgBase(m)
 			t.rowCache[keyOf(m)] = rows
 		}
-		add(m.Turn, keyOf(m), rows.rows, false, nil)
+		ord++
+		add(m.Turn, keyOf(m), rows.rows, false, nil, pend)
 		return true
 	}, func(g aria.Gap) bool {
 		// A gap's key is its first missing anchor, which no held message
 		// can carry.
 		hole := g
-		add(0, gapKey(g), nil, false, &hole)
+		add(0, gapKey(g), nil, false, &hole, nil)
 		return true
 	})
 	if live != nil {
-		add(live.Turn, keyOf(*live), t.renderOpenMsg(*live).rows, true, nil)
+		add(live.Turn, keyOf(*live), t.renderOpenMsg(*live).rows, true, nil, nil)
+	}
+	if len(t.lazy.pending) == 0 {
+		t.lazy.on = false
 	}
 	// windowRev is the authority; the shape diff only catches what the page
 	// set cannot see.

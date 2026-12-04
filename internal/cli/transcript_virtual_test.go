@@ -267,8 +267,10 @@ func TestTranscriptVirtualWindow_WidthChangeInvalidates(t *testing.T) {
 	tr.scrollBy(-1)
 	assertWindowMatchesLegacy(t, tr, 21)
 	tr.resize(52, 24)
+	tr.completeRows()
 	assertWindowMatchesLegacy(t, tr, 21)
 	tr.resize(120, 30)
+	tr.completeRows()
 	assertWindowMatchesLegacy(t, tr, 27)
 }
 
@@ -310,6 +312,10 @@ func TestTranscriptVirtualFrames_ResizeAnchor(t *testing.T) {
 	tr.resize(60, 24)
 	if got := tr.lineKey[tr.offset]; got != before {
 		t.Fatalf("resize moved the anchor from LT %d to %d", before, got)
+	}
+	tr.completeRows()
+	if got := tr.lineKey[tr.offset]; got != before {
+		t.Fatalf("filling the rows moved the anchor from LT %d to %d", before, got)
 	}
 	assertWindowMatchesLegacy(t, tr, 21)
 }

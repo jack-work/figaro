@@ -156,10 +156,22 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	onResize := func(w, h int) {
 		mu.Lock()
 		lt.resize(w, h)
+		lt.tr.completeRows()
 		mu.Unlock()
 	}
 	if activeLockstep == nil {
-		defer tc.OnResize(onResize)()
+		settleResize := func(w, h int) {
+			mu.Lock()
+			lt.resize(w, h)
+			spawn := lt.wantBackfill()
+			mu.Unlock()
+			if spawn {
+				go lt.backfillRows(&mu)
+			}
+		}
+		quiet := newResizeDebounce(resizeQuiet, resizeMaxWait, settleResize)
+		defer quiet.Stop()
+		defer tc.OnResize(quiet.Event)()
 	}
 
 	// Raw mode: Ctrl-C and Ctrl-D arrive as input bytes, owned by the input

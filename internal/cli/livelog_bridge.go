@@ -25,12 +25,13 @@ import (
 // livelogTurn drives the inline incipit and the pager over one shared aria.Client;
 // only the active view paints.
 type livelogTurn struct {
-	in     *ldrender.Incipit
-	term   *ldrender.ANSITerminal
-	client *aria.Client
-	view   *ariaView
-	tr     *transcript
-	status *sessionStatus
+	in          *ldrender.Incipit
+	backfilling bool
+	term        *ldrender.ANSITerminal
+	client      *aria.Client
+	view        *ariaView
+	tr          *transcript
+	status      *sessionStatus
 
 	open         aria.Message // the live region; Turn == 0 means nothing is live
 	pending      *aria.Message
@@ -235,8 +236,37 @@ func (t *livelogTurn) setRenderLock(mu sync.Locker) {
 	t.tr.painted = t.pace.painted
 }
 
-func (t *livelogTurn) beginTranscriptBatch() { t.tr.beginBatch() }
-func (t *livelogTurn) endTranscriptBatch()   { t.tr.endBatch() }
+func (t *livelogTurn) beginTranscriptBatch() {
+	t.tr.completeRows()
+	t.tr.beginBatch()
+}
+
+func (t *livelogTurn) wantBackfill() bool {
+	if t.backfilling || t.tr.rowsPending() == 0 {
+		return false
+	}
+	t.backfilling = true
+	return true
+}
+
+func (t *livelogTurn) backfillRows(mu sync.Locker) {
+	for {
+		mu.Lock()
+		done := t.tr.fillRows(backfillSlice)
+		if t.tr.active {
+			t.tr.render()
+		}
+		if done {
+			t.backfilling = false
+		}
+		mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+func (t *livelogTurn) endTranscriptBatch() { t.tr.endBatch() }
 
 // Below minPagerHeight an overflowing turn stays inline and scrolls natively.
 const minPagerHeight = 10
