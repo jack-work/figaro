@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"slices"
 	"strings"
@@ -389,7 +390,11 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		defer succ.unlock()
 	}
-	if err := h.precheckFork(req.FigaroID, forkCharge(forkDress(asked, req.FigaroID, lane, policy, ownerMade, succeeds)), abdicating, ownerMade); err != nil {
+	startMax := 0
+	if lane {
+		startMax = h.forkStartMaxChildren(ctx)
+	}
+	if err := h.precheckFork(req.FigaroID, forkCharge(forkDress(asked, req.FigaroID, lane, startMax, policy, ownerMade, succeeds)), abdicating, ownerMade); err != nil {
 		return nil, err
 	}
 	var cont, alt string
@@ -458,6 +463,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 	}
 	runFork := func() error {
+		markBirth := mark.Span("fork.birth", "interior", interior)
 		parentMeta := h.forkMetaSnapshot(req.FigaroID)
 		// The branch and its dressing are one call: a patch sent afterwards
 		// can be acked on the parent and miss the child.
@@ -465,7 +471,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		if interior {
 			at = atMainLT
 		}
-		birth := forkDress(dress, req.FigaroID, lane, policy, ownerMade, succeeds)
+		birth := forkDress(dress, req.FigaroID, lane, startMax, policy, ownerMade, succeeds)
 		release := func() {}
 		if !ownerMade {
 			var err error
@@ -474,11 +480,15 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			}
 		}
 		reapedBefore := h.angelus.isReaped(req.FigaroID)
+		markStore := mark.Span("fork.store", "interior", interior)
 		alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, mintedBy(ctx), ariaIDStamp())
+		markStore()
 		release()
 		if err != nil {
 			return err
 		}
+		defer markBirth()
+		markStep := mark.Span("fork.step", "step", "board-clamp-place")
 		if cerr := h.refuseForkOfAMovedBoard(ctx, req.FigaroID, judged.Version); cerr != nil {
 			h.discardBirth(alt)
 			alt = ""
@@ -508,23 +518,32 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 				slog.Warn("fork: stays under the owner of its cut", "alt", alt, "under", forkOwner.Trunk, "err", merr)
 			}
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "sandbox")
 		if gerr := h.grantSandboxOn(ctx, alt); gerr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return gerr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "studies")
 		if serr := h.alignForkStudies(alt, req.FigaroID, req.Studies); serr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return serr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "unreadable")
 		if serr := h.dropUnreadableStudies(alt); serr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return serr
 		}
+		markStep()
+		markStep = mark.Span("fork.step", "step", "meta")
 		cont = req.FigaroID
 		h.seedForkMeta(parentMeta, req.FigaroID, alt, atMainLT, interior, forkOwner)
+		markStep()
 		return nil
 	}
 
@@ -564,6 +583,27 @@ func (h *handlers) forkRefusals(parent string, charge int, abdicating, ownerMade
 		return err, nil
 	}
 	return nil, h.angelus.settledFanout().fits(parent, charge)
+}
+
+func (h *handlers) forkStartMaxChildren(ctx context.Context) int {
+	cfg, _ := h.settings()
+	start := cfg.ForkMaxChildren()
+	if start == 0 {
+		return 0
+	}
+	forker := authz.FigaroOf(ctx)
+	snap, err := h.angelus.Backend.FormState(forker)
+	if err != nil {
+		return 0
+	}
+	own, capped, err := form.FanoutMaxChildren(snap)
+	if err != nil {
+		return 0
+	}
+	if capped && own < start {
+		return own
+	}
+	return start
 }
 
 func (h *handlers) admitMaxChildren(parent string) error {

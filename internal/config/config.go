@@ -1142,6 +1142,9 @@ func load(configDir string) (*Loaded, error) {
 	if err := cfg.validateAngelus(); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}
+	if err := cfg.validateForkMaxChildren(); err != nil {
+		return nil, fmt.Errorf("%s: %w", configPath, err)
+	}
 	if err := refuseModelsPoll(md); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath, err)
 	}

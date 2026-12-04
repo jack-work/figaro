@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jack-work/figaro/figwal/segment"
 )
@@ -49,6 +50,7 @@ type Options struct {
 	OnSegmentOpen   func(prevHeader []byte, sealed [][]byte) ([]byte, error)
 	MayBeAbsent     bool
 	AfterNewSegment func(dir string)
+	DefersDirSync   func(dir string) bool
 }
 
 type Log struct {
@@ -69,7 +71,21 @@ type Log struct {
 }
 
 // SyncDir fsyncs a directory where the platform supports it.
-func SyncDir(dir string) error { return syncDir(dir) }
+func SyncDir(dir string) error { return observedSyncDir(dir) }
+
+var dirSyncObserver atomic.Pointer[func(string)]
+
+func ObserveDirSyncs(f func(dir string)) (stop func()) {
+	dirSyncObserver.Store(&f)
+	return func() { dirSyncObserver.Store(nil) }
+}
+
+func observedSyncDir(dir string) error {
+	if f := dirSyncObserver.Load(); f != nil {
+		(*f)(dir)
+	}
+	return syncDir(dir)
+}
 
 func Open(dir string, opts Options) (*Log, error) {
 	if opts.SegmentSize == 0 {
@@ -427,7 +443,7 @@ func (l *Log) TruncateFront(beforeIdx uint64) error {
 		"beforeIdx", beforeIdx,
 		"droppedSegments", dropped,
 		"remainingSealed", len(l.sealed))
-	return syncDir(l.dir)
+	return observedSyncDir(l.dir)
 }
 
 func (l *Log) recordFrontLocked(beforeIdx uint64) error {
@@ -695,8 +711,11 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 			return err
 		}
 	}
-	// fsync the directory so the new dentry survives a crash.
-	if err := syncDir(l.dir); err != nil {
+	if l.opts.DefersDirSync != nil && l.opts.DefersDirSync(l.dir) {
+		l.active = s
+		return nil
+	}
+	if err := observedSyncDir(l.dir); err != nil {
 		s.Close()
 		return err
 	}
@@ -1012,7 +1031,7 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 				if err := os.Remove(s.path); err != nil {
 					return err
 				}
-				if err := syncDir(l.dir); err != nil {
+				if err := observedSyncDir(l.dir); err != nil {
 					return err
 				}
 				dropped++
@@ -1031,7 +1050,7 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 	if err := os.Remove(filepath.Join(l.dir, truncatePendingName)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return syncDir(l.dir)
+	return observedSyncDir(l.dir)
 }
 
 func (l *Log) rewriteSegment(path string, base, keep uint64) error {
@@ -1085,7 +1104,7 @@ func (l *Log) rewriteSegment(path string, base, keep uint64) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(l.dir)
+	return observedSyncDir(l.dir)
 }
 
 func writeTruncatePending(dir string, fromIdx uint64) error {

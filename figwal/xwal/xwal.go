@@ -83,6 +83,7 @@ type Config struct {
 	ltsReg     *lastTSRegistry
 	channelGen func() uint64
 	newSegment func(dir string)
+	defersDir  func(dir string) bool
 	// Now is a test seam; every record carries a server timestamp stamped by
 	// xwal at append, never by the caller.
 	Now func() time.Time
@@ -251,6 +252,7 @@ func (x *XWAL) channelOpts(ch *channel) disk.Options {
 	opts := disk.Options{
 		Codec: x.codec, SegmentSize: x.cfg.SegmentSize, MaxUnflushedBytes: x.cfg.MaxUnflushedBytes,
 		AfterNewSegment: x.cfg.newSegment,
+		DefersDirSync:   x.cfg.defersDir,
 	}
 	if ch.kind == ChannelReducible {
 		opts.OnSegmentOpen = reducibleFold(ch.fold, ch.initial)

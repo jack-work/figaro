@@ -2,14 +2,52 @@ package xwal
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
-// A spawn in progress is held open by hand: a second spawn must finish
-// beside it, where the old exclusive create lock made every fork wait for
-// every other.
+type heldBirth struct {
+	reached chan struct{}
+	gate    chan struct{}
+	once    sync.Once
+}
+
+func holdFirstBirthAt(f *Trunks, step string) *heldBirth {
+	h := &heldBirth{reached: make(chan struct{}), gate: make(chan struct{})}
+	f.testBirthStep = func(s string) {
+		if s != step {
+			return
+		}
+		held := false
+		h.once.Do(func() { held = true })
+		if held {
+			close(h.reached)
+			<-h.gate
+		}
+	}
+	return h
+}
+
+func (h *heldBirth) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-h.reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the birth never reached the held step")
+	}
+}
+
+func (h *heldBirth) release() {
+	select {
+	case <-h.gate:
+	default:
+		close(h.gate)
+	}
+}
+
 func TestASpawnDoesNotWaitOnAnotherSpawn(t *testing.T) {
 	f, first := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
 	second, err := f.SpawnUnderStump("s")
@@ -19,10 +57,11 @@ func TestASpawnDoesNotWaitOnAnotherSpawn(t *testing.T) {
 	if _, _, err := f.Append(second, 0, []byte(`"m"`), nil); err != nil {
 		t.Fatal(err)
 	}
-	end, err := f.beginSpawn()
-	if err != nil {
-		t.Fatal(err)
-	}
+	held := holdFirstBirthAt(f, "synced")
+	defer held.release()
+	heldDone := make(chan error, 1)
+	go func() { _, err := f.ForkTail(first); heldDone <- err }()
+	held.wait(t)
 	done := make(chan error, 3)
 	go func() { _, err := f.ForkTail(second); done <- err }()
 	go func() { _, err := f.ForkAt(second, 1); done <- err }()
@@ -31,64 +70,122 @@ func TestASpawnDoesNotWaitOnAnotherSpawn(t *testing.T) {
 		select {
 		case err := <-done:
 			if err != nil {
-				end()
 				t.Fatal(err)
 			}
 		case <-time.After(5 * time.Second):
-			end()
 			t.Fatal("a spawn waited for another spawn to finish")
 		}
 	}
-	end()
-	if _, err := f.ForkTail(first); err != nil {
+	held.release()
+	if err := <-heldDone; err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A removal still reshapes the tree alone: it waits for a spawn in
-// progress, so it never takes a node a spawn is reading from.
-func TestARemovalWaitsForASpawnInProgress(t *testing.T) {
-	f, _ := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+func TestAForkDoesNotWaitOnItsParentsAppendsNorTheyOnIt(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	if _, _, err := f.Append(trunk, 0, []byte(`"m"`), nil); err != nil {
+		t.Fatal(err)
+	}
+	held := holdFirstBirthAt(f, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(trunk); forked <- err }()
+	held.wait(t)
+	appended := make(chan error, 1)
+	go func() {
+		for range 20 {
+			if _, _, err := f.Append(trunk, 0, []byte(`"x"`), nil); err != nil {
+				appended <- err
+				return
+			}
+		}
+		appended <- nil
+	}()
+	select {
+	case err := <-appended:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the parent's appends waited for its fork")
+	}
+	held.release()
+	if err := <-forked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARemovalDoesNotWaitForABirthAndTheLateBirthIsDiscarded(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "f")
+	f, _ := seedTrunk(t, dir)
 	victim, err := f.SpawnUnderStump("s")
 	if err != nil {
 		t.Fatal(err)
 	}
-	end, err := f.beginSpawn()
-	if err != nil {
-		t.Fatal(err)
-	}
+	held := holdFirstBirthAt(f, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(victim); forked <- err }()
+	held.wait(t)
 	removed := make(chan error, 1)
 	go func() { removed <- f.Remove(victim, false) }()
-	select {
-	case err := <-removed:
-		end()
-		t.Fatalf("the removal ran beside a spawn in progress (err %v)", err)
-	case <-time.After(150 * time.Millisecond):
-	}
-	end()
 	select {
 	case err := <-removed:
 		if err != nil {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the removal never ran after the spawn ended")
+		t.Fatal("the removal waited for the birth in progress")
+	}
+	held.release()
+	select {
+	case err := <-forked:
+		if !errors.Is(err, ErrUnknownTrunk) {
+			t.Fatalf("fork of a removed parent = %v, want ErrUnknownTrunk", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the late birth never returned")
 	}
 	if f.hasHead(victim) {
 		t.Fatal("the removed trunk still has a head")
 	}
+	for _, n := range f.idx.All() {
+		if n.From != "" && f.node(n.From) == nil {
+			t.Fatalf("node with a missing parent %q is listed", n.From)
+		}
+	}
+	ents, _ := os.ReadDir(filepath.Join(dir, "main"))
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "main", e.Name(), nodeMarkerName)); err != nil {
+			t.Fatalf("an unpublished birth left %s behind", e.Name())
+		}
+	}
 }
 
-// Retain reads a node's pins and then drops the segments nothing pins. A
-// spawn in between would pin a segment the drop did not know about, so a
-// retain waits for every spawn in progress.
-func TestARetainWaitsForASpawnInProgress(t *testing.T) {
+func TestARetainPinsTheBaseOfABirthInFlight(t *testing.T) {
 	fx := newRetainFixture(t)
 	fx.patch(10)
-	end, err := fx.f.beginSpawn()
+	at := fx.last(fx.form)
+	want, err := fx.stateOf(fx.form, at)
 	if err != nil {
 		t.Fatal(err)
 	}
+	held := holdFirstBirthAt(fx.f, "synced")
+	defer held.release()
+	born := make(chan TrunkID, 1)
+	go func() {
+		child, err := fx.f.SpawnChildKind(fx.form, "conversation")
+		if err != nil {
+			t.Error(err)
+		}
+		born <- child
+	}()
+	held.wait(t)
+	fx.patch(30)
 	retained := make(chan error, 1)
 	go func() {
 		_, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
@@ -96,49 +193,59 @@ func TestARetainWaitsForASpawnInProgress(t *testing.T) {
 	}()
 	select {
 	case err := <-retained:
-		end()
-		t.Fatalf("the retain ran beside a spawn in progress (err %v)", err)
-	case <-time.After(150 * time.Millisecond):
-	}
-	end()
-	select {
-	case err := <-retained:
 		if err != nil {
 			t.Fatal(err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("the retain never ran after the spawn ended")
+		t.Fatal("the retain waited for the birth in progress")
 	}
-	fx.childrenRead("after the retain")
+	held.release()
+	child := <-born
+	fx.pins[child], fx.state[child] = at, want
+	fx.childrenRead("after a retain beside the birth")
 }
 
-// A quarantine release checks that no other figaro shares the corrupt
-// segment and then cuts it. A spawn in between could start sharing it, so
-// the release waits for every spawn in progress.
-func TestAQuarantineReleaseWaitsForASpawnInProgress(t *testing.T) {
+func TestAQuarantineReleaseRefusesWhileAForkOfItsFigaroIsBorn(t *testing.T) {
 	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
-	end, err := f.beginSpawn()
-	if err != nil {
+	held := holdFirstBirthAt(f, "synced")
+	defer held.release()
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(trunk); forked <- err }()
+	held.wait(t)
+	_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+	if !errors.Is(err, ErrBirthInFlight) {
+		t.Fatalf("release beside a birth = %v, want ErrBirthInFlight", err)
+	}
+	held.release()
+	if err := <-forked; err != nil {
 		t.Fatal(err)
 	}
-	released := make(chan error, 1)
-	go func() {
-		_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
-		released <- err
-	}()
-	select {
-	case err := <-released:
-		end()
-		t.Fatalf("the release ran beside a spawn in progress (err %v)", err)
-	case <-time.After(150 * time.Millisecond):
+	_, err = f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+	if !errors.Is(err, ErrNotQuarantined) {
+		t.Fatalf("release = %v, want ErrNotQuarantined", err)
 	}
-	end()
-	select {
-	case err := <-released:
-		if !errors.Is(err, ErrNotQuarantined) {
-			t.Fatalf("release = %v, want ErrNotQuarantined", err)
+}
+
+func TestABirthWhoseReadWasTakenBackIsRetriedNotPublished(t *testing.T) {
+	dir := t.TempDir()
+	s := openBatchStore(t, dir)
+	defer s.Close()
+	tr := seedBatchTrunk(t, s, 12)
+	reads := 0
+	s.Trunks.testBirthStep = func(step string) {
+		if step != "read" {
+			return
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the release never ran after the spawn ended")
+		reads++
+		if reads == 1 {
+			_ = s.Trunks.DiscardFrom(tr, batchChannel, 12)
+		}
+	}
+	defer func() { s.Trunks.testBirthStep = nil }()
+	if _, err := s.Fork(tr, 0); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("the birth read its bases %d time(s); a take-back after the first read must send it back to read again", reads)
 	}
 }

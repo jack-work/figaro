@@ -31,6 +31,10 @@ as a float.
 | `token.first` | angelus | `aria`, `turn` | the provider's first delta of a round |
 | `fanout` | angelus | `aria`, `method` | one notification left the agent |
 | `list.warm` | angelus | `rows`, `ms` | the boot-time read of every figaro's listing state, so the first list is warm |
+| `fork.store` | angelus | `interior`, `ms` | one fork's store birth: bases read, child written, parent's head synced, published |
+| `fork.birth` | angelus | `interior`, `ms` | the whole daemon-side birth of a fork, the store birth plus every step after it |
+| `fork.step` | angelus | `step`, `ms` | one daemon step after the store birth: `board-clamp-place`, `sandbox`, `studies`, `unreadable`, `meta` |
+| `succeed.seat`, `succeed.retire` | angelus | `ms` | a succession's seat move (the demote) and the predecessor's retirement, after its fork |
 | `mem` | cli | `rss`, `heap_alloc`, `heap_inuse`, `sys`, `gc`, `goroutines`, `window_msgs`, `rowcache_rows` | sampled once a second and at exit |
 
 ## Derived metrics

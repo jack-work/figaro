@@ -146,6 +146,7 @@ func (t *Trunks) commitRemoval(c Component, token string) error {
 		keys = append(keys, n.Key)
 	}
 	t.markDead(keys)
+	t.commits.drop(keys)
 	dir := filepath.Join(t.root, removalPrefix+token)
 	abandon := func(err error) error {
 		t.unmarkDead(keys)

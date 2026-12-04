@@ -51,6 +51,12 @@ func (t *Trunks) RetainBelow(node, channel string, floor uint64, dryRun bool) (R
 	if r.Pins, err = t.pinsOn(node, channel); err != nil {
 		return r, err
 	}
+	for _, p := range t.birthPinsOn(node, channel) {
+		if !slices.Contains(r.Pins, p) {
+			r.Pins = append(r.Pins, p)
+		}
+	}
+	slices.Sort(r.Pins)
 	x, err := t.openHotTopology(node)
 	if err != nil {
 		return r, err

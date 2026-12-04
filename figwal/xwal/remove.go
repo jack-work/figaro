@@ -26,6 +26,7 @@ func (t *Trunks) lockCurrent() error {
 // remove reports every trunk id that ceased to exist, so lifecycle
 // bookkeeping above can purge them.
 func (t *Trunks) remove(trunk string, recursive bool) ([]TrunkID, error) {
+	t.drainBirthsOfTrunk(trunk)
 	if err := t.lockCurrent(); err != nil {
 		return nil, err
 	}

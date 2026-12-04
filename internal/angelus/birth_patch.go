@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -130,10 +131,10 @@ func (h *handlers) outfitReload(ctx context.Context, params json.RawMessage) (in
 
 // forkDress guarantees a non-empty birth patch; aria_id is re-stamped by
 // the boot patch once the child exists.
-func forkDress(dress form.Patch, parent string, capByDefault bool, policy form.Patch, ownerMade bool, succeeds string) form.Patch {
+func forkDress(dress form.Patch, parent string, capByDefault bool, startMax int, policy form.Patch, ownerMade bool, succeeds string) form.Patch {
 	dress = form.Merge(policy, dress)
 	if capByDefault {
-		dress = withFanoutBirthDefault(dress)
+		dress = withFanoutBirthStart(dress, startMax)
 	}
 	if e, ok := dress.Entry(form.FanoutQuotaKey); !ok || e.IsRemoval() {
 		dress = form.Merge(dress, form.Build(form.Snapshot{}, nil, []string{form.FanoutQuotaKey}))
@@ -162,11 +163,18 @@ func birthPolicyNote(parent string, policy form.Patch, err error) string {
 var fanoutBirthKeys = []string{form.FanoutMaxChildrenKey, form.FanoutQuotaKey}
 
 func withFanoutBirthDefault(dress form.Patch) form.Patch {
+	return withFanoutBirthStart(dress, 0)
+}
+
+func withFanoutBirthStart(dress form.Patch, startMax int) form.Patch {
 	set := map[string]json.RawMessage{}
 	for _, key := range fanoutBirthKeys {
 		if e, ok := dress.Entry(key); !ok || e.IsRemoval() {
 			set[key] = json.RawMessage(`0`)
 		}
+	}
+	if _, ok := set[form.FanoutMaxChildrenKey]; ok && startMax > 0 {
+		set[form.FanoutMaxChildrenKey] = json.RawMessage(strconv.Itoa(startMax))
 	}
 	if len(set) == 0 {
 		return dress

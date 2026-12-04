@@ -30,6 +30,12 @@ func (c *forkCaches) add(key string, dirs []string) {
 	c.nodes[key] = append(c.nodes[key], dirs...)
 }
 
+func (c *forkCaches) peek(key string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.nodes[key])
+}
+
 func (c *forkCaches) take(keys ...string) map[string][]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -72,6 +78,10 @@ func (t *Trunks) writeChannelForks(node string, bases map[string]uint64) (map[st
 func (t *Trunks) syncForkCaches(keys ...string) error {
 	var errs []error
 	for key, dirs := range t.forkCaches.take(keys...) {
+		if keys == nil && t.commits.pending(key) {
+			t.forkCaches.add(key, dirs)
+			continue
+		}
 		var failed []string
 		for _, dir := range dirs {
 			err := syncForkCache(dir)

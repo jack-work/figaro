@@ -134,6 +134,12 @@ func openRO(path string, codec SegmentCodec, baseIndex uint64, hasHeader bool) (
 
 func (s *Segment) recover() error {
 	start := time.Now()
+	if s.recoverVerified() {
+		return nil
+	}
+	if testFullScan != nil {
+		testFullScan(s.path)
+	}
 	if _, err := s.f.Seek(0, 0); err != nil {
 		return err
 	}
@@ -183,6 +189,7 @@ func (s *Segment) recover() error {
 				"path", s.path, "bytes", tornBytes)
 		}
 	}
+	s.markVerified()
 	slog.Debug("segment recovered",
 		"codec", s.codec.Name(),
 		"path", s.path,
@@ -327,6 +334,9 @@ func (s *Segment) Size() int64   { return s.size }
 
 // Close releases the file handle and the segment's payload block.
 func (s *Segment) Close() error {
+	if !s.readOnly && !s.closed.Load() {
+		s.markVerified()
+	}
 	s.DropCache()
 	if s.closed.CompareAndSwap(false, true) {
 		openSegments.Add(-1)

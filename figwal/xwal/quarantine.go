@@ -34,6 +34,8 @@ type QuarantineRelease struct {
 
 var ErrNotQuarantined = errors.New("xwal: no quarantined segment matches")
 
+var ErrBirthInFlight = errors.New("xwal: a fork of this figaro is being born; retry")
+
 func (t *Trunks) channelDir(channel, key string) string {
 	if channel == t.main {
 		return t.irDir(key)
@@ -122,6 +124,15 @@ func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir
 	t.mu.RUnlock()
 	if !ok {
 		return QuarantineRelease{}, fmt.Errorf("xwal: no figaro %q", trunk)
+	}
+	if apply {
+		lineage := map[string]bool{leaf: true}
+		for _, k := range t.lineageKeys(leaf) {
+			lineage[k] = true
+		}
+		if t.drainBirthsOn(lineage) {
+			return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrBirthInFlight, trunk)
+		}
 	}
 	var mine, elsewhere []Quarantined
 	for _, q := range all {
@@ -360,8 +371,8 @@ func (t *Trunks) CheckLineage(trunk, channel string) error {
 			if err != nil {
 				return err
 			}
-			stamp := [2]int64{fi.Size(), fi.ModTime().UnixNano()}
-			if seen, ok := verifiedSegments.Load(path); ok && seen.([2]int64) == stamp {
+			stamp, stamped := segment.StampOf(fi)
+			if seen, ok := verifiedSegments.Load(path); ok && stamped && seen.(segment.Stamp).Same(stamp) {
 				continue
 			}
 			at, bad, err := corruptAt(path, codec, i < len(bases)-1)
@@ -371,13 +382,20 @@ func (t *Trunks) CheckLineage(trunk, channel string) error {
 			if bad {
 				return fmt.Errorf("segment %s: %w", path, &segment.CorruptFrameError{Offset: at})
 			}
-			verifiedSegments.Store(path, stamp)
+			if stamped {
+				verifiedSegments.Store(path, stamp)
+			}
 		}
 	}
 	return nil
 }
 
+var testLineageScan func(path string)
+
 func corruptAt(path string, codec segment.SegmentCodec, sealed bool) (int64, bool, error) {
+	if testLineageScan != nil {
+		testLineageScan(path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, false, err

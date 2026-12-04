@@ -1,35 +1,43 @@
 package xwal
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 )
 
-// A spawn that leaves its .node directory entry to the node's first main
-// segment is acknowledged only after CommitBirth: the segment's directory
-// sync covers the .node rename in the same directory, and with no segment
-// CommitBirth syncs the directory itself. Nothing may stay pending once the
-// caller commits or the store closes.
-func TestABirthLeftToItsFirstSegmentIsSyncedBeforeItIsCommitted(t *testing.T) {
+// A spawn left to its commit is invisible on disk until CommitBirth: its
+// marker waits under a temporary name, its first segment's directory sync is
+// left to the commit, and the commit syncs the marker, renames it into place
+// and syncs each of the child's directories once. A store that closes with a
+// birth pending commits it.
+func TestABirthLeftToItsCommitIsInvisibleUntilCommitted(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := func(trunk string) bool {
+	marker := func(trunk string) bool {
 		t.Helper()
-		s.births.mu.Lock()
-		defer s.births.mu.Unlock()
-		_, ok := s.births.dirs[filepath.Clean(s.irDir(s.head(trunk)))]
-		return ok
+		_, err := os.Stat(filepath.Join(s.irDir(s.head(trunk)), nodeMarkerName))
+		return err == nil
+	}
+	var syncMu sync.Mutex
+	var synced []string
+	s.testSyncNodeDir = func(dir string) {
+		syncMu.Lock()
+		synced = append(synced, filepath.Clean(dir))
+		syncMu.Unlock()
 	}
 
 	written, err := s.SpawnUnderRootKind("conversation", CommitWithFirstSegment())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pending(written) {
-		t.Fatal("a spawn left to its first segment synced its directory anyway: no fsync saved")
+	if marker(written) {
+		t.Fatal("a birth left to its commit put its marker in place before the commit")
 	}
 	lt, err := s.Append(written, "main", 0, []byte(`"birth"`), nil)
 	if err != nil {
@@ -41,30 +49,15 @@ func TestABirthLeftToItsFirstSegmentIsSyncedBeforeItIsCommitted(t *testing.T) {
 	if err := s.SyncChannelThrough(written, "main", lt); err != nil {
 		t.Fatal(err)
 	}
-	if pending(written) {
-		t.Fatal("the first main segment's directory sync did not cover the .node rename")
+	if marker(written) || len(synced) != 0 {
+		t.Fatalf("the first segment committed the birth (marker %v, synced %v)", marker(written), synced)
 	}
-
-	var synced []string
-	s.testSyncNodeDir = func(dir string) { synced = append(synced, filepath.Clean(dir)) }
 	if err := s.CommitBirth(written); err != nil {
 		t.Fatal(err)
 	}
-	if len(synced) != 0 {
-		t.Fatalf("CommitBirth synced %v again after the segment's sync covered it", synced)
-	}
-	bare, err := s.SpawnUnderRootKind("conversation", CommitWithFirstSegment())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CommitBirth(bare); err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Clean(s.irDir(s.head(bare))); len(synced) != 1 || synced[0] != want {
-		t.Fatalf("CommitBirth of a node with no segment synced %v, want %s", synced, want)
-	}
-	if pending(bare) {
-		t.Fatal("CommitBirth left a node with no segment uncommitted")
+	want := filepath.Clean(s.irDir(s.head(written)))
+	if !marker(written) || !slices.Contains(synced, want) {
+		t.Fatalf("CommitBirth left marker %v, synced %v; want the marker in place and %s synced", marker(written), synced, want)
 	}
 
 	left, err := s.SpawnUnderRootKind("conversation", CommitWithFirstSegment())
@@ -72,11 +65,15 @@ func TestABirthLeftToItsFirstSegmentIsSyncedBeforeItIsCommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := filepath.Clean(s.irDir(s.head(left)))
+	synced = nil
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if len(synced) != 2 || synced[1] != key {
-		t.Fatalf("close synced %v, want %s's directory last", synced, key)
+	if !slices.Contains(synced, key) {
+		t.Fatalf("close synced %v, want %s committed", synced, key)
+	}
+	if _, err := os.Stat(filepath.Join(key, nodeMarkerName)); err != nil {
+		t.Fatalf("close left a pending birth uncommitted: %v", err)
 	}
 
 	plain, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
@@ -117,15 +114,21 @@ func TestAForkOfAnUncommittedNodeCommitsTheParentFirst(t *testing.T) {
 	parentDir := filepath.Clean(s.irDir(s.head(parent)))
 	before := markers()
 	synced := map[string]int{}
-	s.testSyncNodeDir = func(d string) { synced[filepath.Clean(d)] = markers() }
+	var syncMu sync.Mutex
+	s.testSyncNodeDir = func(d string) {
+		n := markers()
+		syncMu.Lock()
+		synced[filepath.Clean(d)] = n
+		syncMu.Unlock()
+	}
 	if _, err := s.ForkTail(parent); err != nil {
 		t.Fatal(err)
 	}
 	at, ok := synced[parentDir]
 	if !ok {
-		t.Fatal("the fork wrote its child's .node while the parent's was still unsynced")
+		t.Fatal("the fork wrote its child's .node while the parent's was still uncommitted")
 	}
-	if at != before {
-		t.Fatalf("the parent's directory was synced after the child's .node appeared (%d markers, %d before)", at, before)
+	if at != before+1 {
+		t.Fatalf("the parent's directory was synced with %d markers in place, want %d: its own and not yet the child's", at, before+1)
 	}
 }
