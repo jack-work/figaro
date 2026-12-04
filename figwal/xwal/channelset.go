@@ -3,6 +3,7 @@ package xwal
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -132,6 +133,9 @@ func (x *XWAL) newChannel(mc manifestChannel) (*channel, error) {
 	}
 	open := ch.opener
 	ch.opener = func() (*log.Log, error) {
+		if err := x.restoreLostForkMarker(name, ch.dir); err != nil {
+			return nil, err
+		}
 		l, err := open()
 		if err != nil {
 			return nil, err
@@ -252,4 +256,32 @@ func rootChannel(root string, cfg Config, man manifest, mc manifestChannel) erro
 func channelGenFor(root string) func() uint64 {
 	state := rootTopologyStateFor(root)
 	return state.channelGen.Load
+}
+
+func (x *XWAL) restoreLostForkMarker(name, dir string) error {
+	if x.cfg.ParentOf == nil || len(x.branch) != 1 || x.branch[0] == "" {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".fork")); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if !pathExists(dir) {
+		return nil
+	}
+	node := x.branch[0]
+	m, ok := readNodeMarker(filepath.Join(x.root, x.main, fsName(node)))
+	if !ok || m.bases[name] <= 1 {
+		return nil
+	}
+	unlock := lockAbsorb(canonicalDir(dir))
+	defer unlock()
+	if _, err := os.Stat(filepath.Join(dir, ".fork")); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	base, err := restoreForkMarker(dir, m.bases[name], x.codec)
+	if err != nil {
+		return fmt.Errorf("xwal: restore fork marker of %q in %q: %w", node, name, err)
+	}
+	slog.Warn("xwal: a channel had lost its fork marker; restored it from its node's birth record", "node", node, "channel", name, "recorded", m.bases[name], "base", base)
+	return nil
 }
