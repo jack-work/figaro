@@ -312,10 +312,6 @@ func (t *Trunks) beginFlatCreate() (func(), error) {
 		return nil, ErrClosed
 	}
 	t.mu.Lock()
-	if err := t.syncHot(); err != nil {
-		t.mu.Unlock()
-		return nil, fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
 	// A peer moved the tree: re-read it, or we fork from a node we do not know.
 	if epoch := rootTopologyEpoch(t.registryRoot); t.rootEpoch.Load() != epoch {
 		if err := t.rebuild(); err != nil {

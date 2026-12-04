@@ -238,6 +238,7 @@ func TestLazyChannel_ForkAfterTheParentWrote(t *testing.T) {
 			p := spawnTurns(t, s, 1)
 			v.write(t, s, p, "p0")
 			appendTurn(t, s, p)
+			durableNow(t, s)
 			k, err := s.Fork(p, mainTailOf(t, s, p))
 			if err != nil {
 				t.Fatal(err)

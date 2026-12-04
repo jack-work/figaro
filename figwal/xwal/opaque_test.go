@@ -129,6 +129,7 @@ func TestOpaqueChannelExactBytesAcrossForks(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	durableNow(t, f)
 	tailSibling, err := f.ForkTail(trunk)
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +137,7 @@ func TestOpaqueChannelExactBytesAcrossForks(t *testing.T) {
 	assertOpaqueLatest(t, f, trunk, channel, secondMainLT, opaquePayloadTwo)
 	assertOpaqueLatest(t, f, tailSibling, channel, secondMainLT, opaquePayloadTwo)
 
+	durableNow(t, f)
 	interiorSibling, err := f.ForkAt(trunk, firstMainLT)
 	if err != nil {
 		t.Fatal(err)

@@ -69,6 +69,7 @@ func TestFlatForkInheritsPrefix(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	durableNow(t, f)
 	alt, err := f.ForkTail(trunk)
 	if err != nil {
 		t.Fatal(err)
@@ -96,11 +97,13 @@ func TestResplitBelowForksTheOwner(t *testing.T) {
 		}
 	}
 	owner, _ := f.idx.Head(trunk)
+	durableNow(t, f)
 	alt, err := f.ForkTail(trunk)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const at = 3
+	durableNow(t, f)
 	deep, err := f.ForkAt(alt, at)
 	if err != nil {
 		t.Fatalf("fork at %d: %v", at, err)
@@ -283,6 +286,7 @@ func TestInteriorForkInheritsSparseChannel(t *testing.T) {
 	at := mainTail(x) - 1
 	x.Close()
 
+	durableNow(t, f)
 	alt, err := f.ForkAt(trunk, at)
 	if err != nil {
 		t.Fatalf("fork at %d: %v", at, err)

@@ -43,7 +43,7 @@ func BenchmarkForkTailWhileTheParentAppends(b *testing.B) {
 		switch step {
 		case "read":
 			readAt = time.Now()
-		case "synced":
+		case "settled":
 			mu.Lock()
 			durable = append(durable, time.Since(readAt))
 			mu.Unlock()

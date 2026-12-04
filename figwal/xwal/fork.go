@@ -40,9 +40,6 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	if err != nil {
 		return err
 	}
-	if err := t.syncLoadedHead(parentKey); err != nil {
-		return fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
 	written, err := t.writeChannelForks(name, plainBases(bases))
 	if err != nil {
 		return err
@@ -73,14 +70,15 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]forkBase, erro
 	// channel includes records written since the last turn. An interior fork
 	// means "as of turn N", which is what N's cursor stamp says.
 	tailFork := at == 0
-	if tailFork {
-		at = mainTail(x)
+	if durable := durableTail(x, x.main, mainTail(x)); tailFork || at > durable {
+		at = durable
 	}
 	out := map[string]forkBase{}
 	for _, c := range x.Channels() {
 		if c.Absent {
 			continue
 		}
+		c.Last = durableTail(x, c.Name, c.Last)
 		var base uint64
 		switch {
 		case c.Name == t.main:
@@ -123,6 +121,17 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]forkBase, erro
 	}
 	x.Close()
 	return out, nil
+}
+
+func durableTail(x *XWAL, name string, last uint64) uint64 {
+	ch := x.channel(name)
+	if ch == nil || ch.opened() == nil {
+		return last
+	}
+	if d := x.DurableThrough(name); d < last {
+		return d
+	}
+	return last
 }
 
 // ForkAt shares [1..atMainLT] and creates an empty alternative trunk

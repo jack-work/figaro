@@ -105,6 +105,7 @@ func TestLazyDirs_AForkThatInheritsRowsWritesItsBaseBeforeTheNode(t *testing.T) 
 			p := spawnTurns(t, s, 1)
 			v.write(t, s, p, "p0")
 			appendTurn(t, s, p)
+			durableNow(t, s)
 			k, err := s.Fork(p, mainTailOf(t, s, p))
 			if err != nil {
 				t.Fatal(err)
@@ -125,6 +126,7 @@ func TestLazyDirs_ReadsOfAMissingDirAreEmptyAndTheFirstWriteOwnsItsLog(t *testin
 		t.Run(v.name, func(t *testing.T) {
 			s, root := openRegisteredLazyStore(t)
 			p := spawnTurns(t, s, 2)
+			durableNow(t, s)
 			k, err := s.Fork(p, mainTailOf(t, s, p))
 			if err != nil {
 				t.Fatal(err)
@@ -164,6 +166,7 @@ func TestLazyDirs_ReadsOfAMissingDirAreEmptyAndTheFirstWriteOwnsItsLog(t *testin
 			v.expect(t, s, p, "p")
 
 			appendTurn(t, s, k)
+			durableNow(t, s)
 			g, err := s.Fork(k, mainTailOf(t, s, k))
 			if err != nil {
 				t.Fatal(err)

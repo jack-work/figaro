@@ -267,7 +267,7 @@ func TestStoreClearDoesNotResurrectPending(t *testing.T) {
 	}
 }
 
-func TestTopologyMutationRefusedWhileFlushFailing(t *testing.T) {
+func TestAForkWhileItsParentsFlushFailsTakesTheDurableBaseAndKeepsTheAckedTail(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
 	opts.SyncInterval = time.Hour
@@ -284,12 +284,7 @@ func TestTopologyMutationRefusedWhileFlushFailing(t *testing.T) {
 	if _, err := s.Append(tr, "ir", 0, []byte(`{"seed":1}`), nil); err != nil {
 		t.Fatal(err)
 	}
-	s.Kick()
-	waitFor(t, 5*time.Second, "seed flush", func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return len(s.dirty) == 0
-	})
+	durableNow(t, s)
 	var branch string
 	for _, ti := range s.ListLight() {
 		if ti.ID == tr {
@@ -318,18 +313,19 @@ func TestTopologyMutationRefusedWhileFlushFailing(t *testing.T) {
 	restore := func() { os.Chmod(mainDir, 0o755) }
 	defer restore()
 
-	if _, err := s.Fork(tr, 2); err == nil {
-		t.Fatal("fork proceeded while flush failing (would truncate acked tail)")
-	}
-	restore()
-
-	alt, err := s.Fork(tr, 2)
+	alt, err := s.Fork(tr, 0)
 	if err != nil {
-		t.Fatalf("fork after restore: %v", err)
+		t.Fatalf("a fork of a parent whose flush fails: %v", err)
 	}
 	if alt == "" || alt == tr {
 		t.Fatalf("fork result: %q", alt)
 	}
+	for _, ti := range s.ListLight() {
+		if ti.ID == alt && ti.BranchedLT != 3 {
+			t.Fatalf("the fork branches at %d; only 2 records of its parent are durable", ti.BranchedLT)
+		}
+	}
+	restore()
 	chans, err := s.Channels(tr)
 	if err != nil {
 		t.Fatal(err)

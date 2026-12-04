@@ -172,6 +172,7 @@ func TestAddChannel_ForkAfterFirstWrite(t *testing.T) {
 	xw.Close()
 
 	// Fork: the joint fork must fork the slashed channel as well.
+	durableNow(t, f)
 	alt, err := f.ForkTail(conv)
 	if err != nil {
 		t.Fatal(err)
