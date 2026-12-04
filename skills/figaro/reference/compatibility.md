@@ -10,6 +10,10 @@ capabilities.
 - **Protocol.** `rpc.ProtocolVersion` changes only when the wire breaks: a
   method renamed or removed, a field that changes type or meaning, a frame
   an older side cannot read. A different protocol is refused.
+  Protocol 2 (0.103) is the line drawn under the `ViewAction.key` to
+  `action` rename that shipped in 0.101 without a bump: a client that
+  sends `angelus.hello` with another protocol, such as figaro-forms
+  before it adopts 2, is refused until it is rebuilt.
 - **Patch releases** (0.52.4 to 0.52.5) never break the wire. A patch may
   add an optional field, in a request or a response, that an older side
   ignores and that changes nothing for a side that does not use it, as

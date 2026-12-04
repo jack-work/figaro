@@ -477,3 +477,41 @@ func TestAnEmbeddedTypeTheGuardCannotReadFailsLoudly(t *testing.T) {
 		})
 	}
 }
+
+func TestEveryRecordedProtocolKeepsItsGolden(t *testing.T) {
+	if len(WireShapeDigests) == 0 {
+		t.Fatal("no digests recorded: the guard checks nothing")
+	}
+	for protocol, want := range WireShapeDigests {
+		path := filepath.Join("testdata", "wire_shape", fmt.Sprintf("protocol-%d.json", protocol))
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("protocol %d is recorded but its golden is gone: %v", protocol, err)
+		}
+		if got := digestOf(raw); got != want {
+			t.Fatalf("protocol %d golden is %s, door.go records %s: an old protocol's golden is history and does not change", protocol, got, want)
+		}
+	}
+	if _, ok := WireShapeDigests[ProtocolVersion]; !ok {
+		t.Fatalf("ProtocolVersion %d has no digest: a bump starts a new golden (-update-wire)", ProtocolVersion)
+	}
+}
+
+func TestABumpStartsANewGoldenAndLeavesTheOldOneAlone(t *testing.T) {
+	dir := t.TempDir()
+	oldPath, oldDigest := writeGolden(t, dir, baseModel())
+	renamed := wireModel{Types: map[string]map[string]string{"T": {"act": "string|", "n": "uint64|omitempty"}}, Custom: []string{}, Consts: map[string]string{}}
+	newPath := filepath.Join(dir, "protocol-2.json")
+	c := wireCheck{protocol: 2, goldenPath: newPath, digests: map[int]string{1: oldDigest}}
+	if _, err := checkWire(c, renamed); err == nil {
+		t.Fatal("a bumped protocol with no golden passed without being recorded")
+	}
+	c.update = true
+	digest, err := checkWire(c, renamed)
+	if err != nil || digest == "" {
+		t.Fatalf("recording the new protocol: %q, %v", digest, err)
+	}
+	if got, _ := os.ReadFile(oldPath); digestOf(got) != oldDigest {
+		t.Fatal("recording protocol 2 changed the protocol 1 golden")
+	}
+}

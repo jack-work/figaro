@@ -3,10 +3,11 @@ package rpc
 // The node door: the handshake every connection makes first.
 
 // ProtocolVersion mismatch in a Hello is refused.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 var WireShapeDigests = map[int]string{
 	1: "sha256:bc530832e540d474a0f7a054a7ce4bbd2d5a295f8316ac0cfdff49c4c8686bf6",
+	2: "sha256:bc530832e540d474a0f7a054a7ce4bbd2d5a295f8316ac0cfdff49c4c8686bf6",
 }
 
 type Capability string
