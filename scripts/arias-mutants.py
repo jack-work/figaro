@@ -1,6 +1,8 @@
-import subprocess, sys, shutil, os, re
+import os
+import re
+import subprocess
 
-REPO = "/var/tmp/figaro-arias-r2"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 F = os.path.join(REPO, "internal/angelus/arias_form.go")
 
 def swap(a, b):
