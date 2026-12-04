@@ -78,6 +78,7 @@ type commitAttempt struct {
 }
 
 type pendingCommit struct {
+	marker  nodeMarker
 	tmp     string
 	since   time.Time
 	synced  bool
@@ -99,13 +100,25 @@ func (p *pendingCommits) reserve(key string) {
 	p.nodes[key] = &pendingCommit{since: time.Now()}
 }
 
-func (p *pendingCommits) put(key, tmp string) {
+func (p *pendingCommits) put(key, tmp string, m nodeMarker) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.nodes == nil {
 		p.nodes = map[string]*pendingCommit{}
 	}
-	p.nodes[key] = &pendingCommit{tmp: tmp, since: time.Now()}
+	p.nodes[key] = &pendingCommit{marker: m, tmp: tmp, since: time.Now()}
+}
+
+func (p *pendingCommits) published() map[string]nodeMarker {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := map[string]nodeMarker{}
+	for k, e := range p.nodes {
+		if e.tmp != "" {
+			out[k] = e.marker
+		}
+	}
+	return out
 }
 
 func (p *pendingCommits) marker(key string) (string, bool) {
@@ -210,7 +223,7 @@ func (t *Trunks) commitNode(key string, m nodeMarker, sc spawnConfig) error {
 	if err != nil {
 		return err
 	}
-	t.commits.put(key, tmp)
+	t.commits.put(key, tmp, m)
 	return nil
 }
 

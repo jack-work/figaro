@@ -34,7 +34,7 @@ func TestSpawnedSinceAnswersOnlyForSpawnsOfNewTrunks(t *testing.T) {
 		{"head move", func() { x.SpawnFlat("n1", fmt.Sprint("m", x.Version()), "t1", "conversation") }},
 		{"reparent", func() { x.Reparent("n3", "n0") }},
 		{"drop", func() { x.Drop([]string{"n3"}) }},
-		{"rebuild", func() { _ = x.RebuildFrom(t.TempDir()) }},
+		{"rebuild", func() { _ = x.RebuildFrom(t.TempDir(), nil) }},
 	}
 	for _, b := range barriers {
 		name, mutate := b.name, b.mutate

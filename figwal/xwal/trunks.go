@@ -226,7 +226,7 @@ func (t *Trunks) node(key string) *NodeInfo { n, _ := t.idx.Node(key); return n 
 func (t *Trunks) head(trunk string) string  { k, _ := t.idx.Head(trunk); return k }
 
 func (t *Trunks) rebuild() error {
-	return t.reshape(func() error { return t.idx.RebuildFrom(filepath.Join(t.root, t.main)) })
+	return t.reshape(func() error { return t.idx.RebuildFrom(filepath.Join(t.root, t.main), t.commits.published()) })
 }
 
 func (t *Trunks) reshape(change func() error) error {

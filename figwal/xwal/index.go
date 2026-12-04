@@ -263,7 +263,7 @@ func (x *Index) MintTrunk(kind string) string {
 
 // RebuildFrom re-derives everything from the markers. The only path that walks,
 // and it walks one directory: every node is depth-1.
-func (x *Index) RebuildFrom(mainDir string) error {
+func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error {
 	x.rebuilds.Add(1)
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -288,6 +288,14 @@ func (x *Index) RebuildFrom(mainDir string) error {
 			return err
 		}
 	}
+	for key, n := range pending {
+		if _, known := x.nodes[key]; known {
+			continue
+		}
+		if err := x.addMarkerLocked(key, n, false); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -299,6 +307,10 @@ func (x *Index) addLocked(dir, key string, isRoot bool) error {
 	if !ok && !isRoot {
 		return nil // an unfinished fork: the marker is the commit point
 	}
+	return x.addMarkerLocked(key, n, isRoot)
+}
+
+func (x *Index) addMarkerLocked(key string, n nodeMarker, isRoot bool) error {
 	if isRoot {
 		n.kind = "null"
 	}
