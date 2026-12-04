@@ -12,6 +12,9 @@ PANE_W=${PANE_W:-160}
 PANE_H=${PANE_H:-45}
 RESIZE_TO=${RESIZE_TO:-}
 DAEMON_FIG=${DAEMON_FIG:-}
+SNAP=${SNAP:-}
+SNAP_ARIA=${SNAP_ARIA:-}
+STREAM=${STREAM:-1}
 
 unset FIGARO_NO_SELF_SPAWN FIGARO_ARIA FIGARO_NO_BIND
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -25,6 +28,11 @@ case "$DP_DIR/run" in
   *) echo "keypaint: runtime dir $DP_DIR/run is not a devpane dir" >&2; exit 2 ;;
 esac
 [ "$DP_DIR/run" != /run/user/1000/figaro ] || { echo "keypaint: runtime dir is the real daemon's" >&2; exit 2; }
+
+if [ -n "$SNAP" ]; then
+  mkdir -p "$DP_DIR/state" && cp -a "$SNAP" "$DP_DIR/state/arias" || exit 2
+  echo "keypaint: store copied from $SNAP"
+fi
 
 python3 - "$DP_DIR/replies/default.md" <<'PY'
 import sys
@@ -43,7 +51,12 @@ if [ -n "$DAEMON_FIG" ]; then
   env -u FIGARO_ARIA -u FIGARO_NO_BIND $(dp_env) "$DAEMON_FIG" new -j >/dev/null 2>&1 || { echo "keypaint: the older daemon did not start" >&2; exit 2; }
   for p in $(dp_daemons); do echo "keypaint: daemon pid $p runs $(readlink -f /proc/$p/exe)"; done
 fi
-ARIA=$(dp_new)
+if [ -n "$SNAP_ARIA" ]; then
+  ARIA=$SNAP_ARIA
+  TURNS=0
+else
+  ARIA=$(dp_new)
+fi
 [ -n "$ARIA" ] || { echo "keypaint: no aria" >&2; exit 2; }
 for i in $(seq "$TURNS"); do
   dp_fig send -f --id "$ARIA" -- "turn $i: go on" >/dev/null 2>&1 || { echo "keypaint: send $i failed" >&2; exit 2; }
@@ -58,9 +71,11 @@ dp_run "exec env FIGARO_MARKS=$marks figaro listen $ARIA"
 sleep 4
 dp_stable >/dev/null 2>&1
 
-dp_pace "$PACE"
-dp_fig send -f --id "$ARIA" -- "stream slowly" >/dev/null 2>&1
-sleep 1.5
+if [ "$STREAM" = 1 ]; then
+  dp_pace "$PACE"
+  dp_fig send -f --id "$ARIA" -- "stream slowly" >/dev/null 2>&1
+  sleep 1.5
+fi
 [ -n "$RESIZE_TO" ] && { dp_resize ${RESIZE_TO/x/ } >/dev/null; sleep 0.3; }
 t0=$(date +%s%N)
 for i in $(seq "$KEYS"); do
@@ -70,8 +85,10 @@ done
 t1=$(date +%s%N)
 state=$(dp_fig status "$ARIA" -j 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin).get("state",""))')
 echo "keypaint: keys sent; aria state at end: $state (want active: keys must land during the stream)"
-dp_pace 0
-dp_wait_idle "$ARIA" >/dev/null 2>&1
+if [ "$STREAM" = 1 ]; then
+  dp_pace 0
+  dp_wait_idle "$ARIA" >/dev/null 2>&1
+fi
 
 python3 - "$marks" "$t0" "$t1" "$OUT/$UNIT-result.json" <<'PY'
 import json, sys
