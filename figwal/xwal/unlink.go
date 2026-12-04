@@ -141,11 +141,31 @@ func (t *Trunks) componentOfLocked(keys []string) Component {
 }
 
 func (t *Trunks) commitRemoval(c Component, token string) error {
+	t.markDead(componentKeys(c))
+	if err := t.writeRemovalPlan(c, token); err != nil {
+		return err
+	}
+	return t.unlinkPlanned(c, token)
+}
+
+func componentKeys(c Component) []string {
 	keys := make([]string, 0, len(c.Nodes))
 	for _, n := range c.Nodes {
 		keys = append(keys, n.Key)
 	}
-	t.markDead(keys)
+	return keys
+}
+
+func (t *Trunks) abandonRemoval(c Component, token string) error {
+	t.unmarkDead(componentKeys(c))
+	if err := os.RemoveAll(filepath.Join(t.root, removalPrefix+token)); err != nil {
+		return err
+	}
+	return disk.SyncDir(t.root)
+}
+
+func (t *Trunks) writeRemovalPlan(c Component, token string) error {
+	keys := componentKeys(c)
 	t.commits.drop(keys)
 	dir := filepath.Join(t.root, removalPrefix+token)
 	abandon := func(err error) error {
@@ -173,6 +193,12 @@ func (t *Trunks) commitRemoval(c Component, token string) error {
 		return abandon(err)
 	}
 	t.step("sync-root")
+	return nil
+}
+
+func (t *Trunks) unlinkPlanned(c Component, token string) error {
+	keys := componentKeys(c)
+	dir := filepath.Join(t.root, removalPrefix+token)
 	for i := len(c.Nodes) - 1; i >= 0; i-- {
 		err := os.Remove(filepath.Join(t.irDir(c.Nodes[i].Key), nodeMarkerName))
 		if err != nil && !os.IsNotExist(err) {

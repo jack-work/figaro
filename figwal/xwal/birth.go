@@ -112,18 +112,6 @@ func (t *Trunks) drainBirthsOn(nodes map[string]bool) bool {
 	}
 }
 
-func (t *Trunks) drainBirthsOfTrunk(trunk string) {
-	nodes := map[string]bool{}
-	for key, n := range t.idx.All() {
-		if n.Trunk == trunk {
-			nodes[key] = true
-		}
-	}
-	if len(nodes) > 0 {
-		t.drainBirthsOn(nodes)
-	}
-}
-
 type birthPlan struct {
 	parent    string
 	at        uint64

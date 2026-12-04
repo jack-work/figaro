@@ -1,8 +1,13 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 )
+
+var ErrRemovalRaced = errors.New("xwal: the removal set kept changing")
 
 // Remove deletes a trunk's founding subtree in every channel. Refuses the
 // root trunk, and a trunk with live branches unless recursive.
@@ -26,20 +31,90 @@ func (t *Trunks) lockCurrent() error {
 // remove reports every trunk id that ceased to exist, so lifecycle
 // bookkeeping above can purge them.
 func (t *Trunks) remove(trunk string, recursive bool) ([]TrunkID, error) {
-	t.drainBirthsOfTrunk(trunk)
-	if err := t.lockCurrent(); err != nil {
-		return nil, err
+	for tries := 1; ; tries++ {
+		c, removed, token, err := t.planRemoval(trunk, recursive)
+		if err != nil {
+			return nil, err
+		}
+		if err := t.lockCurrent(); err != nil {
+			return nil, errors.Join(err, t.abandonRemoval(c, token))
+		}
+		now, _, err := t.removalSet(trunk, recursive)
+		if err != nil || !sameComponent(now, c) {
+			t.mu.Unlock()
+			if aerr := t.abandonRemoval(c, token); aerr != nil {
+				return nil, aerr
+			}
+			if err != nil {
+				return nil, err
+			}
+			if tries == 3 {
+				return nil, fmt.Errorf("%w: %q changed under its removal %d times", ErrRemovalRaced, trunk, tries)
+			}
+			continue
+		}
+		err = t.unlinkPlanned(c, token)
+		t.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		t.drainRemovals()
+		return removed, nil
 	}
-	removed, err := t.removeLocked(trunk, recursive)
-	t.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	t.drainRemovals()
-	return removed, nil
 }
 
-func (t *Trunks) removeLocked(trunk string, recursive bool) ([]TrunkID, error) {
+func (t *Trunks) planRemoval(trunk string, recursive bool) (Component, []TrunkID, string, error) {
+	c, removed, err := t.readRemovalSet(trunk, recursive)
+	if err != nil {
+		return Component{}, nil, "", err
+	}
+	for tries := 1; ; tries++ {
+		keys := componentKeys(c)
+		t.markDead(keys)
+		nodes := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			nodes[k] = true
+		}
+		t.drainBirthsOn(nodes)
+		now, nowRemoved, err := t.readRemovalSet(trunk, recursive)
+		if err != nil {
+			t.unmarkDead(keys)
+			return Component{}, nil, "", err
+		}
+		if sameComponent(now, c) {
+			break
+		}
+		t.unmarkDead(keys)
+		if tries == 3 {
+			return Component{}, nil, "", fmt.Errorf("%w: %q grew under its removal %d times", ErrRemovalRaced, trunk, tries)
+		}
+		c, removed = now, nowRemoved
+	}
+	token := removalToken()
+	if err := t.writeRemovalPlan(c, token); err != nil {
+		return Component{}, nil, "", err
+	}
+	return c, removed, token, nil
+}
+
+func (t *Trunks) readRemovalSet(trunk string, recursive bool) (Component, []TrunkID, error) {
+	endRead, err := t.beginTrackedRead()
+	if err != nil {
+		return Component{}, nil, err
+	}
+	defer endRead()
+	return t.removalSet(trunk, recursive)
+}
+
+func sameComponent(a, b Component) bool {
+	key := func(n ComponentNode) string { return n.Key }
+	x, y := slices.Clone(a.Nodes), slices.Clone(b.Nodes)
+	slices.SortFunc(x, func(p, q ComponentNode) int { return strings.Compare(key(p), key(q)) })
+	slices.SortFunc(y, func(p, q ComponentNode) int { return strings.Compare(key(p), key(q)) })
+	return a.Main == b.Main && slices.Equal(x, y)
+}
+
+func (t *Trunks) removalSet(trunk string, recursive bool) (Component, []TrunkID, error) {
 	// The founding node is the shallowest node carrying this trunk (its
 	// parent is in another trunk, or it is the root).
 	foundKey, ok := "", false
@@ -48,7 +123,7 @@ func (t *Trunks) removeLocked(trunk string, recursive bool) ([]TrunkID, error) {
 			continue
 		}
 		if n.IsRoot {
-			return nil, fmt.Errorf("xwal: cannot remove the root trunk %q", trunk)
+			return Component{}, nil, fmt.Errorf("xwal: cannot remove the root trunk %q", trunk)
 		}
 		if p := t.node(n.From); p == nil || p.Trunk != trunk {
 			foundKey, ok = key, true
@@ -56,7 +131,7 @@ func (t *Trunks) removeLocked(trunk string, recursive bool) ([]TrunkID, error) {
 		}
 	}
 	if !ok {
-		return nil, fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
+		return Component{}, nil, fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
 	}
 
 	// EVERY node of the subtree, in every channel. The layout is flat, so a
@@ -83,14 +158,11 @@ func (t *Trunks) removeLocked(trunk string, recursive bool) ([]TrunkID, error) {
 	walk(foundKey)
 	delete(sub, trunk)
 	if len(sub) > 0 && !recursive {
-		return nil, fmt.Errorf("xwal: trunk %q has %d live branch(es); remove recursively to take them too", trunk, len(sub))
+		return Component{}, nil, fmt.Errorf("xwal: trunk %q has %d live branch(es); remove recursively to take them too", trunk, len(sub))
 	}
 	removed := []TrunkID{trunk}
 	for id := range sub {
 		removed = append(removed, id)
 	}
-	if err := t.commitRemoval(t.componentOfLocked(keys), removalToken()); err != nil {
-		return nil, err
-	}
-	return removed, nil
+	return t.componentOfLocked(keys), removed, nil
 }
