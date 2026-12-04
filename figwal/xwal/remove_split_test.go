@@ -59,31 +59,26 @@ func TestReadsGoOnWhileARemovalSyncsItsPlan(t *testing.T) {
 	}
 }
 
-// The set a removal planned is checked again under the write lock: a
-// figaro moved under it in between is taken with it rather than left
-// pointing at a removed parent, and the stale plan is gone from disk, so a
-// restart cannot finish it.
+// The set a removal planned is checked again under the write lock: a node
+// that lands under it in between (here put straight into the index, since
+// births, detaches and moves of dead nodes are refused) is taken with it
+// rather than left under a removed parent, and the stale plan is gone from
+// disk, so a restart cannot finish it.
 func TestARemovalWhoseSetChangedAfterItsPlanPlansAgain(t *testing.T) {
 	f, _, doomed, _ := seedDoomed(t)
-	mover, err := f.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	moverKey, doomedKey := f.head(mover), f.head(doomed)
-	moved := false
+	doomedKey := f.head(doomed)
+	landed := false
 	f.testRemovalStep = func(step string) {
-		if step != "sync-root" || moved {
+		if step != "sync-root" || landed {
 			return
 		}
-		moved = true
-		if err := f.Reparent(moverKey, doomedKey); err != nil {
-			t.Errorf("move between the plan and the unlink: %v", err)
-		}
+		landed = true
+		f.idx.SpawnFlat(doomedKey, "intruder", "tintruder", "conversation")
 	}
 	if err := f.Remove(doomed, true); err != nil {
 		t.Fatal(err)
 	}
-	if !moved {
+	if !landed {
 		t.Fatal("the removal never reached its plan sync")
 	}
 	for key, n := range f.idx.All() {
@@ -91,8 +86,8 @@ func TestARemovalWhoseSetChangedAfterItsPlanPlansAgain(t *testing.T) {
 			t.Fatalf("%s is left pointing at removed %s", key, n.From)
 		}
 	}
-	if f.head(mover) != "" {
-		t.Fatal("the figaro moved under the doomed one survived its removal")
+	if f.head("tintruder") != "" {
+		t.Fatal("the node that landed under the doomed one survived its removal")
 	}
 	ents, err := os.ReadDir(f.root)
 	if err != nil {
@@ -102,5 +97,39 @@ func TestARemovalWhoseSetChangedAfterItsPlanPlansAgain(t *testing.T) {
 		if strings.HasPrefix(e.Name(), removalPrefix) {
 			t.Fatalf("plan %s left behind", e.Name())
 		}
+	}
+}
+
+// A move into or out of a set being removed is refused while the removal
+// runs, like a birth or a detach: a crash with the plan durable would
+// otherwise leave the moved node under a removed parent.
+func TestAMoveIntoOrOutOfASetBeingRemovedIsRefused(t *testing.T) {
+	f, _, doomed, child := seedDoomed(t)
+	mover, err := f.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moverKey, doomedKey, childKey := f.head(mover), f.head(doomed), f.head(child)
+	tried := false
+	f.testRemovalStep = func(step string) {
+		if step != "sync-root" || tried {
+			return
+		}
+		tried = true
+		if err := f.Reparent(moverKey, doomedKey); err == nil {
+			t.Error("moved a node under one being removed")
+		}
+		if err := f.Reparent(childKey, ""); err == nil {
+			t.Error("moved a node being removed")
+		}
+	}
+	if err := f.Remove(doomed, true); err != nil {
+		t.Fatal(err)
+	}
+	if !tried {
+		t.Fatal("the removal never reached its plan sync")
+	}
+	if f.head(mover) != moverKey {
+		t.Fatal("the refused move took the mover with the removal")
 	}
 }

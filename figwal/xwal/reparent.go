@@ -25,6 +25,9 @@ func (t *Trunks) Reparent(node, under string) error {
 	if n == nil {
 		return fmt.Errorf("xwal: no node %q", node)
 	}
+	if t.isDead([]string{node, under}) {
+		return fmt.Errorf("%w: %q or %q is being removed", ErrUnknownTrunk, node, under)
+	}
 	if under != "" && t.node(under) == nil {
 		return fmt.Errorf("xwal: no node %q", under)
 	}
