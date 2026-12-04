@@ -1,0 +1,1354 @@
+{
+  "AdmissionResponse": [
+    "drift",
+    "over",
+    "switches",
+    "unmirrored"
+  ],
+  "AriaClosed": [
+    "figaro_id"
+  ],
+  "AriaIDRequest": [
+    "figaro_id"
+  ],
+  "AttachRequest": [
+    "figaro_id"
+  ],
+  "AttachResponse": [
+    "figaro_id",
+    "may",
+    "role"
+  ],
+  "BindRequest": [
+    "at_main_lt",
+    "figaro_id",
+    "pid"
+  ],
+  "BindResponse": [
+    "ok"
+  ],
+  "Caller": [
+    "x-caller",
+    "x-internal-figaro-id"
+  ],
+  "CallerRef": [
+    "duke",
+    "label"
+  ],
+  "CastRequest": [
+    "form_id",
+    "outfits",
+    "role_patch"
+  ],
+  "CastResponse": [
+    "patched",
+    "role_id",
+    "studied"
+  ],
+  "Collection": [
+    "after_bytes",
+    "before_bytes",
+    "reclaimed_bytes",
+    "released_delta_bytes",
+    "took_ns"
+  ],
+  "ConfigureRequest": [
+    "body",
+    "default_outfit",
+    "outfit",
+    "refresh"
+  ],
+  "ConfigureResponse": [
+    "default_outfit",
+    "outfit_path",
+    "refreshed",
+    "refused"
+  ],
+  "ConsentRequest": [
+    "figaro_id",
+    "id"
+  ],
+  "ConsentResponse": [
+    "ok"
+  ],
+  "ContextResponse": [
+    "messages",
+    "metrics"
+  ],
+  "CreateRequest": [
+    "cwd",
+    "outfits",
+    "patch"
+  ],
+  "CreateResponse": [
+    "figaro_id"
+  ],
+  "DecideRequest": [
+    "api",
+    "budget",
+    "choices",
+    "context",
+    "figaro_id",
+    "model",
+    "outfit",
+    "provider",
+    "question",
+    "score"
+  ],
+  "DecideResponse": [
+    "api",
+    "confidence",
+    "input_tokens",
+    "kind",
+    "model",
+    "output_tokens",
+    "provider",
+    "question",
+    "rows",
+    "score",
+    "window"
+  ],
+  "DecideRoute": [
+    "failures",
+    "last_error",
+    "next_try_ms",
+    "route",
+    "since_ms"
+  ],
+  "DecideRow": [
+    "chosen",
+    "option",
+    "probability"
+  ],
+  "DecideWindow": [
+    "budget",
+    "focus",
+    "form_refs",
+    "messages",
+    "question_tokens",
+    "tokens"
+  ],
+  "DemoteRequest": [
+    "figaro_id",
+    "prefer"
+  ],
+  "DemoteResponse": [
+    "figaro_id",
+    "parked",
+    "preferred",
+    "under",
+    "unsupported"
+  ],
+  "DoneEntry": [
+    "idle",
+    "reason"
+  ],
+  "DoorLapsed": [
+    "after_ms",
+    "reason"
+  ],
+  "DroppedOverride": [
+    "handle",
+    "id",
+    "reason",
+    "under",
+    "under_handle"
+  ],
+  "EnforcementSwitch": [
+    "name",
+    "on",
+    "would_refuse"
+  ],
+  "ErrorData": [
+    "available_providers",
+    "config_path",
+    "missing",
+    "name",
+    "outfit",
+    "outfit_closure",
+    "search_paths"
+  ],
+  "FanoutDrift": [
+    "cached",
+    "id",
+    "tree"
+  ],
+  "FanoutOver": [
+    "id",
+    "over"
+  ],
+  "FanoutUnmirrored": [
+    "id",
+    "quota"
+  ],
+  "FigaroInfoResponse": [
+    "agent_since",
+    "bound_pids",
+    "branched_lt",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "context_exact",
+    "context_limit",
+    "context_tokens",
+    "created_at",
+    "cwd",
+    "expires_at",
+    "fan_quota",
+    "fan_used",
+    "handle",
+    "held_by",
+    "held_since",
+    "held_why",
+    "id",
+    "keepalive_ms",
+    "kind",
+    "last_active",
+    "mantra",
+    "message_count",
+    "model",
+    "name",
+    "node",
+    "outfit_name",
+    "outfit_ver",
+    "parent",
+    "present",
+    "provider",
+    "reaped_at",
+    "reaps_at",
+    "retired_at",
+    "retired_reason",
+    "roles",
+    "sandbox",
+    "short",
+    "state",
+    "target_aria",
+    "tokens_in",
+    "tokens_out",
+    "trunk",
+    "ttl_ms",
+    "turn_count",
+    "vector",
+    "woke_by"
+  ],
+  "FollowRequest": [
+    "channels"
+  ],
+  "FollowResponse": [
+    "figaro_id",
+    "ok"
+  ],
+  "ForkRequest": [
+    "abdicates",
+    "at_lt",
+    "at_turn",
+    "figaro_id",
+    "outfits",
+    "patch",
+    "retire_ttl",
+    "seat",
+    "studies"
+  ],
+  "ForkResponse": [
+    "alternative",
+    "continuation",
+    "owner_note",
+    "parent",
+    "retired",
+    "seated"
+  ],
+  "FormAccess": [
+    "deny",
+    "mode"
+  ],
+  "FormApplyRequest": [
+    "check",
+    "expected_outfit",
+    "figaro_id",
+    "if_version",
+    "managed",
+    "outfits"
+  ],
+  "FormApplyResponse": [
+    "figaro_id",
+    "outcome",
+    "outfit",
+    "remove",
+    "set",
+    "unseated",
+    "version"
+  ],
+  "FormBindRequest": [
+    "cwd",
+    "outfits",
+    "parent",
+    "patch"
+  ],
+  "FormBindResponse": [
+    "figaro_id"
+  ],
+  "FormCreateRequest": [
+    "outfits",
+    "parent",
+    "patch"
+  ],
+  "FormCreateResponse": [
+    "form_id",
+    "version"
+  ],
+  "FormDelta": [
+    "aria_id",
+    "at",
+    "incarnation",
+    "intrinsic",
+    "origin",
+    "patch",
+    "schema",
+    "seq",
+    "version"
+  ],
+  "FormInput": [
+    "context",
+    "outfits",
+    "patch"
+  ],
+  "FormRequest": [
+    "client",
+    "incarnation",
+    "intrinsic",
+    "quiet",
+    "since"
+  ],
+  "FormResponse": [
+    "access",
+    "delta",
+    "incarnation",
+    "intrinsic",
+    "last_seq",
+    "origin",
+    "patches",
+    "snapshot",
+    "version",
+    "view"
+  ],
+  "FormVersionedPatch": [
+    "patch",
+    "version"
+  ],
+  "FormView": [
+    "actions",
+    "aside",
+    "badge",
+    "label",
+    "mark",
+    "mount",
+    "open",
+    "overlay",
+    "row_aria",
+    "rows",
+    "skip",
+    "sort",
+    "through",
+    "via"
+  ],
+  "GCApplyRequest": [
+    "run"
+  ],
+  "GCApplyResponse": [
+    "bytes",
+    "collected",
+    "dropped",
+    "failed",
+    "nodes",
+    "reaped",
+    "run"
+  ],
+  "GCCandidate": [
+    "bytes",
+    "handle",
+    "id",
+    "idle_ms",
+    "mantra",
+    "messages",
+    "takes"
+  ],
+  "GCDropped": [
+    "handle",
+    "id",
+    "why"
+  ],
+  "GCForm": [
+    "bytes",
+    "id",
+    "pins",
+    "segments"
+  ],
+  "GCKept": [
+    "handle",
+    "held_by",
+    "id",
+    "mantra",
+    "why"
+  ],
+  "GCPlanRequest": [
+    "selector"
+  ],
+  "GCPlanResponse": [
+    "bytes",
+    "candidates",
+    "expires_at",
+    "grace_ms",
+    "kept",
+    "nodes",
+    "run",
+    "stumps"
+  ],
+  "GCRequest": [
+    "dry_run"
+  ],
+  "GCResponse": [
+    "collected",
+    "dry_run",
+    "forms",
+    "forms_err",
+    "forms_planned",
+    "retention",
+    "stumps"
+  ],
+  "GCSelector": [
+    "box",
+    "empty",
+    "idle_ms",
+    "match",
+    "older_ms",
+    "outfit",
+    "under"
+  ],
+  "GCStump": [
+    "children",
+    "collected",
+    "err",
+    "id",
+    "outfit",
+    "version"
+  ],
+  "GCUndoRequest": [
+    "run"
+  ],
+  "GCUndoResponse": [
+    "nodes",
+    "restored",
+    "run"
+  ],
+  "HaltAndStopResponse": [
+    "halted"
+  ],
+  "HelloRequest": [
+    "capabilities",
+    "node",
+    "version"
+  ],
+  "HelloResponse": [
+    "capabilities",
+    "node",
+    "principal",
+    "version"
+  ],
+  "HopDropped": [
+    "id",
+    "why"
+  ],
+  "HopRequest": [
+    "pid",
+    "steps"
+  ],
+  "HopResponse": [
+    "dropped",
+    "figaro_id",
+    "moved",
+    "pos",
+    "total"
+  ],
+  "IREntry": [
+    "form_deltas",
+    "lt",
+    "payload"
+  ],
+  "IRRequest": [
+    "before",
+    "figaro_id",
+    "from",
+    "limit"
+  ],
+  "IRResponse": [
+    "entries",
+    "next_from",
+    "total"
+  ],
+  "ImportBeginRequest": [
+    "component",
+    "sandboxes",
+    "token"
+  ],
+  "ImportChunkRequest": [
+    "channel",
+    "data",
+    "name",
+    "node",
+    "offset",
+    "token"
+  ],
+  "ImportCommitRequest": [
+    "digest",
+    "metas",
+    "token"
+  ],
+  "ImportRequest": [
+    "form",
+    "mantra",
+    "messages",
+    "model",
+    "outfit",
+    "outfit_patch",
+    "provider",
+    "was_id"
+  ],
+  "ImportResponse": [
+    "figaro_id",
+    "messages",
+    "outfit",
+    "was_id"
+  ],
+  "ImportStatusRequest": [
+    "abandon",
+    "token"
+  ],
+  "ImportStatusResponse": [
+    "state"
+  ],
+  "ImportTokenRequest": [
+    "token"
+  ],
+  "InterruptRequest": [
+    "queue"
+  ],
+  "InterruptResponse": [
+    "cleared",
+    "epoch",
+    "ok",
+    "queue",
+    "stopped"
+  ],
+  "KeyDeny": [
+    "below",
+    "exact",
+    "except",
+    "key",
+    "kind",
+    "reason"
+  ],
+  "KillRequest": [
+    "figaro_id",
+    "grace_ms",
+    "keep_children",
+    "now",
+    "recursive"
+  ],
+  "KillResponse": [
+    "lifted",
+    "ok",
+    "purge_at",
+    "reaped",
+    "removed",
+    "roles"
+  ],
+  "LineageLink": [
+    "base",
+    "node"
+  ],
+  "LineageRequest": [
+    "against",
+    "figaro_id"
+  ],
+  "LineageResponse": [
+    "against",
+    "ancestor",
+    "chain",
+    "divergence",
+    "epoch"
+  ],
+  "ListRequest": [
+    "before",
+    "except_nodes",
+    "global",
+    "ids_only",
+    "limit"
+  ],
+  "ListResponse": [
+    "figaros",
+    "next_before",
+    "peers_unasked",
+    "refused",
+    "refused_why",
+    "unreachable"
+  ],
+  "MemStatus": [
+    "attached_clients",
+    "collected",
+    "endpoints",
+    "form_patch_bytes",
+    "form_state_bytes",
+    "form_window_patches",
+    "gc_pause_total_ns",
+    "goroutines",
+    "heap_alloc_bytes",
+    "heap_idle_bytes",
+    "heap_inuse_bytes",
+    "heap_live_bytes",
+    "heap_released_bytes",
+    "heap_sys_bytes",
+    "libretto_form_bytes",
+    "libretto_forms",
+    "libretto_observers",
+    "libretto_sweep_corrected",
+    "libretto_sweep_minted",
+    "libretto_sweep_missing",
+    "librettos",
+    "live_arias",
+    "loaded_heads",
+    "mem_limit_bytes",
+    "mem_pressure",
+    "num_gc",
+    "oldest_pending_removal_ms",
+    "open_segments",
+    "pending_removal_heads",
+    "pending_removals",
+    "pprof_socket",
+    "resident_arias",
+    "resident_form_patches",
+    "resident_forms",
+    "resident_ir_bytes",
+    "resident_ir_rows",
+    "resident_translation_bytes",
+    "resident_translation_rows",
+    "segment_cache_budget",
+    "segment_cache_bytes",
+    "segment_cache_loads",
+    "segment_header_bytes",
+    "sessions",
+    "subscribed_forms",
+    "sys_bytes",
+    "ui_window_budget",
+    "ui_window_bytes",
+    "ui_window_evictions",
+    "value_canon_bytes",
+    "value_memo_bytes"
+  ],
+  "ModelsPickRequest": [
+    "figaro_id",
+    "model",
+    "provider"
+  ],
+  "ModelsPickResponse": [
+    "model",
+    "provider"
+  ],
+  "ModelsRefreshRequest": [
+    "providers",
+    "wait"
+  ],
+  "ModelsRefreshResponse": [
+    "done"
+  ],
+  "ModelsWantRequest": [
+    "model",
+    "provider"
+  ],
+  "ModelsWantResponse": [
+    "ok"
+  ],
+  "MoveRequest": [
+    "figaro_id",
+    "to"
+  ],
+  "MoveResponse": [
+    "bytes",
+    "millis",
+    "moved",
+    "node"
+  ],
+  "Moved": [
+    "id",
+    "node"
+  ],
+  "NodeLearnRequest": [
+    "ids",
+    "node"
+  ],
+  "NodeResolveRequest": [
+    "refs"
+  ],
+  "NodeResolveResponse": [
+    "ids",
+    "moved"
+  ],
+  "NodeUnreachable": [
+    "error",
+    "node"
+  ],
+  "NormalizeRequest": [
+    "dry_run"
+  ],
+  "NormalizeResponse": [
+    "detached",
+    "dropped",
+    "dry_run",
+    "unsupported"
+  ],
+  "NormalizedAria": [
+    "handle",
+    "id"
+  ],
+  "Notification": [
+    "jsonrpc",
+    "method",
+    "params"
+  ],
+  "OnBehalf": [
+    "bearer",
+    "user"
+  ],
+  "OutfitLayer": [
+    "cycle",
+    "found",
+    "layers",
+    "name",
+    "origin",
+    "overlaid",
+    "path",
+    "refused",
+    "shadowed"
+  ],
+  "OutfitListing": [
+    "name",
+    "origin",
+    "path",
+    "shadowed"
+  ],
+  "OutfitLockedOverlay": [
+    "layer",
+    "locked",
+    "path"
+  ],
+  "OutfitRefusal": [
+    "locked_by",
+    "name",
+    "path"
+  ],
+  "OutfitReloadResponse": [
+    "flagged",
+    "form_id"
+  ],
+  "OutfitSource": [
+    "origin",
+    "path"
+  ],
+  "OutfitsRequest": [
+    "fold",
+    "spec"
+  ],
+  "OutfitsResponse": [
+    "closure",
+    "default",
+    "form",
+    "locked_layer_overlays",
+    "names",
+    "outfits",
+    "refused"
+  ],
+  "ParkedRequest": [
+    "figaro_id"
+  ],
+  "ParkedResponse": [
+    "proposals"
+  ],
+  "Passage": [
+    "bearer",
+    "forwarded",
+    "on_behalf",
+    "policy",
+    "version"
+  ],
+  "PassageAnswer": [
+    "error",
+    "left",
+    "policy",
+    "version"
+  ],
+  "PlaceRequest": [
+    "figaro_id",
+    "under"
+  ],
+  "PlaceResponse": [
+    "figaro_id",
+    "moved",
+    "parked",
+    "under",
+    "unsupported"
+  ],
+  "PprofArmRequest": [
+    "arm"
+  ],
+  "PprofArmResponse": [
+    "socket"
+  ],
+  "PresentRequest": [
+    "token"
+  ],
+  "PresentResponse": [
+    "expires_ms"
+  ],
+  "Principal": [
+    "id",
+    "kind",
+    "node"
+  ],
+  "PromoteRequest": [
+    "figaro_id",
+    "levels"
+  ],
+  "PromoteResponse": [
+    "at_stump",
+    "climbed",
+    "figaro_id",
+    "parked",
+    "unsupported"
+  ],
+  "Proposal": [
+    "accepts",
+    "by",
+    "expires_ms",
+    "id",
+    "moves",
+    "node",
+    "op",
+    "parent",
+    "withheld"
+  ],
+  "ProposedMove": [
+    "from",
+    "from_withheld",
+    "node",
+    "to",
+    "to_withheld",
+    "tree"
+  ],
+  "ProviderConnections": [
+    "dropped",
+    "open"
+  ],
+  "ProviderLedgerRequest": [
+    "aria",
+    "limit"
+  ],
+  "ProviderLedgerResponse": [
+    "connections",
+    "decide_routes",
+    "retained",
+    "rounds"
+  ],
+  "ProviderRound": [
+    "aria",
+    "duration_ms",
+    "err",
+    "in_flight",
+    "method",
+    "rate_limit",
+    "req_bytes",
+    "request_id",
+    "retry_after_s",
+    "seq",
+    "started_at_ms",
+    "status",
+    "stream",
+    "url"
+  ],
+  "QuaImage": [
+    "data",
+    "mime_type"
+  ],
+  "QuaRequest": [
+    "exact",
+    "form",
+    "images",
+    "text",
+    "traceparent"
+  ],
+  "QuaResponse": [
+    "active",
+    "cursor",
+    "lt",
+    "ok",
+    "turn"
+  ],
+  "QuarantineEntry": [
+    "channel",
+    "figaro",
+    "node",
+    "offset",
+    "segment",
+    "shared"
+  ],
+  "QuarantineListResponse": [
+    "entries"
+  ],
+  "QuarantineReleaseRequest": [
+    "at",
+    "channel",
+    "confirm",
+    "figaro"
+  ],
+  "QuarantineReleaseResponse": [
+    "applied",
+    "aside",
+    "bytes_cut",
+    "channel",
+    "figaro",
+    "later_segments",
+    "node",
+    "offset",
+    "segment",
+    "shared",
+    "trimmed",
+    "warning"
+  ],
+  "QueueDeleteRequest": [
+    "all",
+    "epoch",
+    "ids"
+  ],
+  "QueueDeleteResponse": [
+    "epoch",
+    "results"
+  ],
+  "QueueResult": [
+    "detail",
+    "id",
+    "into",
+    "outcome",
+    "reason"
+  ],
+  "QueueUpdateRequest": [
+    "epoch",
+    "id",
+    "text"
+  ],
+  "QueueUpdateResponse": [
+    "epoch",
+    "result"
+  ],
+  "QueuedPrompt": [
+    "at",
+    "form",
+    "id",
+    "merged",
+    "state",
+    "text"
+  ],
+  "QueuedRequest": [
+    "include_carriers"
+  ],
+  "QueuedResponse": [
+    "epoch",
+    "prompts"
+  ],
+  "ReadRequest": [
+    "at",
+    "backward",
+    "figaro_id",
+    "floor",
+    "limit",
+    "until"
+  ],
+  "ReapedRestoreRequest": [
+    "figaro_id",
+    "keep"
+  ],
+  "ReapedRestoreResponse": [
+    "restored",
+    "root"
+  ],
+  "RerouteRequest": [
+    "figaro_id",
+    "outfits",
+    "pins"
+  ],
+  "Resident": [
+    "agent",
+    "endpoint",
+    "id",
+    "sidecar"
+  ],
+  "ResidentsResponse": [
+    "residents"
+  ],
+  "ResolveRequest": [
+    "pid"
+  ],
+  "ResolveResponse": [
+    "at_main_lt",
+    "figaro_id",
+    "found",
+    "history",
+    "pos"
+  ],
+  "RoleHolder": [
+    "holder",
+    "refused",
+    "sandbox"
+  ],
+  "SaveBindingsResponse": [
+    "count",
+    "ok"
+  ],
+  "ScopesLevel": [
+    "figaro_id",
+    "grants",
+    "scopes",
+    "set",
+    "unreadable"
+  ],
+  "ScopesRequest": [
+    "figaro_id"
+  ],
+  "ScopesResponse": [
+    "ceiling",
+    "ceiling_set",
+    "chain",
+    "effective",
+    "figaro_id"
+  ],
+  "SeatRequest": [
+    "figaro_id",
+    "successor"
+  ],
+  "SeatResponse": [
+    "demote",
+    "error",
+    "failed_at",
+    "place_parked",
+    "placed"
+  ],
+  "SetRequest": [
+    "assert",
+    "client",
+    "if_version",
+    "outfits",
+    "patch",
+    "seq"
+  ],
+  "SetResponse": [
+    "ok",
+    "outcome",
+    "remove",
+    "set",
+    "version"
+  ],
+  "StatusRequest": [
+    "skip_mem"
+  ],
+  "StatusResponse": [
+    "bound_pids",
+    "build",
+    "capabilities",
+    "cwd",
+    "figaro_count",
+    "mem",
+    "node",
+    "protocol",
+    "release",
+    "uptime_ms"
+  ],
+  "StreamStats": [
+    "argument_bytes",
+    "argument_deltas",
+    "argument_unmatched",
+    "err_class",
+    "event_types",
+    "events",
+    "first_argument_ms",
+    "first_event_ms",
+    "first_tool_ms",
+    "resp_bytes",
+    "status",
+    "types_dropped",
+    "unknown_events"
+  ],
+  "StudyRequest": [
+    "form_id",
+    "keys"
+  ],
+  "StudyResponse": [
+    "ok",
+    "studies"
+  ],
+  "TroupeAPIKey": [
+    "by",
+    "id",
+    "minted_at",
+    "nodes",
+    "not_after",
+    "principal",
+    "revoked_at",
+    "revoked_by",
+    "revoked_via",
+    "signer",
+    "void"
+  ],
+  "TroupeAPIKeyListRequest": [
+    "troupe"
+  ],
+  "TroupeAPIKeyListResponse": [
+    "all",
+    "caller",
+    "keys",
+    "troupe"
+  ],
+  "TroupeAPIKeyMintRequest": [
+    "hash",
+    "id",
+    "nodes",
+    "principal",
+    "troupe",
+    "ttl_ms"
+  ],
+  "TroupeAPIKeyMintResponse": [
+    "key",
+    "reached",
+    "unreachable"
+  ],
+  "TroupeAPIKeyRevokeRequest": [
+    "id",
+    "troupe"
+  ],
+  "TroupeAPIKeyRevokeResponse": [
+    "already",
+    "key",
+    "reached",
+    "unreachable"
+  ],
+  "TroupeEntriesRequest": [
+    "entries",
+    "troupe"
+  ],
+  "TroupeEntriesResponse": [
+    "entries",
+    "policy",
+    "reached",
+    "unreachable",
+    "version"
+  ],
+  "TroupeGone": [
+    "by",
+    "node"
+  ],
+  "TroupeIdentityRequest": [
+    "troupe"
+  ],
+  "TroupeIdentityResponse": [
+    "node",
+    "principal",
+    "root",
+    "root_sha256",
+    "signers",
+    "troupe"
+  ],
+  "TroupeKeys": [
+    "error",
+    "intermediate_expires",
+    "node_expires",
+    "troupe"
+  ],
+  "TroupeLeaveRequest": [
+    "troupe"
+  ],
+  "TroupeLeaveResponse": [
+    "node",
+    "reached",
+    "unreachable"
+  ],
+  "TroupeMember": [
+    "admitted_by",
+    "drift",
+    "endpoint",
+    "leaf_life_ms",
+    "met",
+    "node",
+    "owner",
+    "seen_at",
+    "signs",
+    "version"
+  ],
+  "TroupeMembersResponse": [
+    "admitted_by",
+    "gone",
+    "keys",
+    "max_leaf_ms",
+    "node",
+    "owner",
+    "peers",
+    "provider",
+    "version"
+  ],
+  "TroupePolicyRequest": [
+    "troupe"
+  ],
+  "TroupePolicyResponse": [
+    "body",
+    "in_force",
+    "load_error",
+    "local_only",
+    "nodes",
+    "path",
+    "provider",
+    "refused",
+    "rivals",
+    "troupe",
+    "voided"
+  ],
+  "TroupePolicySetRequest": [
+    "body",
+    "troupe"
+  ],
+  "TroupePolicySetResponse": [
+    "reached",
+    "signer",
+    "unreachable",
+    "version"
+  ],
+  "TroupePolicySighting": [
+    "node",
+    "policy",
+    "seen_at",
+    "self"
+  ],
+  "TroupePolicyVersion": [
+    "at",
+    "by",
+    "root",
+    "signer",
+    "version"
+  ],
+  "TroupeRejoin": [
+    "chain",
+    "sig"
+  ],
+  "TroupeSignRequest": [
+    "door",
+    "node",
+    "public_key",
+    "rejoin",
+    "troupe",
+    "ttl_ms"
+  ],
+  "TroupeSignResponse": [
+    "chain",
+    "entries",
+    "root",
+    "ttl_ms"
+  ],
+  "UnbindRequest": [
+    "pid"
+  ],
+  "UnbindResponse": [
+    "ok"
+  ],
+  "UnfollowResponse": [
+    "figaro_id",
+    "released"
+  ],
+  "ViewAction": [
+    "action",
+    "args",
+    "confirm",
+    "key",
+    "label",
+    "local",
+    "method",
+    "params",
+    "target"
+  ],
+  "ViewMark": [
+    "equals",
+    "group_subject",
+    "key",
+    "key_subject",
+    "row_subject"
+  ],
+  "ViewOverlay": [
+    "form",
+    "key"
+  ],
+  "WorkerDeliverRequest": [
+    "generation",
+    "id",
+    "key",
+    "pool",
+    "text"
+  ],
+  "WorkerDeliverResponse": [
+    "queued"
+  ],
+  "WorkerLeaseRequest": [
+    "key",
+    "pool"
+  ],
+  "WorkerLeaseResponse": [
+    "aria",
+    "box",
+    "generation",
+    "key",
+    "pool",
+    "role",
+    "say_bearer"
+  ],
+  "WorkerPage": [
+    "at",
+    "dropped",
+    "figaro",
+    "generation",
+    "id",
+    "key",
+    "kind",
+    "pool"
+  ],
+  "WorkerPagesRequest": [
+    "pool",
+    "seen",
+    "wait"
+  ],
+  "WorkerPagesResponse": [
+    "pages"
+  ],
+  "WorkerRefusal": [
+    "leased",
+    "pool",
+    "reason",
+    "releasing",
+    "retry_after",
+    "workers"
+  ],
+  "WorkerReleaseRequest": [
+    "generation",
+    "key",
+    "pool"
+  ],
+  "WorkerReleaseResponse": [
+    "released"
+  ],
+  "WorkerSayRequest": [
+    "text"
+  ],
+  "WorkerSayResponse": [
+    "said"
+  ]
+}
