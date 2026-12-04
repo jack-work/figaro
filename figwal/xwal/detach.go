@@ -107,7 +107,7 @@ func (t *Trunks) Detach(node string) error {
 	if err := writeNodeMarker(t.irDir(node), nodeMarker{kind: kind, trunk: trunk}); err != nil {
 		return err
 	}
-	return t.rebuild()
+	return t.reshape(func() error { t.idx.Reparent(node, ""); return nil })
 }
 
 var absorbLocks = struct {
