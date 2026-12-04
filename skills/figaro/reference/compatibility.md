@@ -133,7 +133,7 @@ capabilities.
 | the same build | accepts |
 | the same protocol, the same minor release | accepts |
 | the same protocol, another minor | accepts, warns once |
-| another protocol | refuses, naming both releases |
+| another protocol | refuses with one message naming both builds and the restart command (`systemctl --user restart figaro.service`) |
 | no protocol (0.52.3 and older) | the old rule: refuses any other build of the same scheme |
 | a dev build on either side (no release) | the old rule |
 
@@ -146,7 +146,10 @@ capability's name in the error.
 2. Additive but wrong when ignored: add a `Capability` in `api/rpc`, list
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
-3. Anything else: bump `ProtocolVersion`, in a minor release.
+3. Anything else, including any rename or removal of a wire field: bump
+   `ProtocolVersion`, in a minor release. There are no compat shims: a
+   field cannot leave a protocol, and `TestTheWireLosesNoFieldWithinAProtocol`
+   fails on one that does (`-update-wire` records added fields).
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node

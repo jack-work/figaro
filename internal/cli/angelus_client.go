@@ -291,9 +291,7 @@ func checkDaemonBuild(st *rpc.StatusResponse) {
 				"        angelus from THIS binary, and the pair matches by construction.\n",
 			short12(d.build), boot.BuildIdentityKind(d.build), short12(mine), boot.BuildIdentityKind(mine))
 	case handshakeProtocolMismatch:
-		die("the running angelus speaks protocol %d and this CLI speaks %d:\n"+
-			"  daemon %s\n  cli    %s\n"+
-			"run `figaro stop` and retry.", d.protocol, rpc.ProtocolVersion, describeBuild(d.build, d.release), describeBuild(mine, boot.BuildRelease()))
+		die("%s", protocolMismatchNotice(d, mine, boot.BuildRelease()))
 	default:
 		die("running angelus is a different build than this CLI:\n"+
 			"  daemon %s\n  cli    %s\n"+
@@ -301,6 +299,15 @@ func checkDaemonBuild(st *rpc.StatusResponse) {
 			"run `figaro stop` and retry.", short12(d.build), short12(mine))
 	}
 	sawDaemon("the running angelus", d, mine)
+}
+
+func protocolMismatchNotice(d daemonIdentity, mine, mineRelease string) string {
+	return fmt.Sprintf("the running angelus is %s and this CLI is %s: they speak different protocols\n"+
+		"(daemon %d, CLI %d) and cannot work together.\n"+
+		"Restart the daemon to pick up the installed version:\n"+
+		"  systemctl --user restart figaro.service\n"+
+		"(or `figaro stop` when it is not a unit).",
+		describeBuild(d.build, d.release), describeBuild(mine, mineRelease), d.protocol, rpc.ProtocolVersion)
 }
 
 func checkTroupeBuild(st *rpc.StatusResponse, label string) {
