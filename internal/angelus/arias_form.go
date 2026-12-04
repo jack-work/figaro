@@ -156,6 +156,7 @@ func (v *ariasView) holds(f *follower) bool {
 }
 
 type ariasWatch struct {
+	key         string
 	ctx         context.Context
 	reader      ariasReader
 	idle        time.Duration
@@ -373,7 +374,7 @@ func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	return &ariasWatch{ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb}
+	return &ariasWatch{key: who.key, ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -467,11 +468,11 @@ func (h *handlers) ariasTick() bool {
 	sharedLive := false
 	for _, w := range live {
 		h.evictChangedMembers(w)
-		h.placeArias(w)
 		if w.isShared() {
 			sharedLive = true
 			continue
 		}
+		h.placeArias(w)
 		h.deriveArias(w.current())
 	}
 	refreshed()
@@ -672,6 +673,10 @@ func (h *handlers) rebuildArias(w *ariasWatch) {
 	s.moving.Lock()
 	waited()
 	defer s.moving.Unlock()
+	h.rebuildAriasLocked(w)
+}
+
+func (h *handlers) rebuildAriasLocked(w *ariasWatch) {
 	h.evictChangedMembers(w)
 	h.refreshShared(w.wantsGlobalForms())
 	h.placeArias(w)
@@ -679,6 +684,24 @@ func (h *handlers) rebuildArias(w *ariasWatch) {
 		h.placeSharedBut(w)
 	}
 	h.deriveArias(w.current())
+}
+
+func (h *handlers) followArias(w *ariasWatch, f *follower, ch channels, id, figaro string) bool {
+	waited := mark.Span("arias.wait", "for", "follow")
+	h.ariasShared.moving.Lock()
+	defer h.ariasShared.moving.Unlock()
+	waited()
+	h.rebuildAriasLocked(w)
+	a := &h.arias
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.watches[w.key] != w || w.generation != h.policyGeneration() {
+		return false
+	}
+	if f.follow(w.current().forms[id].hub, ch) {
+		w.join(f, figaro)
+	}
+	return true
 }
 
 func (h *handlers) placeSharedBut(w *ariasWatch) {
@@ -1174,15 +1197,9 @@ func (h *handlers) callerFormMethod(ctx context.Context, id, method string, para
 			return nil, err
 		}
 		if f := followerOf(ctx); f != nil {
-			waited := mark.Span("arias.wait", "for", "follow")
-			h.ariasShared.moving.Lock()
-			waited()
-			h.evictChangedMembers(w)
-			h.placeArias(w)
-			if f.follow(w.current().forms[id].hub, ch) {
-				w.join(f, authz.FigaroOf(ctx))
+			for !h.followArias(w, f, ch, id, authz.FigaroOf(ctx)) {
+				w, _ = h.ariasWatchFor(ctx, id)
 			}
-			h.ariasShared.moving.Unlock()
 		}
 		return rpc.FollowResponse{OK: true, FigaroID: id}, nil
 	case rpc.MethodForm:
