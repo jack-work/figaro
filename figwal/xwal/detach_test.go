@@ -42,6 +42,7 @@ func TestDetachSurvivesAncestorRemoval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	durableNow(t, f)
 	child, err := f.ForkTail(parent)
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +88,7 @@ func TestDetachPreservesReducibleState(t *testing.T) {
 	if _, err := f.AppendChannel(string(parent), "chalkboard", lt, patch, nil); err != nil {
 		t.Fatal(err)
 	}
+	durableNow(t, f)
 	child, err := f.ForkTail(parent)
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +244,7 @@ func TestDetachAbsorbsAPrefixLargerThanASegment(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	durableNow(t, f)
 	child, err := f.ForkTail(parent)
 	if err != nil {
 		t.Fatal(err)

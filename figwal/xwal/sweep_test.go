@@ -44,7 +44,7 @@ func sweepStore(t *testing.T) (*Store, string, string) {
 	if _, err := s.Append(live, "main", 0, []byte(`"keep"`), nil); err != nil {
 		t.Fatal(err)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	return s, dir, live
 }
 

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func lastWinsFold(state []byte, patches [][]byte) ([]byte, error) {
@@ -17,10 +16,9 @@ func lastWinsFold(state []byte, patches [][]byte) ([]byte, error) {
 
 func rootDetachOptions() StoreOptions {
 	return StoreOptions{
-		Main:         "main",
-		SyncInterval: 50 * time.Millisecond,
-		Reducers:     map[string]Reducer{"state": {Fold: lastWinsFold, Initial: []byte("{}")}},
-		SegmentSize:  4096,
+		Main:        "main",
+		Reducers:    map[string]Reducer{"state": {Fold: lastWinsFold, Initial: []byte("{}")}},
+		SegmentSize: 4096,
 	}
 }
 

@@ -491,6 +491,7 @@ func TestAMoveCrossesAReducerRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	turn(t, src, id, 1)
+	durableNow(t, src)
 	e, err := src.Export(id, "0123abcd")
 	if err != nil {
 		t.Fatal(err)

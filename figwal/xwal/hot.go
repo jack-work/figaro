@@ -316,9 +316,6 @@ func (t *Trunks) closeStore(h *trunkStore) error {
 	return h.store.Close()
 }
 
-// syncHot flushes every loaded head lineage-coherently (main first, related
-// channels capped at durable main referents), so the stray sweep can never
-// push a related record ahead of its main entry.
 func (t *Trunks) syncHot() error {
 	t.hotMu.Lock()
 	h := t.hot
@@ -397,32 +394,42 @@ func (t *Trunks) retireHot() {
 	t.retired[h] = struct{}{}
 }
 
-func (t *Trunks) syncLoadedHead(key string) error {
+func (t *Trunks) syncLoadedHeads(keys []string) error {
 	t.hotMu.Lock()
 	h := t.hot
 	if h == nil {
 		t.hotMu.Unlock()
 		return nil
 	}
-	head := h.heads[key]
-	if head == nil {
-		t.hotMu.Unlock()
-		return nil
+	var heads []*hotHead
+	var names []string
+	for _, key := range keys {
+		if head := h.heads[key]; head != nil {
+			head.refs++
+			heads = append(heads, head)
+			names = append(names, key)
+		}
 	}
 	h.refs++
-	head.refs++
 	t.hotMu.Unlock()
 	defer func() {
 		t.hotMu.Lock()
-		head.refs--
+		for _, head := range heads {
+			head.refs--
+		}
 		t.hotMu.Unlock()
 		_ = t.releaseHot(h)
 	}()
-	<-head.ready
-	if head.x == nil || head.err != nil {
-		return nil
+	for i, head := range heads {
+		<-head.ready
+		if head.x == nil || head.err != nil {
+			continue
+		}
+		if err := t.syncHead(names[i], head.x); err != nil {
+			return fmt.Errorf("node %s: %w", names[i], err)
+		}
 	}
-	return t.syncHead(key, head.x)
+	return nil
 }
 
 func (t *Trunks) syncHead(key string, x *XWAL) error {

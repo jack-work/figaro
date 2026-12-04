@@ -1,18 +1,11 @@
 package crashtest
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 )
-
-func isPoisoned(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "flushes failing")
-}
 
 func chmodTree(t *testing.T, root string, mode os.FileMode) {
 	t.Helper()
@@ -36,7 +29,7 @@ func chmodTree(t *testing.T, root string, mode os.FileMode) {
 	}
 }
 
-func TestFlushErrorReadOnlyRecovers(t *testing.T) {
+func TestASyncThatFailsKeepsItsRecordsForTheNextSync(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "s")
 	st, trunk, err := createStore(dir)
 	if err != nil {
@@ -53,21 +46,10 @@ func TestFlushErrorReadOnlyRecovers(t *testing.T) {
 			appended++
 		}
 	}
-	// While flushes are failing the lineage poisons after a few ticks —
-	// Append then rejects by contract. Count only acked appends.
-	appendLossy := func(n int) {
-		for i := 0; i < n; i++ {
-			q := uint64(appended + 1)
-			if _, err := st.AppendMain(trunk, encodePayload(trunk, chanMain, q, q+1, salt)); err != nil {
-				if isPoisoned(err) {
-					return
-				}
-				t.Fatalf("append %d: %v", appended+1, err)
-			}
-			appended++
-		}
-	}
 	appendN(60)
+	if err := st.Sync(); err != nil {
+		t.Fatal(err)
+	}
 	for _, ch := range []string{chanMain, chanNotes, chanState} {
 		chDir := filepath.Join(dir, ch)
 		if _, err := os.Stat(chDir); err == nil {
@@ -84,33 +66,15 @@ func TestFlushErrorReadOnlyRecovers(t *testing.T) {
 	}
 	defer restore()
 
-	st.Kick()
-	time.Sleep(3 * flushInterval)
-	appendLossy(60)
-	st.Kick()
-	time.Sleep(3 * flushInterval)
-
+	appendN(60)
+	if err := st.Sync(); err == nil {
+		t.Fatal("a sync into read-only segment directories reported success")
+	}
 	restore()
-	// Poison clears on the next successful flush of the lineage, which a
-	// loaded machine may not reach within a fixed sleep; appends must work
-	// again once it does.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		st.Kick()
-		time.Sleep(flushInterval)
-		q := uint64(appended + 1)
-		_, err := st.AppendMain(trunk, encodePayload(trunk, chanMain, q, q+1, salt))
-		if err == nil {
-			appended++
-			break
-		}
-		if !isPoisoned(err) || time.Now().After(deadline) {
-			t.Fatalf("append %d after restore: %v", appended+1, err)
-		}
+	if err := st.Sync(); err != nil {
+		t.Fatalf("the sync after the directories are writable again: %v", err)
 	}
 	appendN(4)
-	st.Kick()
-	time.Sleep(3 * flushInterval)
 	if err := st.Close(); err != nil {
 		t.Fatalf("close after recovery: %v", err)
 	}
@@ -137,7 +101,6 @@ func TestFlushErrorReadOnlyRecovers(t *testing.T) {
 		}
 	}
 	if got != appended {
-		t.Fatalf("appended %d records, %d survived a flush-error window with clean Close", appended, got)
+		t.Fatalf("appended %d records, %d survived a failed sync and a clean close", appended, got)
 	}
-	fmt.Println("flush-error window recovered, all", got, "records intact")
 }

@@ -179,11 +179,7 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 		return "", "", err
 	}
 	snap.awaitWriteInFlight()
-	if err := t.syncLoadedHead(p.parent); err != nil {
-		t.dropUnpublished(child, snap.bases)
-		return "", "", fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
-	t.birthStep("synced")
+	t.birthStep("settled")
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if err := t.validateBirth(snap); err != nil {

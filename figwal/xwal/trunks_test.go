@@ -169,6 +169,7 @@ func TestTree_ForkTailBisectsPresent(t *testing.T) {
 		f.Append(root, 0, []byte(m), nil)
 	}
 	rootBefore := headPayloads(t, f, root) // genesis,u1,a1
+	durableNow(t, f)
 	alt, err := f.ForkTail(root)
 	if err != nil {
 		t.Fatalf("fork-tail: %v", err)
@@ -223,6 +224,9 @@ func seedTrunkBirth(t *testing.T, dir, stump string) (*Trunks, TrunkID) {
 	}
 	if _, err := sx.AppendMain([]byte(`"loadout-birth"`), nil); err != nil {
 		t.Fatalf("birth: %v", err)
+	}
+	if err := sx.SyncCoherent(); err != nil {
+		t.Fatalf("birth sync: %v", err)
 	}
 	sx.Close()
 	conv, err := f.SpawnUnderStump(stump)

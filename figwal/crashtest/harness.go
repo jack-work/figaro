@@ -72,21 +72,9 @@ func runChildOnce(dir string, childSeed int64, salt string, delay time.Duration,
 	return durableCutoff(m, killedAt), nil
 }
 
-// durableCutoff is the append-stamp bound the contract guarantees durable:
-// SyncInterval behind the last moment the flusher was known alive (kill
-// time, or Close start if the child began shutting down), minus scheduling
-// slack. A completed Close makes everything reported durable.
 func durableCutoff(m *model, killedAt time.Time) int64 {
 	if m.closedClean {
 		return math.MaxInt64
 	}
-	lag := flushInterval + flushSlack
-	cutoff := killedAt.Add(-lag).UnixNano()
-	if cb := m.closeBegunStamp; cb > 0 && cb-int64(lag) < cutoff {
-		cutoff = cb - int64(lag)
-	}
-	if cutoff < 0 {
-		cutoff = 0
-	}
-	return cutoff
+	return 0
 }

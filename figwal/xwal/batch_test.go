@@ -13,7 +13,6 @@ const batchChannel = "rows"
 func openBatchStore(t *testing.T, dir string) *Store {
 	t.Helper()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	opts.Opaque = []string{batchChannel}
 	s, err := OpenStore(dir, opts)
@@ -306,7 +305,6 @@ func TestAForkWaitsOutABufferedBatch(t *testing.T) {
 func TestABatchCreatesItsChannel(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {

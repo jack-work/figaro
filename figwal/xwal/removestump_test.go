@@ -129,7 +129,7 @@ func TestRemoveStumpAfterItsHeadHasBeenOpened(t *testing.T) {
 		t.Fatalf("stump directory survived: %v", err)
 	}
 
-	// The store must still be usable, and the flusher must not resurrect it.
+	// The store must still be usable, and a sync must not resurrect it.
 	if err := s.Trunks.CreateStump("s@def"); err != nil {
 		t.Fatalf("store unusable after RemoveStump: %v", err)
 	}
@@ -140,12 +140,12 @@ func TestRemoveStumpAfterItsHeadHasBeenOpened(t *testing.T) {
 	if _, err := s.Append(string(id), "ir", 0, []byte(`{"m":"after"}`), nil); err != nil {
 		t.Fatal(err)
 	}
-	s.Kick()
+	durableNow(t, s)
 	if err := s.SyncStump("s@def"); err != nil {
 		t.Fatalf("sync after RemoveStump: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ir", "s@abc")); !os.IsNotExist(err) {
-		t.Fatalf("the flusher resurrected the removed stump: %v", err)
+		t.Fatalf("a sync resurrected the removed stump: %v", err)
 	}
 }
 

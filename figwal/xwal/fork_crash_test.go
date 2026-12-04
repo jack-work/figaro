@@ -92,7 +92,7 @@ func seededParent(t *testing.T, s *Store) string {
 			t.Fatal(err)
 		}
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	for i := range 3 {
 		if _, err := s.Append(a, "ir", 0, fmt.Appendf(nil, `{"buffered":%d}`, i), nil); err != nil {
 			t.Fatal(err)
@@ -294,7 +294,7 @@ func TestTheLineageCheckRescansASegmentReplacedWithTheSameSizeAndTime(t *testing
 	s := bufferedStore(t, dir)
 	defer s.Close()
 	a := seededParent(t, s)
-	s.syncDirty()
+	durableNow(t, s)
 	if err := s.CheckLineage(a, "ir"); err != nil {
 		t.Fatal(err)
 	}

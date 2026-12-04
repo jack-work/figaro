@@ -32,6 +32,7 @@ func TestAMissingAncestorChannelDirIsPassedThroughNotCreated(t *testing.T) {
 	if _, err := s.Append(string(g), "notes", 1, []byte(`{"note":"g"}`), nil); err != nil {
 		t.Fatal(err)
 	}
+	durableNow(t, s)
 	a, err := s.Fork(string(g), last-1) // interior: a inherits the note
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +45,7 @@ func TestAMissingAncestorChannelDirIsPassedThroughNotCreated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	durableNow(t, s)
 	b, err := s.Fork(a, lastA-1)
 	if err != nil {
 		t.Fatal(err)

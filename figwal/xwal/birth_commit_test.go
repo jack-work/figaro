@@ -15,7 +15,7 @@ import (
 // birth pending commits it.
 func TestABirthLeftToItsCommitIsInvisibleUntilCommitted(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
+	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestABirthLeftToItsCommitIsInvisibleUntilCommitted(t *testing.T) {
 		t.Fatalf("close left a pending birth uncommitted: %v", err)
 	}
 
-	plain, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
+	plain, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestABirthLeftToItsCommitIsInvisibleUntilCommitted(t *testing.T) {
 // the parent, and lose the parent's.
 func TestAForkOfAnUncommittedNodeCommitsTheParentFirst(t *testing.T) {
 	dir := t.TempDir()
-	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
+	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

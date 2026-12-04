@@ -51,7 +51,7 @@ func BenchmarkRemoveIdle(b *testing.B) {
 	for i := range ids {
 		ids[i] = benchAria(b, s, 8)
 	}
-	s.syncDirty()
+	durableNow(b, s)
 	b.ResetTimer()
 	for _, id := range ids {
 		if err := s.Remove(id, true); err != nil {
@@ -70,7 +70,7 @@ func BenchmarkRemoveBesideAnOpenHead(b *testing.B) {
 	for i := range ids {
 		ids[i] = benchAria(b, s, 8)
 	}
-	s.syncDirty()
+	durableNow(b, s)
 	held, err := s.Trunks.Head(other)
 	if err != nil {
 		b.Fatal(err)
@@ -105,7 +105,7 @@ func BenchmarkSpawnDuringDeleteBurst(b *testing.B) {
 			for i := range doomed {
 				doomed[i] = benchAria(b, s, 4)
 			}
-			s.syncDirty()
+			durableNow(b, s)
 			var stop atomic.Bool
 			var wg sync.WaitGroup
 			if burst {
@@ -151,7 +151,7 @@ func BenchmarkForkDuringDeleteBurst(b *testing.B) {
 			for i := range doomed {
 				doomed[i] = benchAria(b, s, 4)
 			}
-			s.syncDirty()
+			durableNow(b, s)
 			var stop atomic.Bool
 			var wg sync.WaitGroup
 			if burst {
@@ -188,7 +188,7 @@ func BenchmarkCutBesideAnOpenHead(b *testing.B) {
 	s := benchCowStore(b)
 	other := benchAria(b, s, 8)
 	victim := benchAria(b, s, 8)
-	s.syncDirty()
+	durableNow(b, s)
 	held, err := s.Trunks.Head(other)
 	if err != nil {
 		b.Fatal(err)
@@ -202,7 +202,7 @@ func BenchmarkCutBesideAnOpenHead(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
-		s.syncDirty()
+		durableNow(b, s)
 		b.StartTimer()
 		if err := s.TruncateFrom(victim, "notes", 1); err != nil {
 			b.Fatal(err)

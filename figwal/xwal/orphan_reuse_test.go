@@ -36,7 +36,7 @@ func TestACrashedForksNameIsNeverReissued(t *testing.T) {
 	if _, err := s.Append(b, "main", 0, []byte(`"b"`), nil); err != nil {
 		t.Fatal(err)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	c, err := s.ForkTail(a)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestACrashedForksNameIsNeverReissued(t *testing.T) {
 	if !pathExists(filepath.Join(dir, "aux", fsName(ckey), ".fork")) {
 		t.Fatalf("the crashed fork %s wrote no aux fork marker; the test proves nothing", ckey)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

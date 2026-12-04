@@ -120,7 +120,7 @@ func TestARebuildAddsNoNodeForABirthNotYetPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(f, "synced")
+	held := holdFirstBirthAt(f, "settled")
 	defer held.release()
 	forked := make(chan error, 1)
 	go func() { _, err := f.ForkTail(string(parent), CommitWithFirstSegment()); forked <- err }()
@@ -176,7 +176,7 @@ func TestTheLineageCheckScansAnUnchangedSegmentOnce(t *testing.T) {
 	s := bufferedStore(t, dir)
 	defer s.Close()
 	a := seededParent(t, s)
-	s.syncDirty()
+	durableNow(t, s)
 	scanned := map[string]int{}
 	testLineageScan = func(p string) { scanned[p]++ }
 	defer func() { testLineageScan = nil }()

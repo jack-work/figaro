@@ -85,6 +85,7 @@ func TestSpawnChildKindParentStaysAppendable(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	durableNow(t, f)
 	child1, err := f.SpawnChildKind(form, "conversation")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +100,7 @@ func TestSpawnChildKindParentStaysAppendable(t *testing.T) {
 		t.Fatalf("parent main append after spawn: %v", err)
 	}
 
+	durableNow(t, f)
 	child2, err := f.SpawnChildKind(form, "conversation")
 	if err != nil {
 		t.Fatal(err)

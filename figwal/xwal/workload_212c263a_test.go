@@ -162,6 +162,7 @@ func TestWorkload212c263aLatestDuplicateAcrossFork(t *testing.T) {
 		t.Fatalf("minimum above tail: ok=%v err=%v", ok, err)
 	}
 
+	durableNow(t, f)
 	alt, err := f.ForkTail(trunk)
 	if err != nil {
 		t.Fatal(err)

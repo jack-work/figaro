@@ -56,6 +56,7 @@ func TestUnkeyedChannelForksAtTheCursor(t *testing.T) {
 			at = lt // fork here: the bound form held k0,k1 and nothing later
 		}
 	}
+	durableNow(t, f)
 	alt, err := f.ForkAt(trunk, at)
 	if err != nil {
 		t.Fatalf("fork at %d: %v", at, err)

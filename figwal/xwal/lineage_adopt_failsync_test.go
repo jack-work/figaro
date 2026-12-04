@@ -12,7 +12,6 @@ import (
 func TestAdoptingALineageWhoseOwnerCannotFlushFencesTheNode(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -23,7 +22,7 @@ func TestAdoptingALineageWhoseOwnerCannotFlushFencesTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	peer, err := openTrunks(dir, s.Trunks.cfg)
 	if err != nil {
 		t.Fatal(err)
