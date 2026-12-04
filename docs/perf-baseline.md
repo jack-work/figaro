@@ -113,7 +113,7 @@ package compared so far is flat within 2%.
 ## Reproducing
 
 Binaries: `nix build <tree>#default -o /var/tmp/fig-<name>`. Isolated
-daemon: `FIGARO_RUNTIME_DIR`, `FIGARO_STATE_DIR` (a `cp -a` of the store),
+daemon (in a dev shell add `FIGARO_DEV_INHERIT=1`): `FIGARO_RUNTIME_DIR`, `FIGARO_STATE_DIR` (a `cp -a` of the store),
 `FIGARO_CONFIG_DIR=$HOME/.config/figaro`, `TMPDIR=/tmp` for the shared hush
 agent, `FIGARO_MARKS=<file>` for the client marks. One daemon per state
 dir; `figaro stop` before switching builds. The per-family harness scripts

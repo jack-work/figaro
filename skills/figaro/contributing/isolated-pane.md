@@ -54,7 +54,7 @@ root is keyed to the PRESET NAME: `$XDG_RUNTIME_DIR/figaro-dev-clean`. Two
 worktrees in the same preset therefore fight over one symlink, and the loser is
 running the other worktree's build while `--version` agrees with both. The
 shellHook now honours a pre-set `FIGARO_DEV_ROOT`, the way every other knob in
-`mkFigaroShell` already did; `dp_init` sets it per unit. If you drive a dev
+`mkFigaroShell` does under `FIGARO_DEV_INHERIT=1`; `dp_init` sets it per unit. If you drive a dev
 shell by hand, set it.
 
 **A fake provider is not a lesser test, it is a different axis.** The smoke
@@ -77,8 +77,8 @@ otherwise have to rediscover.
    like a typo in the code you just wrote. `git add -A` before entering a
    shell, every time; it does not have to be committed.
 2. **`tmux new-session -e VAR=…` is silently ignored.** Export in the shell
-   first, then enter the dev shell from that shell, so the preset inherits the
-   knobs. `mkFigaroShell` uses `: "${VAR:=…}"` for exactly this.
+   first, then enter the dev shell from that shell with `FIGARO_DEV_INHERIT=1`
+   set, so the preset keeps the knobs (without it the shell assigns its own).
 3. **A pane is not the height you asked for.** tmux may charge the session a
    row for the status bar and will not give it back when the bar goes off.
    `dp_pane` resizes until `#{pane_height}` is the number you asked for, and
