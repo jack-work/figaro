@@ -196,12 +196,14 @@ type transcript struct {
 	stickyCache map[sliceKey]stickyQuestion
 	// openMemo memoizes each block of the open message, so a tick redraws only
 	// what the stream touched.
-	openMemo  openMemo
-	cacheW    int
-	selection nodeSelection
-	visual    visualSelection
-	expanded  map[nodeRef]bool
-	metaOpen  map[nodeRef]bool
+	openMemo    openMemo
+	cacheW      int
+	otherWidths []widthRows
+	lazy        lazyRows
+	selection   nodeSelection
+	visual      visualSelection
+	expanded    map[nodeRef]bool
+	metaOpen    map[nodeRef]bool
 
 	// index maps line space to message rows so scrolling never materializes
 	// rows it will not paint.
@@ -346,10 +348,15 @@ func (t *transcript) setSize(w, h int) {
 	}
 	t.w, t.h = w, h
 	t.prev = nil
-	t.invalidateRows()
+	t.rowRev++
+	t.openMemo = openMemo{}
+	t.swapWidthCaches()
 }
 
 func (t *transcript) resize(w, h int) {
+	if t.visual.active() {
+		t.completeRows()
+	}
 	// Anchor on the slice at the viewport top: a width change re-wraps rows.
 	anchor, within := t.viewportAnchor()
 	// Visual points are pinned to source runes before the width changes
@@ -362,10 +369,11 @@ func (t *transcript) resize(w, h int) {
 			pinAnchor = t.visualPin(t.visual.anchor)
 		}
 	}
+	widthChanged := w != t.w
 	t.w, t.h = w, h
-	// The row cache is not keyed by width: without this a width change
-	// re-serves rows composed for the old width.
-	t.invalidateRows()
+	t.rowRev++
+	t.openMemo = openMemo{}
+	t.lazy.on = widthChanged || t.lazy.on
 	// Nil: paint repaints every row, the blank ones included, or the
 	// terminal's post-resize leftovers stay in the gaps.
 	t.prev = nil
@@ -454,6 +462,8 @@ func (t *transcript) retarget(client *aria.Client, figaroID string, status *sess
 		t.visual = visualSelection{}
 	}
 	t.index = lineIndex{}
+	t.resetLazy()
+	t.dropWidthStash()
 	t.lineKey = t.lineKey[:0]
 	t.frameRefs = t.frameRefs[:0]
 	t.invalidateWindow()
