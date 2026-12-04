@@ -440,6 +440,7 @@
             export FIGARO_DEV_ROOT
             mkdir -p "$FIGARO_DEV_ROOT"
             chmod 700 "$FIGARO_DEV_ROOT"
+            unset FIGARO_NO_SELF_SPAWN
 
             ${mkKnob "FIGARO_RUNTIME_DIR" "run"    runtime}
             ${mkKnob "FIGARO_CONFIG_DIR"  "config" config}
