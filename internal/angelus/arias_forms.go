@@ -1,25 +1,23 @@
 package angelus
 
 import (
-	"context"
-
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func (h *handlers) unlistedForms(ctx context.Context, rows []rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
+func (h *handlers) formRows() []rpc.FigaroInfoResponse {
 	if h.angelus.Backend == nil {
 		return nil
 	}
-	listed := make(map[string]bool, len(rows))
-	for i := range rows {
-		listed[rows[i].ID] = true
-	}
-	all := h.angelus.Backend.Nodes()
+	buried, _ := h.angelus.Backend.(buriedAsker)
+	all := h.angelus.Backend.Forms()
 	nodes := make(map[string]store.NodeView, len(all))
 	for _, n := range all {
-		nodes[n.ID] = n
+		if buried == nil || !buried.Buried(n.ID) {
+			nodes[n.ID] = n
+		}
 	}
+	listed := map[string]bool{}
 	var out []rpc.FigaroInfoResponse
 	var climb func(up string)
 	climb = func(up string) {
@@ -39,17 +37,8 @@ func (h *handlers) unlistedForms(ctx context.Context, rows []rpc.FigaroInfoRespo
 		out = append(out, row)
 		climb(drawnUnder(&row))
 	}
-	for i := range rows {
-		climb(drawnUnder(&rows[i]))
-	}
 	for _, n := range all {
-		if n.Kind == string(store.KindForm) {
-			climb(n.ID)
-		}
+		climb(n.ID)
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	readable, _, _ := h.readable(ctx, out)
-	return readable
+	return out
 }

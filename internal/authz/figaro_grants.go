@@ -543,6 +543,37 @@ func (p *Policies) Figaro(figaro string) FigaroView {
 	return v
 }
 
+func (v FigaroView) ReadKey() string {
+	if v.figaro == "" {
+		return ""
+	}
+	if !v.held || v.err != nil {
+		return fmt.Sprintf("%t\x00%v", v.held, v.err)
+	}
+	read, list := string(rpc.VerbRead), string(rpc.VerbList)
+	var reads, lists []string
+	for _, g := range v.eff {
+		sel, glob := splitKeyed(g.Object)
+		if glob != "" {
+			continue
+		}
+		if verbCovers(g.Verb, read) {
+			reads = append(reads, sel)
+		}
+		if verbCovers(g.Verb, list) {
+			lists = append(lists, sel)
+		}
+	}
+	slices.Sort(reads)
+	reads = slices.Compact(reads)
+	if slices.Contains(reads, jkauthz.Any) {
+		reads, lists = []string{jkauthz.Any}, nil
+	}
+	slices.Sort(lists)
+	lists = slices.Compact(lists)
+	return fmt.Sprintf("held\x00read %s\x00list %s", strings.Join(reads, " "), strings.Join(lists, " "))
+}
+
 func (v FigaroView) Allow(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 	d := v.p.Allow(s, verb, r)
 	if !d.Allowed {

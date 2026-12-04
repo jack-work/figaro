@@ -17,10 +17,11 @@ type ContextResponse struct {
 // and "runtime" are the intrinsic forms. `<host>` is shorthand for
 // `<host>/state`.
 type FormRequest struct {
-	Intrinsic string `json:"intrinsic,omitempty"`
-	Since     uint64 `json:"since,omitempty"`
-	Client    string `json:"client,omitempty"`
-	Quiet     bool   `json:"quiet,omitempty"`
+	Intrinsic   string `json:"intrinsic,omitempty"`
+	Since       uint64 `json:"since,omitempty"`
+	Incarnation uint64 `json:"incarnation,omitempty"`
+	Client      string `json:"client,omitempty"`
+	Quiet       bool   `json:"quiet,omitempty"`
 }
 
 func QuietOf(params json.RawMessage) bool {

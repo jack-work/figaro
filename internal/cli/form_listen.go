@@ -105,7 +105,18 @@ func openFormViewOn(ctx context.Context, cancel context.CancelFunc, ep sdk.Addr,
 
 	failed := make(chan struct{})
 	var failOnce sync.Once
-	r := replica.New(newReplicaClient(), ariaTransport{aria: f.aria, loaded: view.present}, replica.Options{
+	var transport replica.Transport = ariaTransport{aria: f.aria, loaded: view.present}
+	var resuming *resumingTransport
+	if cache := formCacheOf(ep); cache != nil {
+		resuming = newResumingTransport(cache, func(ctx context.Context, client string, since, incarnation uint64) (*rpc.FormResponse, error) {
+			return f.aria().FormResume(ctx, client, since, incarnation)
+		}, func(ctx context.Context, req rpc.SetRequest) (*rpc.SetResponse, error) {
+			return f.aria().SetWith(ctx, req)
+		}, view.present)
+		transport = resuming
+	}
+	primed := resuming != nil && resuming.Primed()
+	r := replica.New(newReplicaClient(), transport, replica.Options{
 		Debounce: formEditDebounce,
 		MaxWait:  formEditMaxWait,
 		OnChange: func(_, _ form.Snapshot) { kick.kick() },
@@ -124,6 +135,9 @@ func openFormViewOn(ctx context.Context, cancel context.CancelFunc, ep sdk.Addr,
 		},
 	})
 	rep.Store(r)
+	if primed {
+		r.Reload()
+	}
 	lost := r.Lost
 	again.Store(&lost)
 	view.src = replicaSource{r}
@@ -141,6 +155,9 @@ func openFormViewOn(ctx context.Context, cancel context.CancelFunc, ep sdk.Addr,
 			fctx, fcancel := context.WithTimeout(context.Background(), formFlushOnClose)
 			_ = r.Flush(fctx)
 			fcancel()
+		}
+		if resuming != nil {
+			resuming.Keep(r.Confirmed())
 		}
 		r.Close()
 		f.Close()

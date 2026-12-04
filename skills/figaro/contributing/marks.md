@@ -30,6 +30,10 @@ as a float.
 | `runtime` | cli, angelus | `state` (+ `aria` on the daemon) | the turn disposition changed |
 | `token.first` | angelus | `aria`, `turn` | the provider's first delta of a round |
 | `fanout` | angelus | `aria`, `method` | one notification left the agent |
+| `form.load` | cli | `from` (`cache` or `daemon`), `since`, `version`, `delta`, `patches`, `ms` | a caller-computed form (`@arias` and kin) loaded: painted from the on-disk cache, or read from the daemon with the version the cache held |
+| `arias.read` | angelus | `form`, `new`, `shared`, `delta`, `version`, `ms` | one read of a caller-computed form: `new` when the caller's view was built for it, `shared` when the caller was served the daemon's one list |
+| `arias.wait` | angelus | `for` (`rebuild` or `follow`), `ms` | how long an @arias read or follow waited for the lock the tick and other rebuilds hold while the shared list moves |
+| `arias.tick`, `arias.tick.place`, `arias.tick.shared` | angelus | `live`, `changed`, `ms` | one @arias tick under the shared list's lock: all of it, the refresh plus placing and deriving the callers' own lists, and placing and deriving the shared list |
 | `list.warm` | angelus | `rows`, `ms` | the boot-time read of every figaro's listing state, so the first list is warm |
 | `fork.store` | angelus | `interior`, `ms` | one fork's store birth: bases read, child written, parent's head synced, published |
 | `fork.birth` | angelus | `interior`, `ms` | the whole daemon-side birth of a fork, the store birth plus every step after it |

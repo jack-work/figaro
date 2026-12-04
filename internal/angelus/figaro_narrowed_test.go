@@ -117,7 +117,7 @@ func TestEachStampGetsItsOwnAriasWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, _ = authz.Authenticated(authz.AriaHeader{}, func(ctx context.Context, _ json.RawMessage) (any, error) {
-			key = ariasKey(ctx)
+			key = r.hs.h.ariasKey(ctx)
 			return nil, nil
 		})(r.ownerCtx, raw)
 		return key

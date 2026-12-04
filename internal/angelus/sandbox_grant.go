@@ -335,7 +335,10 @@ func (h *handlers) readable(ctx context.Context, rows []rpc.FigaroInfoResponse) 
 		}
 		return nil, unreadableRows{}, nil
 	}
-	view := h.angelus.Policies.Figaro(authz.FigaroOf(ctx))
+	return readableIn(h.angelus.Policies.Figaro(authz.FigaroOf(ctx)), sub, rows)
+}
+
+func readableIn(view authz.FigaroView, sub jkauthz.Subject, rows []rpc.FigaroInfoResponse) ([]rpc.FigaroInfoResponse, unreadableRows, map[string]bool) {
 	out := rows[:0]
 	var refused unreadableRows
 	var listedOnly map[string]bool
