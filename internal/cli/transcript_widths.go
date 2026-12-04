@@ -181,6 +181,8 @@ func (t *transcript) completeRows() {
 }
 
 func (t *transcript) fillRows(budget time.Duration) (done bool) {
+	start := time.Now()
+	defer func() { t.keys.filled(time.Since(start)) }()
 	if len(t.lazy.pending) == 0 {
 		t.lazy.on = false
 		return true

@@ -807,7 +807,7 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 		}
 		in.mu.Lock()
 		if in.lt.tr.active {
-			in.lt.tr.keys.arrived(in.readAt)
+			in.lt.tr.keys.arrived(in.readAt, time.Now())
 		}
 		var armed *keyBinding
 		awaiting := in.lt.tr.awaiting

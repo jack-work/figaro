@@ -178,10 +178,13 @@ func (t *transcript) render() {
 	}
 	if t.batch > 0 || t.held || (t.gate != nil && !t.gate()) {
 		t.dirty = true
+		t.keys.frameRefused()
 		return
 	}
 	t.dirty = false
+	t.keys.frameBegins(time.Now())
 	t.renderFrame()
+	t.keys.frameEnds(time.Now())
 	if t.painted != nil {
 		t.painted()
 	}
