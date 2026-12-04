@@ -26,16 +26,25 @@ type Index struct {
 	rebuilds atomic.Uint64
 	mintID   func(kind string, taken func(prefix string) bool) string
 	onSpawn  func(key string)
-	spawned  []spawnEntry
+	journal  []journalEntry
 	floor    uint64
 }
 
-type spawnEntry struct {
+type change byte
+
+const (
+	born change = iota
+	relined
+	dropped
+)
+
+type journalEntry struct {
 	version uint64
 	trunk   string
+	change  change
 }
 
-const spawnJournal = 1024
+const changeJournal = 1024
 
 func newIndex(mintTrunkID func(kind string, taken func(prefix string) bool) string) *Index {
 	return &Index{nodes: map[string]*NodeInfo{}, heads: map[string]string{}, mintID: mintTrunkID}
@@ -117,7 +126,7 @@ func (x *Index) SpawnFlat(parent, child, trunk, kind string) {
 	if replaced || (trunk != "" && headMoved) {
 		x.barrierLocked(v)
 	} else {
-		x.journalLocked(spawnEntry{version: v, trunk: trunk})
+		x.journalLocked(journalEntry{version: v, trunk: trunk, change: born})
 	}
 	onSpawn := x.onSpawn
 	x.mu.Unlock()
@@ -129,17 +138,27 @@ func (x *Index) SpawnFlat(parent, child, trunk, kind string) {
 func (x *Index) Reparent(node, under string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if n := x.nodes[node]; n != nil {
-		moved := *n
-		moved.From = under
-		x.nodes[node] = &moved
+	n := x.nodes[node]
+	if n == nil {
+		x.barrierLocked(x.version.Add(1))
+		return
 	}
-	x.barrierLocked(x.version.Add(1))
+	moved := *n
+	moved.From = under
+	x.nodes[node] = &moved
+	v := x.version.Add(1)
+	x.journalAllLocked(v, relined, x.trunksUnderLocked(node))
 }
 
 func (x *Index) Drop(keys []string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	gone := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		gone[k] = x.nodes[k] != nil
+	}
+	whole := true
+	var trunks []string
 	for _, k := range keys {
 		n := x.nodes[k]
 		if n == nil {
@@ -147,38 +166,113 @@ func (x *Index) Drop(keys []string) {
 		}
 		if n.Trunk != "" && x.heads[n.Trunk] == k {
 			delete(x.heads, n.Trunk)
+			trunks = append(trunks, n.Trunk)
 		}
 		delete(x.nodes, k)
 	}
-	x.barrierLocked(x.version.Add(1))
+	for _, n := range x.nodes {
+		if gone[n.From] {
+			whole = false
+		}
+	}
+	v := x.version.Add(1)
+	if !whole {
+		x.barrierLocked(v)
+		return
+	}
+	x.journalAllLocked(v, dropped, trunks)
+}
+
+func (x *Index) trunksUnderLocked(node string) []string {
+	kids := make(map[string][]string, len(x.nodes))
+	for k, n := range x.nodes {
+		kids[n.From] = append(kids[n.From], k)
+	}
+	var out []string
+	seen := map[string]bool{}
+	var walk func(string)
+	walk = func(k string) {
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		if n := x.nodes[k]; n != nil && n.Trunk != "" {
+			out = append(out, n.Trunk)
+		}
+		for _, c := range kids[k] {
+			walk(c)
+		}
+	}
+	walk(node)
+	return out
+}
+
+func (x *Index) journalAllLocked(v uint64, c change, trunks []string) {
+	if len(trunks) == 0 {
+		x.journalLocked(journalEntry{version: v, change: c})
+		return
+	}
+	for _, tr := range trunks {
+		x.journalLocked(journalEntry{version: v, trunk: tr, change: c})
+	}
 }
 
 func (x *Index) barrierLocked(v uint64) {
-	x.spawned = x.spawned[:0]
+	x.journal = x.journal[:0]
 	x.floor = v
 }
 
-func (x *Index) journalLocked(e spawnEntry) {
-	if len(x.spawned) == spawnJournal {
-		x.floor = x.spawned[0].version
-		x.spawned = append(x.spawned[:0], x.spawned[1:]...)
+func (x *Index) journalLocked(e journalEntry) {
+	if len(x.journal) == changeJournal {
+		x.floor = x.journal[0].version
+		x.journal = append(x.journal[:0], x.journal[1:]...)
 	}
-	x.spawned = append(x.spawned, e)
+	x.journal = append(x.journal, e)
 }
 
-func (x *Index) SpawnedSince(since uint64) (born []string, exactAt uint64, onlySpawnsSince bool) {
+type TopologyDelta struct {
+	Born, Relined, Dropped []TrunkID
+	At                     uint64
+}
+
+func (d TopologyDelta) Empty() bool {
+	return len(d.Born) == 0 && len(d.Relined) == 0 && len(d.Dropped) == 0
+}
+
+func (x *Index) ChangedSince(since uint64) (TopologyDelta, bool) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	exactAt = x.version.Load()
-	if since < x.floor || since > exactAt {
-		return nil, exactAt, false
+	d := TopologyDelta{At: x.version.Load()}
+	if since < x.floor || since > d.At {
+		return d, false
 	}
-	for _, e := range x.spawned {
-		if e.version > since && e.trunk != "" {
-			born = append(born, e.trunk)
+	state := map[string]change{}
+	var order []string
+	for _, e := range x.journal {
+		if e.version <= since || e.trunk == "" {
+			continue
+		}
+		prev, seen := state[e.trunk]
+		if !seen {
+			order = append(order, e.trunk)
+		}
+		switch {
+		case e.change == relined && seen && prev == born:
+		default:
+			state[e.trunk] = e.change
 		}
 	}
-	return born, exactAt, true
+	for _, tr := range order {
+		switch state[tr] {
+		case born:
+			d.Born = append(d.Born, tr)
+		case relined:
+			d.Relined = append(d.Relined, tr)
+		case dropped:
+			d.Dropped = append(d.Dropped, tr)
+		}
+	}
+	return d, true
 }
 
 // ChildrenOf is every node forked from key. Derived, not stored: a flat

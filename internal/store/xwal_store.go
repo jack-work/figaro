@@ -305,13 +305,25 @@ func (s *XwalStore) matchableIDs() []string {
 }
 
 func (s *XwalStore) idsSince(prev *idIndex) (*idIndex, bool) {
-	born, at, onlySpawns := s.trunks.SpawnedSince(prev.version)
-	if !onlySpawns {
+	d, ok := s.trunks.ChangedSince(prev.version)
+	if !ok {
 		return nil, false
 	}
 	ids := prev.ids
 	copied := false
-	for _, id := range born {
+	own := func() {
+		if !copied {
+			ids = slices.Clone(prev.ids)
+			copied = true
+		}
+	}
+	for _, id := range d.Dropped {
+		if i, found := sort.Find(len(ids), func(i int) int { return strings.Compare(id, ids[i]) }); found {
+			own()
+			ids = slices.Delete(ids, i, i+1)
+		}
+	}
+	for _, id := range d.Born {
 		ti, live := s.trunks.LightInfo(id)
 		if !live {
 			continue
@@ -325,13 +337,10 @@ func (s *XwalStore) idsSince(prev *idIndex) (*idIndex, bool) {
 		if found {
 			continue
 		}
-		if !copied {
-			ids = append(make([]string, 0, len(prev.ids)+len(born)), prev.ids...)
-			copied = true
-		}
+		own()
 		ids = slices.Insert(ids, i, id)
 	}
-	return &idIndex{version: at, ids: ids}, true
+	return &idIndex{version: d.At, ids: ids}, true
 }
 
 func (s *XwalStore) MatchID(prefix string, limit int) []string {
