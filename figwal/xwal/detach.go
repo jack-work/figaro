@@ -27,17 +27,35 @@ func (t *Trunks) Detach(node string) error {
 	if node == "" {
 		return fmt.Errorf("xwal: cannot detach the root")
 	}
-	endMutation, err := t.beginFlatCreate()
+	if t.sealed.Load() {
+		return ErrClosed
+	}
+	from, err := t.absorbForDetach(node)
 	if err != nil {
 		return err
 	}
-	defer endMutation()
+	t.detachStep("absorbed")
+	return t.publishDetach(node, from)
+}
+
+func (t *Trunks) absorbForDetach(node string) (string, error) {
+	t.cutMu.RLock()
+	defer t.cutMu.RUnlock()
+	endRead, err := t.beginTrackedRead()
+	if err != nil {
+		return "", err
+	}
+	defer endRead()
 	unlockNode := lockAbsorb("detach\x00" + canonicalDir(t.irDir(node)))
 	defer unlockNode()
+	n := t.node(node)
+	if n == nil {
+		return "", fmt.Errorf("%w %q", ErrUnknownTrunk, node)
+	}
 
 	x, err := t.openHotTopology(node)
 	if err != nil {
-		return err
+		return "", err
 	}
 	type pending struct {
 		channel, dir string
@@ -54,13 +72,13 @@ func (t *Trunks) Detach(node string) error {
 			continue // a channel added after this node existed
 		} else if serr != nil {
 			x.Close()
-			return serr
+			return "", serr
 		}
 		dirs = append(dirs, dir)
 		chLog, lerr := ch.Log()
 		if lerr != nil {
 			x.Close()
-			return fmt.Errorf("xwal: detach %q channel %q: %w", node, c.Name, lerr)
+			return "", fmt.Errorf("xwal: detach %q channel %q: %w", node, c.Name, lerr)
 		}
 		base := chLog.ForkBase()
 		if base <= 1 {
@@ -79,7 +97,7 @@ func (t *Trunks) Detach(node string) error {
 	for _, p := range absorb {
 		if err := absorbPrefix(p.dir, p.log, p.base, p.initial, x.codec); err != nil {
 			x.Close()
-			return fmt.Errorf("xwal: detach %q channel %q: %w", node, p.channel, err)
+			return "", fmt.Errorf("xwal: detach %q channel %q: %w", node, p.channel, err)
 		}
 	}
 	x.Close()
@@ -91,21 +109,35 @@ func (t *Trunks) Detach(node string) error {
 	// first would strand every channel not yet flipped.
 	for _, dir := range dirs {
 		if err := writeForkMarker(dir, 1); err != nil {
-			return err
+			return "", err
 		}
 	}
-	kind, trunk := "conversation", ""
-	if n := t.node(node); n != nil {
-		if n.Kind != "" {
-			kind = n.Kind
-		}
-		trunk = n.Trunk
+	kind := "conversation"
+	if n.Kind != "" {
+		kind = n.Kind
 	}
 	if err := t.syncForkCaches(node); err != nil {
+		return "", err
+	}
+	if err := writeNodeMarker(t.irDir(node), nodeMarker{kind: kind, trunk: n.Trunk}); err != nil {
+		return "", err
+	}
+	t.detachStep("absorbing")
+	return n.From, nil
+}
+
+func (t *Trunks) publishDetach(node, from string) error {
+	endMutation, err := t.beginFlatCreate()
+	if err != nil {
 		return err
 	}
-	if err := writeNodeMarker(t.irDir(node), nodeMarker{kind: kind, trunk: trunk}); err != nil {
-		return err
+	defer endMutation()
+	n := t.node(node)
+	if n == nil {
+		return fmt.Errorf("%w %q", ErrUnknownTrunk, node)
+	}
+	if n.From != from {
+		return nil
 	}
 	return t.reshape(func() error { t.idx.Reparent(node, ""); return nil })
 }
