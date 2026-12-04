@@ -146,10 +146,17 @@ capability's name in the error.
 2. Additive but wrong when ignored: add a `Capability` in `api/rpc`, list
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
-3. Anything else, including any rename or removal of a wire field: bump
-   `ProtocolVersion`, in a minor release. There are no compat shims: a
-   field cannot leave a protocol, and `TestTheWireLosesNoFieldWithinAProtocol`
-   fails on one that does (`-update-wire` records added fields).
+3. Anything else, including any rename, removal or type or encoding change
+   of a wire field: bump `ProtocolVersion`, in a minor release. There are no
+   compat shims. `TestTheWireLosesNoFieldWithinAProtocol` records each
+   exported `api/rpc` struct's JSON names, field kinds, tag options and
+   custom marshallers per protocol, and fails on a loss or a change. The
+   golden may only grow, through `-update-wire`, which also writes its digest
+   into `WireShapeDigests` beside `ProtocolVersion`: deleting and
+   regenerating the golden fails because the digest stays, so a rewrite
+   shows as a diff to that line next to the version. A new protocol starts a
+   new golden and a new digest. An embedded pointer, qualified or generic
+   type in `api/rpc` fails the scan until the guard learns it.
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node

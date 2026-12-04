@@ -5,6 +5,10 @@ package rpc
 // ProtocolVersion mismatch in a Hello is refused.
 const ProtocolVersion = 1
 
+var WireShapeDigests = map[int]string{
+	1: "sha256:38b9c31f1a1d0f5f1842ef8f994745f05d785195b4a60d83f9d07c0b1abfc263",
+}
+
 type Capability string
 
 const (
