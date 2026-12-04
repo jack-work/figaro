@@ -133,6 +133,13 @@ func (t *Trunks) Export(trunk, token string) (*Export, error) {
 	if err != nil {
 		return nil, err
 	}
+	keys := make([]string, 0, len(c.Nodes))
+	for _, n := range c.Nodes {
+		keys = append(keys, n.Key)
+	}
+	if err := t.syncLoadedHeads(keys); err != nil {
+		return nil, fmt.Errorf("xwal: export refused, its heads do not flush: %w", err)
+	}
 	e := &Export{Component: c, scratch: filepath.Join(t.root, ".export-"+token)}
 	if err := os.RemoveAll(e.scratch); err != nil {
 		return nil, err
