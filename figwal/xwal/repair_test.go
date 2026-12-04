@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/jack-work/figaro/figwal/segment"
 )
@@ -140,7 +139,6 @@ func TestCleanCloseSkipsRepairMarker(t *testing.T) {
 func TestOneAheadPatchDurableAndCrashSafe(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.SyncInterval = 20 * time.Millisecond
 	s, err := OpenStore(dir, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -155,21 +153,20 @@ func TestOneAheadPatchDurableAndCrashSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitFor(t, 5*time.Second, "one-ahead patch on disk", func() bool {
-		found := false
-		filepath.Walk(filepath.Join(dir, "chalkboard"), func(p string, info os.FileInfo, err error) error {
-			if err == nil && !info.IsDir() {
-				if b, rerr := os.ReadFile(p); rerr == nil && containsBytes(b, []byte("sentinel-boot-value")) {
-					found = true
-				}
+	durableNow(t, s)
+	found := false
+	filepath.Walk(filepath.Join(dir, "chalkboard"), func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			if b, rerr := os.ReadFile(p); rerr == nil && containsBytes(b, []byte("sentinel-boot-value")) {
+				found = true
 			}
-			return nil
-		})
-		return found
+		}
+		return nil
 	})
+	if !found {
+		t.Fatal("a coherent sync left the one-ahead patch off disk")
+	}
 
-	// Simulated SIGKILL: stop the flusher, drop the flock, abandon the
-	// store without Close (.unclean stays, triggering open repair).
 	close(s.stop)
 	<-s.done
 	if err := unlockRoot(s.lockFile); err != nil {

@@ -316,9 +316,6 @@ func (t *Trunks) closeStore(h *trunkStore) error {
 	return h.store.Close()
 }
 
-// syncHot flushes every loaded head lineage-coherently (main first, related
-// channels capped at durable main referents), so the stray sweep can never
-// push a related record ahead of its main entry.
 func (t *Trunks) syncHot() error {
 	t.hotMu.Lock()
 	h := t.hot

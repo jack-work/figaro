@@ -145,8 +145,7 @@ func (ch *channel) lookup(mainLT uint64) (uint64, bool, error) {
 }
 
 // Clear wipes a channel and reopens it empty; on a forked branch it also
-// drops the branch's link to its parent for that channel. Flusher-unaware:
-// use Store.Clear when the store's flusher is running.
+// drops the branch's link to its parent for that channel.
 func (x *XWAL) Clear(channelName string) error {
 	if err := x.ensurePrivate(); err != nil {
 		return err
@@ -206,7 +205,6 @@ func (x *XWAL) DiscardFrom(channelName string, channelLT uint64) error {
 	return nil
 }
 
-// Flusher-unaware: use Store.TruncateFrom when the store's flusher is running.
 func (x *XWAL) TruncateFrom(channelName string, channelLT uint64) error {
 	if err := x.ensurePrivate(); err != nil {
 		return err

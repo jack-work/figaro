@@ -2,6 +2,7 @@ package crashtest
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -13,17 +14,13 @@ func isNoChannel(err error) bool {
 		(err != nil && strings.Contains(err.Error(), "xwal: no channel"))
 }
 
-const (
-	flushInterval = 120 * time.Millisecond
-	flushSlack    = 500 * time.Millisecond
-)
+const receiptInterval = 60 * time.Millisecond
 
 func storeOptions() xwal.StoreOptions {
 	return xwal.StoreOptions{
-		Main:         chanMain,
-		SyncInterval: flushInterval,
-		Reducers:     map[string]xwal.Reducer{chanState: {Fold: lastWins, Initial: []byte("{}")}},
-		SegmentSize:  4096,
+		Main:        chanMain,
+		Reducers:    map[string]xwal.Reducer{chanState: {Fold: lastWins, Initial: []byte("{}")}},
+		SegmentSize: 4096,
 	}
 }
 
@@ -94,8 +91,24 @@ func (b *trunksStore) AppendChannel(trunk, channel string, mainLT uint64, payloa
 	return b.s.Append(trunk, channel, mainLT, payload, nil)
 }
 
-func (b *trunksStore) Kick() {
-	b.s.Kick()
+func (b *trunksStore) Sync() error {
+	trunks, err := b.Trunks()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, tr := range trunks {
+		x, err := b.s.Head(tr)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", tr, err))
+			continue
+		}
+		if err := x.SyncCoherent(); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", tr, err))
+		}
+		x.Close()
+	}
+	return errors.Join(errs...)
 }
 
 func (b *trunksStore) ForkAt(trunk string, atMainLT uint64) (string, error) {

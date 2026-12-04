@@ -9,7 +9,6 @@ import (
 func bufferedStore(t *testing.T, dir string) *Store {
 	t.Helper()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -30,7 +29,7 @@ func TestAForkSyncsNoHeadAndInheritsOnlyWhatItsParentMadeDurable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	durable := mainTailOf(t, s, a)
 	if _, err := s.Append(a, "ir", 0, []byte(`{"buffered":true}`), nil); err != nil {
 		t.Fatal(err)

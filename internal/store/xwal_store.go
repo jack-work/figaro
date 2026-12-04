@@ -158,16 +158,12 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 	// which would read back as an empty-role message in the IR.
 	genesis, _ := json.Marshal(message.Message{Role: message.RoleGenesis})
 	return xwal.StoreOptions{
-		Main: chanIR,
-		// figaro owns durability: every append syncs before anything reaches
-		// memory, so a background pass could only turn a rejected write
-		// durable after the fact.
-		NoBackgroundFlush: true,
-		IdleUnload:        time.Duration(handleIdle.Load()),
-		Codec:             "jsonl",
-		SegmentSize:       int64(segmentSize),
-		Genesis:           genesis,
-		MintTrunkID:       mintTrunkID,
+		Main:        chanIR,
+		IdleUnload:  time.Duration(handleIdle.Load()),
+		Codec:       "jsonl",
+		SegmentSize: int64(segmentSize),
+		Genesis:     genesis,
+		MintTrunkID: mintTrunkID,
 		Reducers: map[string]xwal.Reducer{
 			chanForm: {Fold: formFold, Initial: []byte("{}")},
 		},

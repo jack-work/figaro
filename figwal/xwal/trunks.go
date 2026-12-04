@@ -281,7 +281,7 @@ func (t *Trunks) Close() error {
 	if err := t.syncForkCaches(); err != nil {
 		return err
 	}
-	if err := t.syncPendingBirths(0); err != nil {
+	if err := t.syncPendingBirths(); err != nil {
 		return err
 	}
 	t.hotMu.Lock()

@@ -11,7 +11,7 @@ import (
 // handle proves the bytes left the process, not merely the buffer.
 func TestSyncChannelThroughPersists(t *testing.T) {
 	dir := t.TempDir()
-	st, err := OpenStore(dir, StoreOptions{Main: "main", NoBackgroundFlush: true})
+	st, err := OpenStore(dir, StoreOptions{Main: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}

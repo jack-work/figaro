@@ -176,7 +176,7 @@ func TestTheLineageCheckScansAnUnchangedSegmentOnce(t *testing.T) {
 	s := bufferedStore(t, dir)
 	defer s.Close()
 	a := seededParent(t, s)
-	s.syncDirty()
+	durableNow(t, s)
 	scanned := map[string]int{}
 	testLineageScan = func(p string) { scanned[p]++ }
 	defer func() { testLineageScan = nil }()

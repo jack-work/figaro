@@ -7,144 +7,6 @@ import (
 	"time"
 )
 
-func TestRemoveDirtyTrunkDoesNotPoisonStore(t *testing.T) {
-	dir := t.TempDir()
-	opts := testStoreOptions()
-	opts.SyncInterval = 20 * time.Millisecond
-	s, err := OpenStore(dir, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	a, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Append(a, "ir", 0, []byte(`{"x":1}`), nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Remove(a, false); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if _, err := s.Append(b, "ir", 0, []byte(`{"y":2}`), nil); err != nil {
-		t.Fatalf("append to healthy trunk after removing dirty trunk: %v", err)
-	}
-	s.mu.Lock()
-	_, dirtyA := s.dirty[a]
-	failsA := s.lineageFails[a]
-	s.mu.Unlock()
-	if dirtyA || failsA != 0 {
-		t.Fatalf("removed trunk bookkeeping not purged: dirty=%v fails=%d", dirtyA, failsA)
-	}
-}
-
-func TestRawTrunksRemoveIsPurgedByFlusher(t *testing.T) {
-	dir := t.TempDir()
-	opts := testStoreOptions()
-	opts.SyncInterval = 20 * time.Millisecond
-	s, err := OpenStore(dir, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	a, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Append(a, "ir", 0, []byte(`{"x":1}`), nil); err != nil {
-		t.Fatal(err)
-	}
-	// Bypass the Store override (legacy embedded-call shape).
-	if err := s.Trunks.Remove(a, false); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if _, err := s.Append(b, "ir", 0, []byte(`{"y":2}`), nil); err != nil {
-		t.Fatalf("append to healthy trunk after raw remove: %v", err)
-	}
-}
-
-func TestPoisonIsPerLineage(t *testing.T) {
-	dir := t.TempDir()
-	opts := testStoreOptions()
-	opts.SyncInterval = 5 * time.Millisecond
-	opts.IdleUnload = -1
-	opts.SegmentSize = 256
-	s, err := OpenStore(dir, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	bad, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	good, err := s.SpawnUnderRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Append(bad, "ir", 0, []byte(`{"warm":1}`), nil); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, 5*time.Second, "warm flush", func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return len(s.dirty) == 0
-	})
-	var badBranch string
-	for _, ti := range s.ListLight() {
-		if ti.ID == bad {
-			badBranch = ti.Head[0]
-		}
-	}
-	badDir := filepath.Join(dir, "ir", badBranch)
-	if err := os.Chmod(badDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(badDir, 0o755) })
-
-	big := `{"pad":"` + string(make([]byte, 0)) + `xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}`
-	deadline := time.Now().Add(10 * time.Second)
-	var badErr error
-	for {
-		if time.Now().After(deadline) {
-			t.Fatal("bad lineage never poisoned")
-		}
-		_, badErr = s.Append(bad, "ir", 0, []byte(big), nil)
-		if badErr != nil {
-			break
-		}
-		if _, err := s.Append(good, "ir", 0, []byte(`{"g":1}`), nil); err != nil {
-			t.Fatalf("healthy lineage affected while bad lineage degrades: %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if !isStorePoisoned(badErr) {
-		t.Fatalf("bad lineage append error = %v", badErr)
-	}
-	for i := 0; i < 10; i++ {
-		if _, err := s.Append(good, "ir", 0, []byte(`{"g":2}`), nil); err != nil {
-			t.Fatalf("healthy lineage poisoned by sibling failures: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	s.mu.Lock()
-	failsBad := s.lineageFails[bad]
-	s.mu.Unlock()
-	if failsBad < storePoisonThreshold {
-		t.Fatalf("good-lineage successes reset the bad lineage counter: %d", failsBad)
-	}
-}
-
 func TestFlushStumpMakesBirthDurable(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenStore(dir, testStoreOptions())
@@ -204,7 +66,6 @@ func containsBytes(haystack, needle []byte) bool {
 func TestStoreClearDoesNotResurrectPending(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.SyncInterval = 10 * time.Millisecond
 	opts.Opaque = []string{"translations"}
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -224,7 +85,6 @@ func TestStoreClearDoesNotResurrectPending(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.Kick()
 	if err := s.Clear(tr, "translations"); err != nil {
 		t.Fatalf("Store.Clear: %v", err)
 	}
@@ -270,7 +130,6 @@ func TestStoreClearDoesNotResurrectPending(t *testing.T) {
 func TestAForkWhileItsParentsFlushFailsTakesTheDurableBaseAndKeepsTheAckedTail(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.SyncInterval = time.Hour
 	opts.SegmentSize = 256
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -294,7 +153,7 @@ func TestAForkWhileItsParentsFlushFailsTakesTheDurableBaseAndKeepsTheAckedTail(t
 	mainDir := filepath.Join(dir, "ir", branch)
 
 	// Fill past a segment so the next flush needs a rotation, then make
-	// the dir unwritable and append (pending only; SyncInterval is huge).
+	// the dir unwritable and append (pending only).
 	pad := make([]byte, 150)
 	for i := range pad {
 		pad[i] = 'x'

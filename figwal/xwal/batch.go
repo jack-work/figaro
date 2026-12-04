@@ -84,9 +84,6 @@ func (t *Trunks) BatchSyncForTest(wrap func(sync func() error) error) {
 }
 
 func (s *Store) AppendBatch(trunk, channel string, rows []ChannelRow) (uint64, error) {
-	if err := s.poisoned(trunk); err != nil {
-		return 0, err
-	}
 	first, err := s.Trunks.AppendChannelBatch(trunk, channel, rows)
 	if errors.Is(err, ErrNoChannel) {
 		if cerr := s.autoCreateChannel(channel); cerr != nil {
@@ -97,6 +94,6 @@ func (s *Store) AppendBatch(trunk, channel string, rows []ChannelRow) (uint64, e
 	if err != nil {
 		return 0, err
 	}
-	s.markDirty(trunk)
+	s.markTouched(trunk)
 	return first, nil
 }

@@ -253,45 +253,7 @@ func TestACommitThatFailsIsRetriedWholeBeforeOrAfterItsRename(t *testing.T) {
 	}
 }
 
-func TestTheBackgroundTickLeavesABirthInFlightToItsOwner(t *testing.T) {
-	dir := t.TempDir()
-	s := tickedStore(t, dir)
-	defer s.Close()
-	a := seededParent(t, s)
-	child, err := s.ForkTail(a, CommitWithFirstSegment())
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeRecords(t, s, child)
-	for range 5 {
-		s.Kick()
-		time.Sleep(25 * time.Millisecond)
-	}
-	if present(markerIn(s, child)) {
-		t.Fatal("the background tick committed a birth its owner had not committed")
-	}
-	crashed := copyStoreDir(t, dir)
-	r, err := OpenStore(crashed, testStoreOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, listed := r.Trunks.InfoLight(child)
-	r.Close()
-	if listed {
-		t.Fatal("a birth its owner had not committed is listed in a crash copy")
-	}
-	if err := s.CommitBirth(child); err != nil {
-		t.Fatal(err)
-	}
-	if !present(markerIn(s, child)) {
-		t.Fatal("the owner's commit left the marker out of place")
-	}
-}
-
 func TestACommitWaitsForAnotherCommitOfTheSameBirthToFinish(t *testing.T) {
-	saved := abandonedBirth
-	abandonedBirth = time.Nanosecond
-	defer func() { abandonedBirth = saved }()
 	s := tickedStore(t, t.TempDir())
 	a := seededParent(t, s)
 	entered := make(chan struct{}, 8)
@@ -318,10 +280,12 @@ func TestACommitWaitsForAnotherCommitOfTheSameBirthToFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	first := make(chan error, 1)
+	go func() { first <- s.CommitBirth(child) }()
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the tick never took up the abandoned birth")
+		t.Fatal("the first commit never reached its directory fsync")
 	}
 	done := make(chan error, 1)
 	go func() { done <- s.CommitBirth(child) }()
@@ -332,6 +296,9 @@ func TestACommitWaitsForAnotherCommitOfTheSameBirthToFinish(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +320,7 @@ func TestARemovedChildLeavesNoBirthPending(t *testing.T) {
 	if err := s.Remove(child, false); err != nil {
 		t.Fatal(err)
 	}
-	if left := s.commits.keys(0); slices.Contains(left, key) {
+	if left := s.commits.keys(); slices.Contains(left, key) {
 		t.Fatalf("the removed child %s still has a birth pending", key)
 	}
 	if s.commits.defers(s.channelDir("ir", key)) {

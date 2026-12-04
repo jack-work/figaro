@@ -112,12 +112,8 @@ func runChild() {
 	}
 	emit("ready")
 
-	// The durability receipt: the child asks the store what it has put on
-	// disk, so the parent verifies against a fact rather than a wall-clock
-	// deadline. It runs slightly faster than the flusher and only ever
-	// reports more durability.
 	go func() {
-		t := time.NewTicker(flushInterval / 2)
+		t := time.NewTicker(receiptInterval)
 		defer t.Stop()
 		for range t.C {
 			for _, tr := range trunks {
@@ -173,7 +169,9 @@ func runChild() {
 			}
 			appendOne(st, ts, tr, ch, salt)
 		case p < 84:
-			st.Kick()
+			if err := st.Sync(); err != nil {
+				childFail(fmt.Errorf("sync: %w", err))
+			}
 		case p < 86:
 			if iter < 60 || rng.Intn(30) != 0 {
 				continue

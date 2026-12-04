@@ -16,7 +16,6 @@ import (
 func TestAnAppendAfterARetirementNeverReusesABufferedLT(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -86,7 +85,6 @@ func TestAnAppendAfterARetirementNeverReusesABufferedLT(t *testing.T) {
 func TestAnAppendAfterABorrowedStoreRetiresNeverReusesABufferedLT(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -141,7 +139,6 @@ func TestAnAppendAfterABorrowedStoreRetiresNeverReusesABufferedLT(t *testing.T) 
 func TestAnAppendThatWritesIntoARetiredStoreIsFlushedBeforeTheNext(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -230,7 +227,6 @@ func TestAnAppendThatWritesIntoARetiredStoreIsFlushedBeforeTheNext(t *testing.T)
 func TestAPeersForkThatRetiresThisStoreNeverLetsTheNextAppendReuseALT(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -253,7 +249,7 @@ func TestAPeersForkThatRetiresThisStoreNeverLetsTheNextAppendReuseALT(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	peer, err := openTrunks(dir, s.Trunks.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +305,6 @@ func TestAPeersForkThatRetiresThisStoreNeverLetsTheNextAppendReuseALT(t *testing
 func TestAFailedFlushAtRetirementRefusesTheNodeUntilItFlushes(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -373,7 +368,6 @@ func TestAFailedFlushAtRetirementRefusesTheNodeUntilItFlushes(t *testing.T) {
 func TestAPeerIsRefusedANodeAnotherTrunksCouldNotFlush(t *testing.T) {
 	dir := t.TempDir()
 	opts := testStoreOptions()
-	opts.NoBackgroundFlush = true
 	opts.IdleUnload = -1
 	s, err := OpenStore(dir, opts)
 	if err != nil {
@@ -383,7 +377,7 @@ func TestAPeerIsRefusedANodeAnotherTrunksCouldNotFlush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.syncDirty()
+	durableNow(t, s)
 	peer, err := openTrunks(dir, s.Trunks.cfg)
 	if err != nil {
 		t.Fatal(err)

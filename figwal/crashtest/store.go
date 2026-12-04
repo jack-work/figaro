@@ -18,7 +18,7 @@ type Store interface {
 	Trunks() ([]string, error)
 	AppendMain(trunk string, payload []byte) (uint64, error)
 	AppendChannel(trunk, channel string, mainLT uint64, payload []byte) (uint64, error)
-	Kick()
+	Sync() error
 	ForkAt(trunk string, atMainLT uint64) (string, error)
 	// Detach makes a trunk self-sufficient: it absorbs the history prefix
 	// it reads through an ancestor and stops pointing at one. Crash-safe by

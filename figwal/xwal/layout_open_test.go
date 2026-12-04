@@ -16,7 +16,7 @@ func TestAStoreLeftOpenIsRefusedByAnOlderBuild(t *testing.T) {
 		return m.Layout
 	}
 	open := func() *Store {
-		s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
+		s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1})
 		if err != nil {
 			t.Fatal(err)
 		}
