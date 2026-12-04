@@ -643,6 +643,7 @@ func (g *Graft) publish() error {
 	touched := map[string]bool{}
 	for _, n := range c.Nodes {
 		dst := g.plan.Keys[n.Key]
+		bases := g.stagedBases(n.Key, dst)
 		for _, ch := range c.Channels {
 			if ch.Name == c.Main {
 				continue
@@ -656,7 +657,7 @@ func (g *Graft) publish() error {
 			if err := os.MkdirAll(staged, 0o755); err != nil {
 				return err
 			}
-			if err := writeNodeMarker(staged, nodeMarker{from: g.plan.Keys[n.From], kind: n.Kind, trunk: n.Trunk}); err != nil {
+			if err := writeNodeMarker(staged, nodeMarker{from: g.plan.Keys[n.From], kind: n.Kind, trunk: n.Trunk, bases: bases}); err != nil {
 				return err
 			}
 		}
@@ -670,6 +671,22 @@ func (g *Graft) publish() error {
 		}
 	}
 	return nil
+}
+
+func (g *Graft) stagedBases(src, dst string) map[string]uint64 {
+	bases := map[string]uint64{}
+	for _, ch := range g.plan.Component.Channels {
+		dir := filepath.Join(g.dir, filepath.FromSlash(ch.Name), src)
+		if !pathExists(dir) {
+			dir = filepath.Join(g.t.root, filepath.FromSlash(ch.Name), fsName(dst))
+		}
+		base, err := readForkBaseFile(dir)
+		if err != nil || (ch.Name != g.plan.Component.Main && base <= 1) {
+			continue
+		}
+		bases[ch.Name] = base
+	}
+	return bases
 }
 
 func (g *Graft) place(channel, src, dst string, touched map[string]bool) error {
