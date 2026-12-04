@@ -2,6 +2,7 @@ package angelus
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -35,7 +36,7 @@ func TestHelloStampsTheConnectionPrincipal(t *testing.T) {
 	if _, err := hs.Map[rpc.MethodHello](inProcess(context.Background()), []byte(`{"version":99}`)); err == nil {
 		t.Fatal("version 99 accepted")
 	}
-	out, err := hs.Map[rpc.MethodHello](inProcess(context.Background()), []byte(`{"version":1}`))
+	out, err := hs.Map[rpc.MethodHello](inProcess(context.Background()), []byte(fmt.Sprintf(`{"version":%d}`, rpc.ProtocolVersion)))
 	if err != nil {
 		t.Fatal(err)
 	}
