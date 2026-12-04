@@ -345,13 +345,6 @@ func (t *Trunks) beginTopologyMutation() (func(), error) {
 			t.mu.Unlock()
 			return nil, err
 		}
-		// A failing flush must fail the topology op loudly: retiring the hot
-		// store would silently drop the unflushed (acked) tail.
-		if err := t.syncHot(); err != nil {
-			end()
-			t.mu.Unlock()
-			return nil, fmt.Errorf("xwal: refusing topology mutation, hot flush failing: %w", err)
-		}
 		// Re-read the tree only when a peer moved it: end() stamps the new
 		// epoch, so after our own mutation we are already current.
 		if epoch := rootTopologyEpoch(t.registryRoot); t.rootEpoch.Load() != epoch {
