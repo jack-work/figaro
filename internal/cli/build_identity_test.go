@@ -206,3 +206,26 @@ func TestAReconnectToADaemonWithoutImagesRefusesOnlyTheNextImage(t *testing.T) {
 		t.Fatalf("the next image to a daemon without %s: %v", rpc.CapQuaImages, err)
 	}
 }
+
+// The pair that broke on 0.101 against a 0.100 daemon was called "fine"; an
+// older daemon is now told to restart, a newer one to update the CLI.
+func TestAnOtherMinorNoticeSaysWhichSideIsOlderAndWhatToDo(t *testing.T) {
+	older := otherMinorNotice("the running angelus", daemonIdentity{release: "0.100.0", protocol: 1}, "0.102.0")
+	for _, want := range []string{"older than the", "systemctl --user restart figaro.service", "0.100.0", "0.102.0"} {
+		if !strings.Contains(older, want) {
+			t.Fatalf("older-daemon notice lacks %q:\n%s", want, older)
+		}
+	}
+	for _, banned := range []string{"the pair works", "refused by name, not dropped"} {
+		if strings.Contains(older, banned) {
+			t.Fatalf("older-daemon notice still promises %q:\n%s", banned, older)
+		}
+	}
+	newer := otherMinorNotice("the running angelus", daemonIdentity{release: "v0.103.1", protocol: 1}, "0.102.0")
+	if !strings.Contains(newer, "CLI is older") || strings.Contains(newer, "systemctl") {
+		t.Fatalf("newer-daemon notice should tell the CLI to update, not the daemon to restart:\n%s", newer)
+	}
+	if !releaseBefore("0.99.0", "0.100.0") || releaseBefore("0.100.0", "0.100.9") || releaseBefore("0.101.0", "0.100.0") {
+		t.Fatal("releaseBefore compares minors numerically")
+	}
+}

@@ -386,12 +386,45 @@ func describeBuild(build, release string) string {
 	return release + " (" + short12(build) + ")"
 }
 
+func releaseNumbers(release string) (int, int, bool) {
+	var major, minor int
+	if _, err := fmt.Sscanf(releaseMinor(release), "%d.%d", &major, &minor); err != nil {
+		return 0, 0, false
+	}
+	return major, minor, true
+}
+
+func releaseBefore(a, b string) bool {
+	am, an, aok := releaseNumbers(a)
+	bm, bn, bok := releaseNumbers(b)
+	if !aok || !bok {
+		return false
+	}
+	return am < bm || (am == bm && an < bn)
+}
+
 func warnOtherMinor(who string, d daemonIdentity) {
-	fmt.Fprintf(stderrw,
-		"figaro: %s is %s and this CLI is %s: another minor release.\n"+
-			"        They share protocol %d, so the pair works; features newer than\n"+
-			"        the older side are refused by name, not dropped.\n",
-		who, d.release, boot.BuildRelease(), d.protocol)
+	fmt.Fprint(stderrw, otherMinorNotice(who, d, boot.BuildRelease()))
+}
+
+func otherMinorNotice(who string, d daemonIdentity, mine string) string {
+	switch {
+	case releaseBefore(d.release, mine):
+		return fmt.Sprintf(
+			"figaro: %s is %s and this CLI is %s: the daemon is older than the\n"+
+				"        installed version and keeps running it until restarted. A feature\n"+
+				"        changed since may be missing or wrong (protocol %d is shared, but\n"+
+				"        that does not mean the pair behaves alike). Restart it to pick up\n"+
+				"        the installed version: systemctl --user restart figaro.service\n"+
+				"        (or `figaro stop` when it is not a unit).\n",
+			who, d.release, mine, d.protocol)
+	default:
+		return fmt.Sprintf(
+			"figaro: %s is %s and this CLI is %s: the CLI is older than the daemon.\n"+
+				"        Update the CLI (protocol %d is shared, but a feature newer than\n"+
+				"        this CLI may be missing or wrong).\n",
+			who, d.release, mine, d.protocol)
+	}
 }
 
 var daemonSeen struct {
