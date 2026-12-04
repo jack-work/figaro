@@ -25,6 +25,7 @@ var updateWire = flag.Bool("update-wire", false, "record new wire fields in the 
 type wireModel struct {
 	Types  map[string]map[string]string `json:"types"`
 	Custom []string                     `json:"custom"`
+	Consts map[string]string            `json:"consts"`
 }
 
 var customMarshalMethods = map[string]bool{
@@ -41,11 +42,30 @@ func scanWire(dir string) (wireModel, error) {
 	}
 	structs := map[string]*ast.StructType{}
 	var custom []string
+	consts := map[string]string{}
 	for _, pkg := range pkgs {
 		for _, f := range pkg.Files {
 			for _, d := range f.Decls {
 				switch d := d.(type) {
 				case *ast.GenDecl:
+					if d.Tok == token.CONST {
+						for _, sp := range d.Specs {
+							vs := sp.(*ast.ValueSpec)
+							kind := ""
+							if vs.Type != nil {
+								kind = types.ExprString(vs.Type)
+							}
+							for i, n := range vs.Names {
+								if !n.IsExported() || i >= len(vs.Values) {
+									continue
+								}
+								if lit, ok := vs.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+									consts[n.Name] = kind + "|" + lit.Value
+								}
+							}
+						}
+						continue
+					}
 					if d.Tok != token.TYPE {
 						continue
 					}
@@ -69,7 +89,7 @@ func scanWire(dir string) (wireModel, error) {
 		return wireModel{}, errors.New("found no struct types in api/rpc: the guard checks nothing")
 	}
 	sort.Strings(custom)
-	out := wireModel{Types: map[string]map[string]string{}, Custom: custom}
+	out := wireModel{Types: map[string]map[string]string{}, Custom: custom, Consts: consts}
 	if out.Custom == nil {
 		out.Custom = []string{}
 	}
@@ -145,6 +165,19 @@ func diffWire(golden, now wireModel) (removed, changed, added []string) {
 			}
 		}
 	}
+	for n, v := range golden.Consts {
+		switch got, ok := now.Consts[n]; {
+		case !ok:
+			removed = append(removed, "const "+n)
+		case got != v:
+			changed = append(changed, fmt.Sprintf("const %s: %s -> %s", n, v, got))
+		}
+	}
+	for n := range now.Consts {
+		if _, ok := golden.Consts[n]; !ok {
+			added = append(added, "const "+n)
+		}
+	}
 	have := map[string]bool{}
 	for _, c := range golden.Custom {
 		have[c] = true
@@ -173,7 +206,13 @@ func digestOf(b []byte) string {
 }
 
 func mergeWire(golden, now wireModel) wireModel {
-	out := wireModel{Types: map[string]map[string]string{}, Custom: append([]string{}, golden.Custom...)}
+	out := wireModel{Types: map[string]map[string]string{}, Custom: append([]string{}, golden.Custom...), Consts: map[string]string{}}
+	for n, v := range golden.Consts {
+		out.Consts[n] = v
+	}
+	for n, v := range now.Consts {
+		out.Consts[n] = v
+	}
 	for typ, fields := range golden.Types {
 		out.Types[typ] = map[string]string{}
 		for n, k := range fields {
@@ -339,13 +378,14 @@ func baseModel() wireModel {
 	return wireModel{
 		Types:  map[string]map[string]string{"T": {"a": "string|", "n": "uint64|omitempty"}},
 		Custom: []string{},
+		Consts: map[string]string{"CapQuaImages": "Capability|\"qua.images\""},
 	}
 }
 
 func TestADeletedGoldenCannotBeRegeneratedWithoutABump(t *testing.T) {
 	dir := t.TempDir()
 	path, digest := writeGolden(t, dir, baseModel())
-	renamed := wireModel{Types: map[string]map[string]string{"T": {"act": "string|", "n": "uint64|omitempty"}}, Custom: []string{}}
+	renamed := wireModel{Types: map[string]map[string]string{"T": {"act": "string|", "n": "uint64|omitempty"}}, Custom: []string{}, Consts: map[string]string{}}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -376,6 +416,8 @@ func TestAChangedKindOrOptionOrCustomMarshallerFailsTheGuard(t *testing.T) {
 		"omitempty dropped":      func(m *wireModel) { m.Types["T"]["n"] = "uint64|" },
 		"string option added":    func(m *wireModel) { m.Types["T"]["n"] = "uint64|omitempty,string" },
 		"custom marshaller gone": func(m *wireModel) { m.Custom = nil },
+		"constant value changed": func(m *wireModel) { m.Consts["CapQuaImages"] = "Capability|\"qua.pictures\"" },
+		"constant removed":       func(m *wireModel) { delete(m.Consts, "CapQuaImages") },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

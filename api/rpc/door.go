@@ -6,7 +6,7 @@ package rpc
 const ProtocolVersion = 1
 
 var WireShapeDigests = map[int]string{
-	1: "sha256:38b9c31f1a1d0f5f1842ef8f994745f05d785195b4a60d83f9d07c0b1abfc263",
+	1: "sha256:bc530832e540d474a0f7a054a7ce4bbd2d5a295f8316ac0cfdff49c4c8686bf6",
 }
 
 type Capability string

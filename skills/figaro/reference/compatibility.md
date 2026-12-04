@@ -150,7 +150,7 @@ capability's name in the error.
    of a wire field: bump `ProtocolVersion`, in a minor release. There are no
    compat shims. `TestTheWireLosesNoFieldWithinAProtocol` records each
    exported `api/rpc` struct's JSON names, field kinds, tag options and
-   custom marshallers per protocol, and fails on a loss or a change. The
+   custom marshallers, and the exported string constants (capabilities, method names, error texts) per protocol, and fails on a loss or a change. The
    golden may only grow, through `-update-wire`, which also writes its digest
    into `WireShapeDigests` beside `ProtocolVersion`: deleting and
    regenerating the golden fails because the digest stays, so a rewrite
