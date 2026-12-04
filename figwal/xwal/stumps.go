@@ -95,15 +95,13 @@ func (t *Trunks) SpawnUnderStump(name string) (TrunkID, error) {
 
 // SpawnUnderStumpKind: the kind is recorded in the child's marker.
 func (t *Trunks) SpawnUnderStumpKind(name, kind string, opts ...SpawnOption) (TrunkID, error) {
-	endMutation, err := t.beginSpawn()
-	if err != nil {
+	if err := t.ensureCurrentTopology(); err != nil {
 		return "", err
 	}
-	defer endMutation()
 	if n := t.node(name); n == nil || n.Kind != "loadout" {
 		return "", fmt.Errorf("xwal: no stump %q", name)
 	}
-	return t.forkFlat(name, kind, true, spawnConfigOf(opts))
+	return t.bear(birthPlan{parent: name, kind: kind, mintTrunk: true, sc: spawnConfigOf(opts)})
 }
 
 func (t *Trunks) IsStump(name string) bool {

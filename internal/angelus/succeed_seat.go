@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"sync"
 	"time"
@@ -136,7 +137,9 @@ func clampToLifetime(snap form.Snapshot, createdAtMS int64, ttl time.Duration, n
 
 func (h *handlers) completeHandover(ctx context.Context, req rpc.ForkRequest, successor string, s *handover) (*rpc.SeatResponse, error) {
 	source := req.FigaroID
+	markSeat := mark.Span("succeed.seat")
 	seat := h.seatInPlaceOf(ctx, successor, source, true)
+	markSeat()
 	if seat.FailedAt != "" || seat.Demote.Unsupported {
 		left := discardLeftover(successor, h.discardBirth(successor))
 		if seat.FailedAt == "" {
@@ -144,7 +147,9 @@ func (h *handlers) completeHandover(ctx context.Context, req rpc.ForkRequest, su
 		}
 		return nil, fmt.Errorf("fork: %s; nothing moved%s", seat.Error, left)
 	}
+	markRetire := mark.Span("succeed.retire")
 	_, err := h.ariaMethod(rpc.MethodSet)(ctx, s.retire)
+	markRetire()
 	if err == nil {
 		h.clearSuccessionStamp(successor)
 		return &seat, nil

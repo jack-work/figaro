@@ -20,59 +20,15 @@ func (t *Trunks) readForkBase(key string) (uint64, error) {
 
 // ForkTail mints a sibling sharing the trunk's whole present.
 func (t *Trunks) ForkTail(trunk string, opts ...SpawnOption) (string, error) {
-	unlockLineage := t.lockLineage(trunk)
-	defer unlockLineage()
-	endMutation, err := t.beginSpawn()
-	if err != nil {
-		return "", err
-	}
-	defer endMutation()
-	return t.forkTailLocked(trunk, spawnConfigOf(opts))
-}
-
-func (t *Trunks) forkTailLocked(trunk string, sc spawnConfig) (string, error) {
 	headKey, ok := t.idx.Head(trunk)
 	if !ok {
 		return "", fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
 	}
-	return t.forkFlat(headKey, "conversation", true, sc)
+	return t.bear(birthPlan{parent: headKey, kind: "conversation", mintTrunk: true, sc: spawnConfigOf(opts)})
 }
 
-// forkFlat mints a depth-1 sibling sharing the parent prefix. Nothing the
-// parent owns is written: no freeze, no continuation, no rehome.
-func (t *Trunks) forkFlat(parentKey, kind string, mintTrunk bool, sc spawnConfig) (string, error) {
-	child, err := t.mintNode()
-	if err != nil {
-		return "", err
-	}
-	var trunk string
-	if mintTrunk {
-		trunk = t.mintTrunk(kind)
-	}
-	if err := t.commitNodeDir(parentKey); err != nil {
-		return "", err
-	}
-	bases, err := t.channelBases(parentKey, 0)
-	if err != nil {
-		return "", err
-	}
-	written, err := t.writeChannelForks(child, bases)
-	if err != nil {
-		return "", err
-	}
-	// One marker, written last: it is the commit point. Writing lineage and
-	// trunk id as a pair left a node with one and not the other after a crash.
-	if err := t.commitNode(child, nodeMarker{from: parentKey, kind: kind, trunk: trunk, bases: written}, sc); err != nil {
-		return "", err
-	}
-	t.idx.SpawnFlat(parentKey, child, trunk, kind)
-	if !mintTrunk {
-		return child, nil
-	}
-	return trunk, nil
-}
-
-// forkFlatNamed is forkFlat with a caller-chosen node name (stumps).
+// forkFlatNamed is a birth with a caller-chosen node name (stumps), made
+// under the caller's exclusive tree lock.
 func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	if t.removalPending(name) {
 		t.drainRemovals()
@@ -84,7 +40,10 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	if err != nil {
 		return err
 	}
-	written, err := t.writeChannelForks(name, bases)
+	if err := t.syncLoadedHead(parentKey); err != nil {
+		return fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
+	}
+	written, err := t.writeChannelForks(name, plainBases(bases))
 	if err != nil {
 		return err
 	}
@@ -99,10 +58,16 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 // [1..at]. ONE rule for tail and interior forks alike: main starts at at+1,
 // and a related channel inherits only what is keyed at or below at, never
 // past what the parent itself exposes, never below where its segments start.
-func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error) {
+func (t *Trunks) channelBases(node string, at uint64) (map[string]forkBase, error) {
 	x, err := t.openHotTopology(node)
 	if err != nil {
 		return nil, err
+	}
+	gens := map[string]uint64{}
+	for _, name := range x.channels().order {
+		if ch := x.channel(name); ch != nil && ch.dir != "" {
+			gens[name] = discardGeneration(ch.dir).Load()
+		}
 	}
 	// A tail fork means "everything as it stands now", which for an unkeyed
 	// channel includes records written since the last turn. An interior fork
@@ -111,7 +76,7 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 	if tailFork {
 		at = mainTail(x)
 	}
-	out := map[string]uint64{}
+	out := map[string]forkBase{}
 	for _, c := range x.Channels() {
 		if c.Absent {
 			continue
@@ -154,7 +119,7 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 		if base < c.First {
 			base = c.First // channel empty here; inherit from the ancestor
 		}
-		out[c.Name] = base
+		out[c.Name] = forkBase{base: base, dir: x.channel(c.Name).dir, gen: gens[c.Name]}
 	}
 	x.Close()
 	return out, nil
@@ -162,15 +127,9 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]uint64, error)
 
 // ForkAt shares [1..atMainLT] and creates an empty alternative trunk
 // diverging at atMainLT+1; the original keeps its id and its suffix. At or
-// past the tail it degenerates to a tail fork.
+// past the tail it degenerates to a tail fork. A point the trunk inherited
+// forks the ancestor that owns it, in place.
 func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (string, error) {
-	unlockLineage := t.lockLineage(trunk)
-	defer unlockLineage()
-	endMutation, err := t.beginSpawn()
-	if err != nil {
-		return "", err
-	}
-	defer endMutation()
 	branch, err := t.headKey(trunk)
 	if err != nil {
 		return "", err
@@ -182,67 +141,30 @@ func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (str
 	tail := mainTail(x)
 	ownFirst := ownFirstIdx(x)
 	x.Close()
-
+	sc := spawnConfigOf(opts)
 	if atMainLT == 0 || atMainLT >= tail {
-		return t.forkTailLocked(trunk, spawnConfigOf(opts))
+		return t.bear(birthPlan{parent: branch, kind: "conversation", mintTrunk: true, sc: sc})
 	}
+	parent := branch
 	if atMainLT < ownFirst {
-		// Flat: fork the ancestor that owns atMainLT, in place.
-		t.retireRootHotPreservingValidation()
-		owner, oerr := t.ownerOf(branch, atMainLT)
-		if oerr != nil {
-			return "", oerr
+		if parent, err = t.ownerOf(branch, atMainLT); err != nil {
+			return "", err
 		}
-		return t.forkFlatAt(owner, atMainLT, spawnConfigOf(opts))
 	}
-
-	// Interior fork: a sibling sharing [1..atMainLT]. The parent keeps its
-	// suffix; nothing it owns is rewritten.
-	return t.forkFlatAt(branch, atMainLT, spawnConfigOf(opts))
-}
-
-// forkFlatAt is forkFlat sharing a prefix that ends at an interior main LT.
-// Related channels share up to their last entry keyed at or below it.
-func (t *Trunks) forkFlatAt(parentKey string, atMainLT uint64, sc spawnConfig) (string, error) {
-	child, err := t.mintNode()
-	if err != nil {
-		return "", err
-	}
-	// Interior forks re-split conversations; nothing else has a tail to
-	// split at an interior LT.
-	trunk := t.mintTrunk("conversation")
-	if err := t.commitNodeDir(parentKey); err != nil {
-		return "", err
-	}
-	bases, err := t.channelBases(parentKey, atMainLT)
-	if err != nil {
-		return "", err
-	}
-	written, err := t.writeChannelForks(child, bases)
-	if err != nil {
-		return "", err
-	}
-	if err := t.commitNode(child, nodeMarker{from: parentKey, kind: "conversation", trunk: trunk, bases: written}, sc); err != nil {
-		return "", err
-	}
-	t.idx.SpawnFlat(parentKey, child, trunk, "conversation")
-	return trunk, nil
+	return t.bear(birthPlan{parent: parent, at: atMainLT, kind: "conversation", mintTrunk: true, sc: sc})
 }
 
 // SpawnChildKind: the parent is not written, not frozen, and stays
 // appendable; a fork snapshots the parent's channels at their bases and later
 // parent appends belong to the parent alone.
 func (t *Trunks) SpawnChildKind(parent TrunkID, kind string, opts ...SpawnOption) (TrunkID, error) {
-	endMutation, err := t.beginSpawn()
-	if err != nil {
-		return "", err
-	}
-	defer endMutation()
+	t.mu.RLock()
 	nodeKey, ok := t.anchorOf(parent)
+	t.mu.RUnlock()
 	if !ok {
 		return "", fmt.Errorf("%w %q", ErrUnknownTrunk, parent)
 	}
-	return t.forkFlat(nodeKey, kind, true, spawnConfigOf(opts))
+	return t.bear(birthPlan{parent: nodeKey, kind: kind, mintTrunk: true, sc: spawnConfigOf(opts)})
 }
 
 // SpawnUnderRoot mints a top-level trunk with no stump.
@@ -253,12 +175,7 @@ func (t *Trunks) SpawnUnderRoot() (TrunkID, error) {
 // SpawnUnderRootKind: the kind lands in the node marker, is immutable from
 // then on (a fork never converts), and is what listings discriminate by.
 func (t *Trunks) SpawnUnderRootKind(kind string, opts ...SpawnOption) (TrunkID, error) {
-	endMutation, err := t.beginSpawn()
-	if err != nil {
-		return "", err
-	}
-	defer endMutation()
-	return t.forkFlat("", kind, true, spawnConfigOf(opts))
+	return t.bear(birthPlan{kind: kind, mintTrunk: true, sc: spawnConfigOf(opts)})
 }
 
 // forkTurnName is a derived sidecar beside .fork: self-validating (it names

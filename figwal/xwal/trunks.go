@@ -44,6 +44,7 @@ type Trunks struct {
 
 	forkCaches forkCaches
 	births     pendingBirths
+	commits    pendingCommits
 
 	testAfterReadLock func()
 	testSyncNodeDir   func(dir string)
@@ -51,6 +52,9 @@ type Trunks struct {
 	testStoreClose    func()
 	testAppendBorrow  func()
 	testHeadSync      func(key string) error
+	testSyncFile      func(path string) error
+	testNodeDirErr    func(dir string) error
+	testBirthStep     func(step string)
 	testBatchSync     func(sync func() error) error
 }
 
@@ -131,6 +135,7 @@ func createTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
 	t.cfg.newSegment = t.births.segmentSynced
+	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
 	t.cfg.channelGen = channelGenFor(t.registryRoot)
 	if err := t.rebuild(); err != nil {
@@ -203,6 +208,7 @@ func openTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
 	t.cfg.newSegment = t.births.segmentSynced
+	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
 	t.cfg.channelGen = channelGenFor(t.registryRoot)
 	if err := t.rebuild(); err != nil {
@@ -220,7 +226,7 @@ func (t *Trunks) node(key string) *NodeInfo { n, _ := t.idx.Node(key); return n 
 func (t *Trunks) head(trunk string) string  { k, _ := t.idx.Head(trunk); return k }
 
 func (t *Trunks) rebuild() error {
-	return t.reshape(func() error { return t.idx.RebuildFrom(filepath.Join(t.root, t.main)) })
+	return t.reshape(func() error { return t.idx.RebuildFrom(filepath.Join(t.root, t.main), t.commits.published()) })
 }
 
 func (t *Trunks) reshape(change func() error) error {
@@ -274,7 +280,7 @@ func (t *Trunks) Close() error {
 	if err := t.syncForkCaches(); err != nil {
 		return err
 	}
-	if err := t.syncPendingBirths(); err != nil {
+	if err := t.syncPendingBirths(0); err != nil {
 		return err
 	}
 	t.hotMu.Lock()
@@ -420,4 +426,10 @@ func ownFirstIdx(x *XWAL) uint64 {
 		return fb
 	}
 	return 1
+}
+
+func (t *Trunks) birthStep(step string) {
+	if t.testBirthStep != nil {
+		t.testBirthStep(step)
+	}
 }

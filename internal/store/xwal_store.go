@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -512,16 +513,33 @@ func (s *XwalStore) forkWithKind(parent string, atMainLT uint64, patch message.P
 	if err != nil {
 		return "", 0, message.Patch{}, err
 	}
-	if err := s.syncChannel(child, chanIR, mainLT); err != nil {
+	if err := s.syncBirth(child, mainLT, version); err != nil {
 		return "", 0, message.Patch{}, fmt.Errorf("xwal store: %s birth sync: %w", child, err)
 	}
 	if err := s.trunks.CommitBirth(child); err != nil {
 		return "", 0, message.Patch{}, fmt.Errorf("xwal store: %s birth commit: %w", child, err)
 	}
-	if err := s.syncChannel(child, chanForm, version); err != nil {
-		return "", 0, message.Patch{}, fmt.Errorf("xwal store: %s birth sync: %w", child, err)
-	}
 	return child, version, stamped, nil
+}
+
+func (s *XwalStore) syncBirth(child string, mainLT, version uint64) error {
+	var wg sync.WaitGroup
+	var irErr, formErr, markerErr error
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		markerErr = s.trunks.SyncBirthMarker(child)
+	}()
+	go func() {
+		defer wg.Done()
+		irErr = s.syncChannel(child, chanIR, mainLT)
+	}()
+	go func() {
+		defer wg.Done()
+		formErr = s.syncChannel(child, chanForm, version)
+	}()
+	wg.Wait()
+	return errors.Join(irErr, formErr, markerErr)
 }
 
 func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, kind string, b birthSpec) (child string, version uint64, stamped message.Patch, mainLT uint64, err error) {

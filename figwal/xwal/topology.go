@@ -25,6 +25,7 @@ type rootTopologyState struct {
 	private        map[string]int
 	cutting        map[string]int
 	pending        []*pendingRemoval
+	inflight       map[*birthInFlight]struct{}
 	drainMu        sync.Mutex
 	drainerRunning bool
 }
@@ -33,6 +34,7 @@ type rootLineageState struct {
 	mu      sync.Mutex
 	ready   *sync.Cond
 	writing bool
+	settled uint64
 	owner   *Trunks
 	heads   map[*Trunks]int
 }
@@ -110,6 +112,7 @@ func (t *Trunks) lockLineage(trunk string) func() {
 	return func() {
 		lineage.mu.Lock()
 		lineage.writing = false
+		lineage.settled++
 		lineage.ready.Broadcast()
 		lineage.mu.Unlock()
 	}
@@ -322,26 +325,6 @@ func (t *Trunks) beginFlatCreate() (func(), error) {
 		t.rootEpoch.Store(epoch)
 	}
 	return func() { t.mu.Unlock() }, nil
-}
-
-func (t *Trunks) beginSpawn() (func(), error) {
-	if t.sealed.Load() {
-		return nil, ErrClosed
-	}
-	if err := t.ensureCurrentTopology(); err != nil {
-		return nil, err
-	}
-	t.cutMu.RLock()
-	t.mu.RLock()
-	if err := t.syncHot(); err != nil {
-		t.mu.RUnlock()
-		t.cutMu.RUnlock()
-		return nil, fmt.Errorf("xwal: refusing create, hot flush failing: %w", err)
-	}
-	return func() {
-		t.mu.RUnlock()
-		t.cutMu.RUnlock()
-	}, nil
 }
 
 func (t *Trunks) beginTopologyMutation() (func(), error) {

@@ -30,38 +30,19 @@ func (m *fuzzModel) add(id, node, parent string) {
 	m.order = append(m.order, id)
 }
 
-// spawnWithNode and forkTailWithNode learn the new trunk's node under the
-// tree lock the operation itself holds, so no removal can run first: the
-// fuzz checks every removed trunk's real directories, including a child
-// whose fork raced its parent's recursive removal.
+// spawnWithNode and forkTailWithNode learn the new trunk's node from the
+// birth itself, so the fuzz checks every removed trunk's real directories,
+// including a child whose fork raced its parent's recursive removal.
 func spawnWithNode(f *Trunks) (string, string, error) {
-	end, err := f.beginFlatCreate()
-	if err != nil {
-		return "", "", err
-	}
-	defer end()
-	id, err := f.forkFlat("", "conversation", true, spawnConfig{})
-	if err != nil {
-		return "", "", err
-	}
-	node, _ := f.idx.Head(id)
-	return id, node, nil
+	return f.bearNode(birthPlan{kind: "conversation", mintTrunk: true})
 }
 
 func forkTailWithNode(f *Trunks, trunk string) (string, string, error) {
-	unlock := f.lockLineage(trunk)
-	defer unlock()
-	end, err := f.beginFlatCreate()
-	if err != nil {
-		return "", "", err
+	head, ok := f.idx.Head(trunk)
+	if !ok {
+		return "", "", ErrUnknownTrunk
 	}
-	defer end()
-	child, err := f.forkTailLocked(trunk, spawnConfig{})
-	if err != nil {
-		return "", "", err
-	}
-	node, _ := f.idx.Head(child)
-	return child, node, nil
+	return f.bearNode(birthPlan{parent: head, kind: "conversation", mintTrunk: true})
 }
 
 func (m *fuzzModel) pick(r *rand.Rand) *fuzzTrunk {
