@@ -110,3 +110,9 @@ require (
 )
 
 replace github.com/jack-work/figaro/api/sandbox => ./api/sandbox
+
+replace charm.land/glamour/v2 => ./third_party/glamour
+
+replace charm.land/lipgloss/v2 => ./third_party/lipgloss
+
+replace github.com/charmbracelet/x/ansi => ./third_party/x-ansi

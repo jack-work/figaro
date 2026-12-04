@@ -19,3 +19,4 @@ teams.log
 # Python bytecode from the measurement fixtures
 __pycache__/
 *.pyc
+/third_party/
