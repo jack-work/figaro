@@ -11,6 +11,7 @@ PACE=${PACE:-0.05}
 PANE_W=${PANE_W:-160}
 PANE_H=${PANE_H:-45}
 RESIZE_TO=${RESIZE_TO:-}
+DAEMON_FIG=${DAEMON_FIG:-}
 
 unset FIGARO_NO_SELF_SPAWN FIGARO_ARIA FIGARO_NO_BIND
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -38,6 +39,10 @@ for i in range(6):
 open(sys.argv[1], "w").write("\n".join(out))
 PY
 
+if [ -n "$DAEMON_FIG" ]; then
+  env -u FIGARO_ARIA -u FIGARO_NO_BIND $(dp_env) "$DAEMON_FIG" new -j >/dev/null 2>&1 || { echo "keypaint: the older daemon did not start" >&2; exit 2; }
+  for p in $(dp_daemons); do echo "keypaint: daemon pid $p runs $(readlink -f /proc/$p/exe)"; done
+fi
 ARIA=$(dp_new)
 [ -n "$ARIA" ] || { echo "keypaint: no aria" >&2; exit 2; }
 for i in $(seq "$TURNS"); do
