@@ -33,6 +33,42 @@ func forkWithAux(t *testing.T, dir string) (child, key string) {
 	return c, key
 }
 
+// A channel whose .fork was lost but whose .node records an inherited base
+// must read what it inherited and append after it. Read as its own, it
+// would start a log at 1 that a later repair turns into a refusal.
+func TestAChannelWithNoForkMarkerTakesItsNodesBaseOnOpen(t *testing.T) {
+	dir := t.TempDir()
+	c, key := forkWithAux(t, dir)
+	auxDir := filepath.Join(dir, "aux", fsName(key))
+	recorded, err := readForkBaseFile(auxDir)
+	if err != nil || recorded <= 1 {
+		t.Fatalf("setup: aux base %d (err %v), want an inherited base", recorded, err)
+	}
+	if err := os.Remove(filepath.Join(auxDir, ".fork")); err != nil {
+		t.Fatal(err)
+	}
+
+	s := forkCacheStore(t, dir)
+	defer s.Close()
+	if got := auxRecords(t, s, c); len(got) != 3 || got[0] != `"parent-0"` {
+		t.Fatalf("the child reads %v from aux, want its parent's three records", got)
+	}
+	lt, err := s.Append(c, "main", 0, []byte(`"c"`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := s.Append(c, "aux", lt, []byte(`"child"`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if idx != recorded {
+		t.Fatalf("the child's first aux record landed at %d, want %d after the inherited prefix", idx, recorded)
+	}
+	if base, err := readForkBaseFile(auxDir); err != nil || base != recorded {
+		t.Fatalf("the open left aux .fork base %d (err %v), want %d", base, err, recorded)
+	}
+}
+
 // The shape found on the real store (node n3980, translations-v2/rou2-responses):
 // a lost .fork, a channel that went on as its own log from 1 (785 records),
 // then an open. Stamping .node's base over that log turned every later open
@@ -40,7 +76,7 @@ func forkWithAux(t *testing.T, dir string) (child, key string) {
 // so the restored marker owns it (base=1) and every record stays readable.
 func TestALostForkMarkerOverAChannelsOwnLogKeepsTheOwnLog(t *testing.T) {
 	const own = 785
-	for _, open := range []string{"unclean"} {
+	for _, open := range []string{"unclean", "clean"} {
 		t.Run(open, func(t *testing.T) {
 			dir := t.TempDir()
 			c, key := forkWithAux(t, dir)
