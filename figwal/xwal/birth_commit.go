@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/jack-work/figaro/figwal/disk"
 )
@@ -80,7 +79,6 @@ type commitAttempt struct {
 type pendingCommit struct {
 	marker  nodeMarker
 	tmp     string
-	since   time.Time
 	synced  bool
 	renamed bool
 	attempt *commitAttempt
@@ -97,7 +95,7 @@ func (p *pendingCommits) reserve(key string) {
 	if p.nodes == nil {
 		p.nodes = map[string]*pendingCommit{}
 	}
-	p.nodes[key] = &pendingCommit{since: time.Now()}
+	p.nodes[key] = &pendingCommit{}
 }
 
 func (p *pendingCommits) put(key, tmp string, m nodeMarker) {
@@ -106,7 +104,7 @@ func (p *pendingCommits) put(key, tmp string, m nodeMarker) {
 	if p.nodes == nil {
 		p.nodes = map[string]*pendingCommit{}
 	}
-	p.nodes[key] = &pendingCommit{marker: m, tmp: tmp, since: time.Now()}
+	p.nodes[key] = &pendingCommit{marker: m, tmp: tmp}
 }
 
 func (p *pendingCommits) published() map[string]nodeMarker {
@@ -191,13 +189,12 @@ func (p *pendingCommits) drop(keys []string) {
 	}
 }
 
-func (p *pendingCommits) keys(olderThan time.Duration) []string {
+func (p *pendingCommits) keys() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cutoff := time.Now().Add(-olderThan)
 	out := make([]string, 0, len(p.nodes))
 	for k, e := range p.nodes {
-		if e.tmp != "" && (olderThan <= 0 || e.since.Before(cutoff)) {
+		if e.tmp != "" {
 			out = append(out, k)
 		}
 	}
@@ -356,11 +353,9 @@ func (t *Trunks) commitNodeDir(key string) error {
 	return nil
 }
 
-var abandonedBirth = time.Minute
-
-func (t *Trunks) syncPendingBirths(olderThan time.Duration) error {
+func (t *Trunks) syncPendingBirths() error {
 	var errs []error
-	for _, key := range t.commits.keys(olderThan) {
+	for _, key := range t.commits.keys() {
 		if _, err := t.commitOwned(key); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				t.commits.drop([]string{key})

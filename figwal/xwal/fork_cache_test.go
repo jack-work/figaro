@@ -9,7 +9,7 @@ import (
 
 func forkCacheStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1, NoBackgroundFlush: true})
+	s, err := OpenStore(dir, StoreOptions{Main: "main", IdleUnload: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAForkMarkerLostInACrashIsRebuiltFromTheNode(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			s.syncDirty()
+			durableNow(t, s)
 			c, err := s.ForkTail(a)
 			if err != nil {
 				t.Fatal(err)

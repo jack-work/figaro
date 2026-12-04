@@ -129,9 +129,6 @@ func (x *XWAL) syncAll() error {
 	return nil
 }
 
-// SyncCoherent is the only sanctioned durability call for raw XWAL handles:
-// birth writes and other ceremonial appends are invisible to the store
-// flusher until Close without it.
 func (x *XWAL) SyncCoherent() error { return x.syncCoherent() }
 
 // syncCoherent persists this lineage's channels as one cut: the main

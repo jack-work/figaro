@@ -233,7 +233,7 @@ func TestLazyDirs_TheSweepNeitherReportsNorCreatesMissingDirs(t *testing.T) {
 }
 
 func TestLazyDirs_LineageWalkersSkipMissingDirs(t *testing.T) {
-	s, root := registerLazyVariants(t, openLazyStoreWithoutFlusher)
+	s, root := registerLazyVariants(t, openLazyStore)
 	notes := lazyVariants[0]
 	p := spawnTurns(t, s, 3)
 	k, err := s.Fork(p, mainTailOf(t, s, p))

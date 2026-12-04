@@ -14,7 +14,6 @@ import (
 
 type StoreOptions struct {
 	Main              string
-	SyncInterval      time.Duration
 	MaxUnflushedBytes int64
 	// IdleUnload evicts a lineage's in-RAM head after this much time
 	// without an append or read; 0 = default 5m, negative = never.
@@ -29,12 +28,6 @@ type StoreOptions struct {
 	SegmentSize int64
 	Genesis     []byte
 	MintTrunkID func(kind string, taken func(prefix string) bool) string
-
-	// NoBackgroundFlush stops the periodic syncDirty pass: a caller that syncs
-	// explicitly before publishing needs no second opinion about when a record
-	// becomes durable, and a background flush can turn a rejected write
-	// durable afterwards.
-	NoBackgroundFlush bool
 }
 
 type Store struct {
@@ -44,23 +37,18 @@ type Store struct {
 
 	openedUnclean bool
 
-	mu           sync.Mutex
-	dirty        map[string]struct{}
-	touch        map[string]time.Time
-	lineageFails map[string]int
-	lineageErr   map[string]error
-	kick         chan struct{}
-	stop         chan struct{}
-	done         chan struct{}
+	mu    sync.Mutex
+	touch map[string]time.Time
+	stop  chan struct{}
+	done  chan struct{}
 
 	closeOnce sync.Once
 	closeErr  error
 }
 
 const (
-	defaultFlushInterval = time.Second
-	defaultIdleUnload    = 5 * time.Minute
-	storePoisonThreshold = 3
+	idleCheckInterval = time.Second
+	defaultIdleUnload = 5 * time.Minute
 )
 
 func OpenStore(root string, opts StoreOptions) (*Store, error) {
@@ -111,9 +99,6 @@ func OpenStore(root string, opts StoreOptions) (*Store, error) {
 		unlockRoot(lockFile)
 		return nil, err
 	}
-	if opts.SyncInterval <= 0 {
-		opts.SyncInterval = defaultFlushInterval
-	}
 	if opts.IdleUnload == 0 {
 		opts.IdleUnload = defaultIdleUnload
 	}
@@ -122,11 +107,7 @@ func OpenStore(root string, opts StoreOptions) (*Store, error) {
 		opts:          opts,
 		lockFile:      lockFile,
 		openedUnclean: wasUnclean,
-		dirty:         map[string]struct{}{},
 		touch:         map[string]time.Time{},
-		lineageFails:  map[string]int{},
-		lineageErr:    map[string]error{},
-		kick:          make(chan struct{}, 1),
 		stop:          make(chan struct{}),
 		done:          make(chan struct{}),
 	}
@@ -136,42 +117,20 @@ func OpenStore(root string, opts StoreOptions) (*Store, error) {
 
 func (s *Store) run() {
 	defer close(s.done)
-	ticker := time.NewTicker(s.opts.SyncInterval)
+	every := idleCheckInterval
+	if half := s.opts.IdleUnload / 2; half > 0 && half < every {
+		every = max(half, time.Millisecond)
+	}
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-s.stop:
 			return
 		case <-ticker.C:
-		case <-s.kick:
-		}
-		if !s.opts.NoBackgroundFlush {
-			s.syncDirty()
-			if err := s.Trunks.syncForkCaches(); err != nil {
-				slog.Warn("xwal: fork marker flush failed; retried next tick", "err", err)
-			}
-			if err := s.Trunks.syncPendingBirths(abandonedBirth); err != nil {
-				slog.Warn("xwal: node directory flush failed; retried next tick", "err", err)
-			}
 		}
 		s.evictIdle()
 	}
-}
-
-// Kick schedules an immediate asynchronous flush of dirty lineages.
-func (s *Store) Kick() {
-	select {
-	case s.kick <- struct{}{}:
-	default:
-	}
-}
-
-func (s *Store) markDirty(trunk string) {
-	now := time.Now()
-	s.mu.Lock()
-	s.dirty[trunk] = struct{}{}
-	s.touch[trunk] = now
-	s.mu.Unlock()
 }
 
 func (s *Store) Touch(trunk string) { s.markTouched(trunk) }
@@ -183,38 +142,10 @@ func (s *Store) markTouched(trunk string) {
 	s.mu.Unlock()
 }
 
-func (s *Store) noteSyncFailure(trunk string, err error) {
-	s.mu.Lock()
-	s.lineageFails[trunk]++
-	s.lineageErr[trunk] = err
-	s.mu.Unlock()
-}
-
-func (s *Store) noteSyncSuccess(trunk string) {
-	s.mu.Lock()
-	delete(s.lineageFails, trunk)
-	delete(s.lineageErr, trunk)
-	s.mu.Unlock()
-}
-
-func (s *Store) poisoned(trunk string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if n := s.lineageFails[trunk]; n >= storePoisonThreshold {
-		return fmt.Errorf("xwal: lineage %s flushes failing (%d consecutive): %w", trunk, n, s.lineageErr[trunk])
-	}
-	return nil
-}
-
-// purgeLineage drops all flusher bookkeeping for trunk ids that ceased
-// to exist (Remove).
 func (s *Store) purgeLineage(ids ...string) {
 	s.mu.Lock()
 	for _, id := range ids {
-		delete(s.dirty, id)
 		delete(s.touch, id)
-		delete(s.lineageFails, id)
-		delete(s.lineageErr, id)
 	}
 	s.mu.Unlock()
 }
@@ -222,13 +153,7 @@ func (s *Store) purgeLineage(ids ...string) {
 func (s *Store) purgeVanished() {
 	s.mu.Lock()
 	var stale []string
-	for id := range s.dirty {
-		stale = append(stale, id)
-	}
 	for id := range s.touch {
-		stale = append(stale, id)
-	}
-	for id := range s.lineageFails {
 		stale = append(stale, id)
 	}
 	s.mu.Unlock()
@@ -243,12 +168,10 @@ func (s *Store) purgeVanished() {
 // through an ancestor; call it for every boundary survivor before removing
 // the set they inherit from.
 func (s *Store) Detach(node string) error {
-	s.syncDirty()
 	return s.Trunks.Detach(node)
 }
 
 func (s *Store) Reparent(node, under string) error {
-	s.syncDirty()
 	return s.Trunks.Reparent(node, under)
 }
 
@@ -258,10 +181,7 @@ func (s *Store) HeadNode(trunk string) (string, bool) {
 	return s.Trunks.idx.Head(trunk)
 }
 
-// Remove clears the removed trunks' flusher bookkeeping so a dirty-at-removal
-// lineage cannot poison the store; unflushed appends are flushed first, best effort.
 func (s *Store) Remove(trunk string, recursive bool) error {
-	s.syncDirty()
 	removed, err := s.Trunks.remove(trunk, recursive)
 	if len(removed) > 0 {
 		s.purgeLineage(removed...)
@@ -271,7 +191,6 @@ func (s *Store) Remove(trunk string, recursive bool) error {
 
 // RemoveStump refuses while any trunk is still beneath the stump.
 func (s *Store) RemoveStump(name string) error {
-	s.syncDirty()
 	if err := s.Trunks.RemoveStump(name); err != nil {
 		return err
 	}
@@ -291,8 +210,6 @@ func (s *Store) TruncateFrom(trunk, channel string, channelLT uint64) error {
 	return s.Trunks.cutChannel(trunk, channel, func(x *XWAL) error { return x.TruncateFrom(channel, channelLT) })
 }
 
-// SyncStump persists a stump's birth records lineage-coherently. Raw StumpHead
-// writes are invisible to the flusher; call this before spawning children.
 func (s *Store) SyncStump(name string) error {
 	sx, err := s.Trunks.StumpHead(name)
 	if err != nil {
@@ -300,34 +217,6 @@ func (s *Store) SyncStump(name string) error {
 	}
 	defer sx.Close()
 	return sx.syncCoherent()
-}
-
-func (s *Store) syncDirty() {
-	s.mu.Lock()
-	trunks := make([]string, 0, len(s.dirty))
-	for tr := range s.dirty {
-		trunks = append(trunks, tr)
-	}
-	s.dirty = map[string]struct{}{}
-	s.mu.Unlock()
-	sort.Strings(trunks)
-	for _, tr := range trunks {
-		err := s.syncLineage(tr)
-		switch {
-		case err == nil:
-			s.noteSyncSuccess(tr)
-		case errors.Is(err, ErrUnknownTrunk):
-			slog.Info("xwal: dropping flush bookkeeping for vanished trunk", "trunk", tr)
-			s.purgeLineage(tr)
-		default:
-			slog.Warn("xwal: lineage flush failed", "trunk", tr, "err", err)
-			s.markDirty(tr)
-			s.noteSyncFailure(tr, err)
-		}
-	}
-	if err := s.Trunks.syncHot(); err != nil {
-		slog.Warn("xwal: stray flush failed", "err", err)
-	}
 }
 
 func (s *Store) evictIdle() {
@@ -339,14 +228,11 @@ func (s *Store) evictIdle() {
 	var idle []string
 	quiet := false
 	for tr, at := range s.touch {
-		if _, isDirty := s.dirty[tr]; isDirty {
-			continue
-		}
 		if now.Sub(at) >= s.opts.IdleUnload {
 			idle = append(idle, tr)
 		}
 	}
-	quiet = len(s.touch) == len(idle) && len(s.dirty) == 0
+	quiet = len(s.touch) == len(idle)
 	s.mu.Unlock()
 	sort.Strings(idle)
 	for _, tr := range idle {
@@ -381,15 +267,6 @@ func (s *Store) LoadedHeads() int {
 		n += len(h.heads)
 	}
 	return n
-}
-
-func (s *Store) syncLineage(trunk string) error {
-	x, err := s.Trunks.Head(trunk)
-	if err != nil {
-		return err
-	}
-	defer x.Close()
-	return x.syncCoherent()
 }
 
 func nameSet(names []string) map[string]bool {
@@ -437,15 +314,12 @@ func (o StoreOptions) config() Config {
 }
 
 func (s *Store) Append(trunk, channel string, mainLT uint64, payload, meta []byte) (uint64, error) {
-	if err := s.poisoned(trunk); err != nil {
-		return 0, err
-	}
 	if channel == s.Trunks.main {
 		_, lt, err := s.Trunks.Append(trunk, 0, payload, meta)
 		if err != nil {
 			return 0, err
 		}
-		s.markDirty(trunk)
+		s.markTouched(trunk)
 		return lt, nil
 	}
 	lt, err := s.Trunks.AppendChannel(trunk, channel, mainLT, payload, meta)
@@ -458,7 +332,7 @@ func (s *Store) Append(trunk, channel string, mainLT uint64, payload, meta []byt
 	if err != nil {
 		return 0, err
 	}
-	s.markDirty(trunk)
+	s.markTouched(trunk)
 	return lt, nil
 }
 
@@ -576,7 +450,6 @@ func (s *Store) close(clean bool) error {
 	s.closeOnce.Do(func() {
 		close(s.stop)
 		<-s.done
-		s.syncDirty()
 		s.Trunks.seal()
 		s.closeErr = s.Trunks.Close()
 		if s.closeErr == nil && clean {
@@ -595,12 +468,10 @@ func (s *Store) close(clean bool) error {
 }
 
 func (s *Store) Export(trunk, token string) (*Export, error) {
-	s.syncDirty()
 	return s.Trunks.Export(trunk, token)
 }
 
 func (s *Store) RemoveComponent(c Component, token string) ([]string, error) {
-	s.syncDirty()
 	removed, err := s.Trunks.RemoveComponent(c, token)
 	if len(removed) > 0 {
 		s.purgeLineage(removed...)
