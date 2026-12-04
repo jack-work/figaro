@@ -53,9 +53,12 @@ func TestAForkSyncsNoHeadAndInheritsOnlyWhatItsParentMadeDurable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.SpawnUnderRoot(); err != nil {
+		t.Fatal(err)
+	}
 	mu.Lock()
 	if len(synced) != 0 {
-		t.Fatalf("a fork flushed heads %v; it must read only what is already durable", synced)
+		t.Fatalf("a birth flushed heads %v; it must read only what is already durable", synced)
 	}
 	mu.Unlock()
 	branched := map[string]uint64{}

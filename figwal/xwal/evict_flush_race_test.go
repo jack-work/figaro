@@ -463,6 +463,9 @@ func TestATopologyChangeWhileAHeadCannotFlushKeepsItsAckedTail(t *testing.T) {
 		}
 		return nil
 	}
+	if err := s.CreateStump("z@1"); err != nil {
+		t.Fatalf("a create refused while a head cannot flush: %v", err)
+	}
 	if err := s.Refresh(); err != nil {
 		t.Fatalf("a topology change refused while a head cannot flush: %v", err)
 	}
