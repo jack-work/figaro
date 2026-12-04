@@ -41,12 +41,12 @@ type intrinsic struct {
 }
 
 func newIntrinsic(name string) *intrinsic {
-	return &intrinsic{name: name, form: store.NewMemForm(), incarnation: nextIncarnation()}
+	return &intrinsic{name: name, form: store.NewMemForm(), incarnation: NextIncarnation()}
 }
 
 var lastIncarnation atomic.Uint64
 
-func nextIncarnation() uint64 {
+func NextIncarnation() uint64 {
 	for {
 		last := lastIncarnation.Load()
 		next := max(uint64(time.Now().UnixNano()), last+1)

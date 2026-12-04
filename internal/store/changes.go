@@ -1,6 +1,9 @@
 package store
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 type changeLog struct {
 	mu  sync.Mutex
@@ -50,11 +53,14 @@ func (s *XwalStore) markTopologyChanges(prev, next map[string]NodeView) {
 	if prev == nil {
 		return
 	}
-	var ids []string
+	var ids, moved []string
 	for id, n := range next {
 		was, ok := prev[id]
 		if !ok || was.Parent != n.Parent || was.Present != n.Present || was.Kind != n.Kind || was.Stump != n.Stump || was.Trunk != n.Trunk {
 			ids = append(ids, id)
+		}
+		if ok && was.Parent != n.Parent {
+			moved = append(moved, id)
 		}
 	}
 	for id := range prev {
@@ -62,7 +68,34 @@ func (s *XwalStore) markTopologyChanges(prev, next map[string]NodeView) {
 			ids = append(ids, id)
 		}
 	}
-	s.changes.mark(ids...)
+	s.changes.mark(append(ids, descendantsOf(next, moved)...)...)
+}
+
+func descendantsOf(nodes map[string]NodeView, roots []string) []string {
+	if len(roots) == 0 {
+		return nil
+	}
+	children := map[string][]string{}
+	for id, n := range nodes {
+		if n.Parent != "" {
+			children[n.Parent] = append(children[n.Parent], id)
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	queue := slices.Clone(roots)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, c := range children[id] {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+				queue = append(queue, c)
+			}
+		}
+	}
+	return out
 }
 
 func (b *XwalBackend) ChangeSeq() uint64 {

@@ -68,7 +68,7 @@ func setMantra(t *testing.T, b store.Backend, id, mantra string) {
 }
 
 func rowMantra(w *ariasWatch, id string) string {
-	snap, _ := w.forms[rpc.AriasFormID].form.Snapshot()
+	snap, _ := w.current().forms[rpc.AriasFormID].form.Snapshot()
 	for k, v := range snap.All() {
 		if strings.HasSuffix(k, ".id") && strings.Trim(string(v), `"`) == id {
 			m, _ := snap.Get(strings.TrimSuffix(k, ".id") + ".mantra")
@@ -83,7 +83,7 @@ func TestATickWithNothingChangedReadsNoRowOfTwoThousand(t *testing.T) {
 	forkMany(t, r, 2000)
 	reads := &rowReads{XwalBackend: r.backend}
 	r.h.angelus.Backend = reads
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 	reads.reset()
 	for range 3 {
@@ -99,10 +99,10 @@ func TestOneChangedAriaPatchesOnlyItsRow(t *testing.T) {
 	ids := forkMany(t, r, 2000)
 	reads := &rowReads{XwalBackend: r.backend}
 	r.h.angelus.Backend = reads
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 	var patches []form.Patch
-	w.forms[rpc.AriasFormID].form.OnCommit(func(c store.Commit) { patches = append(patches, c.Patch) })
+	w.current().forms[rpc.AriasFormID].form.OnCommit(func(c store.Commit) { patches = append(patches, c.Patch) })
 
 	changed := ids[1234]
 	setMantra(t, r.backend, changed, "moved")
@@ -131,7 +131,7 @@ func TestAChangeTheJournalMissedShowsAtTheReconcile(t *testing.T) {
 	r := newAriasRig(t)
 	ids := forkMany(t, r, 3)
 	r.h.angelus.Backend = deafJournal{r.backend}
-	w := newAriasWatch(ownerCtx())
+	w := r.h.newAriasWatch(ownerCtx())
 	r.h.rebuildArias(w)
 
 	setMantra(t, r.backend, ids[0], "unheard")
@@ -139,10 +139,21 @@ func TestAChangeTheJournalMissedShowsAtTheReconcile(t *testing.T) {
 	if got := rowMantra(w, ids[0]); got == "unheard" {
 		t.Fatal("the deaf journal reported the change, so this test proves nothing")
 	}
-	w.fullAt = time.Now().Add(-ariasReconcile)
+	r.h.ariasShared.fullAt = time.Now().Add(-ariasReconcile)
 	r.h.rebuildArias(w)
+	if got := rowMantra(w, ids[0]); got == "unheard" {
+		t.Fatal("an open did the minute's reconcile, which is the tick's to do")
+	}
+	followAs(t, r.h, ownerCtx())
+	r.h.ariasTick()
 	if got := rowMantra(w, ids[0]); got != "unheard" {
-		t.Fatalf("after the reconcile the row's mantra = %q, want unheard", got)
+		t.Fatalf("after the tick's reconcile the row's mantra = %q, want unheard", got)
+	}
+	setMantra(t, r.backend, ids[1], "heard late")
+	r.h.ariasShared.fullAt = time.Now().Add(-2 * ariasReconcile)
+	r.h.rebuildArias(w)
+	if got := rowMantra(w, ids[1]); got != "heard late" {
+		t.Fatalf("with no tick for two minutes an open did not reconcile: mantra = %q", got)
 	}
 }
 
@@ -150,8 +161,9 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	r := newAriasRigOn(t, true)
 	ids := forkMany(t, r, 5)
 	ctx := ownerCtx()
-	w := newAriasWatch(ctx)
-	w.recent.asked, w.global = true, true
+	w := r.h.newAriasWatch(ctx)
+	w.want(rpc.RecentFormID)
+	w.want(rpc.GlobalAriasFormID)
 	r.h.rebuildArias(w)
 
 	child, _, err := r.backend.ForkWith(ids[2], 0, form.Build(form.Snapshot{}, map[string]json.RawMessage{
@@ -183,15 +195,17 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	}
 	r.h.rebuildArias(w)
 
-	whole := newAriasWatch(ctx)
-	whole.recent.asked, whole.global = true, true
-	r.h.rebuildArias(whole)
-	if g, _ := w.forms[rpc.GlobalAriasFormID].form.Snapshot(); !strings.Contains(fmt.Sprint(flat(g)), child) {
+	whole := r.h.newAriasWatch(ctx)
+	whole.want(rpc.RecentFormID)
+	whole.want(rpc.GlobalAriasFormID)
+	fresh := &handlers{angelus: r.h.angelus}
+	fresh.rebuildArias(whole)
+	if g, _ := w.current().forms[rpc.GlobalAriasFormID].form.Snapshot(); !strings.Contains(fmt.Sprint(flat(g)), child) {
 		t.Fatal("the global form never listed the grandchild, so it was not compared")
 	}
 	for _, id := range callerFormIDs {
-		got, _ := w.forms[id].form.Snapshot()
-		want, _ := whole.forms[id].form.Snapshot()
+		got, _ := w.current().forms[id].form.Snapshot()
+		want, _ := whole.current().forms[id].form.Snapshot()
 		if g, w := flat(got), flat(want); !maps.Equal(g, w) {
 			t.Errorf("%s after the ticks differs from a whole listing:\n got %v\nwant %v", id, g, w)
 		}

@@ -64,11 +64,11 @@ func TestATopologyReadTakesTheRebuildAnAriasReadJustMade(t *testing.T) {
 		t.Fatal(err)
 	}
 	w, _ := r.h.ariasWatchFor(ctx, rpc.AriasFormID)
-	built := w.builtAt
+	built := w.current().builtAt
 	if _, err := r.h.callerFormMethod(ctx, rpc.TopologyFormID, rpc.MethodForm, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !w.builtAt.Equal(built) {
+	if !w.current().builtAt.Equal(built) {
 		t.Fatal("a @topology read straight after an @arias read listed every aria again")
 	}
 
@@ -82,10 +82,10 @@ func TestATopologyReadTakesTheRebuildAnAriasReadJustMade(t *testing.T) {
 	if _, err := r.h.callerFormMethod(ctx, rpc.TopologyFormID, rpc.MethodForm, nil); err != nil {
 		t.Fatal(err)
 	}
-	if w.builtAt.Equal(built) {
+	if w.current().builtAt.Equal(built) {
 		t.Fatal("a @topology read past the pair window took the old rebuild")
 	}
-	snap, _ := w.forms[rpc.AriasFormID].form.Snapshot()
+	snap, _ := w.current().forms[rpc.AriasFormID].form.Snapshot()
 	held := false
 	for k, v := range snap.All() {
 		if strings.HasSuffix(k, ".id") && strings.Trim(string(v), `"`) == fresh {

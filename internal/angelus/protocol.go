@@ -418,6 +418,7 @@ type handlers struct {
 	gcReapHook  func(stage, id string)
 
 	arias        ariasForms
+	ariasShared  ariasShared
 	outfitHashes outfitHashes
 
 	// readerInst's per-aria servers are the window; a reader per call would retain nothing.

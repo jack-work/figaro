@@ -61,3 +61,37 @@ func TestChangedSinceNamesWhatMovedAndNothingWhenIdle(t *testing.T) {
 	expect("a burial", child)
 	expect("idle again")
 }
+
+// A grant on below:X or lineage:X reaches every descendant of X, so moving a
+// node changes what can be read of its whole subtree; the journal has to say
+// so, or an open list keeps rows its reader lost until the next reconcile.
+func TestMovingANodeMarksItsWholeSubtree(t *testing.T) {
+	b, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	fork := func(parent, mantra string) string {
+		t.Helper()
+		id, _, err := b.ForkWith(parent, 0, patchSet(map[string]string{"mantra": mantra}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	p := fork("", "p")
+	g := fork(p, "g")
+	sibling := fork(p, "sibling")
+	gg := fork(g, "gg")
+	ggg := fork(gg, "ggg")
+	seq := b.ChangeSeq()
+	if err := b.HierarchyEngine().MoveStorage(g, sibling); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := b.ChangedSince(seq)
+	for _, want := range []string{g, gg, ggg} {
+		if !slices.Contains(ids, want) {
+			t.Errorf("moving %s under its sibling did not mark %s (marked %v)", g, want, ids)
+		}
+	}
+}

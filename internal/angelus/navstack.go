@@ -140,7 +140,7 @@ func (h *handlers) navForm(pid int) (callerForm, bool) {
 	if h.navForms.forms == nil {
 		h.navForms.forms = map[int]callerForm{}
 	}
-	f := newCallerForm(rpc.NavFormID(pid))
+	f := newCallerForm(rpc.NavFormID(pid), newIncarnation())
 	h.navForms.forms[pid] = f
 	return f, true
 }

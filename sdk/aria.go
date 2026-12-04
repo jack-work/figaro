@@ -203,6 +203,15 @@ func (c *Aria) FormFor(ctx context.Context, client string) (*rpc.FormResponse, e
 	return &resp, nil
 }
 
+func (c *Aria) FormResume(ctx context.Context, client string, since, incarnation uint64) (*rpc.FormResponse, error) {
+	var resp rpc.FormResponse
+	req := rpc.FormRequest{Client: client, Since: since, Incarnation: incarnation}
+	if err := c.call(ctx, rpc.MethodForm, req, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func (c *Aria) setWith(ctx context.Context, req rpc.SetRequest) (*rpc.SetResponse, error) {
 	var resp rpc.SetResponse
 	if err := c.call(ctx, rpc.MethodSet, req, &resp); err != nil {

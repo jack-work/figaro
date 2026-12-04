@@ -85,6 +85,11 @@ func (r *Replica) Shown() form.Snapshot { return r.cur.Load().shown }
 
 func (r *Replica) Version() uint64 { return r.cur.Load().version }
 
+func (r *Replica) Confirmed() (snap form.Snapshot, incarnation, version uint64) {
+	s := r.cur.Load()
+	return s.confirmed, s.incarnation, s.version
+}
+
 func (r *Replica) Pending() int {
 	s := r.cur.Load()
 	n := len(s.pending)

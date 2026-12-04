@@ -929,6 +929,28 @@ func (b *XwalBackend) Conversations() []NodeView {
 	return b.labelAll(b.unburied(b.store.Conversations()))
 }
 func (b *XwalBackend) Forms() []NodeView { return b.store.Forms() }
+
+func (b *XwalBackend) UnreapedConversations() []NodeView {
+	all := b.store.topologySnapshot().conversations
+	b.ttlMu.Lock()
+	b.seedLifetimesLocked()
+	var nodes []NodeView
+	for _, n := range all {
+		if _, reaped := b.reaped[n.ID]; !reaped && !b.buried[n.ID] {
+			nodes = append(nodes, n)
+		}
+	}
+	b.ttlMu.Unlock()
+	return b.labelAll(nodes)
+}
+
+func (b *XwalBackend) IsReaped(id string) bool {
+	b.ttlMu.Lock()
+	defer b.ttlMu.Unlock()
+	b.seedLifetimesLocked()
+	_, reaped := b.reaped[id]
+	return reaped
+}
 func (b *XwalBackend) ConversationIDs() []string {
 	ids := b.store.ConversationIDs()
 	b.ttlMu.Lock()
@@ -1595,8 +1617,6 @@ func (b *XwalBackend) LastTS(id string) int64 {
 	}
 	ts = b.store.LastTS(id)
 	if ts == 0 {
-		// Not memoized: zero means "no timestamped record yet", and a node
-		// that gains its first record must not read as stale forever.
 		return 0
 	}
 	b.mu.Lock()

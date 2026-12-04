@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Snapshot is a form's state: a JSON object nested where the dotted keys
@@ -446,29 +447,138 @@ func asNestedObject(v json.RawMessage) (json.RawMessage, bool) {
 }
 
 func treeFromJSON(raw json.RawMessage) (ptree, error) {
+	if !json.Valid(raw) {
+		var m map[string]json.RawMessage
+		return ptree{}, json.Unmarshal(raw, &m)
+	}
+	p := jsonTree{b: bytes.Clone(raw)}
+	p.space()
+	switch {
+	case p.at('{'):
+		return p.object()
+	case bytes.Equal(p.b[p.i:], []byte("null")):
+		return ptree{}, nil
+	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return ptree{}, err
+	return ptree{}, json.Unmarshal(raw, &m)
+}
+
+// jsonTree builds a tree from JSON already known to be valid, in one pass:
+// nested objects become branches, every other value keeps its bytes.
+type jsonTree struct {
+	b []byte
+	i int
+}
+
+func (p *jsonTree) at(c byte) bool { return p.i < len(p.b) && p.b[p.i] == c }
+
+func (p *jsonTree) space() {
+	for p.i < len(p.b) {
+		switch p.b[p.i] {
+		case ' ', '\t', '\n', '\r':
+			p.i++
+		default:
+			return
+		}
 	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+}
+
+func (p *jsonTree) object() (ptree, error) {
 	var t ptree
-	for _, k := range keys {
-		v := m[k]
-		if sub, ok := asNestedObject(v); ok {
-			kids, err := treeFromJSON(sub)
+	p.i++
+	p.space()
+	if p.at('}') {
+		p.i++
+		return t, nil
+	}
+	for {
+		p.space()
+		key, err := p.key()
+		if err != nil {
+			return ptree{}, err
+		}
+		p.space()
+		p.i++
+		p.space()
+		if p.at('{') {
+			kids, err := p.object()
 			if err != nil {
 				return ptree{}, err
 			}
-			t = ptree{root: setEntry(t.root, &node{key: k, kids: kids, branch: true})}
+			t = ptree{root: setEntry(t.root, &node{key: key, kids: kids, branch: true})}
+		} else {
+			start := p.i
+			p.value()
+			t = ptree{root: setEntry(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
+		}
+		p.space()
+		if p.at(',') {
+			p.i++
 			continue
 		}
-		t = ptree{root: setEntry(t.root, &node{key: k, value: NewValue(v)})}
+		p.i++
+		return t, nil
 	}
-	return t, nil
+}
+
+func (p *jsonTree) key() (string, error) {
+	start := p.i
+	escaped := p.str()
+	if body := p.b[start+1 : p.i-1]; !escaped && utf8.Valid(body) {
+		return string(body), nil
+	}
+	var k string
+	err := json.Unmarshal(p.b[start:p.i], &k)
+	return k, err
+}
+
+func (p *jsonTree) str() (escaped bool) {
+	p.i++
+	for p.i < len(p.b) {
+		switch p.b[p.i] {
+		case '\\':
+			escaped = true
+			p.i += 2
+		case '"':
+			p.i++
+			return escaped
+		default:
+			p.i++
+		}
+	}
+	return escaped
+}
+
+func (p *jsonTree) value() {
+	switch {
+	case p.at('"'):
+		p.str()
+	case p.at('{'), p.at('['):
+		depth := 0
+		for p.i < len(p.b) {
+			switch p.b[p.i] {
+			case '"':
+				p.str()
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+			p.i++
+			if depth == 0 {
+				return
+			}
+		}
+	default:
+		for p.i < len(p.b) {
+			switch p.b[p.i] {
+			case ',', '}', ']', ' ', '\t', '\n', '\r':
+				return
+			}
+			p.i++
+		}
+	}
 }
 
 // Additive keeps only what p would add to s. Removals are dropped.
@@ -500,24 +610,22 @@ func (s Snapshot) MarshalJSON() ([]byte, error) { return s.marshal() }
 
 // UnmarshalJSON nests a flat form (dotted keys at the top level) on read.
 func (s *Snapshot) UnmarshalJSON(data []byte) error {
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(data, &m); err != nil {
-		return err
-	}
-	flat := false
-	for k := range m {
-		if strings.Contains(k, ".") {
-			flat = true
-			break
-		}
-	}
-	if flat {
-		*s = FromMap(m)
-		return nil
-	}
 	t, err := treeFromJSON(data)
 	if err != nil {
 		return err
+	}
+	flat := false
+	rangeEntries(t.root, func(n *node) bool {
+		flat = strings.Contains(n.key, ".")
+		return !flat
+	})
+	if flat {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(data, &m); err != nil {
+			return err
+		}
+		*s = FromMap(m)
+		return nil
 	}
 	*s = Snapshot{t: t, raw: &rawBox{}}
 	return nil
