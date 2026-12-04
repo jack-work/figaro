@@ -19,6 +19,7 @@ if [ -n "${REAL:-}" ]; then
   UNIT=succeed-real
   dp_env() {
     printf '%s\n' \
+      "FIGARO_DEV_INHERIT=1" \
       "FIGARO_DEV_ROOT=$DP_DIR/dev" \
       "FIGARO_STATE_DIR=$DP_DIR/state" \
       "FIGARO_RUNTIME_DIR=$DP_DIR/run" \

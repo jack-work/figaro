@@ -182,6 +182,46 @@
             script = "sh scripts/check-boundary.sh | tee $out";
           };
 
+          devshell-isolation = let
+            hook = n: pkgs.writeText "hook-${n}" self.devShells.${pkgs.system}.${n}.shellHook;
+            isolated = {
+              clean = [ "FIGARO_RUNTIME_DIR" "FIGARO_CONFIG_DIR" "FIGARO_STATE_DIR" "FIGARO_CACHE_DIR" ];
+              share-hush = [ "FIGARO_RUNTIME_DIR" "FIGARO_CONFIG_DIR" "FIGARO_STATE_DIR" "FIGARO_CACHE_DIR" ];
+              share-config = [ "FIGARO_RUNTIME_DIR" "FIGARO_STATE_DIR" "FIGARO_CACHE_DIR" ];
+              snapshot = [ "FIGARO_RUNTIME_DIR" "FIGARO_STATE_DIR" "FIGARO_CACHE_DIR" ];
+              sandbox = [ "FIGARO_RUNTIME_DIR" "FIGARO_CONFIG_DIR" "FIGARO_STATE_DIR" "FIGARO_CACHE_DIR" ];
+            };
+            probe = n: vars: ''
+              for inherit in "" 1; do
+                res=$(env -i PATH="$PATH" HOME="$TMPDIR/home" \
+                  FIGARO_DEV_ROOT="$TMPDIR/root-${n}-$inherit" FIGARO_DEV_INHERIT="$inherit" \
+                  FIGARO_RUNTIME_DIR=/real/run FIGARO_CONFIG_DIR=/real/config \
+                  FIGARO_STATE_DIR=/real/state FIGARO_CACHE_DIR=/real/cache \
+                  bash --norc -c 'source ${hook n} >/dev/null 2>&1; printf "%s\n" ${nixpkgs.lib.concatMapStringsSep " " (v: "\"${v}=$" + "{" + v + "}\"") vars}')
+                for v in ${nixpkgs.lib.concatStringsSep " " vars}; do
+                  got=$(printf '%s\n' "$res" | sed -n "s/^$v=//p")
+                  if [ -z "$inherit" ]; then
+                    case "$got" in
+                      "$TMPDIR/root-${n}-"*) ;;
+                      *) echo "${n}: $v = $got, inherited from the caller instead of dev-scoped" >&2; exit 1 ;;
+                    esac
+                  else
+                    case "$got" in
+                      /real/*) ;;
+                      *) echo "${n}: $v = $got, FIGARO_DEV_INHERIT=1 did not keep the preset" >&2; exit 1 ;;
+                    esac
+                  fi
+                done
+              done
+            '';
+          in pkgs.runCommand "figaro-devshell-isolation" {
+            nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ];
+          } ''
+            mkdir -p $TMPDIR/home
+            ${nixpkgs.lib.concatStringsSep "\n" (nixpkgs.lib.mapAttrsToList probe isolated)}
+            touch $out
+          '';
+
           compat = pkgs.runCommand "figaro-compat" {
             nativeBuildInputs = [ figaro.go pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused ];
           } ''
@@ -284,23 +324,25 @@
           # Translate a knob value into a shell snippet that either
           # exports the env var or leaves it inherited. "@dev" is
           # expanded to a path under $FIGARO_DEV_ROOT.
-          #
-          # All branches use `: "''${VAR:=...}"` instead of `export
-          # VAR=...` so a pre-set env var from the caller's shell
-          # wins. This makes the presets composable from outside:
-          # `FIGARO_HUSH_APP=figaro nix develop .#clean` will keep
-          # the caller's value rather than overwriting it.
           mkKnob = envVar: subdir: value:
             if value == null then ''
               # ${envVar}: inheriting real user environment
             ''
             else if value == "@dev" then ''
-              : "''${${envVar}:=$FIGARO_DEV_ROOT/${subdir}}"
+              if [ -n "''${FIGARO_DEV_INHERIT:-}" ]; then
+                : "''${${envVar}:=$FIGARO_DEV_ROOT/${subdir}}"
+              else
+                ${envVar}="$FIGARO_DEV_ROOT/${subdir}"
+              fi
               export ${envVar}
               mkdir -p "''${${envVar}}"
             ''
             else ''
-              : "''${${envVar}:=${value}}"
+              if [ -n "''${FIGARO_DEV_INHERIT:-}" ]; then
+                : "''${${envVar}:=${value}}"
+              else
+                ${envVar}="${value}"
+              fi
               export ${envVar}
             '';
           mkHushKnob = value:
