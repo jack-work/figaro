@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -230,6 +231,13 @@ func detachInterruptedAt(t *testing.T, own bool, k int) {
 	want = got
 	if err := s.Detach(f.node); err != nil {
 		t.Fatalf("detach re-run: %v", err)
+	}
+	live := s.idx.All()
+	if err := s.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	if rescan := s.idx.All(); !maps.EqualFunc(live, rescan, func(a, b *NodeInfo) bool { return *a == *b }) {
+		t.Fatalf("after the re-run the index is\n%v\nand a rescan of the markers\n%v", live, rescan)
 	}
 	if got := readRows(t, s, f.child); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("after the re-run the child reads\n%v\nwant\n%v", got, want)

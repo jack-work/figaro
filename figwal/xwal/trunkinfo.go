@@ -180,13 +180,13 @@ func (t *Trunks) lightInfo(id, key string) TrunkInfo {
 }
 
 func (t *Trunks) ListLightSince(prev []TrunkInfo, since uint64) (infos []TrunkInfo, exactAt uint64, walkedAll bool) {
-	born, exactAt, onlySpawns := t.idx.SpawnedSince(since)
-	if !onlySpawns {
+	d, ok := t.idx.ChangedSince(since)
+	if !ok {
 		v := t.idx.Version()
 		return t.ListLight(), v, true
 	}
-	if len(born) == 0 {
-		return prev, exactAt, false
+	if d.Empty() {
+		return prev, d.At, false
 	}
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -194,20 +194,32 @@ func (t *Trunks) ListLightSince(prev []TrunkInfo, since uint64) (infos []TrunkIn
 		return t.ListLight(), v, true
 	}
 	defer endRead()
+	gone := make(map[string]bool, len(d.Dropped)+len(d.Relined))
+	for _, id := range d.Dropped {
+		gone[id] = true
+	}
+	for _, id := range d.Relined {
+		gone[id] = true
+	}
+	out := make([]TrunkInfo, 0, len(prev)+len(d.Born))
 	have := make(map[string]bool, len(prev))
 	for _, ti := range prev {
+		if gone[ti.ID] {
+			continue
+		}
 		have[ti.ID] = true
+		out = append(out, ti)
 	}
-	out := append(make([]TrunkInfo, 0, len(prev)+len(born)), prev...)
-	for _, id := range born {
+	for _, id := range slices.Concat(d.Relined, d.Born) {
 		key, live := t.idx.Head(id)
 		if have[id] || !live {
 			continue
 		}
+		have[id] = true
 		out = append(out, t.lightInfo(id, key))
 	}
 	slices.SortFunc(out, func(a, b TrunkInfo) int { return t.idx.compareTrunks(a.ID, b.ID) })
-	return out, exactAt, false
+	return out, d.At, false
 }
 
 // Nodes returns every node (debug).
@@ -224,8 +236,8 @@ func (t *Trunks) Nodes() map[string]NodeInfo {
 	return out
 }
 
-func (t *Trunks) SpawnedSince(since uint64) (born []string, exactAt uint64, onlySpawnsSince bool) {
-	return t.idx.SpawnedSince(since)
+func (t *Trunks) ChangedSince(since uint64) (TopologyDelta, bool) {
+	return t.idx.ChangedSince(since)
 }
 
 func (t *Trunks) LightInfo(trunk TrunkID) (TrunkInfo, bool) {
