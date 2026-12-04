@@ -102,3 +102,37 @@ func TestMatchIDFindsByPrefixAndCaps(t *testing.T) {
 		t.Fatalf("an outfit stump matched an id prefix: %v", got)
 	}
 }
+
+// The id index patches a removal from the change journal: a removed figaro
+// stops matching without the whole index being listed again.
+func TestARemovedFigaroStopsMatchingItsPrefix(t *testing.T) {
+	b := NewTestBackend(t)
+	stump, err := b.CreateOutfit("test", message.Patch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for i := 0; i < 3; i++ {
+		id, err := b.CreateConversation(stump)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if got := b.MatchID(ids[1][:12], 5); len(got) != 1 {
+		t.Fatalf("before the removal: %v", got)
+	}
+	if err := b.Remove(ids[1], false); err != nil {
+		t.Fatal(err)
+	}
+	built := topologyBuildCount.Load()
+	if got := b.MatchID(ids[1][:12], 5); len(got) != 0 {
+		t.Fatalf("a removed figaro still matches: %v", got)
+	}
+	if got := b.MatchID(ids[0][:12], 5); len(got) != 1 || got[0] != ids[0] {
+		t.Fatalf("a survivor no longer matches: %v", got)
+	}
+	if topologyBuildCount.Load() != built {
+		t.Fatal("the id index listed the whole topology again after a removal")
+	}
+}
