@@ -146,7 +146,8 @@ Versioning: a minor only for a break of wire, store, config or CLI;
 everything else is a patch. The release commit records the wire golden
 (api/rpc/testdata/wire_shape/release.json). A patch over a ProtocolVersion
 bump is refused, and so is any cut whose wire lost or changed a field of the
-last release without one.
+last release without one. The golden must be the one the last release's
+tag shipped; an edited, missing or untagged golden is refused.
 
   -m, --message <subject>  Tag subject text (the part after "vX.Y.Z: ").
                            Skips the editor when --notes-file is also given.

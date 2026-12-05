@@ -154,7 +154,9 @@ capability's name in the error.
    at. `TestTheWireKeepsTheLastReleasesShape` fails when the tree loses or
    changes anything in it while `ProtocolVersion` still equals the golden's
    protocol; additions pass. Nothing in a lane regenerates the golden: the
-   release records it.
+   release records it, and the cut refuses a golden that differs from the
+   one its version's tag shipped (for a tag without one, from the shape
+   scanned from that tag's `api/rpc`), a version with no tag, or no golden.
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node
