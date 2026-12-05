@@ -77,6 +77,40 @@ func (t *Trunks) writeChannelForks(node string, bases map[string]uint64) (map[st
 	return written, nil
 }
 
+func (t *Trunks) syncBirthForks(key string) error {
+	dirs := t.forkCaches.peek(key)
+	var files []string
+	var parents []string
+	for _, dir := range dirs {
+		files = append(files, filepath.Join(dir, ".fork"))
+		parents = append(parents, dir, filepath.Dir(dir))
+	}
+	slices.Sort(parents)
+	parents = slices.Compact(parents)
+	var wg sync.WaitGroup
+	errs := make([]error, len(files)+len(parents))
+	for i, f := range files {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = t.syncMarkerFile(f)
+		}()
+	}
+	for i, d := range parents {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[len(files)+i] = t.syncNodeDir(d)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("xwal: sync the fork markers of birth %q: %w", key, err)
+	}
+	t.forkCaches.take(key)
+	return nil
+}
+
 func (t *Trunks) syncForkCaches(keys ...string) error {
 	var errs []error
 	for key, dirs := range t.forkCaches.take(keys...) {

@@ -178,6 +178,12 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 		t.dropUnpublished(child, snap.bases)
 		return "", "", err
 	}
+	if !p.sc.commitWithFirstSegment {
+		if err := t.syncBirthForks(child); err != nil {
+			t.dropUnpublished(child, snap.bases)
+			return "", "", err
+		}
+	}
 	snap.awaitWriteInFlight()
 	t.birthStep("settled")
 	t.mu.RLock()
