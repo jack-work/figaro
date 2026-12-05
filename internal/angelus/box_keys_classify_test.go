@@ -20,6 +20,7 @@ import (
 // lists.
 var boxInertOpenKeys = map[string]string{
 	"mantra":               "a title, shown and sent as text",
+	"json":                 "a struct tag name the wire shape scan reads from Go source, not a board key",
 	"name":                 "a display name in the listing",
 	"duke-title":           "who the end user is called, rendered as text",
 	"anthropic":            "a provider registry name, not a board key",
