@@ -35,14 +35,19 @@ CHUNK = 48
 # file beside the record, so a script can turn it on for one turn and off again
 # without a restart.
 DELAY_FILE = RECORD + ".delay"
+CHUNK_DELAY_FILE = RECORD + ".chunkdelay"
 
 
-def delay_seconds():
+def seconds_in(path):
     try:
-        with open(DELAY_FILE) as fh:
+        with open(path) as fh:
             return float(fh.read().strip() or 0)
     except (OSError, ValueError):
         return 0.0
+
+
+def delay_seconds():
+    return seconds_in(DELAY_FILE)
 
 
 def reply_text(n):
@@ -89,8 +94,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
+        pace = seconds_in(CHUNK_DELAY_FILE)
         for i in range(0, len(text), CHUNK):
             self.frame({"choices": [{"delta": {"content": text[i:i + CHUNK]}}]})
+            if pace > 0:
+                time.sleep(pace)
         self.frame({"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": USAGE})
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()

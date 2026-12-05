@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,7 +21,7 @@ func TestAFrameAnswersEveryKeyWaitingOnIt(t *testing.T) {
 
 	tr.beginBatch()
 	for range 3 {
-		tr.keys.arrived(at)
+		tr.keys.arrived(at, at)
 		tr.scrollBy(-1)
 	}
 	tr.endBatch()
@@ -26,7 +30,7 @@ func TestAFrameAnswersEveryKeyWaitingOnIt(t *testing.T) {
 	}
 
 	tr.beginBatch()
-	tr.keys.arrived(at)
+	tr.keys.arrived(at, at)
 	tr.scrollBy(0)
 	tr.endBatch()
 	tr.render()
@@ -38,7 +42,7 @@ func TestAFrameAnswersEveryKeyWaitingOnIt(t *testing.T) {
 func TestKeysWaitingForPaintAreBounded(t *testing.T) {
 	var k keysAwaitingPaint
 	for range 2 * keysAwaitingMax {
-		k.arrived(time.Now())
+		k.arrived(time.Now(), time.Now())
 	}
 	if len(k.at) != keysAwaitingMax {
 		t.Fatalf("%d keys held, want at most %d", len(k.at), keysAwaitingMax)
@@ -178,5 +182,108 @@ func TestASwitchRefusedByTheReplayFenceAnswersItsKeys(t *testing.T) {
 	}
 	if n := len(lt.tr.keys.at); n != 0 {
 		t.Fatalf("%d keys still owed after the refusal painted", n)
+	}
+}
+
+func captureSlowKeys(t *testing.T) func() []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return func() []map[string]any {
+		var out []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			var rec map[string]any
+			if json.Unmarshal([]byte(line), &rec) == nil && rec["msg"] == "a key waited over 100 ms for its frame" {
+				out = append(out, rec)
+			}
+		}
+		return out
+	}
+}
+
+// 12-04: figscope showed 41 transcript keys at about 116 ms each in one
+// minute and nothing said what they waited on, so the burst could not be
+// explained after the fact. A slow key now says where its time went.
+func TestASlowKeySaysWhatItWaitedOn(t *testing.T) {
+	slow := captureSlowKeys(t)
+	tr := coalesceTranscript(t, &countingWriter{})
+	read := time.Now().Add(-150 * time.Millisecond)
+	tr.keys.fillMark = tr.keys.fillSpent
+	tr.keys.filled(40 * time.Millisecond)
+	tr.keys.arrived(read, read.Add(30*time.Millisecond))
+	tr.scrollBy(-1)
+	tr.render()
+
+	recs := slow()
+	if len(recs) != 1 {
+		t.Fatalf("%d slow-key reports, want 1", len(recs))
+	}
+	r := recs[0]
+	if ms, _ := r["ms"].(float64); ms < 150 {
+		t.Errorf("ms = %v, want at least 150", r["ms"])
+	}
+	if in, _ := r["input_ms"].(float64); in < 29 || in > 31 {
+		t.Errorf("input_ms = %v, want 30", r["input_ms"])
+	}
+	if f, _ := r["fill_ms"].(float64); f < 39 || f > 41 {
+		t.Errorf("fill_ms = %v, want the 40 ms of rows filled while the key waited", r["fill_ms"])
+	}
+	if n, _ := r["frames"].(float64); n < 1 {
+		t.Errorf("frames = %v, want the frame that answered the key", r["frames"])
+	}
+	if r["view"] != "transcript" {
+		t.Errorf("view = %v, want transcript", r["view"])
+	}
+}
+
+func TestAQuickKeyReportsNothing(t *testing.T) {
+	slow := captureSlowKeys(t)
+	tr := coalesceTranscript(t, &countingWriter{})
+	now := time.Now()
+	tr.keys.arrived(now, now)
+	tr.scrollBy(-1)
+	tr.render()
+	if recs := slow(); len(recs) != 0 {
+		t.Fatalf("a key answered at once reported itself slow: %v", recs)
+	}
+}
+
+func TestASlowKeyCountsTheFramesThatWereHeldBack(t *testing.T) {
+	slow := captureSlowKeys(t)
+	tr := coalesceTranscript(t, &countingWriter{})
+	read := time.Now().Add(-200 * time.Millisecond)
+	tr.beginBatch()
+	tr.keys.arrived(read, read)
+	tr.scrollBy(-1)
+	tr.render()
+	tr.endBatch()
+
+	recs := slow()
+	if len(recs) != 1 {
+		t.Fatalf("%d slow-key reports, want 1", len(recs))
+	}
+	if n, _ := recs[0]["refused"].(float64); n < 1 {
+		t.Errorf("refused = %v, want the frame the batch held back", recs[0]["refused"])
+	}
+}
+
+func TestRowsFilledBeforeAKeyWasReadAreNotChargedToIt(t *testing.T) {
+	slow := captureSlowKeys(t)
+	_, lt := navInput(t, &countingWriter{}, true)
+	lt.tr.keys.filled(500 * time.Millisecond)
+	read := time.Now().Add(-150 * time.Millisecond)
+	lt.beginTranscriptBatch()
+	lt.tr.keys.arrived(read, read)
+	lt.tr.scrollBy(-1)
+	lt.endTranscriptBatch()
+
+	recs := slow()
+	if len(recs) != 1 {
+		t.Fatalf("%d slow-key reports, want 1", len(recs))
+	}
+	if f, _ := recs[0]["fill_ms"].(float64); f > 1 {
+		t.Errorf("fill_ms = %v, want 0: those rows were filled before the key was read", recs[0]["fill_ms"])
 	}
 }

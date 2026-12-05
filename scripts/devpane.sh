@@ -125,6 +125,12 @@ dp_delay() {
   printf '%s' "${1:?dp_delay <seconds>}" > "$DP_DIR/requests.jsonl.delay"
 }
 
+# dp_pace <seconds>: how long the provider waits between stream chunks, so a
+# turn stays live long enough to drive keys against it. 0 turns it off.
+dp_pace() {
+  printf '%s' "${1:?dp_pace <seconds>}" > "$DP_DIR/requests.jsonl.chunkdelay"
+}
+
 # dp_fig: the dev shell's figaro, from here, against the isolated store.
 dp_fig() {
   local -a e=(); local v

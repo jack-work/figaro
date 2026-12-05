@@ -237,6 +237,7 @@ func (t *livelogTurn) setRenderLock(mu sync.Locker) {
 }
 
 func (t *livelogTurn) beginTranscriptBatch() {
+	t.tr.keys.fillMark = t.tr.keys.fillSpent
 	t.tr.completeRows()
 	t.tr.beginBatch()
 }
