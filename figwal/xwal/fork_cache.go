@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+
+	"github.com/jack-work/figaro/figwal/segment"
 )
 
 type forkCaches struct {
@@ -75,6 +77,40 @@ func (t *Trunks) writeChannelForks(node string, bases map[string]uint64) (map[st
 	return written, nil
 }
 
+func (t *Trunks) syncBirthForks(key string) error {
+	dirs := t.forkCaches.peek(key)
+	var files []string
+	var parents []string
+	for _, dir := range dirs {
+		files = append(files, filepath.Join(dir, ".fork"))
+		parents = append(parents, dir, filepath.Dir(dir))
+	}
+	slices.Sort(parents)
+	parents = slices.Compact(parents)
+	var wg sync.WaitGroup
+	errs := make([]error, len(files)+len(parents))
+	for i, f := range files {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = t.syncMarkerFile(f)
+		}()
+	}
+	for i, d := range parents {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[len(files)+i] = t.syncNodeDir(d)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("xwal: sync the fork markers of birth %q: %w", key, err)
+	}
+	t.forkCaches.take(key)
+	return nil
+}
+
 func (t *Trunks) syncForkCaches(keys ...string) error {
 	var errs []error
 	for key, dirs := range t.forkCaches.take(keys...) {
@@ -97,6 +133,14 @@ func (t *Trunks) syncForkCaches(keys ...string) error {
 }
 
 func (t *Trunks) repairForkMarkers() error {
+	man, err := loadOrCreateManifest(t.root, t.cfg)
+	if err != nil {
+		return err
+	}
+	codec, err := codecByName(man.Codec)
+	if err != nil {
+		return err
+	}
 	repaired := 0
 	for key := range t.idx.All() {
 		if key == "" {
@@ -111,14 +155,12 @@ func (t *Trunks) repairForkMarkers() error {
 			if forkMarkerWhole(dir) {
 				continue
 			}
-			if err := mkdirAllSynced(dir); err != nil {
-				return fmt.Errorf("xwal: repair fork marker of %q in %q: %w", key, ch, err)
-			}
-			if err := writeForkMarker(dir, m.bases[ch]); err != nil {
+			base, err := restoreForkMarker(dir, m.bases[ch], codec)
+			if err != nil {
 				return fmt.Errorf("xwal: repair fork marker of %q in %q: %w", key, ch, err)
 			}
 			repaired++
-			slog.Warn("xwal: rebuilt a fork marker from its node's birth record", "node", key, "channel", ch, "base", m.bases[ch])
+			slog.Warn("xwal: rebuilt a fork marker from its node's birth record", "node", key, "channel", ch, "recorded", m.bases[ch], "base", base)
 		}
 	}
 	if repaired > 0 {
@@ -133,4 +175,26 @@ func forkMarkerWhole(dir string) bool {
 	}
 	body, err := os.ReadFile(filepath.Join(dir, ".fork"))
 	return err == nil && bytes.HasSuffix(body, []byte("\n"))
+}
+
+func restoreForkMarker(dir string, recorded uint64, codec segment.SegmentCodec) (uint64, error) {
+	base, err := baseForLostForkMarker(dir, recorded, codec)
+	if err != nil {
+		return 0, err
+	}
+	if err := mkdirAllSynced(dir); err != nil {
+		return 0, err
+	}
+	return base, writeForkMarker(dir, base)
+}
+
+func baseForLostForkMarker(dir string, recorded uint64, codec segment.SegmentCodec) (uint64, error) {
+	own, err := segmentBases(dir, codec)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	if len(own) > 0 && own[0] < recorded {
+		return 1, nil
+	}
+	return recorded, nil
 }

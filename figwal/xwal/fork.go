@@ -44,6 +44,9 @@ func (t *Trunks) forkFlatNamed(parentKey, name, kind string) error {
 	if err != nil {
 		return err
 	}
+	if err := t.syncBirthForks(name); err != nil {
+		return err
+	}
 	if err := writeNodeMarker(t.irDir(name), nodeMarker{from: parentKey, kind: kind, bases: written}); err != nil {
 		return err
 	}

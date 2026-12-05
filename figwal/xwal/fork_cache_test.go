@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+
+	"github.com/jack-work/figaro/figwal/disk"
 )
 
 func forkCacheStore(t *testing.T, dir string) *Store {
@@ -32,8 +35,8 @@ func auxRecords(t *testing.T, s *Store, trunk string) []string {
 	return out
 }
 
-// A fork's channel .fork files are written unsynced; its .node, synced, holds
-// every base. Power lost before they reach the disk can leave a .fork
+// A node's .node, synced, holds every base. A .fork that is still lost (a
+// store written before births synced them, a disk that drops it) can be
 // missing, empty, or its whole directory gone. Read as they are, the child
 // would own its channels from 1 and lose what it inherited; the open after
 // the crash must rebuild them from .node instead.
@@ -109,6 +112,84 @@ func TestAForkMarkerLostInACrashIsRebuiltFromTheNode(t *testing.T) {
 			}
 			if got, err := readForkBaseFile(mainDir); err != nil || got != wantBase {
 				t.Fatalf("main .fork after repair: %d, %v; want %d", got, err, wantBase)
+			}
+		})
+	}
+}
+
+type birthSync struct {
+	path  string
+	nodes []string
+}
+
+// A birth without a first-segment commit used to leave its .fork files and
+// its channel directories to a clean Close: power lost after the fork was
+// acknowledged could drop them, which is how a channel came to start its own
+// log at 1 under a base its .node recorded. Every .fork, its directory and
+// the directory's parent must be on disk before the .node that makes the
+// node exist.
+func TestEveryBirthSyncsItsForkMarkersAndChannelDirectoriesBeforeItsNode(t *testing.T) {
+	for _, birth := range []string{"fork", "stump"} {
+		t.Run(birth, func(t *testing.T) {
+			dir := t.TempDir()
+			s := forkCacheStore(t, dir)
+			defer s.Close()
+			a, _ := s.SpawnUnderRoot()
+			for range 3 {
+				lt, err := s.Append(a, "main", 0, []byte(`"a"`), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.Append(a, "aux", lt, []byte(`"aux-a"`), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			durableNow(t, s)
+
+			var mu sync.Mutex
+			var seen []birthSync
+			record := func(p string) {
+				nodes, _ := filepath.Glob(filepath.Join(dir, "main", "*", nodeMarkerName))
+				mu.Lock()
+				defer mu.Unlock()
+				seen = append(seen, birthSync{filepath.Clean(p), nodes})
+			}
+			s.Trunks.testSyncFile = func(p string) error { record(p); return nil }
+			stop := disk.ObserveDirSyncs(record)
+			var key string
+			switch birth {
+			case "fork":
+				c, err := s.ForkTail(a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				key = s.head(c)
+			case "stump":
+				key = "loadout-stump"
+				if err := s.CreateStump(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stop()
+			s.Trunks.testSyncFile = nil
+			mu.Lock()
+			got := slices.Clone(seen)
+			mu.Unlock()
+
+			mainDir := filepath.Join(dir, "main", fsName(key))
+			node := filepath.Join(mainDir, nodeMarkerName)
+			want := []string{filepath.Join(mainDir, ".fork"), mainDir, filepath.Join(dir, "main")}
+			if birth == "fork" {
+				auxDir := filepath.Join(dir, "aux", fsName(key))
+				want = append(want, filepath.Join(auxDir, ".fork"), auxDir, filepath.Join(dir, "aux"))
+			}
+			for _, w := range want {
+				if !slices.ContainsFunc(got, func(e birthSync) bool { return e.path == w && !slices.Contains(e.nodes, node) }) {
+					t.Fatalf("the %s birth did not sync %s before its .node existed", birth, w)
+				}
+			}
+			if left := s.forkCaches.peek(key); len(left) != 0 {
+				t.Fatalf("the %s birth left %v for a clean Close to sync", birth, left)
 			}
 		})
 	}

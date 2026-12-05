@@ -517,3 +517,51 @@ func TestAMoveCrossesAReducerRename(t *testing.T) {
 		t.Fatal("a reducer that resolves elsewhere was taken for the same channel")
 	}
 }
+
+// A moved node's .node must record the bases its channels inherit, as a
+// born one's does: a .fork lost after the move is then restored from it
+// instead of reading the channel as its own log from 1.
+func TestAMovedNodeWithALostForkMarkerStillReadsWhatItInherited(t *testing.T) {
+	m := newMoveFixture(t)
+	e := m.export(t, m.c)
+	digest, err := e.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := m.dst.BeginGraft("0123abcd", e.Component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ship(t, e, g, 97)
+	if err := g.Commit(digest); err != nil {
+		t.Fatal(err)
+	}
+	key := m.dst.head(m.c)
+	marker, ok := readNodeMarker(m.dst.irDir(key))
+	if !ok {
+		t.Fatal("the moved node has no .node")
+	}
+	lost := 0
+	for _, ch := range []string{"form", "tr/anthropic"} {
+		dir := filepath.Join(m.dstDir, filepath.FromSlash(ch), fsName(key))
+		base, err := readForkBaseFile(dir)
+		if err != nil || base <= 1 {
+			continue
+		}
+		if marker.bases[ch] != base {
+			t.Fatalf("the moved node's .node records %s base %d, its .fork says %d", ch, marker.bases[ch], base)
+		}
+		if err := os.Remove(filepath.Join(dir, ".fork")); err != nil {
+			t.Fatal(err)
+		}
+		lost++
+	}
+	if lost == 0 {
+		t.Fatal("setup: no channel of the moved node inherits a base")
+	}
+	m.dst.Close()
+	m.dst = openMoveStore(t, m.dstDir, "b")
+	if v := viewOf(t, m.dst, m.c); !reflect.DeepEqual(v, m.before[m.c]) {
+		t.Fatalf("after losing its .fork the moved trunk reads\n%+v\nwant\n%+v", v, m.before[m.c])
+	}
+}
