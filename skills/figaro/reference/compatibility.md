@@ -146,7 +146,16 @@ capability's name in the error.
 2. Additive but wrong when ignored: add a `Capability` in `api/rpc`, list
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
-3. Anything else: bump `ProtocolVersion`, in a minor release.
+3. Anything else, including any rename, removal or type or encoding change
+   of a wire field: bump `ProtocolVersion`, in a minor release. There are no
+   compat shims. `api/rpc/testdata/wire_shape/release.json` is the wire shape
+   of the last release (each exported `api/rpc` struct's JSON names, Go
+   kinds and tag options, the types with a custom marshaller, and the
+   exported string constants), with the version and protocol it was recorded
+   at. `TestTheWireKeepsTheLastReleasesShape` fails when the tree loses or
+   changes anything in it while `ProtocolVersion` still equals the golden's
+   protocol; additions pass. Nothing in a lane regenerates the golden: the
+   release records it.
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node
