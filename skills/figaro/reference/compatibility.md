@@ -133,7 +133,7 @@ capabilities.
 | the same build | accepts |
 | the same protocol, the same minor release | accepts |
 | the same protocol, another minor | accepts, warns once |
-| another protocol | refuses, naming both releases |
+| another protocol | refuses with one message naming both builds and the restart command (`systemctl --user restart figaro.service`) |
 | no protocol (0.52.3 and older) | the old rule: refuses any other build of the same scheme |
 | a dev build on either side (no release) | the old rule |
 
