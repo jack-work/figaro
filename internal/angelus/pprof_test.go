@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -76,6 +77,7 @@ func TestMemCollectReportsTheLiveSetAndTheOSFacing(t *testing.T) {
 	// HeapIdle >= HeapReleased: released is the part of idle handed back.
 	require.GreaterOrEqual(t, plain.HeapIdleBytes, plain.HeapReleasedBytes)
 
+	runtime.GC()
 	before := a.MemStatus().HeapAllocBytes
 	junk := make([][]byte, 0, 256)
 	for i := 0; i < 256; i++ {

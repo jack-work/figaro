@@ -10,14 +10,13 @@ capabilities.
 - **Protocol.** `rpc.ProtocolVersion` changes only when the wire breaks: a
   method renamed or removed, a field that changes type or meaning, a frame
   an older side cannot read. A different protocol is refused.
-- **Patch releases** (0.52.4 to 0.52.5) never break the wire. A patch may
-  add an optional field, in a request or a response, that an older side
-  ignores and that changes nothing for a side that does not use it, as
-  0.56.1's `except_nodes` and 0.56.2's `peers_unasked` on a listing do.
-  Anything more waits for a minor.
-- **Minor releases** (0.52 to 0.53) may add to it: new methods, new
-  optional fields, new frames an older side can ignore. Nothing an older
-  side relies on changes.
+- **Versioning.** A minor release (0.52 to 0.53) only for a break of
+  wire, store, config or CLI; everything else is a patch (0.52.4 to
+  0.52.5), new methods and optional fields included, as 0.56.1's
+  `except_nodes` and 0.56.2's `peers_unasked` on a listing were. A wire
+  break is also a `ProtocolVersion` bump (see "Adding something to the
+  wire"). `scripts/release.sh` records the wire golden at every cut and
+  refuses a patch when `ProtocolVersion` moved since the last release.
 - **Anything an older side would get wrong without saying so** is a
   capability. The daemon lists it; the CLI refuses the feature by name
   against a daemon that does not. `qua.images` is the first: a daemon
@@ -133,7 +132,7 @@ capabilities.
 | the same build | accepts |
 | the same protocol, the same minor release | accepts |
 | the same protocol, another minor | accepts, warns once |
-| another protocol | refuses, naming both releases |
+| another protocol | refuses with one message naming both builds and the restart command (`systemctl --user restart figaro.service`) |
 | no protocol (0.52.3 and older) | the old rule: refuses any other build of the same scheme |
 | a dev build on either side (no release) | the old rule |
 
@@ -146,7 +145,18 @@ capability's name in the error.
 2. Additive but wrong when ignored: add a `Capability` in `api/rpc`, list
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
-3. Anything else: bump `ProtocolVersion`, in a minor release.
+3. Anything else, including any rename, removal or type or encoding change
+   of a wire field: bump `ProtocolVersion`, in a minor release. There are no
+   compat shims. `api/rpc/testdata/wire_shape/release.json` is the wire shape
+   of the last release (each exported `api/rpc` struct's JSON names, Go
+   kinds and tag options, the types with a custom marshaller, and the
+   exported string constants), with the version and protocol it was recorded
+   at. `TestTheWireKeepsTheLastReleasesShape` fails when the tree loses or
+   changes anything in it while `ProtocolVersion` still equals the golden's
+   protocol; additions pass. Nothing in a lane regenerates the golden: the
+   release records it, and the cut refuses a golden that differs from the
+   one its version's tag shipped (for a tag without one, from the shape
+   scanned from that tag's `api/rpc`), a version with no tag, or no golden.
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node

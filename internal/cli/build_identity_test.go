@@ -206,3 +206,18 @@ func TestAReconnectToADaemonWithoutImagesRefusesOnlyTheNextImage(t *testing.T) {
 		t.Fatalf("the next image to a daemon without %s: %v", rpc.CapQuaImages, err)
 	}
 }
+
+// A pair on different protocols is refused with one plain message that names
+// both builds and the command that restarts the daemon onto the installed one.
+func TestAProtocolMismatchIsRefusedWithTheRestartCommand(t *testing.T) {
+	d := daemonIdentity{build: "b7e91d23aaaa", release: "0.100.0", protocol: rpc.ProtocolVersion + 1}
+	got := protocolMismatchNotice(d, "8e92e2677ac0", "0.102.0")
+	for _, want := range []string{"0.100.0", "0.102.0", "systemctl --user restart figaro.service", "different protocols"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("notice lacks %q:\n%s", want, got)
+		}
+	}
+	if v := buildHandshake(d, "8e92e2677ac0", "0.102.0"); v != handshakeProtocolMismatch {
+		t.Fatalf("verdict = %v, want a protocol mismatch", v)
+	}
+}
