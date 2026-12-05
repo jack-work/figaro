@@ -478,7 +478,11 @@ scripts/release.sh patch --dry-run        # print every mutation, perform none
 ```
 
 It also: refuses a dirty tree or a branch behind the remote; refuses a version already tagged or moving
-backwards; asserts that the tag and the version a built binary reports are the
+backwards; records the wire golden (`api/rpc/testdata/wire_shape/release.json`)
+in the release commit and refuses a patch over a `ProtocolVersion` bump, or
+any cut whose wire lost or changed a field without one (minor only for a
+break of wire, store, config or CLI, see
+[compatibility.md](../reference/compatibility.md)); asserts that the tag and the version a built binary reports are the
 same string; and writes the GitHub release title and notes **out of the tag
 message**, so the two cannot disagree.
 
