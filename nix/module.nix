@@ -227,10 +227,12 @@ in
         daemon's: every connection is still judged by peer credentials and
         policy. False binds the socket in the daemon, as before.
 
-        A daemon that cannot start never fails the socket: calls waiting on
-        it trigger at most three starts in ten seconds, systemd retries in
-        the background with a backoff growing to five minutes, and fixing
-        the cause is enough to bring the door back.
+        A daemon that cannot start never fails the socket. One that refuses
+        the store answers every waiting call with the reason and is not
+        restarted; the next call starts it again and is refused at once.
+        Any other failure is retried in the background with a backoff
+        growing to five minutes, and fixing the cause is enough to bring the
+        door back.
       '';
     };
 
@@ -421,6 +423,7 @@ in
         Delegate = true;
         Restart = "on-failure";
         RestartSec = 5;
+        RestartPreventExitStatus = 78;
         KillMode = "mixed";
         TimeoutStopSec = 30;
         RuntimeDirectory = lib.removePrefix "/run/" cfg.runtimeDir;
