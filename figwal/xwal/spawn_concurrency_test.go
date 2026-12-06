@@ -452,3 +452,24 @@ func TestAQuarantineReleaseMarksItsLineageBeforeItDrainsBirths(t *testing.T) {
 		t.Fatal("the release drained births before marking its lineage: a birth could register unseen in between")
 	}
 }
+
+func TestAQuarantineReleaseMarksItsLineageBeforeItReadsTheIndex(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	leaf, _ := f.idx.Head(string(trunk))
+	state := rootTopologyStateFor(f.registryRoot)
+	read, marked := false, true
+	f.testReadIndex = func() {
+		state.mu.Lock()
+		cut := state.cutsInFlight[leaf] > 0
+		state.mu.Unlock()
+		read, marked = true, marked && cut
+	}
+	_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+	f.testReadIndex = nil
+	if !errors.Is(err, ErrNotQuarantined) {
+		t.Fatalf("release = %v, want ErrNotQuarantined", err)
+	}
+	if !read || !marked {
+		t.Fatal("the release read which figaros share its segments before marking its lineage: a birth could add one unseen")
+	}
+}

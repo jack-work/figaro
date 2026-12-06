@@ -55,6 +55,7 @@ func (t *Trunks) ScanQuarantine() ([]Quarantined, error) {
 	t.mu.RLock()
 	nodes := t.idx.All()
 	t.mu.RUnlock()
+	t.readIndex()
 	keys := make([]string, 0, len(nodes))
 	for k := range nodes {
 		keys = append(keys, k)
@@ -115,10 +116,6 @@ func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir
 		t.cutMu.Lock()
 		defer t.cutMu.Unlock()
 	}
-	all, err := t.ScanQuarantine()
-	if err != nil {
-		return QuarantineRelease{}, err
-	}
 	t.mu.RLock()
 	leaf, ok := t.idx.Head(trunk)
 	t.mu.RUnlock()
@@ -137,6 +134,10 @@ func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir
 		if t.drainBirthsOn(lineage) {
 			return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrBirthInFlight, trunk)
 		}
+	}
+	all, err := t.ScanQuarantine()
+	if err != nil {
+		return QuarantineRelease{}, err
 	}
 	var mine, elsewhere []Quarantined
 	for _, q := range all {
