@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +26,10 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 	if err != nil {
 		return fmt.Errorf("generate PKCE: %w", err)
 	}
+	wantState, err := randomState()
+	if err != nil {
+		return fmt.Errorf("generate state: %w", err)
+	}
 
 	params := url.Values{
 		"code":                  {"true"},
@@ -34,7 +39,7 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 		"scope":                 {cfg.Scopes},
 		"code_challenge":        {pkce.Challenge},
 		"code_challenge_method": {"S256"},
-		"state":                 {pkce.Verifier},
+		"state":                 {wantState},
 	}
 	authURL := cfg.AuthorizeURL + "?" + params.Encode()
 
@@ -49,11 +54,9 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 	codeInput := strings.TrimSpace(string(pasted))
 	clear(pasted)
 
-	parts := strings.SplitN(codeInput, "#", 2)
-	code := parts[0]
-	state := ""
-	if len(parts) > 1 {
-		state = parts[1]
+	code, state, _ := strings.Cut(codeInput, "#")
+	if state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(wantState)) != 1 {
+		return fmt.Errorf("pasted code does not carry this sign-in's state; paste the whole code#state value from this login")
 	}
 
 	exchangeReq := map[string]string{
