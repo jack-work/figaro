@@ -118,8 +118,10 @@ func (BinaryCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) erro
 		}
 		n := binary.LittleEndian.Uint32(hdr[0:4])
 		h := crc32.NewIEEE()
-		if copied, err := io.CopyN(h, r, int64(n)); err != nil || copied != int64(n) {
+		if _, err := io.CopyN(h, r, int64(n)); err == io.EOF {
 			return nil
+		} else if err != nil {
+			return err
 		}
 		sum := binary.LittleEndian.Uint32(hdr[4:8])
 		if h.Sum32() != sum {
