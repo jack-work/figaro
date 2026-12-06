@@ -2,13 +2,16 @@ package figaro
 
 import "github.com/jack-work/figaro/api/rpc"
 
-func (a *Agent) SubmitDelivery(principal, delivery, text string) error {
-	evt := event{
+func deliveryEvent(principal, delivery, text string) event {
+	return event{
 		typ:      eventUserPrompt,
 		text:     text,
 		segments: []promptSegment{{principal: principal, text: text, delivery: delivery}},
 	}
-	if !a.inbox.Send(evt) {
+}
+
+func (a *Agent) SubmitDelivery(principal, delivery, text string) error {
+	if !a.inbox.Send(deliveryEvent(principal, delivery, text)) {
 		return ErrStopping
 	}
 	if !a.turnActive() {

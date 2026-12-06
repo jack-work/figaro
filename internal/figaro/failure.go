@@ -110,13 +110,16 @@ func (a *Agent) tellSenders(reason string) {
 	}
 }
 
-func (a *Agent) SubmitFailureNotice(from, text string) error {
-	evt := event{
+func failureNoticeEvent(from, text string) event {
+	return event{
 		typ:      eventUserPrompt,
 		text:     text,
 		segments: []promptSegment{{sender: from, text: text, notice: true}},
 	}
-	if !a.inbox.Send(evt) {
+}
+
+func (a *Agent) SubmitFailureNotice(from, text string) error {
+	if !a.inbox.Send(failureNoticeEvent(from, text)) {
 		return ErrStopping
 	}
 	if !a.turnActive() {

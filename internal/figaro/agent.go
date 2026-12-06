@@ -555,45 +555,9 @@ type LogAppend struct {
 }
 
 func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender string) (LogAppend, error) {
-	logged := a.isLog()
-	if req.Exact && !logged {
-		req.Text = strings.TrimRight(req.Text, "\n")
-		if strings.TrimSpace(req.Text) == "" && len(req.Images) == 0 {
-			return LogAppend{}, errEmptyPrompt
-		}
-	}
-	if !logged {
-		text, err := a.rewriteInput(ctx, req.Text)
-		if err != nil {
-			return LogAppend{}, err
-		}
-		req.Text = text
-	}
-	images, err := promptImages(req.Images, req.Text, a.settings.InlineImageBudget())
+	evt, err := a.quaEvent(ctx, req, sender, authz.PrincipalText(authz.PrincipalOf(ctx)), acceptKey())
 	if err != nil {
 		return LogAppend{}, err
-	}
-	if patch := a.combineFormInput(req.Form); !patch.IsIdentity() {
-		if _, err := a.backend.ApplyForm(a.id, patch); err != nil {
-			return LogAppend{}, err
-		}
-		a.form.Apply(patch)
-	}
-	evt := event{
-		typ:    eventUserPrompt,
-		text:   req.Text,
-		images: images,
-		keys:   []string{acceptKey()},
-	}
-	if logged {
-		evt.appended = make(chan LogAppend, 1)
-		evt.entry = req.Exact
-	}
-	if req.TraceParent != "" {
-		evt.traces = []string{req.TraceParent}
-	}
-	if req.Text != "" || evt.entry {
-		evt.segments = []promptSegment{{sender: sender, principal: authz.PrincipalText(authz.PrincipalOf(ctx)), text: req.Text}}
 	}
 	if !a.inbox.Send(evt) {
 		return LogAppend{}, ErrStopping
@@ -601,7 +565,7 @@ func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender str
 	if !a.turnActive() {
 		a.publishRuntime(rpc.RuntimeAccepted, "")
 	}
-	if !logged {
+	if evt.appended == nil {
 		return LogAppend{}, nil
 	}
 	select {
@@ -612,6 +576,58 @@ func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender str
 	case <-a.done:
 		return LogAppend{}, ErrStopping
 	}
+}
+
+func trimExact(req rpc.QuaRequest) (rpc.QuaRequest, error) {
+	req.Text = strings.TrimRight(req.Text, "\n")
+	if strings.TrimSpace(req.Text) == "" && len(req.Images) == 0 {
+		return req, errEmptyPrompt
+	}
+	return req, nil
+}
+
+func (a *Agent) quaEvent(ctx context.Context, req rpc.QuaRequest, sender, principal, key string) (event, error) {
+	logged := a.isLog()
+	if req.Exact && !logged {
+		var err error
+		if req, err = trimExact(req); err != nil {
+			return event{}, err
+		}
+	}
+	if !logged {
+		text, err := a.rewriteInput(ctx, req.Text)
+		if err != nil {
+			return event{}, err
+		}
+		req.Text = text
+	}
+	images, err := promptImages(req.Images, req.Text, a.settings.InlineImageBudget())
+	if err != nil {
+		return event{}, err
+	}
+	if patch := a.combineFormInput(req.Form); !patch.IsIdentity() {
+		if _, err := a.backend.ApplyForm(a.id, patch); err != nil {
+			return event{}, err
+		}
+		a.form.Apply(patch)
+	}
+	evt := event{
+		typ:    eventUserPrompt,
+		text:   req.Text,
+		images: images,
+		keys:   []string{key},
+	}
+	if logged {
+		evt.appended = make(chan LogAppend, 1)
+		evt.entry = req.Exact
+	}
+	if req.TraceParent != "" {
+		evt.traces = []string{req.TraceParent}
+	}
+	if req.Text != "" || evt.entry {
+		evt.segments = []promptSegment{{sender: sender, principal: principal, text: req.Text}}
+	}
+	return evt, nil
 }
 
 // promptIDs is the id plus every id folded into it: the set a turn stamp must cover.

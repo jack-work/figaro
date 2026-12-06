@@ -2,6 +2,8 @@ package figaro
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -11,7 +13,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jack-work/figaro/api/message"
@@ -32,6 +36,8 @@ const StateSuspended = "suspended"
 type Spool struct {
 	dir  string
 	hold func()
+
+	held sync.Mutex
 }
 
 func NewSpool(dir string) *Spool {
@@ -44,6 +50,14 @@ func NewSpool(dir string) *Spool {
 type spoolFile struct {
 	Queued []spooledPrompt `json:"queued,omitempty"`
 	Cut    *cutTurn        `json:"cut,omitempty"`
+	Held   []heldQua       `json:"held,omitempty"`
+}
+
+type heldQua struct {
+	Params    json.RawMessage `json:"params"`
+	Principal string          `json:"principal,omitempty"`
+	Key       string          `json:"key"`
+	At        int64           `json:"at"`
 }
 
 type spooledPrompt struct {
@@ -62,6 +76,7 @@ type spooledSegment struct {
 	Principal string `json:"principal,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Notice    bool   `json:"notice,omitempty"`
+	Handoff   bool   `json:"handoff,omitempty"`
 	Delivery  string `json:"delivery,omitempty"`
 }
 
@@ -192,7 +207,7 @@ func (s *Spool) Arias() ([]string, error) {
 func spooled(e event) spooledPrompt {
 	p := spooledPrompt{Text: e.text, Images: e.images, Form: e.form, At: e.at, Resume: e.resume, Keys: e.keys, Entry: e.entry}
 	for _, s := range e.segments {
-		p.Segments = append(p.Segments, spooledSegment{Sender: s.sender, Principal: s.principal, Text: s.text, Notice: s.notice, Delivery: s.delivery})
+		p.Segments = append(p.Segments, spooledSegment{Sender: s.sender, Principal: s.principal, Text: s.text, Notice: s.notice, Handoff: s.handoff, Delivery: s.delivery})
 	}
 	return p
 }
@@ -200,7 +215,7 @@ func spooled(e event) spooledPrompt {
 func (p spooledPrompt) event() event {
 	e := event{typ: eventUserPrompt, text: p.Text, images: p.Images, form: p.Form, at: p.At, resume: p.Resume, keys: p.Keys, entry: p.Entry}
 	for _, s := range p.Segments {
-		e.segments = append(e.segments, promptSegment{sender: s.Sender, principal: s.Principal, text: s.Text, notice: s.Notice, delivery: s.Delivery})
+		e.segments = append(e.segments, promptSegment{sender: s.Sender, principal: s.Principal, text: s.Text, notice: s.Notice, handoff: s.Handoff, delivery: s.Delivery})
 	}
 	return e
 }
@@ -211,13 +226,24 @@ func acceptKey() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (a *Agent) acceptedSince(queued []spooledPrompt) map[string]bool {
-	if len(queued) == 0 {
-		return nil
+func (f spoolFile) oldest() (int64, bool) {
+	var at []int64
+	for _, p := range f.Queued {
+		at = append(at, p.At)
 	}
-	oldest := queued[0].At
-	for _, p := range queued {
-		oldest = min(oldest, p.At)
+	for _, h := range f.Held {
+		at = append(at, h.At)
+	}
+	if len(at) == 0 {
+		return 0, false
+	}
+	return slices.Min(at), true
+}
+
+func (a *Agent) acceptedSince(f spoolFile) map[string]bool {
+	oldest, ok := f.oldest()
+	if !ok {
+		return nil
 	}
 	landed := map[string]bool{}
 	before := ^uint64(0)
@@ -272,19 +298,46 @@ func (a *Agent) Redeliver() {
 	case f.Cut != nil:
 		slog.Warn("a resumed turn was cut again by a crash; not resuming it twice", "aria", a.id, "turn", f.Cut.Turn)
 	}
-	landed := a.acceptedSince(f.Queued)
+	landed := a.acceptedSince(f)
+	var waiting []event
 	for _, p := range f.Queued {
 		if len(p.Keys) > 0 && landed[p.Keys[0]] {
 			continue
 		}
-		events = append(events, p.event())
+		waiting = append(waiting, p.event())
 	}
+	for _, h := range f.Held {
+		if landed[h.Key] {
+			continue
+		}
+		evt, err := a.heldEvent(h)
+		if err != nil {
+			slog.Error("a prompt taken while the daemon drained cannot be delivered", "aria", a.id, "err", err)
+			continue
+		}
+		waiting = append(waiting, evt)
+	}
+	slices.SortStableFunc(waiting, func(x, y event) int { return cmp.Compare(x.at, y.at) })
+	events = append(events, waiting...)
 	if len(events) > 0 {
 		slog.Info("redelivering after restart", "aria", a.id,
-			"queued", len(f.Queued), "resume", f.Cut.owesResume())
+			"queued", len(f.Queued), "held", len(f.Held), "resume", f.Cut.owesResume())
 	}
 	a.inbox.SendAll(events)
 	a.persistSpool()
+}
+
+func (a *Agent) heldEvent(h heldQua) (event, error) {
+	var req rpc.QuaRequest
+	if err := json.Unmarshal(h.Params, &req); err != nil {
+		return event{}, err
+	}
+	evt, err := a.quaEvent(context.Background(), req, rpc.SenderFrom(h.Params, a.dukeTitle), h.Principal, h.Key)
+	if err != nil {
+		return event{}, err
+	}
+	evt.at = h.At
+	return evt, nil
 }
 
 func (a *Agent) persistSpool() {
@@ -390,4 +443,85 @@ func (a *Agent) settleCut(reason string) {
 	}
 	a.spoolMu.Unlock()
 	a.persistSpool()
+}
+
+type HeldSeat struct {
+	spool *Spool
+	id    string
+}
+
+func (s *Spool) Seat(ariaID string) HeldSeat {
+	return HeldSeat{spool: s, id: ariaID}
+}
+
+func (s HeldSeat) ID() string { return s.id }
+
+func (s HeldSeat) HoldQua(params json.RawMessage, principal string) error {
+	var req rpc.QuaRequest
+	if err := json.Unmarshal(params, &req); err != nil {
+		return err
+	}
+	if req.Exact {
+		if _, err := trimExact(req); err != nil {
+			return err
+		}
+	}
+	return s.add(func(f *spoolFile) {
+		f.Held = append(f.Held, heldQua{Params: params, Principal: principal, Key: acceptKey(), At: time.Now().UnixMilli()})
+	})
+}
+
+func (s HeldSeat) SubmitFailureNotice(from, text string) error {
+	return s.queue(failureNoticeEvent(from, text))
+}
+
+func (s HeldSeat) SubmitDelivery(principal, delivery, text string) error {
+	return s.queue(deliveryEvent(principal, delivery, text))
+}
+
+func (s HeldSeat) SubmitSuccessionPrompt(from, text string, handoff bool) error {
+	return s.queue(successionEvent(from, text, handoff))
+}
+
+func (s HeldSeat) UnansweredDeliveries() []string {
+	if s.spool == nil {
+		return nil
+	}
+	_, f, err := s.spool.read(s.id)
+	if err != nil {
+		slog.Error("spool unreadable; its deliveries are not counted", "aria", s.id, "err", err)
+	}
+	var out []string
+	for _, p := range f.Queued {
+		for _, seg := range p.Segments {
+			if seg.Delivery != "" {
+				out = append(out, seg.Delivery)
+			}
+		}
+	}
+	return out
+}
+
+func (s HeldSeat) queue(e event) error {
+	e.keys = []string{acceptKey()}
+	e.at = time.Now().UnixMilli()
+	return s.add(func(f *spoolFile) { f.Queued = append(f.Queued, spooled(e)) })
+}
+
+func (s HeldSeat) add(change func(*spoolFile)) error {
+	if s.spool == nil {
+		return ErrStopping
+	}
+	s.spool.held.Lock()
+	defer s.spool.held.Unlock()
+	_, f, err := s.spool.read(s.id)
+	if err != nil {
+		return err
+	}
+	change(&f)
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return s.spool.write(s.id, data)
 }

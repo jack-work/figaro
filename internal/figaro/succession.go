@@ -93,13 +93,16 @@ func (a *Agent) markHandoverWarned() {
 	a.form.Apply(patch)
 }
 
-func (a *Agent) SubmitSuccessionPrompt(from, text string, handoff bool) error {
-	evt := event{
+func successionEvent(from, text string, handoff bool) event {
+	return event{
 		typ:      eventUserPrompt,
 		text:     text,
 		segments: []promptSegment{{sender: from, text: text, notice: true, handoff: handoff}},
 	}
-	if !a.inbox.Send(evt) {
+}
+
+func (a *Agent) SubmitSuccessionPrompt(from, text string, handoff bool) error {
+	if !a.inbox.Send(successionEvent(from, text, handoff)) {
 		return ErrStopping
 	}
 	if !a.turnActive() {
