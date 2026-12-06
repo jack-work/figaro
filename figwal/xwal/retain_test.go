@@ -345,3 +345,24 @@ func TestARetainSeesABirthThatPublishesBetweenItsTwoPinReads(t *testing.T) {
 	fx.pins[child], fx.state[child] = at, want
 	fx.childrenRead("after a retain beside a birth that published mid-read")
 }
+
+// A child whose fork marker cannot be read has an unknown base; the retain
+// refuses rather than drop a segment that child may read.
+func TestRetainRefusesWhenAChildsForkMarkerIsUnreadable(t *testing.T) {
+	fx := newRetainFixture(t)
+	fx.patch(10)
+	child := fx.birth()
+	fx.patch(30)
+	key, ok := fx.f.idx.Head(string(child))
+	if !ok {
+		t.Fatal("the child has no head")
+	}
+	marker := filepath.Join(fx.dir, "chalkboard", fsName(key), ".fork")
+	if err := os.WriteFile(marker, []byte("garbage\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
+	if err == nil {
+		t.Fatalf("a retain beside an unreadable fork marker went on and dropped %v", r.Dropped)
+	}
+}
