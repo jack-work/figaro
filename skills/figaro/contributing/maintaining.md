@@ -95,9 +95,10 @@ rm -rf $FIGARO_DEV_ROOT    # throw the whole thing away
 ```
 
 Never run a migration against `~/.local/state/figaro/arias` directly. The
-daemon migrates on a copy and swaps it in, but an offline open (`doctor`)
-still rewrites the store in place, and unlike a bad build that cannot be
-undone by rebuilding.
+daemon migrates on a copy and swaps it in, and the offline `doctor` checks
+refuse a store that still needs a step, but any other open (`ariasseed`, a
+test pointed at the wrong path) rewrites the store in place, and unlike a bad
+build that cannot be undone by rebuilding.
 
 An isolated shell assigns its path knobs itself, so an exported
 `FIGARO_RUNTIME_DIR` (the user environment sets one on some hosts) can never

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/internal/boot"
+	"github.com/jack-work/figaro/internal/migration"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/figaro/internal/store/storetest"
 )
 
 type offlineDoctor struct {
@@ -102,6 +105,55 @@ func TestOfflineDoctorRefusesAHeldStoreBeforeTouchingIt(t *testing.T) {
 	for _, root := range []string{boot.AriaRoot(), snapshot} {
 		if _, err := os.Stat(root); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s was touched under a held lock: %v", root, err)
+		}
+	}
+}
+
+// An offline open of an older store would run its one-way steps in place,
+// where an older build can no longer read it and no arias.prev keeps the
+// old shape; a store mid-migration would be opened under its recovery.
+// Every offline doctor that opens the store refuses the first; gc, which
+// edits the manifest without an open, runs. All refuse the second, and the
+// store is left as they found it.
+func TestOfflineDoctorLeavesMigrationToTheAngelusStart(t *testing.T) {
+	snapshot := offlineDoctorFixture(t)
+	for _, root := range []string{boot.AriaRoot(), snapshot} {
+		storetest.Conversation(t, root, 2)
+		storetest.Generation(t, root, 2)
+	}
+	before := map[string]map[string]string{}
+	for _, root := range []string{boot.AriaRoot(), snapshot} {
+		before[root] = storetest.Print(t, root)
+	}
+	for _, d := range offlineDoctors(snapshot) {
+		err := d.run()
+		if d.name == "gc" {
+			continue
+		}
+		if !errors.Is(err, migration.ErrNotSettled) {
+			t.Errorf("doctor %s on a store with a pending step: %v", d.name, err)
+		}
+	}
+	for root, b := range before {
+		if after := storetest.Print(t, root); !maps.Equal(b, after) {
+			t.Fatalf("an offline doctor migrated %s in place", root)
+		}
+	}
+
+	settled := offlineDoctorFixture(t)
+	for _, root := range []string{boot.AriaRoot(), settled} {
+		be, err := store.NewXwalBackend(root, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		be.Close()
+		if err := os.WriteFile(filepath.Join(filepath.Dir(root), "migration.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range offlineDoctors(settled) {
+		if err := d.run(); !errors.Is(err, migration.ErrNotSettled) {
+			t.Errorf("doctor %s beside an unfinished migration: %v", d.name, err)
 		}
 	}
 }
