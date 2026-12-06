@@ -130,12 +130,19 @@ func BuildFormTemplates() *template.Template {
 		slog.Warn("form templates load failed (disabled)", "err", err)
 		return nil
 	}
-	overrideDir := filepath.Join(config.DefaultConfigDir(), "form")
-	if _, err := os.Stat(overrideDir); err == nil {
+	layers := []string{config.DefaultConfigDir()}
+	if loaded, err := config.Load(config.DefaultConfigDir()); err == nil {
+		layers = loaded.Layers()
+	}
+	for _, layer := range layers {
+		overrideDir := filepath.Join(layer, "form")
+		if _, err := os.Stat(overrideDir); err != nil {
+			continue
+		}
 		if t, err := form.LoadOverrideTemplates(tmpls, overrideDir); err == nil {
 			tmpls = t
 		} else {
-			slog.Warn("form override templates (using defaults)", "err", err)
+			slog.Warn("form override templates (using defaults)", "dir", overrideDir, "err", err)
 		}
 	}
 	return tmpls

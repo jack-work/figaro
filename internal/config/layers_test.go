@@ -1,0 +1,236 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func put(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type layerRig struct {
+	b1, b2, overlay string
+}
+
+func newLayerRig(t *testing.T) layerRig {
+	root := t.TempDir()
+	return layerRig{filepath.Join(root, "b1"), filepath.Join(root, "b2"), filepath.Join(root, "overlay")}
+}
+
+func (r layerRig) load(t *testing.T) *Loaded {
+	t.Helper()
+	l, err := LoadLayers(r.overlay, []string{r.b1, r.b2}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func TestLayersApplyLowestFirstAndTablesMergeByKey(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_outfit = \"one\"\n[cli]\necho_prompt = true\nstatus_line = true\nref_sigil = \"@\"\n")
+	put(t, filepath.Join(r.b2, "config.toml"), "default_outfit = \"two\"\n[cli]\nstatus_line = false\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[cli]\necho_prompt = false\n")
+	l := r.load(t)
+	if l.Config.DefaultOutfit != "two" {
+		t.Errorf("default_outfit = %q, want the higher base's two", l.Config.DefaultOutfit)
+	}
+	if l.EchoPrompt() {
+		t.Error("the overlay's echo_prompt = false lost to a base")
+	}
+	if l.StatusLine() {
+		t.Error("the second base's status_line = false lost to the first")
+	}
+	if l.Config.CLI.RefSigil != "@" {
+		t.Errorf("a key only the lowest base sets was dropped: ref_sigil = %q", l.Config.CLI.RefSigil)
+	}
+	if got := l.Origin("cli.echo_prompt"); got != filepath.Join(r.overlay, "config.toml") {
+		t.Errorf("origin of cli.echo_prompt = %q", got)
+	}
+	if got := l.Origin("default_outfit"); got != filepath.Join(r.b2, "config.toml") {
+		t.Errorf("origin of default_outfit = %q", got)
+	}
+}
+
+func TestAHigherLayersArrayReplacesTheLowerOneWhole(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "[angelus]\npath = [\"/a\", \"/b\"]\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[angelus]\npath = [\"/c\"]\n")
+	if got := r.load(t).Config.Angelus.Path; !slices.Equal(got, []string{"/c"}) {
+		t.Fatalf("angelus.path = %v, want [/c]", got)
+	}
+}
+
+func TestNoLayerFileGivesTheDefaults(t *testing.T) {
+	r := newLayerRig(t)
+	l := r.load(t)
+	if l.Config.DefaultOutfit != "" || l.ConfigPath != filepath.Join(r.overlay, "config.toml") {
+		t.Fatalf("got %+v", l)
+	}
+}
+
+func TestOutfitRootsAreABaseAndCombineWithNoRootsKey(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "[outfits]\nroots = [\"x\"]\n")
+	_, err := LoadLayers(r.overlay, []string{r.b1}, false)
+	if err == nil || !strings.Contains(err.Error(), "[outfits] roots") {
+		t.Fatalf("roots in a layered config was accepted: %v", err)
+	}
+}
+
+func TestEachLayersOutfitsAreARootAndOnlyTheOverlayTakesWrites(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "outfits", "seat.toml"), "[system]\nmodel = \"a\"\n")
+	put(t, filepath.Join(r.b2, "outfits", "seat.toml"), "[system]\nmodel = \"b\"\n")
+	put(t, filepath.Join(r.overlay, "outfits", "mine.toml"), "[system]\nmodel = \"c\"\n")
+	l := r.load(t)
+	roots := l.OutfitRoots()
+	if len(roots.Dirs) != 3 || !roots.Dirs[0].Managed || !roots.Dirs[1].Managed || roots.Dirs[2].Managed {
+		t.Fatalf("roots = %+v", roots.Dirs)
+	}
+	idx, err := l.OutfitIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := idx["seat"]; e == nil || e.Paths[0] != filepath.Join(r.b2, "outfits", "seat.toml") {
+		t.Fatalf("seat resolves to %+v, want the higher base", e)
+	}
+	path, err := l.OutfitWritePath("fresh")
+	if err != nil || path != filepath.Join(r.overlay, "outfits", "fresh.toml") {
+		t.Fatalf("write path = %q, %v", path, err)
+	}
+}
+
+func TestProvidersMergeByKeyAcrossLayers(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "base_url = \"http://base\"\nsend_figaro_id = true\n")
+	put(t, filepath.Join(r.overlay, "providers", "gw.toml"), "api_key_file = \"gw.key\"\n")
+	put(t, filepath.Join(r.b2, "providers", "other.toml"), "base_url = \"http://other\"\n")
+	l := r.load(t)
+	var pa ProviderAuth
+	if err := l.LoadProviderAuth("gw", &pa); err != nil {
+		t.Fatal(err)
+	}
+	if !pa.SendFigaroID || pa.APIKeyFile != "gw.key" {
+		t.Fatalf("merged gw = %+v", pa)
+	}
+	names := l.ListProviders()
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"gw", "other"}) {
+		t.Fatalf("providers = %v", names)
+	}
+	_, data, err := l.ReadProviderFile("gw")
+	if err != nil || !strings.Contains(string(data), "http://base") || !strings.Contains(string(data), "gw.key") {
+		t.Fatalf("read gw = %q, %v", data, err)
+	}
+	if got := l.ProviderAuthPath("gw"); got != filepath.Join(r.overlay, "providers", "gw.toml") {
+		t.Fatalf("a provider write lands at %s, not the overlay", got)
+	}
+}
+
+func TestABaseRefusesLoadoutsAndDaemonEnv(t *testing.T) {
+	for _, name := range []string{"loadouts/x.toml", "daemon.env"} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.b1, name), "x = 1\n")
+		if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil {
+			t.Errorf("a base with %s was accepted", name)
+		}
+	}
+}
+
+func TestARelativePolicyResolvesInTheLayerThatNamesIt(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "[authz]\npolicy = \"policy.toml\"\n")
+	l := r.load(t)
+	if got := l.PolicyPath(); got != filepath.Join(r.b1, "policy.toml") {
+		t.Fatalf("policy path = %s", got)
+	}
+}
+
+func TestLayerFileTakesTheHighestLayerHoldingIt(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "keys.toml"), "")
+	l := r.load(t)
+	if got := l.LayerFile("keys.toml"); got != filepath.Join(r.b1, "keys.toml") {
+		t.Fatalf("got %s", got)
+	}
+	put(t, filepath.Join(r.overlay, "keys.toml"), "")
+	if got := l.LayerFile("keys.toml"); got != filepath.Join(r.overlay, "keys.toml") {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestAReadOnlyLoadNeverReadsTheOverlay(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_outfit = \"base\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "default_outfit = \"overlay\"\n")
+	l, err := LoadLayers(r.overlay, []string{r.b1}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Config.DefaultOutfit != "base" || !l.ReadOnly || slices.Contains(l.Layers(), r.overlay) {
+		t.Fatalf("read-only load: default %q layers %v", l.Config.DefaultOutfit, l.Layers())
+	}
+	for _, root := range l.OutfitRoots().Dirs {
+		if !root.Managed {
+			t.Fatalf("a read-only load has a writable outfits root %s", root.Path)
+		}
+	}
+}
+
+func TestAReloadKeepsTheLayers(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_outfit = \"base\"\n")
+	l := r.load(t)
+	fresh, err := l.Reload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Config.DefaultOutfit != "base" || len(fresh.Bases) != 2 {
+		t.Fatalf("reload lost the bases: %+v", fresh.Bases)
+	}
+}
+
+func TestBaseDirsSplitsTheListAndSkipsEmpties(t *testing.T) {
+	t.Setenv(BaseEnv, "/a"+string(os.PathListSeparator)+string(os.PathListSeparator)+"/b/")
+	if got := BaseDirs(); !slices.Equal(got, []string{"/a", "/b"}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func BenchmarkLoadLayered(b *testing.B) {
+	root := b.TempDir()
+	b1, b2, overlay := filepath.Join(root, "b1"), filepath.Join(root, "b2"), filepath.Join(root, "o")
+	writeBenchConfig(b, b1)
+	for _, d := range []string{b2, overlay} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(b2, "config.toml"), []byte("[cli]\nstatus_line = false\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(overlay, "config.toml"), []byte("[cli]\necho_prompt = false\n"), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		l, err := LoadLayers(overlay, []string{b1, b2}, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := l.OutfitIndex(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

@@ -184,6 +184,7 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 	h.config = fresh
 	if h.outfitter != nil {
 		h.outfitter.SetRoots(fresh.OutfitRoots())
+		h.outfitter.SetAssetLayers(fresh.Layers())
 		h.outfitter.Reload()
 	} else {
 		h.outfitter = newOutfitter(h.angelus, fresh)

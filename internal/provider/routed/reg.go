@@ -63,8 +63,7 @@ func hasProviderConfig(loaded *config.Loaded, name, envPrefix string) bool {
 	if loaded == nil {
 		return false
 	}
-	_, err := os.Stat(loaded.ProviderAuthPath(name))
-	return err == nil
+	return loaded.ProviderExists(name)
 }
 
 func buildAzure(ctx provider.BuildContext) (provider.Provider, error) {
