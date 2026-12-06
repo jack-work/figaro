@@ -209,7 +209,7 @@ work you mean to keep.
 preference: there were 223 branches in `.bare` the day this was written, which
 is what nothing-prunes-anything looks like after a year.
 
-**All of this is a MENU, not a ceremony.** Gluck's instruction outranks it
+**All of this is a MENU, not a ceremony.** The owner's instruction outranks it
 entirely, and "just put it on main" is a sentence he says. Reach for the full
 shape when the work is long, exploratory, or someone else will read it; skip
 straight to one commit when the change is one change. Use your judgement and
@@ -292,7 +292,7 @@ suite, a counter of source calls instead of an assertion about contents, a
 
 ### Ask what the instrument would still report if its subject were gone
 
-Distilled by figaro 9ed3f561 (2026-08-18) after sixteen documented instances,
+Distilled by a figaro (2026-08-18) after sixteen documented instances,
 three of them found by pointing a rule it had written back at itself within
 the hour of writing it. It is the practice the rest of this section keeps
 re-deriving, and it is one question:
@@ -322,7 +322,7 @@ you retire a column, state its final numbers IN THE COMMIT THAT RETIRES IT,
 so the comparison survives as a cross-commit assertion rather than
 evaporating with the code.
 
-AND THE VARIANT FOR STRUCTURE, contributed by figaro 6ec565b5 the same night
+AND THE VARIANT FOR STRUCTURE, contributed by another figaro the same night
 after the single-layer accretion was traced: **ASK WHAT THE INSTRUMENT
 WOULD STILL REPORT IF ITS SUBJECT WERE SOMEWHERE ELSE.** The sixth maxim
 catches an instrument whose subject is GONE; this catches one whose subject
@@ -444,7 +444,7 @@ of what you already believe.
 
 | remote | url | role |
 |---|---|---|
-| `keel` | `git@spain:jack/figaro.git` | push here, always |
+| `keel` | `git@<keel-host>:<owner>/figaro.git` | push here, always |
 | `github` | `github.com/jack-work/figaro` | mirror, written by keel; fetch only |
 
 `github`'s push url is set to `no-push://` on purpose. The mirror is
@@ -456,7 +456,7 @@ Two exceptions, both legitimate: `pr7` and `pr11` track GitHub branches from
 outside contributors, which cannot come from keel.
 
 `origin` is deliberately not a name here. It means keel in this repo and GitHub
-in `cheroot-config`, one keystroke apart, so it means nothing.
+in the owner's home config repo, one keystroke apart, so it means nothing.
 
 Keel URLs come from `kc link`, never built by hand: `kc link <path>` for a
 file, `kc link --commit` for a commit, `kc link --diff <span>` for a review.
@@ -474,7 +474,7 @@ flake.nix version ──▶ tag vX.Y.Z ──▶ GitHub release   (what a hand-c
 A `nix profile` entry tracks `?ref=release`:
 
 ```
-Original flake URL: git+file:///home/gluck/dev/figaro-qua/.bare?ref=release
+Original flake URL: git+file://$HOME/dev/figaro-qua/.bare?ref=release
 ```
 
 so `nix profile upgrade --all` follows that branch and nothing else. Cut a tag

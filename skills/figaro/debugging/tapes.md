@@ -14,7 +14,7 @@ NDJSON: header, then frames. `msg` is verbatim; `t` is seconds since
 renderer consumed, `out` what a replay must answer.
 
 ```json
-{"tape":1,"aria":"9f5bc9fa","started":"…","cols":80,"rows":24,"binary":"…"}
+{"tape":1,"aria":"a0000041","started":"…","cols":80,"rows":24,"binary":"…"}
 {"t":2.117904,"dir":"in","msg":{"jsonrpc":"2.0","method":"figaro.aria","params":{…}}}
 ```
 

@@ -41,7 +41,7 @@ new` never touches the default outfit. Two axes: `-O` names outfits, `-S`
 carries keys.
 
 ```sh
-fig form new -S name=deploy-tracker -j     # → {"form_id":"@a5af1a83",…}
+fig form new -S name=deploy-tracker -j     # → {"form_id":"@a0000061",…}
 fig form new -O focus -S ttl=1h            # an outfit works too; the daemon
                                            # MATERIALIZES it at the API
                                            # boundary, so the form holds
@@ -49,11 +49,11 @@ fig form new -O focus -S ttl=1h            # an outfit works too; the daemon
                                            # to be resolved later
 ```
 
-**Read.** `fig form @a5af1a83` prints the nested tree; `-j` is already
-its shape. `fig status @a5af1a83` answers the other question: what this
+**Read.** `fig form @a0000061` prints the nested tree; `-j` is already
+its shape. `fig status @a0000061` answers the other question: what this
 node IS (form, role, or figaro), its name and version, how many keys it
 holds, and, for a role, where it points and whether that figaro is live,
-dormant or gone. `fig form listen @a5af1a83` watches it live (deltas ride
+dormant or gone. `fig form listen @a0000061` watches it live (deltas ride
 `form.delta`; reconnect resyncs). Each delta names its form schema, which moves whenever
 the rules for folding a patch change (2 since 0.53); a client of another
 schema stops tracking and says so rather than fold it its own way.
@@ -61,12 +61,12 @@ schema stops tracking and says so rather than fold it its own way.
 **Write.** The same verbs a figaro's bound form uses:
 
 ```sh
-fig set --id @a5af1a83 status.phase canary
-fig form set --id @a5af1a83 status.phase canary     # the same, from the family
-fig form delete --id @a5af1a83 status.phase
+fig set --id @a0000061 status.phase canary
+fig form set --id @a0000061 status.phase canary     # the same, from the family
+fig form delete --id @a0000061 status.phase
 ```
 
-Or attend the form and drop the `--id`: `fig at @a5af1a83` binds your
+Or attend the form and drop the `--id`: `fig at @a0000061` binds your
 shell to it (kind-agnostic; `fig at null` goes home). Writes are served
 by the daemon without waking anything, a form has nothing to wake.
 Concurrent writers serialize through the form's single writer (an actor
@@ -77,7 +77,7 @@ conditional writes (`if-version`) refuse when the bound form moved.
 For conditional replacement of declared outfit fields on an existing role,
 see [managed outfit application](managed-forms.md).
 
-**Fork.** `fig form fork @a5af1a83 who=trial` duplicates the state at
+**Fork.** `fig form fork @a0000061 who=trial` duplicates the state at
 that moment into a fresh `@id`. The parent stays fully patchable; later
 patches to it belong to it alone; a later fork takes the later state.
 A fork must carry a patch, a fork nobody can name is refused.
@@ -95,10 +95,10 @@ the node, read without waking anything.
 **What a plain form refuses.** Turn-shaped verbs, with the remedies:
 
 ```
-$ fig send --id @a5af1a83 -- hello
-error: @a5af1a83 is a form, not a figaro: this verb needs one.
-  fig bind @a5af1a83                 birth a figaro from it
-  fig set --id @a5af1a83 target-aria <figaro>   make it a ROLE, and this verb reaches the holder
+$ fig send --id @a0000061 -- hello
+error: @a0000061 is a form, not a figaro: this verb needs one.
+  fig bind @a0000061                 birth a figaro from it
+  fig set --id @a0000061 target-aria <figaro>   make it a ROLE, and this verb reaches the holder
 ```
 
 ---
@@ -108,7 +108,7 @@ error: @a5af1a83 is a form, not a figaro: this verb needs one.
 **Bind: a figaro born of your form.**
 
 ```sh
-fig bind @a5af1a83 -O focus     # fork the form; its state is the figaro's
+fig bind @a0000061 -O focus     # fork the form; its state is the figaro's
                                 # inherited prefix; prints both ids
 fig bind                        # bind from the ATTENDED form
 fig bind null                   # the naked figaro (below)
@@ -121,10 +121,10 @@ fine, refuses its first turn, and is repaired by patching the provider
 in through the same dormant write path:
 
 ```sh
-fig bind null -j                        # → {"figaro_id":"dcb89d6b",…}
-fig set --id dcb89d6b system.provider anthropic
-fig set --id dcb89d6b system.model claude-fable-5
-fig send --id dcb89d6b -- hello         # first turn wakes it for real
+fig bind null -j                        # → {"figaro_id":"a0000062",…}
+fig set --id a0000062 system.provider anthropic
+fig set --id a0000062 system.model claude-fable-5
+fig send --id a0000062 -- hello         # first turn wakes it for real
 ```
 
 **`fig new` is bind, sugared.** It forks the daemon's **default form**
@@ -186,7 +186,7 @@ id and a sequence number, so a resend after a lost answer is answered, not
 applied twice. The form keys that table by the caller's authenticated
 principal as well, so a writer can only ever collide with its own seqs. A refusal or no-op is remembered in memory only: after a
 daemon restart a resent one is judged again, which the client sees as one
-late answer (Gluck's decision, 2026-11-02). That holds because a write with
+late answer (the owner's decision, 2026-11-02). That holds because a write with
 a seq is unconditional: the form refuses one that also carries `Assert` or
 `IfVersion`.
 
@@ -214,7 +214,7 @@ honest:
 - Each role-targeted invocation costs one wake-free form read.
 
 ```sh
-fig set --id @role target-aria dcb89d6b       # repoint on succession
+fig set --id @role target-aria a0000062       # repoint on succession
 fig send --id @role -- status?                # reaches the holder, whoever that is now
 ```
 

@@ -41,9 +41,9 @@ Measured: 119 MB, ~20 s, **305 figaros**. Good fat ones in that store:
 
 | figaro | msgs | why it is useful |
 |---|---|---|
-| `8566c903` | 561 (1058 rendered rows) | tool-heavy, prose-heavy, wide diffs: the one I used for every capture below |
-| `e618d51f` | 162 | mid-size |
-| `12299407` | 96 | small, fast to reach a floor |
+| `a0000011` | 561 (1058 rendered rows) | tool-heavy, prose-heavy, wide diffs: the one I used for every capture below |
+| `a0000012` | 162 | mid-size |
+| `a0000013` | 96 | small, fast to reach a floor |
 
 `pp_seed` in the harness does this. Put the scratch store on **`/var/tmp`
 (disk)**, not `/tmp` (tmpfs, 28 G shared with everything): trap #10's
@@ -396,7 +396,7 @@ source scripts/paintpane.sh
 pp_init basilio           # stamped build + scratch dirs + EXIT trap; prints identity
 pp_seed                   # copy the real store in (once; idempotent)
 pp_up 100 40 rz           # pane of EXACTLY 40 usable rows, figaro identity scrubbed
-pp_pager 8566c903         # listen + ^T, waits for chrome, ~4 s
+pp_pager a0000011         # listen + ^T, waits for chrome, ~4 s
 
 pp_key g; pp_key g        # gg -> top of the held window (deterministic start)
 pp_key d                  # half-page down   (u = up, j/k = one row, G = bottom)
@@ -572,7 +572,7 @@ whole file is written against. To test height growth you need a different oracle
 **Repro** (exact, reproduced in both A/B arms):
 
 ```sh
-pp_init alma; pp_seed; pp_up 100 40 rz; pp_pager 8566c903
+pp_init alma; pp_seed; pp_up 100 40 rz; pp_pager a0000011
 pp_key g; pp_key g; for i in 1 2 3; do pp_key d; sleep .3; done; pp_stable
 pp_resize 100 24; pp_stable
 pp_cap > suspect.txt          # then JOG AND DIFF per §5
@@ -760,7 +760,7 @@ CHERUBINO never got.
 **Two negative results first, both measured, both worth more than the guess they
 replaced:**
 
-1. **The pager's resize repaint is clean.** A 1624-message figaro (`06c22c16`), ten
+1. **The pager's resize repaint is clean.** A 1624-message figaro (`a0000014`), ten
    width and height changes, the §5 jog-and-diff oracle with the §8.1 range gate:
    **0 divergent rows over 6 measured probes** (4 SKIPped on the range gate). The
    post-resize byte stream reads `CUP + EL + content` for every row, a genuine

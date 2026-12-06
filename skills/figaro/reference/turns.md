@@ -250,7 +250,7 @@ suffix; only `Sealed:true` closes the entire turn.
 
 ## Worked example
 
-The real `quick test` exchange from figaro `84de420c`.
+The real `quick test` exchange from figaro `a0000073`.
 
 **fig IR**: 4 messages, 7 content blocks:
 

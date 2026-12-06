@@ -380,8 +380,8 @@ the first request that needs a turn loop, which for a transcript or a pager is
 never. See [reclamation.md](../contributing/reclamation.md).
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"85ac180e"}}
-{"jsonrpc":"2.0","id":2,"method":"figaro.read","params":{"figaro_id":"85ac180e","sinceLT":0,"limit":65536}}
+{"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"a0000074"}}
+{"jsonrpc":"2.0","id":2,"method":"figaro.read","params":{"figaro_id":"a0000074","sinceLT":0,"limit":65536}}
 ```
 
 A follow may name the channels it wants: `"channels": ["forms"]` receives
@@ -392,7 +392,7 @@ replaces the channels; a prompt on a figaro already followed keeps them. A
 daemon that has this lists `follow.channels` in `figaro.hello` capabilities.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"85ac180e","channels":["forms"]}}
+{"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"a0000074","channels":["forms"]}}
 ```
 
 `figaro.unfollow` with the same `figaro_id` releases one follow on a live
@@ -402,7 +402,7 @@ if the connection was following, `false` otherwise, and never wakes anyone.
 A daemon that has it lists `unfollow` in `figaro.hello` capabilities.
 
 ```json
-{"jsonrpc":"2.0","id":3,"method":"figaro.unfollow","params":{"figaro_id":"85ac180e"}}
+{"jsonrpc":"2.0","id":3,"method":"figaro.unfollow","params":{"figaro_id":"a0000074"}}
 ```
 
 Each connection has its own outbound queue, so a reader that falls behind

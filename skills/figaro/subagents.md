@@ -21,7 +21,7 @@ figaro send -f --id <id> -- "<p>"  steer that worker later
 what you mint is drawn under you and spends your fan-out budget. Without it
 the daemon refuses: `mint: <you> may not create a top-level figaro; fork
 yourself instead (figaro fork <you>:1 ...)`. Fork (`figaro fork -f -- go`, or `figaro fork <id>:1 -f -- "<prompt>"`
-for a near-empty branch) and steer the fork with `send`. Gluck at a terminal
+for a near-empty branch) and steer the fork with `send`. The owner at a terminal
 is unaffected. See [reference/fanout.md](reference/fanout.md).
 
 ## Spawn or fork

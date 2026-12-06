@@ -132,7 +132,7 @@ bought at the haiku tier in a storm of fifty observers:
    object says what moved. The skills contextualize it; the reminder states it.
 
 ```
-<system-reminder name="study:@a5af1a83">
+<system-reminder name="study:@a0000061">
 {"changes":2,"removed":["stale"],"set":{"brief":"go"}}
 </system-reminder>
 ```
@@ -170,7 +170,7 @@ without being cast into it, which is the fan-out shape.
 ## 7. What is proven, and what is not
 
 Against a real provider, in `nix develop .#share-hush`, driven by
-`~/notes/figaro/tests/roles/role-flow.sh` (opus, then three concurrent
+a role-flow script kept outside the repo (opus, then three concurrent
 sonnets, 14 checks each, all green):
 
 - mint, cast, and the cast verdict

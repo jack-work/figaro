@@ -76,8 +76,7 @@ it takes the seat (below).
 Once a role has a holder, `cast` (and `new -C`) hands it only to the holder,
 a descendant of the holder in the drawn tree, or the holder's direct drawn
 parent when that parent was forked from the holder: the shape `succeed`
-leaves after its demote. An ancestor that merely sits above the holder (a
-lead, the King) is refused. The owner acting with no figaro label is exempt.
+leaves after its demote. An ancestor that merely sits above the holder (a lead) is refused. The owner acting with no figaro label is exempt.
 
 ## `system.fanout.quota`: a budget for the whole subtree
 
@@ -142,7 +141,7 @@ the owner's forks under the one that refused, and the grant its parent can
 run:
 
 ```
-fanout: this needs 1 of budget, and 9a5715d8 has 0 free of quota 2; retire a figaro under it (the owner made 3f0c11aa), or have its parent grant more (figaro set --id 9a5715d8 system.fanout.quota 3)
+fanout: this needs 1 of budget, and a0000051 has 0 free of quota 2; retire a figaro under it (the owner made a0000052), or have its parent grant more (figaro set --id a0000051 system.fanout.quota 3)
 ```
 
 There is no verb to ask for budget: ask the parent in words, and quote it
@@ -219,7 +218,7 @@ The default box role carries `cast:sandboxed:self` and
 A figaro may not create a top-level figaro unless `mint:*` is written in its
 `system.scopes` or an ancestor's; the implicit `*:*` of an unscoped figaro is
 no license. `figaro new` and `figaro bind` (`figaro.create`, `form.bind`)
-are otherwise for Gluck:
+are otherwise for the owner:
 
 ```
 mint: <id> may not create a top-level figaro; fork yourself instead (figaro fork <id>:1 ...), or have mint:* written in its system.scopes
@@ -233,7 +232,7 @@ With `enforce_key_grants` on, `system.fanout.mint` is retired: it is no
 longer read, and a write is refused with a pointer to `mint:*`. Clearing it
 is allowed. With it off, the key licenses as it always did: a figaro may
 `figaro new` when its own form or a role it holds says `true`, and only
-Gluck's own terminal can put it on the King's role. A figaro's tool shell
+the owner's own terminal can put it on a role. A figaro's tool shell
 cannot, whatever its environment: the daemon knows it by its cgroup and
 refuses it as that figaro, so `env -u FIGARO_ARIA figaro new ...` from a
 tool shell is still refused. It is the same uid, so a tool working against

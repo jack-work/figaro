@@ -9,7 +9,7 @@ anything under `internal/outfit`.
 > true here is the outfit grammar, the resolver, and how dressing travels.
 
 A figaro names only `default` and the outfits its `system.grants.outfits`
-grants; Gluck at his terminal names any. See
+grants; the owner at their terminal names any. See
 [permissions.md](permissions.md), "Outfit grants".
 
 ## The three nouns
@@ -22,7 +22,7 @@ grants; Gluck at his terminal names any. See
 
 ## The two axes
 
-Dressing has two axes and they are never mixed (Gluck's ruling, 2026-08-11).
+Dressing has two axes and they are never mixed (the owner's ruling, 2026-08-11).
 Outfits are NAMES; patches are DATA; a directive never rides inside a patch.
 
 | flag | takes | folded |

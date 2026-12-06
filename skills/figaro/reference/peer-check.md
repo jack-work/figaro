@@ -1,4 +1,4 @@
-# The peer check: your tool shell is you, never Gluck
+# The peer check: your tool shell is you, never the owner
 
 With `[authz] peer_check = true` (the default on Linux), the daemon starts
 every tool a figaro runs in that figaro's own cgroup,
@@ -7,11 +7,11 @@ connection by the cgroup of the process on the other end. A call from your
 bash tool, or from anything it starts (`setsid`, a double fork, a script, a
 `figla run` armed there), is your figaro's call:
 
-- `FIGARO_ARIA` is ignored for it. Unsetting it does not make you Gluck, and
+- `FIGARO_ARIA` is ignored for it. Unsetting it does not make you the owner, and
   setting it to another id does not make you that figaro.
 - It is never the owner. `FIGARO_CALLER` and the terminal's duke title are
   dropped; it is sent and judged as your figaro.
-- Gluck at a terminal is unaffected.
+- The owner at a terminal is unaffected.
 
 `peer_check = false` restores the old behaviour, where the local socket
 trusted every same-uid caller as the owner and the claim was honour only.
@@ -34,25 +34,25 @@ trusted every same-uid caller as the owner and the claim was honour only.
   daemon, or the role's own when it is 0 or shorter, so it holds the seat as
   long as the seat says without setting anything. A forked successor takes it at the fork; one named with
   `--successor` takes it when `figaro.seat` seats it, if the holder has not
-  retired and the caller is the holder or Gluck. The holder may name only its
+  retired and the caller is the holder or the owner. The holder may name only its
   own fork; no other figaro may seat a successor in a holder's place.
 
 ## What it may not, and the move for each
 
 | Refused from a tool shell | The move |
 | --- | --- |
-| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask Gluck; he runs it from his terminal. A seat's successor needs nothing: succeed carries the holder's ttl, or the role's `system.ttl 0`. |
-| Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keepalive`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are Gluck's; or ask Gluck to set it. |
-| Protected keys on a figaro that is not your descendant, or on a role form | Gluck from his terminal. `~/notes/spain/bin/domesday-grant.sh` is one of these: run it from Gluck's terminal, never from a figaro's tool. |
-| `figaro study <figaro id>` (another figaro's bound form) | Study the role it holds (`figaro study @role`) or an unbound form it writes to; or ask Gluck to add the study. |
-| Owner-only topology moves, managed apply's operator paths | Gluck from his terminal. |
-| `figaro succeed` on a role you do not hold | The holder runs it from its own shell, or Gluck from his terminal. |
+| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask the owner, who runs it from their terminal. A seat's successor needs nothing: succeed carries the holder's ttl, or the role's `system.ttl 0`. |
+| Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keepalive`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are the owner's; or ask the owner to set it. |
+| Protected keys on a figaro that is not your descendant, or on a role form | The owner from their terminal. |
+| `figaro study <figaro id>` (another figaro's bound form) | Study the role it holds (`figaro study @role`) or an unbound form it writes to; or ask the owner to add the study. |
+| Owner-only topology moves, managed apply's operator paths | The owner from their terminal. |
+| `figaro succeed` on a role you do not hold | The holder runs it from its own shell, or the owner from their terminal. |
 
 ## What it does not stop
 
-The tools run as Gluck's uid. A tool that means to leave can still do so:
-write its pid into another cgroup's `cgroup.procs` in Gluck's tree, start a
-command through `systemd-run --user`, type into Gluck's pane with
+The tools run as the owner's uid. A tool that means to leave can still do so:
+write its pid into another cgroup's `cgroup.procs` in the owner's tree, start a
+command through `systemd-run --user`, type into the owner's pane with
 `tmux send-keys`, or edit the store and config files directly. The check
 stops a figaro that drops its claim by accident or by habit; confining one
 that works against it needs a box.

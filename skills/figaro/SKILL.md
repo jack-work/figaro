@@ -68,7 +68,7 @@ One definition each. The file named owns the model behind it.
 
 | Term | One sentence | Owner |
 |---|---|---|
-| figaro | One agent and its whole conversation, addressed by an opaque hex id or its two-word handle (`nursery-lioness`); see "Naming a figaro". | [cli.md](cli.md) |
+| figaro | One agent and its whole conversation, addressed by an opaque hex id or its two-word handle (`riches-iguana`); see "Naming a figaro". | [cli.md](cli.md) |
 | aria | The append-only log under a figaro, and the old name for a figaro. Commands, flags, JSON keys and env vars still say aria (`aria_id`, `FIGARO_ARIA`, `target-aria`, `--aria`, the ARIA column of `ls`) until a later release renames them. | [reference/store.md](reference/store.md) |
 | trunk | A root-to-leaf path through the fork forest; the figaro id is its id, and it survives forks. | [reference/trunks.md](reference/trunks.md) |
 | turn | One exchange: your prompt plus everything the agent did about it. The coordinate `:N` in `<id>:<turn>`; `.N` addresses an LT instead. | [reference/turns.md](reference/turns.md) |

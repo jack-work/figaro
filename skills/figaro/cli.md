@@ -202,12 +202,12 @@ Every `<id>` above takes any of these, and all of them name the same figaro:
 
 | Form | Example |
 |---|---|
-| the full id | `a5647bfbc216b8a09ffea9586393c289` (old figaros: `d9a9cebf`) |
-| its word handle | `nursery-lioness` |
-| the handle's stems, 3+ letters a word | `nur-lio` |
-| any unique prefix of the handle, 3+ letters | `nurs` |
-| any unique hex prefix, 4+ characters | `a5647` |
-| either, on another node | `spain2/nursery-lioness` |
+| the full id | `c41e9a07b2d35f8e6a1c09d47b3e2f58` (old figaros: `c41e9a07`) |
+| its word handle | `riches-iguana` |
+| the handle's stems, 3+ letters a word | `ric-igu` |
+| any unique prefix of the handle, 3+ letters | `rich` |
+| any unique hex prefix, 4+ characters | `c41e9` |
+| either, on another node | `node2/riches-iguana` |
 | a form | `@` before any of them |
 | a form by its `name` key | `@almaviva` |
 
@@ -223,7 +223,7 @@ The two words spell the id's first five hex digits, so the handle and the
 five-character prefix are one name written two ways. A new id is redrawn at
 mint until its first five digits are its own, so both stay unique for good.
 Two old ids that share five digits share two words; each gets a third
-(`nursery-lioness-refinery`) and the two-word form is refused as ambiguous,
+(`riches-iguana-nearest`) and the two-word form is refused as ambiguous,
 naming both. `ls`, the status bar and every "attending" line show the handle;
 `status` shows the handle, the short hex and the full id; `-j` carries
 `id`, `short` and `handle`. Tab completes handles, newest first, 50 at a
@@ -540,16 +540,16 @@ URL) never spawns one.
 A troupe file is the door as this CLI reaches it:
 
 ```toml
-# ~/.config/figaro/troupes/spain.toml
-url      = "wss://fig.kelliher.info"   # audience = "..." optional; default is the url
+# ~/.config/figaro/troupes/home.toml
+url      = "wss://fig.example.org"   # audience = "..." optional; default is the url
 [auth]                              # optional; how a human signs in
 scheme    = "oidc-device"           # or "api-key"; any other is refused
-issuer    = "https://auth.kelliher.info"
+issuer    = "https://auth.example.org"
 client_id = "figaro-cli"
 ```
 
-`figaro troupe login spain` runs the device flow and hush holds the token as
-`troupe:spain`. A key the file does not define is refused when it is read.
+`figaro troupe login home` runs the device flow and hush holds the token as
+`troupe:home`. A key the file does not define is refused when it is read.
 
 With no troupe selected, an id on another node (`<node>/<id>`, the node
 whole or 8+ characters) goes to the door of the profile that answers for that

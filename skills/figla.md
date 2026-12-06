@@ -78,7 +78,7 @@ process to watch, only a time to check back.
 ```bash
 # dispatch work, then arm a reminder for when you expect it back
 figla arm --aria $MY_ARIA --in 25m --about "FX: footer + exit hang" \
-      --watch "git -C /home/gluck/dev/figaro-qua/fx log --oneline -1"
+      --watch "git -C $HOME/dev/figaro-qua/fx log --oneline -1"
 
 # … the worker reports back in time …
 figla cancel --aria $MY_ARIA fx-footer-exit-hang

@@ -289,8 +289,8 @@ trusts (`issuer`, `jwks`, `userinfo`, `audience`, `types`, `users`,
 `clients`). A token goes to the issuer its `iss` names and is verified
 there. Every principal and group an issuer or the edge produces carries
 the issuer's scope, its URL without the scheme:
-`user:jack@auth.kelliher.info`, `sandbox:figbox@auth.kelliher.info`, the
-group `figaro-admin@auth.kelliher.info`. The scope is derived, so an
+`user:alice@auth.example.org`, `sandbox:figbox@auth.example.org`, the
+group `figaro-admin@auth.example.org`. The scope is derived, so an
 issuer cannot take another's names, and two issuers with one scope are
 refused. Policies name the scoped spelling; one that grants an unscoped
 user (other than a uid) or group still loads, and each such name is
@@ -299,8 +299,8 @@ refused by name.
 
 **On behalf of.** A trusted service can act for a human it has already
 gated. `[[authz.delegation]]` lists the service (`principal =
-"service:figchat-gateway@auth.kelliher.info"`) and the users it may act
-for (`users = ["user:gluck@auth.kelliher.info"]`, the service's own
+"service:figchat-gateway@auth.example.org"`) and the users it may act
+for (`users = ["user:alice@auth.example.org"]`, the service's own
 issuer only); nothing is delegable until the owner writes it. At
 `authn = "bearer"` the service presents its bearer and
 `X-Figaro-On-Behalf-Of: <name>`, the bare name its edge calls
@@ -345,7 +345,7 @@ the caller could not read.
 **The policy** is TOML at `[authz] policy` (relative to the config dir):
 roles of permissions (`[roles.<name>] permissions = [...]`), bound to
 principals by `[[bind]]`. A permission is `verb:selector`
-(`send:role:@53c6b72b`, `read:owner:self`, `*:*`); the verb ends at the first
+(`send:role:@a0000042`, `read:owner:self`, `*:*`); the verb ends at the first
 colon, and either side may be `*`. Selectors are `aria:<id>`, `role:@<form id>`,
 `owner:self`, `lineage:<id>`, `sandbox:<name>`, `sandboxed:self`, `unboxed`,
 `troupe:<name>`, `outfit:<name>`, `pool:<name>` and `lease:self`. The last two
@@ -644,7 +644,7 @@ is allowed in both: node principals come only from mTLS peers and from a
 node's own issuers. A version adopted from the ledger passes the same rules
 as one set at a door; one that breaks them (the root may sign anything)
 grants nothing on the node and its issuers are not taken up. The real fix
-is in jkauthz: a scoped wildcard (`user:*@auth.kelliher.info`) that a troupe
+is in jkauthz: a scoped wildcard (`user:*@auth.example.org`) that a troupe
 policy could bind, after which the bare forms can be refused everywhere.
 
 `x-caller` is **attribution only and never authorizes**. It lands in
@@ -1080,7 +1080,7 @@ the root and its SHA-256, and the signers, for a joiner to check before it
 trusts anything.
 
 A join's owner is the caller's principal as `troupe.sign` saw it, so
-since issuer scoping it reads `user:jack@auth.kelliher.info`. Joins signed
+since issuer scoping it reads `user:alice@auth.example.org`. Joins signed
 before that name their owner unscoped; such ledgers exist only in
 development roots, and nothing rewrites them.
 

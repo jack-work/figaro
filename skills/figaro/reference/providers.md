@@ -439,10 +439,10 @@ service_token = "rou2"
 
 # config.toml
 [service_tokens.rou2]
-issuer            = "https://auth.kelliher.info"   # or token_url
+issuer            = "https://auth.example.org"   # or token_url
 client_id         = "figaro"
 secret_credential = "authelia-client-secret"       # a file in $CREDENTIALS_DIRECTORY
-audience          = ["https://rou2.kelliher.info"]
+audience          = ["https://rou2.example.org"]
 ```
 
 `service_token` replaces every other source: a failed mint is an error, never a

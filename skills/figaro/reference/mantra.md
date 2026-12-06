@@ -25,7 +25,7 @@ Stored as a plain string: quote it, 5-10 words, no trailing punctuation.
 
 ```bash
 figaro set mantra "wrestling a root-access AWS billing puzzle"
-figaro set --id 7a5f8e3f mantra "..."     # another figaro, explicitly
+figaro set --id a0000063 mantra "..."     # another figaro, explicitly
 ```
 
 ## When to (re)write it

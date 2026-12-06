@@ -27,7 +27,7 @@ token.
 From a shell, quote the token so your shell does not eat the `<`, `>` or `!`:
 
 ```sh
-fig send --id 90ec6584 -- '<412.0:23-1180>! why did this branch return early?'
+fig send --id a0000071 -- '<412.0:23-1180>! why did this branch return early?'
 ```
 
 Where the numbers come from: `m` in the pager draws every node's address, or
@@ -40,7 +40,7 @@ the gutter, then your own words. The heading leads with the canonical
 coordinate, so the terminal reads it back instead of guessing:
 
 ```
-> quoting <412.0:23-1180>! · aria 7e151902 · turn 9 · 1157 chars
+> quoting <412.0:23-1180>! · aria a0000072 · turn 9 · 1157 chars
 > Ecco fatto. The barber works in three strokes, …
 ```
 

@@ -17,7 +17,7 @@ Measured on two real figaros, not estimated
 `git show c0431eb4^:internal/angelus/realaria_probe_test.go` to run it again
 against a *copy* of a store):
 
-| holder | cf3fc17d (2556 msgs) | e83ae209 (1760 msgs) |
+| holder | a0000021 (2556 msgs) | a0000022 (1760 msgs) |
 |---|---|---|
 | **decoded IR** (`cachedLog`) | **12.5 MiB: 86%** | **14.3 MiB: 63%** |
 | composed UI (`aria.Server`) | 2.0 MiB: 14% | 2.4 MiB: 10% |
@@ -120,7 +120,7 @@ it warns and names the method:
 
 ```
 reclaimed an aria that keeps being woken without a turn; something is polling it
-    aria=17ad1ed0 woke_by=figaro.queued consecutive=2 held_for=15m0s
+    aria=a0000023 woke_by=figaro.queued consecutive=2 held_for=15m0s
 ```
 
 That line is the instrument #22 lacked. If it appears, find the client
@@ -320,7 +320,7 @@ gc = "off"   # default: retain everything; "dry-run" logs what would drop; "on" 
 
 Dropping a segment makes every version in it unreachable: a fork point
 there, and `Form.StateAt` of any version in it. Every fork point is kept
-by default, so turning gc on for a store needs Gluck and El Inspector,
+by default, so turning gc on for a store needs the owner and a reviewer,
 after reading that store's dry-run report. `figaro gc` does not run this
 pass; it chooses figaros through `internal/gc` (one selector, plan and apply,
 reaping through kill's path).

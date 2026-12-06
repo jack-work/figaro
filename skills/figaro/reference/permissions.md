@@ -41,9 +41,9 @@ Objects you will meet:
 | `*` | everything |
 
 `system.scopes` is protected: you never write your own. Your parent (or any
-ancestor) writes yours, and it gives only what it holds itself. Gluck, at his own
+ancestor) writes yours, and it gives only what it holds itself. The owner, at their own
 terminal without `FIGARO_ARIA`, writes anything; a figaro's tool shell is
-never Gluck ([peer-check.md](peer-check.md)).
+never the owner ([peer-check.md](peer-check.md)).
 
 ## Key grants
 
@@ -63,7 +63,7 @@ set:children#system.scopes          your children's scopes (protected)
 the key classes in `figaro doctor form-keys` (see
 [key-writers.md](key-writers.md)). Owner-held keys (`system.model`,
 `system.ttl`, `system.tools`, `succession-policy`, ...) are never granted:
-only Gluck writes them. `runtime.*` is the daemon's alone.
+only the owner writes them. `runtime.*` is the daemon's alone.
 
 A keyed grant does not let you `study` or `drop` on another figaro (that needs
 an unkeyed `set`), and a `cast` needs `set` on the role's `target-aria`.
@@ -77,15 +77,15 @@ A figaro's fork is born with scopes chosen at birth:
 - forked by a figaro (`FIGARO_ARIA` set): the parent's `system.child_policy`
   if it has one, otherwise the default lane set
   `["send:parent","read:aria:self","write:aria:self#@self","delete:aria:self#@self"]`;
-- forked by Gluck: the parent's own scopes, unless the parent has a policy.
+- forked by the owner: the parent's own scopes, unless the parent has a policy.
 
 `system.child_policy` is an object of key paths to values, written into the
-birth patch key by key. It is lineage class: an ancestor or Gluck writes it,
-never the figaro itself, and owner-held keys in it only when Gluck writes them.
+birth patch key by key. It is lineage class: an ancestor or the owner writes it,
+never the figaro itself, and owner-held keys in it only when the owner writes them.
 
 ```sh
 figaro set --id <seat holder> system.child_policy \
-  '{"system.scopes": ["send:parent", "send:role:@9bf485c2", "read:aria:self",
+  '{"system.scopes": ["send:parent", "send:role:@a0000064", "read:aria:self",
     "write:aria:self#@self", "delete:aria:self#@self"]}'
 ```
 
@@ -93,11 +93,11 @@ In an outfit, the same thing:
 
 ```toml
 [system.child_policy]
-"system.scopes" = ["send:parent", "send:role:@9bf485c2", "read:aria:self"]
+"system.scopes" = ["send:parent", "send:role:@a0000064", "read:aria:self"]
 system.fanout.max_children = 2
 ```
 
-Quoted or dotted, each key is a path. Only Gluck may name an outfit that
+Quoted or dotted, each key is a path. Only the owner may name an outfit that
 carries `system.scopes`, `system.fanout` or `system.child_policy`. The policy
 is applied once, at birth;
 changing it later changes only later forks. A figaro forking its own seat
@@ -114,7 +114,7 @@ An outfit carries the owner's authority: its owner-held keys
 caller could not write them with `-S`. So a figaro names only `default` and
 the outfits granted to it, wherever it names one: `fork`, `new`, `bind`,
 `form create`, `set`, `send` and `cast`, each comma layer of `-O` on its
-own. Gluck, at his own terminal, names any. A figaro in a box needs both
+own. The owner, at their own terminal, names any. A figaro in a box needs both
 its box's `outfits` list and the grant. A box with no `outfits` list
 dresses in `default` only, whether or not its call names a figaro. The rule holds whatever the
 switches below say.
@@ -143,7 +143,7 @@ outfit hk is not granted to <id>: a figaro dresses in default and in what system
 ```
 
 Managed apply sets the key on a role form (it is one of the operator paths
-in [key-writers.md](key-writers.md)); cheroot-config's charter writes it
+in [key-writers.md](key-writers.md)); a host configuration's charter writes it
 from each seat's `outfits`.
 
 ## Retire and succeed

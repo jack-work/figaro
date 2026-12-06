@@ -11,7 +11,7 @@ for what shipped, and the differences below before changing either.
   A stump is a form that cannot be forked or branched; figwal names its
   node by a string the caller chooses (`CreateStump`), so the form needs no
   marker file and no lookup, and it cannot be bound either. An unbound form node would have needed client-specified trunk ids,
-  which figwal does not have yet (and which Gluck wants for other reasons:
+  which figwal does not have yet (and which the owner wants for other reasons:
   see `plans/answers-forms.md` (removed; see `plans/README.md`) §2). `listStumps` filters it out, or the
   hierarchy grows a row describing itself.
 - **Retention is NOT built.** This document asks for a single rewritten
@@ -48,8 +48,8 @@ Folded, this is the whole state:
 {
   "version": 1,
   "parent": {                  // figaro id -> the figaro it is DRAWN under
-    "86d12409": "01efd291",
-    "e2a75c6b": "86d12409"
+    "a0000031": "a0000032",
+    "a0000033": "a0000031"
   }
 }
 ```
@@ -63,8 +63,8 @@ The patch stream, one record per edit, folded by the existing form reducer
 (`formReduce`; a null value deletes a key):
 
 ```jsonc
-{"parent": {"86d12409": "01efd291", "01efd291": "86d12409"}}   // one promote
-{"parent": {"86d12409": null}}                                 // a forget
+{"parent": {"a0000031": "a0000032", "a0000032": "a0000031"}}   // one promote
+{"parent": {"a0000031": null}}                                 // a forget
 ```
 
 A promote is two keys in one record, which is also what makes it atomic:
