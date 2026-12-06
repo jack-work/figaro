@@ -193,14 +193,25 @@ func stopPid(pid int, force bool, afterExit func()) {
 
 	signalOrDie(pid, syscall.SIGTERM)
 
-	if waitForExit(pid, 15*time.Second) {
+	if waitForExit(pid, drainNoticeAfter) {
+		fmt.Fprintf(stderrw, "angelus (pid %d) put to rest\n", pid)
+		afterExit()
+		return
+	}
+	fmt.Fprintf(stderrw, "angelus (pid %d) is draining: running tool calls finish first, for up to a minute; `figaro stop` again cuts them\n", pid)
+	if waitForExit(pid, stopWait-drainNoticeAfter) {
 		fmt.Fprintf(stderrw, "angelus (pid %d) put to rest\n", pid)
 		afterExit()
 		return
 	}
 
-	die("angelus (pid %d) did not rest within 15s; try `figaro rest --force`", pid)
+	die("angelus (pid %d) did not rest within %s; try `figaro rest --force`", pid, stopWait)
 }
+
+const (
+	drainNoticeAfter = 2 * time.Second
+	stopWait         = 80 * time.Second
+)
 
 func signalOrDie(pid int, sig syscall.Signal) {
 	if err := killPid(pid, sig); errors.Is(err, syscall.EPERM) {
