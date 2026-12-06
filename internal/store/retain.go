@@ -75,29 +75,11 @@ func (b *XwalBackend) retentionFloor(key string) (floor uint64, skip bool) {
 	if !ok {
 		return 0, true
 	}
-	mode := RetentionModeOf(snap)
-	if mode == "" && HistoryOf(snap) == HistoryShort {
-		mode = RetentionMarks
-	}
-	if mode == "" {
-		mode = *retentionDefault.Load()
-	}
-	switch mode {
-	case RetentionNone:
+	floor, skip = b.policyFloor(key, snap)
+	if skip {
 		return 0, true
-	case RetentionMarks:
-		floor = LowestMark(MarksOf(snap))
-		if floor == 0 {
-			return 0, true
-		}
-	default:
-		head, ok := b.store.formTail(b.trunkOf(key))
-		if !ok {
-			return 0, true
-		}
-		floor = head
 	}
-	if keep := HistoryKeepOf(snap); keep > 0 {
+	if keep := HistoryKeepOf(snap); keep > 0 && !form.RuntimeHas(snap, TombstoneKey) {
 		kept, ok := b.firstRecordSince(key, retentionClock().Add(-keep))
 		if !ok {
 			return 0, true
@@ -108,6 +90,37 @@ func (b *XwalBackend) retentionFloor(key string) (floor uint64, skip bool) {
 		floor = need
 	}
 	return floor, floor == 0
+}
+
+func (b *XwalBackend) policyFloor(key string, snap form.Snapshot) (uint64, bool) {
+	hist, err := form.ParseHistory(HistoryOf(snap))
+	if err != nil || hist.Full {
+		return 0, true
+	}
+	if form.RuntimeHas(snap, TombstoneKey) {
+		hist = form.History{Studied: true}
+	}
+	if !hist.Studied && hist.Last == 0 {
+		mode := RetentionModeOf(snap)
+		if mode == "" && hist.Short {
+			mode = RetentionMarks
+		}
+		if mode == "" {
+			mode = *retentionDefault.Load()
+		}
+		switch mode {
+		case RetentionNone:
+			return 0, true
+		case RetentionMarks:
+			low := LowestMark(MarksOf(snap))
+			return low, low == 0
+		}
+	}
+	head, ok := b.store.formTail(b.trunkOf(key))
+	if !ok || head <= hist.Last {
+		return 0, true
+	}
+	return head - hist.Last, false
 }
 
 func (b *XwalBackend) trunkOf(key string) string {

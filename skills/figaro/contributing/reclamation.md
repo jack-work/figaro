@@ -344,7 +344,7 @@ everything: the sweep is skipped, or that directory is kept, with a warning.
 
 ## Disk: short history on queue forms
 
-A form carrying `system.history = "short"` (written by the owner or an ancestor, refused on a conversation-bound form) checkpoints every 64 records, keeps two marks, and counts as `system.retention.mode = "marks"` unless that key says otherwise, so the hourly retention pass (`[store] gc = "on"`) drops the records below the older mark. Its own `system.checkpoint.*` keys still win. Whatever the mode, a form keeps everything from the oldest study start in its study index, and a deleted form still studied (a husk) keeps only that.
+A form carrying `system.history = "short"` (written by the owner or an ancestor, refused on a conversation-bound form) checkpoints every 64 records, keeps two marks, and counts as `system.retention.mode = "marks"` unless that key says otherwise, so the hourly retention pass (`[store] gc = "on"`) drops the records below the older mark. Its own `system.checkpoint.*` keys still win. `"full"` keeps every record, `"studied"` keeps only what a studier may still be shown, `"last:N"` the last N records; every policy but `"full"` still keeps everything from the oldest study start, and a deleted form still studied (a husk) counts as `"studied"`.
 
 The same pass deletes `queue.<id>` entries in state `done` or `cancelled` whose `state_at` is older than the grace, on those forms only. It runs whatever `gc` says.
 

@@ -31,7 +31,7 @@ const (
 	PinTail = "tail"
 
 	KeyHistory   = "system.history"
-	HistoryShort = "short"
+	HistoryShort = form.HistoryShort
 
 	ShortHistoryKeep = 30 * 24 * time.Hour
 
