@@ -250,9 +250,10 @@ func TestAReaderWaitsOutABufferedBatch(t *testing.T) {
 	}
 }
 
-// A fork that arrives while a batch is buffered waits too, so the base it
-// takes in the channel never names a row that was later refused.
-func TestAForkWaitsOutABufferedBatch(t *testing.T) {
+// A fork that arrives while a batch is buffered does not wait for it, and
+// its base in the channel stops at the last durable row, so it never names a
+// row that is later refused.
+func TestAForkDuringABufferedBatchReturnsAtOnceWithoutItsRows(t *testing.T) {
 	dir := t.TempDir()
 	s := openBatchStore(t, dir)
 	defer s.Close()
@@ -271,9 +272,9 @@ func TestAForkWaitsOutABufferedBatch(t *testing.T) {
 		}()
 		select {
 		case f := <-forkDone:
-			t.Errorf("a fork completed while a batch was buffered (trunk %q, err %v)", f.trunk, f.err)
 			forkDone <- f
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(5 * time.Second):
+			t.Error("a fork waited for its parent's buffered batch")
 		}
 		return errors.New("input/output error")
 	}

@@ -120,7 +120,7 @@ func TestARebuildAddsNoNodeForABirthNotYetPublished(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(f, "settled")
+	held := holdFirstBirthAt(f, "written")
 	defer held.release()
 	forked := make(chan error, 1)
 	go func() { _, err := f.ForkTail(string(parent), CommitWithFirstSegment()); forked <- err }()

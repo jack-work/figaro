@@ -337,7 +337,9 @@ func TestPeerAppendRefreshesTopologyAfterFork(t *testing.T) {
 	}
 }
 
-func TestPeerForkWaitsForLineageAppend(t *testing.T) {
+// A fork does not wait for an append its parent has in flight: the append
+// is the parent's future, and the fork's base stops before it.
+func TestAPeerForkDoesNotWaitForAnAppendInFlight(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "f")
 	first, trunk := seedTrunk(t, dir)
 	peer, err := openTrunks(dir, trunksCfg())
@@ -359,23 +361,24 @@ func TestPeerForkWaitsForLineageAppend(t *testing.T) {
 	}()
 	<-appendEntered
 
-	forkDone := make(chan error, 1)
+	forkDone := make(chan forkResult, 1)
 	go func() {
-		_, err := peer.ForkTail(trunk)
-		forkDone <- err
+		alt, err := peer.ForkTail(trunk)
+		forkDone <- forkResult{alt, err}
 	}()
+	var forked forkResult
 	select {
-	case err := <-forkDone:
+	case forked = <-forkDone:
+	case <-time.After(5 * time.Second):
 		close(releaseAppend)
-		t.Fatalf("fork returned before append released: %v", err)
-	case <-time.After(50 * time.Millisecond):
+		t.Fatal("a fork waited for its parent's append in flight")
 	}
 	close(releaseAppend)
 	if err := <-appendDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-forkDone; err != nil {
-		t.Fatal(err)
+	if forked.err != nil {
+		t.Fatal(forked.err)
 	}
 	first.testAfterReadLock = nil
 
@@ -387,6 +390,19 @@ func TestPeerForkWaitsForLineageAppend(t *testing.T) {
 	if _, got, err := head.Read("ir", 2); err != nil || string(got) != `"append"` {
 		t.Fatalf("continuation append = %s, err=%v", got, err)
 	}
+	child, err := peer.Head(forked.alt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	if tail := mainTail(child); tail != 1 {
+		t.Fatalf("the fork's main tail is %d, want 1: the append in flight is not its history", tail)
+	}
+}
+
+type forkResult struct {
+	alt string
+	err error
 }
 
 func writeChannelPending(root string, plan channelPendingPlan) error {

@@ -34,7 +34,6 @@ type rootLineageState struct {
 	mu      sync.Mutex
 	ready   *sync.Cond
 	writing bool
-	settled uint64
 	owner   *Trunks
 	heads   map[*Trunks]int
 }
@@ -112,7 +111,6 @@ func (t *Trunks) lockLineage(trunk string) func() {
 	return func() {
 		lineage.mu.Lock()
 		lineage.writing = false
-		lineage.settled++
 		lineage.ready.Broadcast()
 		lineage.mu.Unlock()
 	}

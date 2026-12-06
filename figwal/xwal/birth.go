@@ -35,13 +35,10 @@ type forkBase struct {
 }
 
 type forkSnapshot struct {
-	parent  string
-	from    string
-	kind    string
-	bases   map[string]forkBase
-	lineage *rootLineageState
-	writing bool
-	settled uint64
+	parent string
+	from   string
+	kind   string
+	bases  map[string]forkBase
 }
 
 func plainBases(bases map[string]forkBase) map[string]uint64 {
@@ -184,8 +181,7 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 			return "", "", err
 		}
 	}
-	snap.awaitWriteInFlight()
-	t.birthStep("settled")
+	t.birthStep("written")
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	if err := t.validateBirth(snap); err != nil {
@@ -217,12 +213,6 @@ func (t *Trunks) snapshotBases(parent string, at uint64) (forkSnapshot, error) {
 			return snap, fmt.Errorf("%w %q", ErrUnknownTrunk, parent)
 		}
 		snap.from, snap.kind = n.From, n.Kind
-		if n.Trunk != "" {
-			snap.lineage = t.rootLineage(n.Trunk)
-			snap.lineage.mu.Lock()
-			snap.writing, snap.settled = snap.lineage.writing, snap.lineage.settled
-			snap.lineage.mu.Unlock()
-		}
 	}
 	bases, err := t.channelBases(parent, at)
 	if err != nil {
@@ -231,17 +221,6 @@ func (t *Trunks) snapshotBases(parent string, at uint64) (forkSnapshot, error) {
 	}
 	snap.bases = bases
 	return snap, nil
-}
-
-func (snap forkSnapshot) awaitWriteInFlight() {
-	if !snap.writing {
-		return
-	}
-	snap.lineage.mu.Lock()
-	for snap.lineage.settled == snap.settled {
-		snap.lineage.ready.Wait()
-	}
-	snap.lineage.mu.Unlock()
 }
 
 func (t *Trunks) validateBirth(snap forkSnapshot) error {

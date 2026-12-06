@@ -317,7 +317,7 @@ func TestARetainSeesABirthThatPublishesBetweenItsTwoPinReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held := holdFirstBirthAt(fx.f, "settled")
+	held := holdFirstBirthAt(fx.f, "written")
 	defer held.release()
 	born := make(chan TrunkID, 1)
 	go func() {
