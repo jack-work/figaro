@@ -112,13 +112,15 @@ key goes in `-S` (`-O base -S ttl=1h`), and the two axes compose in one call.
 The whole model, including what "birth" means differently from "fold", is
 [reference/outfits.md](reference/outfits.md).
 
-Skills are markdown files under `~/.config/figaro/skills/`. Each one's
+Skills are markdown files in the directory an outfit names, usually
+`skills = { dirName = "skills" }` for `~/.config/figaro/skills/`. Each one's
 front-matter description is always visible to the agent; the body is read only
 when the agent decides the skill applies. That is why a good description says
 *when* to read a file rather than what is in it.
 
-First-party skills ship inside the binary and are overridden by name from your
-config directory. If you shadow one, you own the copy, and it will drift.
+First-party skills ship inside the binary and win by name over a file of the
+same name in your config directory, so a copy there cannot fall behind the
+binary. `bundled_skills = false` in `config.toml` turns them off.
 
 ## Where to go next
 

@@ -98,7 +98,7 @@ the form's own keys. It shows values later deleted until retention drops their
 records (short history: 30 days, `system.retention.keep`), and a role under
 its current name.
 
-`fig form ls`: unbound forms (NAME, TARGET, AGE, PARENT), scoped to
+`fig form ls`: unbound forms (FORM, NAME, TARGET, AGE, PARENT), scoped to
 what you attend. `fig ls`: figaros only; a form-born figaro shows its
 `@form` in the OUTFIT column. `fig ls -g`: the whole genealogy as one
 tree, form rows washed in the selection grey.

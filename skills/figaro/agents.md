@@ -82,22 +82,30 @@ Every figaro publishes a `state`:
 |---|---|
 | `dormant` | not loaded in memory, nothing running |
 | `idle` | loaded, no turn in flight and nothing queued |
-| `active` | a turn is in flight, **or** work is queued behind one |
+| `active` | an event is being drained (a turn in flight), **or** work is queued behind one |
+| `suspended` | the daemon halted it on the way down (stop, upgrade); a cut-off turn and the queue resume on the next angelus |
 
 The source, in `Agent.Info` (`internal/figaro/agent.go`):
 
 ```go
-state := "idle"; if a.turnCtx != nil || !a.inbox.IsIdle() { state = "active" }
+state := "idle"
+switch {
+case a.suspended.Load() && !a.turnRunning.Load():
+	state = StateSuspended
+case !a.inbox.Quiet():
+	state = "active"
+}
 ```
 
 `dormant` is stamped by the angelus when it merges disk-backed figaros into the
 list response.
 
-**The `turnCtx` half is the trap.** A running turn normally has an empty inbox,
-because the event was dequeued to start it. Read the predicate as inbox-only
-and a busy agent reports `idle`, so a supervisor polling "is my worker still
-going" collects it mid-flight. This file said the wrong half once. Trust the
-quoted line over any prose about it, including this paragraph.
+**`Quiet` is not "nothing pending".** A running turn normally has an empty
+inbox, because the event was dequeued to start it; `Quiet` is false while the
+drain loop holds that event too. Read it as pending-only and a busy agent
+reports `idle`, so a supervisor polling "is my worker still going" collects it
+mid-flight. Trust the quoted line over any prose about it, including this
+paragraph.
 
 Recipes:
 

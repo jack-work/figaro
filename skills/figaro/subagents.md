@@ -20,7 +20,7 @@ figaro send -f --id <id> -- "<p>"  steer that worker later
 **From inside a figaro, `new` needs `mint:*` written in your scopes**, and
 what you mint is drawn under you and spends your fan-out budget. Without it
 the daemon refuses: `mint: <you> may not create a top-level figaro; fork
-yourself instead`. Fork (`figaro fork -f -- go`, or `figaro fork <id>:1 -f -- "<prompt>"`
+yourself instead (figaro fork <you>:1 ...)`. Fork (`figaro fork -f -- go`, or `figaro fork <id>:1 -f -- "<prompt>"`
 for a near-empty branch) and steer the fork with `send`. Gluck at a terminal
 is unaffected. See [reference/fanout.md](reference/fanout.md).
 
@@ -49,7 +49,7 @@ How a branch learns it was forked, and the fork coordinates, are in
 | One-off | `figaro new -r -S system.ttl=1h -- "<prompt>"` | A throwaway answer; the figaro reaps itself |
 | Steer | `figaro send -f --id <id> -- "<p>"` | Give a running worker new instructions |
 | Reattach | `figaro listen <id>` | Watch a running figaro's stream |
-| Check status | `figaro status <id> -j` | `dormant`, `idle` or `active` |
+| Check status | `figaro status <id> -j` | `dormant`, `idle`, `active` or `suspended` |
 
 `-r` (raw) disables ANSI/TUI formatting, giving clean plaintext suitable for
 piping and log capture. `-j` emits one line of JSON on stdout for scripting.
@@ -130,7 +130,7 @@ figaro list -g
 - Every figaro remains in the store until removed. Clean up with `figaro kill --now <id>` (a plain `kill` reaps it for three days first, so a fan-out of throwaways lingers in `figaro reaped`), or state a lifetime at birth (`-S system.ttl=1h`) and the daemon removes it once spent; `figaro doctor ttl` lists what is due.
 - The angelus daemon manages all concurrent figaros. It starts automatically on the first command that needs it.
 - Practical concurrency: depends on your provider's rate limits. 4-8 simultaneous figaros is typical before throttling.
-- Subagents inherit the default outfit (provider, model, skills). Override per-figaro with `figaro set --id <id> system.model <model>` after creation.
+- Subagents inherit the default outfit (provider, model, skills). Pick another at birth with `-O <outfit>`. After birth the route is owner-held: the owner can `figaro set --id <id> system.model <model>` or `figaro reroute --id <id> -O <outfit>`; a figaro cannot.
 - **Always pass `--id` when steering a subagent.** Your own shell-outs carry
   `FIGARO_ARIA=<your id>`: you are statically attended to *yourself*, so a
   bare `figaro send`/`set`/`status` addresses you, not the subagent. The id is

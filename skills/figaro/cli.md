@@ -48,7 +48,7 @@ These hold across the whole CLI:
 | `-S`, `--set <k=v>` | Form keys, the other axis: `k=v` or a JSON literal, comma-separated. Repeats append (`-S a=1 -S b=2` = `-S a=1,b=2`), a later key winning. Folded AFTER `-O`, so your key beats the outfit's. |
 | `-D`, `--delete <paths>` | Form key paths to remove, comma-separated. Repeats append. Folded last. |
 | `-r`, `--raw` | Plain text on stdout: no ANSI, no markdown. Streamed, not buffered. |
-| `-o`, `--verbose` | Start with more on: alternate name spellings, node addresses and verbose status. `m` toggles it in reading modes. |
+| `-o`, `--verbose` | Start with more on: transcript metadata (names, block addresses) and verbose status. `m` toggles it in the pager's reading modes. `-t`/`--thinking` is an alias. |
 | `-l`, `--listen` | Open the transcript pager at startup. |
 | `-v`, `--verbatim` | Dump raw wire frames as JSON, one object per line. |
 | `-x`, `--exec` | Treat the reply as a bash script and run it. `-n` prints without running, `-y` skips the confirmation. |
@@ -182,7 +182,9 @@ The wire behind all of this: the interrupt's queue disposition, the
 | `figaro queue [rm\|edit]` | Read, edit and delete what has not been answered yet. |
 
 `ls` columns: ARIA (mantra, with `▸` running, `●` this shell, `○` idle), ID
-(the figaro's word handle), OUTFIT, VER, FORK, AGE, MSGS, CTX, CWD. Running
+(the figaro's word handle), OUTFIT, VER, FORK, AGE, MSGS, CTX, FAN (fork
+quota used over allowed, `!` when over, `-` with no quota), CWD. A narrow
+terminal drops VER, FORK, FAN and CWD; `-g` shows ARIA, ID and DETAIL. Running
 outranks this shell: while your own turn is in flight your row shows `▸`, so
 identify yourself from the header ("attending ...") instead.
 
@@ -249,6 +251,8 @@ the full id.
 | `figaro promote <id> [levels]` | Raise a figaro in the tree `ls` draws; it takes its parent's place. Presentation only. |
 | `figaro succeed <@role> [--turn empty\|<n>\|head \| --successor <figaro>] [--no-studies] [--title <t>] [--ttl <d> \| --linger <d>] -- <prompt>` | Hand a role to a successor: mint a fresh one with no turns (default), fork the predecessor at `--turn`, or take `--successor` (it studies what the predecessor studies now; `--no-studies` keeps the fork turn's, or none for a fresh one), dressed from the role's route keys and `succession-policy.outfit` beneath any `-O`/`-S`/`-D`, its `system.ttl` the predecessor's or the role's when 0 or shorter; demote the predecessor beneath it, prompt and cast the successor into the role and every other role the predecessor holds, then retire the predecessor with `--ttl` (default 10m; `0` kills it) or keep it promptable for `--linger` (default the role's `succession-policy.linger`). Not atomic: a failure names the commands that finish the job. `:succeed` in the pager follows the successor unless `--stay`. See [reference/forms.md](reference/forms.md#roles). |
 | `figaro place <id> --under <parent>` | Draw a figaro, with what is drawn under it, under another figaro or form. Presentation only. Refuses a parent drawn under the figaro and a parent it would overfill (`max_children`); under a parent you neither minted nor hold adopt on, it parks as a proposal for `figaro adopt accept`. |
+| `figaro adopt <parent> [-j]` / `adopt accept\|refuse <parent> <id>` | List the moves waiting on a parent as proposals, and accept or refuse one. Accepting re-checks the move as the proposer, with the grants it holds now. Proposals live in daemon memory: they lapse after a day, and a restart drops them. |
+| `figaro move <id> --to <node> [-j]` | Move a figaro's whole fork tree to a peer node under the same ids; the old node keeps a forwarding address. Refused while any figaro of the tree has a turn running or queued. In development. |
 | `figaro demote <id> [--under <child>]` | Sink a figaro to a leaf: a child takes its place, the other children move under that child, and a kill then takes the figaro alone. Presentation only. |
 | `figaro kill <id> [-r \| --keep-children] [--when <d> \| --now]` | Stop a trunk's agent and sessions, then reap it until its grace runs out. `kill <id>` refuses when `ls` draws anything under it; `kill -r <id>` takes it and everything under it; `kill --keep-children <id>` takes it alone and lifts its children to its parent, or to the top, each keeping the scopes the killed figaro narrowed it to. Grace: `--when` (`90m`, `6h`, `2d`, `1w`), else `[memory] kill_grace_hours`, three days. `--now` or `--when 0` deletes at once. Killing a reaped figaro moves its group's purge to the new grace. |
 | `figaro reaped [ls \| restore <id> [--keep] \| purge <id>]` | What `kill`, `gc` and the ttl sweep reaped, who reaped each group, when it is purged, and the way back. |
@@ -275,8 +279,9 @@ that goes wrong yields a store that looks fine.
 | Command | Effect |
 |---|---|
 | `figaro state [show] [<id>]` | The folded form snapshot. `-j` for JSON. Alias `form`; `show` is the explicit spelling. |
-| `figaro set [<id>] <key> <value>` | Patch one key with no model round trip. |
-| `figaro unset [<id>] <key>...` | Remove keys. |
+| `figaro set [--id <id>] [--if-version <n>] <key> <value>` | Patch one key with no model round trip. `--if-version` refuses unless the form still stands at that version (`state show --version` prints it): a conditional write, such as a claim. |
+| `figaro unset [--id <id>] <key>...` | Remove keys. Every positional is a key; name another figaro with `--id`. |
+| `figaro cd [--id <id>] [<path>]` | Change a figaro's working directory (`system.cwd`). |
 | `figaro toggle [--id <id>] <key>` | Flip a true/false key. Absent on the figaro, it reads the default outfit's value, else false. Refuses any other value. |
 | `figaro form set <key> <value>` | The same, from the form family. `form set a=1,b=2` takes the `-S` grammar instead. |
 | `figaro form delete <paths>` | Remove key paths, comma-separated (the `-D` grammar). `unset` is its older name. |
@@ -455,7 +460,7 @@ observer's mouth.
 
 | Command | Effect |
 |---|---|
-| `figaro stop` | Shut down the angelus and retire its hush agent (see The vault). Alias `rest`. `-f` to SIGKILL, `-k` when a restart is coming, `--forget-bindings` to start the next angelus with no shell attended. |
+| `figaro stop` | Shut down the angelus and retire its hush agent (see The vault). Alias `rest`. `-f` to SIGKILL, `-k` when a restart is coming, `--forget-bindings` to start the next angelus with no shell attended. A turn the stop cuts off resumes when the next angelus starts; `--hup` hangs up every running turn first so none does. Queued messages are kept either way. |
 | `figaro doctor gc` | Remove dead store channels. `-n` to report without touching. Requires the daemon stopped. |
 | `figaro doctor schema` | Report per-channel format versions. |
 | `figaro doctor normalize [-n] [-j]` | Make every promoted figaro own its history, then drop the `@topology` overrides that change no delete set (figaro gone, or naming exactly its history parent), each with its reason. `-n` reports both halves without touching anything. Blocks while it copies; meant for off hours. See [reference/trunks.md](reference/trunks.md). |
@@ -468,6 +473,20 @@ observer's mouth.
 | `figaro doctor quarantine [ls] [-j]` | Every segment a corrupt frame keeps closed: a frame that fails its hash with valid frames after it. The figaro, channel, segment and byte offset, and who shares the node when it is forked history. A figaro with one refuses to open, and a crash repair leaves its node alone, rather than drop the records after the bad frame. Reads every segment, so it takes seconds on a large store. Owner only. |
 | `figaro doctor quarantine release <figaro> --at <offset> [--channel <name>] [-y]` | Cut that figaro's own corrupt segment at the bad frame. Prints what goes (the frame, every record after it, every later segment of the channel) and asks for the offset typed back, or `-y`. Copies the segment and the later ones to `<state>/quarantine/<figaro>-<channel>-<segment>/` first, with a `RELEASED` note of who and when; a cut in the history also trims the figaro's translations back to it. Refuses a figaro that is awake, and a node a fork shares. Owner only. |
 | `figaro doctor keys` | What `keys.toml` asked for that figaro refused. Exits nonzero on any. |
+| `figaro doctor provider [--id <id>] [-c N] [-j]` | Recent provider round-trips, in flight included, and the decision routes methods have stopped asking. |
+| `figaro doctor pprof on\|off` | Arm or disarm the profiler on the running daemon. |
+| `figaro doctor skills [-j]` | The skills this binary ships. |
+| `figaro doctor form-keys [--audit] [-j]` | The known form keys; `--audit` reads every form through the daemon and names the values that fail their shape. |
+| `figaro doctor outfits` | The overlay files a managed `.locked` outfit refuses. |
+| `figaro doctor tombstones [-j] [-n] [--reap]` | Tombstoned figaros; `--reap` reaps them through kill. |
+| `figaro doctor admission [-j]` | Compare the daemon's cached fan-out counts with the tree. |
+| `figaro doctor unit [-j]` / `doctor mode [-j]` | Whether the daemon on the socket is the systemd unit's; home or house mode, whether user namespaces let a valet fence tools, and whether the valet and each box answer. |
+| `figaro doctor misread-lineage [--from <store>] [-j]` | Read-only: the nodes whose stored chain has a falling fork base, and what a translations v4 to v5 open does to them. |
+| `figaro doctor librettos [-n]` | Recount derived-form observers. |
+| `figaro scopes [<id>] [-j]` | What a figaro may do: its effective scopes, the policy's `[figaros]` ceiling, and the `system.scopes` each figaro on its lineage sets. Alias `grants`. See [reference/permissions.md](reference/permissions.md). |
+| `figaro valet grant <figaro\|*> <path> ro\|rw [--for 8h]` / `valet grants` / `valet revoke` / `valet serve` | Let the valet run a figaro's tools as you, fenced to the paths you grant (table at `~/.local/state/figaro-valet/grants.toml`). To the daemon the valet is a box. |
+| `figaro serve [-l <addr>] [-p <providers>]` | A stateless model router on loopback (default `127.0.0.1:8788`) that forwards each request to a provider with figaro's credential for it. Touches no figaro or store. |
+| `figaro outfit reload` | Flag the default form dirty: the next `new` re-reads the outfit files and remints it only if they changed or it was patched by hand. |
 | `figaro provider login <name>` | Sign in to a model provider: its OAuth or device-code flow, else an API key sealed in hush. See [reference/providers.md](reference/providers.md#credentials). In the pager, `:login [<name>]` lists every provider's sign-in and runs the same flow in a pit: link and device code shown there, questions asked in a masked box, `x` signs out or cancels. It needs hush already running; it never asks for the vault passphrase. With `FIGARO_NO_BROWSER` set, or no display, neither opens a browser: the link is shown to open by hand. |
 | `figaro provider logout <name> [-j]` | Remove what figaro holds for it (the hush credential, a sealed `api_key`). Names and keeps what figaro did not write; exits 1 while a credential remains. |
 | `figaro troupe login <name>` | Sign in to a troupe's door. `[auth] scheme = "oidc-device"`: hush holds the token as `troupe:<name>`. `scheme = "api-key"`: reads the key without echo (or one line of stdin), checks it at the door, and hush seals it in `troupes/<name>.key`; with `key_file` set, it only checks that file's key. |
@@ -477,9 +496,11 @@ observer's mouth.
 | `figaro troupe keygen --out <dir> [--allow-disk]` | A node key for a credential: `node.key` (0600) in `<dir>`, a tmpfs unless `--allow-disk`; prints the public key. |
 | `hush troupe-root leaf <name> --for <node-id> --public-key <hex> --door <host:port> --out <dir> [--ttl 30d]` | Issue another node a leaf from this node's intermediate for the key it made, record its join, and have the root name this node its renewer. Writes `root.crt`, `node.crt`, `joined.json` for its troupe dir. `--ttl` defaults to 7d, at most `[troupe] max_leaf_ttl`. |
 | `hush troupe-root renewer <name> <node> <renewer>` | With the root, let `<renewer>`'s intermediate issue `<node>`'s certificates (a node joined through another member needs this once). |
+| `figaro troupe policy show <name> [-j]` | The troupe policy in force, who signed it, what each member last showed, and the policy itself. |
+| `figaro troupe policy set <name> <file\|->` | Sign the next policy version (needs admin on `troupe:<name>` in this node's own policy, and this node in the `setters` of the version in force) and tell every member. |
 | `hush troupe-root policy set <name> <file> --root` | Sign a troupe policy version with the root; version 1 needs it, and its `setters = [...]` names the nodes that may sign the next. |
 | `hush troupe-root intermediate <name> --for <node-id> --out <dir> [--allow-disk]` | Issue another node's intermediate into `<dir>` (a tmpfs unless `--allow-disk`): `root.crt`, `intermediate.crt`, `intermediate.key`, 0600. Prints fingerprints only. |
-| `figaro troupe join <name> [--door host:port] [--listen host:port] [--root-sha256 <hex>\|-y]` | Sign this node into troupe `<name>` through the member `troupes/<name>.toml` reaches (needs `join` on `troupe:<name>`). Shows the root's sha256 and asks before trusting it; writes this node's leaf and the `[troupe]`, `[door.tls]` and peercred config; restart the daemon after. See [reference/architecture.md](reference/architecture.md#troupe-membership). |
+| `figaro troupe join <name> [--delegate all\|none] [--door host:port] [--listen host:port] [--root-sha256 <hex>\|-y]` | Sign this node into troupe `<name>` through the member `troupes/<name>.toml` reaches (needs `join` on `troupe:<name>`). Shows the root's sha256 and asks before trusting it; writes this node's leaf and the `[troupe]`, `[door.tls]` and peercred config; restart the daemon after. `--delegate all` binds `troupe:<name>` to an all-granting role in `policy.toml`, so the troupe's permissions apply here; `none` lends nothing; asked when not given. See [reference/architecture.md](reference/architecture.md#troupe-membership). |
 | `figaro troupe leave <name> [-y]` | The running daemon signs this node's leave with its own key and tells every member before it returns; then its troupe keys and `[troupe]`/`[door.tls]` go. Final for this node id. |
 | `figaro troupe apikey mint <name> <kind:name> [--nodes <id,...\|all>] [--ttl 90d] [--static]` | Mint an api key for `service:<n>` or `user:<n>`, scoped `@troupe:<name>` (needs admin on the troupe). The key goes to stdout once; the node keeps its hash. It is good on the nodes `--nodes` names (default: the minting node alone) and is never sent to another. `--nodes all` is refused while any member is leaf-only; name the nodes instead. Keep everyday keys short, days or weeks rather than the 365-day ceiling: a member offline at a revoke admits the key until its next gossip exchange, at most an hour after it is back. `--static` prints the key and an `[[authz.api_keys]]` stanza instead. See [reference/architecture.md](reference/architecture.md#troupe-api-keys). |
 | `figaro troupe apikey ls <name> [-j]` | Keys with who minted each, the nodes each is good on, and their state; every key for a troupe admin, else the ones you minted or that name you. |
@@ -618,6 +639,9 @@ bytes. Fixed in v0.6.3: verification runs against a copy.
 |---|---|
 | Ctrl-C | Interrupt the turn. |
 | Ctrl-D | Disconnect this CLI, leave the turn running. |
-| Ctrl-T | Open the transcript pager. |
-| Alt-m | More: names beside their other spelling, node addresses in spare columns. |
-| Ctrl-O / Ctrl-I | Jumplist: back / forward through the figaros attended here. |
+| Ctrl-T, Ctrl-L | Open the transcript pager. |
+| y / Alt-y | Copy the selection, else the figaro's name / its full id. |
+| Ctrl-N / Ctrl-P | Travel to the next / previous question, where the terminal reports them apart (CSI-u). |
+
+`m` (more) and the jumplist (Ctrl-O back, Tab forward) are pager keys; see
+[reference/keys.md](reference/keys.md).

@@ -18,7 +18,7 @@ the only way you see anything outside your own conversation.
 | tag | what it is |
 |---|---|
 | `name="<key>"` | one key of **your bound form**: `cwd`, `mantra`, `aria_id`, whatever your outfit set. `figaro set <key> <value>` changes it. |
-| `name="study"` | you began or stopped observing a form: `{form, observing, state, version}`. `state` is the form as it stood when observation began, minus `system.*` or outside your `--keys`. |
+| `name="study"` | you began or stopped observing a form: `{form, observing, state, version}`, plus `removed` and the incantation's `say` when there are any. `state` is the form as it stood when observation began, minus `system.*` or outside your `--keys`. |
 | `name="study:@id"` | that form **changed**: `{changes, set, removed, version}` (the name carries the form), and `"exists":false` when it was deleted (the copy survives, so history still renders). `name="study:<id>"`, no sigil, is another figaro's bound form. |
 | `name="fork"` | you are a branch: `from <parent>` on the first line, then the outfit's `system.fork_incantation`. Rendered only when an incantation is set. |
 
@@ -39,7 +39,7 @@ figaro show <id> -n 5              the last 5 turns of a figaro
 figaro fork <id>:12 -- <nudge>     branch at turn 12 and nudge the new branch
 figaro attend <id>                 bind this shell to a figaro, like cd
 figaro state <id>                  that figaro's form
-figaro status <id> -j | jq -r .state    dormant, idle, or active
+figaro status <id> -j | jq -r .state    dormant, idle, active or suspended
 ```
 
 Five rules that are not guessable:
@@ -59,8 +59,8 @@ Five rules that are not guessable:
   Start scoped; widen with `-H` (home) or `-g` (global) only when scoped comes
   back empty.
 
-Every command takes `--id <id>` to address a specific figaro, `-j` for one line
-of JSON on stdout, and `-h` for its own help.
+Most commands take `--id <id>` to address a specific figaro and `-j` for JSON
+on stdout; every command takes `-h` for its own help.
 
 ## Vocabulary
 
