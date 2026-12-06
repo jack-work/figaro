@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -120,6 +121,9 @@ func SealAPIKey(c *hush.Client, t Troupe, key string) error {
 	sealed := out["v"]
 	if !strings.HasPrefix(sealed, sealedPrefix) {
 		return errors.New("hush returned no ciphertext")
+	}
+	if err := os.MkdirAll(filepath.Dir(t.keyPath), 0o700); err != nil {
+		return err
 	}
 	tmp := t.keyPath + ".tmp"
 	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {

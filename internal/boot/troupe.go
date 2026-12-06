@@ -14,6 +14,7 @@ import (
 
 	"github.com/jack-work/figaro/internal/auth"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/troupe"
 )
 
 const (
@@ -123,8 +124,38 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 		return Troupe{}, fmt.Errorf("%s: %w", path, err)
 	}
 	t.Name = name
-	t.keyPath = filepath.Join(loaded.TroupesDir(), name+".key")
+	t.keyPath = troupeKeyPath(StateDir(), name)
+	if err := moveTroupeKey(filepath.Join(loaded.TroupesDir(), name+".key"), t.keyPath); err != nil {
+		return Troupe{}, err
+	}
 	return t, nil
+}
+
+func troupeKeyPath(stateDir, name string) string {
+	return filepath.Join(string(troupe.DirFor(stateDir, name)), "api.key")
+}
+
+func moveTroupeKey(from, to string) error {
+	if _, err := os.Stat(from); err != nil {
+		return nil
+	}
+	if _, err := os.Stat(to); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	if err := os.Rename(from, to); err == nil {
+		return nil
+	}
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		return err
+	}
+	return os.Remove(from)
 }
 
 func checkTroupeAuth(t Troupe) error {

@@ -463,7 +463,7 @@ observer's mouth.
 | `figaro doctor keys` | What `keys.toml` asked for that figaro refused. Exits nonzero on any. |
 | `figaro provider login <name>` | Sign in to a model provider: its OAuth or device-code flow, else an API key sealed in hush. See [reference/providers.md](reference/providers.md#credentials). In the pager, `:login [<name>]` lists every provider's sign-in and runs the same flow in a pit: link and device code shown there, questions asked in a masked box, `x` signs out or cancels. It needs hush already running; it never asks for the vault passphrase. With `FIGARO_NO_BROWSER` set, or no display, neither opens a browser: the link is shown to open by hand. |
 | `figaro provider logout <name> [-j]` | Remove what figaro holds for it (the hush credential, a sealed `api_key`). Names and keeps what figaro did not write; exits 1 while a credential remains. |
-| `figaro troupe login <name>` | Sign in to a troupe's door. `[auth] scheme = "oidc-device"`: hush holds the token as `troupe:<name>`. `scheme = "api-key"`: reads the key without echo (or one line of stdin), checks it at the door, and hush seals it in `troupes/<name>.key`; with `key_file` set, it only checks that file's key. |
+| `figaro troupe login <name>` | Sign in to a troupe's door. `[auth] scheme = "oidc-device"`: hush holds the token as `troupe:<name>`. `scheme = "api-key"`: reads the key without echo (or one line of stdin), checks it at the door, and hush seals it in `$FIGARO_STATE_DIR/troupe/<name>/api.key`; with `key_file` set, it only checks that file's key. |
 | `figaro troupe ls [-j]` | The troupes in `troupes/`: url, signed in or not, and `●` on the one selected. With `[peers]` or `[troupe] name` configured, also this node's `[troupe] version`, when its node certificate and intermediate end, and, per peer, the version it last showed on a handshake and any drift (asks a running daemon; never starts one). Under the figaro provider also who owns and who admitted each node, which can sign, and the nodes that left or were revoked. |
 | `hush troupe-root create <name>` | Start a troupe here from the root key on stdin (never written): `root.crt` and this node's one-year intermediate. See [reference/architecture.md](reference/architecture.md#troupe-keys). |
 | `hush troupe-root intermediate <name>` | Issue or renew this node's intermediate from the same root. |
@@ -546,7 +546,7 @@ key_file = "/run/credentials/ci/figaro-key"   # optional; 0600, yours
 ```
 
 Without `key_file`, `figaro troupe login estate` reads the key and hush
-seals it in `troupes/estate.key`. The key is never read from argv or the
+seals it in `$FIGARO_STATE_DIR/troupe/estate/api.key`. The key is never read from argv or the
 environment.
 
 ## The vault
