@@ -1,7 +1,9 @@
 package store
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -177,4 +179,75 @@ func TestAForkSaysWhenItsParentsSyncFailed(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	close(gate)
 	require.ErrorIs(t, <-got, boom)
+}
+
+func stalledSyncer(be *XwalBackend, aria, channel string, gate chan struct{}) *channelSyncer {
+	return be.store.syncs.get(syncKey{aria: aria, channel: channel}, func(uint64) error {
+		<-gate
+		return nil
+	})
+}
+
+func TestAForkReadsEveryParentSyncersAskedIndexBeforeItWaitsOnAny(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 3 * time.Second
+	t.Cleanup(func() { syncWaitBudget = budget })
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	const parent = "p"
+	first, later := make(chan struct{}), make(chan struct{})
+	defer close(later)
+	a := stalledSyncer(be, parent, "a", first)
+	b := stalledSyncer(be, parent, "b", later)
+	require.NoError(t, a.through(1, time.Millisecond))
+	done := make(chan error, 1)
+	go func() { done <- be.store.awaitParentSyncs(parent) }()
+	time.Sleep(100 * time.Millisecond)
+	require.NoError(t, b.through(1, time.Millisecond))
+	close(first)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("the fork waited for a sync one parent syncer was asked for after the fork began")
+	}
+}
+
+func TestAForkWaitsOneBudgetForAllItsParentsSyncersTogether(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 400 * time.Millisecond
+	t.Cleanup(func() { syncWaitBudget = budget })
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	const parent = "p"
+	gate := make(chan struct{})
+	defer close(gate)
+	for _, ch := range []string{"a", "b", "c"} {
+		require.NoError(t, stalledSyncer(be, parent, ch, gate).through(1, time.Millisecond))
+	}
+	started := time.Now()
+	require.ErrorIs(t, be.store.awaitParentSyncs(parent), errSyncPending)
+	require.Less(t, time.Since(started), 700*time.Millisecond, "each stalled syncer got its own budget")
+}
+
+func TestAForkLogsTheParentSyncsItLeftOut(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 50 * time.Millisecond
+	t.Cleanup(func() { syncWaitBudget = budget })
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	const parent = "p"
+	gate := make(chan struct{})
+	defer close(gate)
+	require.NoError(t, stalledSyncer(be, parent, "a", gate).through(1, time.Millisecond))
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	be.store.settleParent(parent)
+	require.Contains(t, buf.String(), "left out of the fork")
+	require.Contains(t, buf.String(), "parent=p")
 }
