@@ -607,10 +607,6 @@ func targets(refs []nodeRef, state map[nodeRef]bool, deltas bool) []foldTarget {
 	return out
 }
 
-func (t *transcript) toggleExpansion(refs []nodeRef) bool {
-	return t.toggleFolds(targets(refs, t.expanded, false))
-}
-
 func (t *transcript) toggleFolds(sets ...[]foldTarget) bool {
 	var targets []foldTarget
 	for _, set := range sets {
