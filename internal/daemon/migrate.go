@@ -13,6 +13,7 @@ import (
 	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/migration"
+	"github.com/jack-work/figaro/internal/progress"
 )
 
 // prepareStore runs before the backend opens. A SIGTERM here discards the
@@ -26,7 +27,7 @@ func prepareStore(sockets *activation.Sockets, loaded *config.Loaded) {
 		Revision:    boot.BuildRevision(),
 		Release:     boot.BuildRelease(),
 		SegmentSize: loaded.SegmentSize(),
-		Progress:    stageLog(),
+		Progress:    startProgress(),
 	})
 	if ctx.Err() != nil {
 		slog.Warn("angelus stopped before it served; the store is as the last build left it", "err", err)
@@ -43,16 +44,18 @@ func prepareStore(sockets *activation.Sockets, loaded *config.Loaded) {
 	}
 }
 
-func stageLog() func(string, int64) {
+func startProgress() func(string, int64) {
 	var mu sync.Mutex
 	last := ""
-	return func(stage string, _ int64) {
+	return func(stage string, n int64) {
 		mu.Lock()
 		defer mu.Unlock()
 		if stage != last {
 			last = stage
+			progress.Enter("migrating the store: " + stage)
 			slog.Info("angelus start", "stage", stage)
 		}
+		progress.Bump(n)
 	}
 }
 
