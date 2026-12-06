@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,31 +9,78 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
-const mib = 1 << 20
+const (
+	mib         = 1 << 20
+	copyWorkers = 32
+)
 
 type copier struct {
 	ctx      context.Context
 	reflink  bool
 	progress func(int64)
 	onFile   func()
-	buf      []byte
-	bytes    int64
-	files    int64
+	bytes    atomic.Int64
+	files    atomic.Int64
 }
 
-// tree copies src's contents into dst, which exists, fsyncing each file and
-// each directory as it completes (F2). Modes and mtimes are kept, so F3 can
-// tell what the steps wrote.
+type copyJob struct {
+	src, dst string
+	info     fs.FileInfo
+}
+
+// tree copies src's contents into dst, which exists, fsyncing every file and
+// directory before it returns (F2), each fsync a bump of progress. Files are
+// copied and fsynced by a pool: a filesystem batches concurrent fsyncs into
+// one log commit, where one at a time each pays its own. Modes and mtimes are
+// kept, so F3 can tell what the steps wrote.
 func (c *copier) tree(src, dst string) error {
+	ctx, cancel := context.WithCancelCause(c.ctx)
+	defer cancel(nil)
+	jobs := make(chan copyJob)
+	var wg sync.WaitGroup
+	for range copyWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, mib)
+			for j := range jobs {
+				if ctx.Err() != nil {
+					continue
+				}
+				if err := c.job(j, buf); err != nil {
+					cancel(err)
+				}
+			}
+		}()
+	}
+	var dirs []copyJob
+	err := c.walk(ctx, src, dst, jobs, &dirs)
+	close(jobs)
+	wg.Wait()
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		return cause
+	}
+	if err != nil {
+		return err
+	}
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	return c.syncDirs(dirs)
+}
+
+func (c *copier) walk(ctx context.Context, src, dst string, jobs chan<- copyJob, dirs *[]copyJob) error {
 	entries, err := os.ReadDir(src)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
-		if err := c.ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		s, d := filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())
@@ -45,13 +93,8 @@ func (c *copier) tree(src, dst string) error {
 			if err := os.Mkdir(d, info.Mode().Perm()); err != nil {
 				return err
 			}
-			if err := c.tree(s, d); err != nil {
-				return err
-			}
-			if err := os.Chtimes(d, info.ModTime(), info.ModTime()); err != nil {
-				return err
-			}
-			if err := syncDir(d); err != nil {
+			*dirs = append(*dirs, copyJob{src: s, dst: d, info: info})
+			if err := c.walk(ctx, s, d, jobs, dirs); err != nil {
 				return err
 			}
 		case info.Mode()&fs.ModeSymlink != 0:
@@ -63,32 +106,69 @@ func (c *copier) tree(src, dst string) error {
 				return err
 			}
 		case info.Mode().IsRegular():
-			if err := c.file(s, d, info); err != nil {
-				return err
+			select {
+			case jobs <- copyJob{src: s, dst: d, info: info}:
+			case <-ctx.Done():
+				return ctx.Err()
 			}
 		default:
 			return fmt.Errorf("%s: cannot copy a %s", s, info.Mode().Type())
 		}
-		c.progress(1)
 	}
 	return nil
 }
 
-func (c *copier) file(src, dst string, info fs.FileInfo) error {
-	in, err := os.Open(src)
+// syncDirs stamps each directory's mtime once nothing more is created in
+// it, then fsyncs it, deepest first.
+func (c *copier) syncDirs(dirs []copyJob) error {
+	for i := len(dirs) - 1; i >= 0; i-- {
+		d := dirs[i]
+		if err := os.Chtimes(d.dst, d.info.ModTime(), d.info.ModTime()); err != nil {
+			return err
+		}
+	}
+	work := make(chan string)
+	var wg sync.WaitGroup
+	var first error
+	var mu sync.Mutex
+	for range copyWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for dir := range work {
+				if err := syncDir(dir); err != nil {
+					mu.Lock()
+					first = cmp.Or(first, err)
+					mu.Unlock()
+					continue
+				}
+				c.progress(1)
+			}
+		}()
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		work <- dirs[i].dst
+	}
+	close(work)
+	wg.Wait()
+	return first
+}
+
+func (c *copier) job(j copyJob, buf []byte) error {
+	in, err := os.Open(j.src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+	out, err := os.OpenFile(j.dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, j.info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	if err := c.fill(in, out, info.Size()); err != nil {
+	if err := c.fill(in, out, j.info.Size(), buf); err != nil {
 		out.Close()
 		return err
 	}
-	if err := os.Chtimes(dst, info.ModTime(), info.ModTime()); err != nil {
+	if err := os.Chtimes(j.dst, j.info.ModTime(), j.info.ModTime()); err != nil {
 		out.Close()
 		return err
 	}
@@ -96,18 +176,19 @@ func (c *copier) file(src, dst string, info fs.FileInfo) error {
 		out.Close()
 		return err
 	}
-	c.files++
+	c.files.Add(1)
+	c.progress(1)
 	if c.onFile != nil {
 		c.onFile()
 	}
 	return out.Close()
 }
 
-func (c *copier) fill(in, out *os.File, size int64) error {
+func (c *copier) fill(in, out *os.File, size int64, buf []byte) error {
 	if c.reflink {
 		err := cloneFile(out, in)
 		if err == nil {
-			c.bytes += size
+			c.bytes.Add(size)
 			c.progress(max(size/mib, 1))
 			return nil
 		}
@@ -115,16 +196,13 @@ func (c *copier) fill(in, out *os.File, size int64) error {
 			return err
 		}
 	}
-	if c.buf == nil {
-		c.buf = make([]byte, mib)
-	}
 	for {
-		n, err := in.Read(c.buf)
+		n, err := in.Read(buf)
 		if n > 0 {
-			if _, werr := out.Write(c.buf[:n]); werr != nil {
+			if _, werr := out.Write(buf[:n]); werr != nil {
 				return werr
 			}
-			c.bytes += int64(n)
+			c.bytes.Add(int64(n))
 			c.progress(1)
 		}
 		if err == io.EOF {

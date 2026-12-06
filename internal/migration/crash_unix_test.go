@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -31,11 +32,10 @@ func TestCrashHelper(t *testing.T) {
 	}
 	opt := options(state)
 	opt.Method, opt.Swap = os.Getenv("MIGRATION_METHOD"), os.Getenv("MIGRATION_SWAP")
-	files := 0
+	var files atomic.Int64
 	opt.Hooks.At = func(p string) {
 		if p == "copy-file" {
-			files++
-			if point == p && files == 3 {
+			if point == p && files.Add(1) == 3 {
 				kill()
 			}
 			return

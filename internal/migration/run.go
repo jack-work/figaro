@@ -334,13 +334,14 @@ func makeCopy(ctx context.Context, d dirs, opt Options, pc plannedCopy, id strin
 	}
 	c := &copier{ctx: ctx, reflink: pc.method != methodCopy, progress: bump,
 		onFile: func() { opt.Hooks.At("copy-file") }}
+	n := func() copied { return copied{c.bytes.Load(), c.files.Load()} }
 	if err := c.tree(d.live(), d.next()); err != nil {
-		return copied{c.bytes, c.files}, err
+		return n(), err
 	}
 	if err := syncDir(d.next()); err != nil {
-		return copied{c.bytes, c.files}, err
+		return n(), err
 	}
-	return copied{c.bytes, c.files}, syncDir(d.state)
+	return n(), syncDir(d.state)
 }
 
 func writeID(d dirs, id string) error {
