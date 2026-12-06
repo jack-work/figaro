@@ -244,8 +244,8 @@ Flags:
                  onto the form in the SAME call as the prompt, so the
                  turn you are sending is answered wearing it. Additive: keys
                  already holding the value are skipped, nothing is removed.
-                 A spec is names, k=v pairs and JSON literals, comma-joined
-                 and folded left to right (-O sonn5,ttl=1h). Repeating -O
+                 Outfit NAMES only, comma-joined and folded left to right
+                 (-O sonn5,focus); keys go in -S. Repeating -O
                  appends. Defaults to config.toml's default_outfit.
                  See ` + "`figaro help outfits`" + ` for the syntax.
   -r, --raw      Stream verbatim to stdout: no ANSI, no markdown.
@@ -287,8 +287,8 @@ classification is made where the queue is drained, and nowhere else.
 Keys while streaming:
   Ctrl-C         Interrupt the turn (sends figaro.interrupt).
   Ctrl-D         Disconnect this CLI; leave the turn running.
-  Ctrl-T         Open the full-screen transcript pager.
-  m              Open the pager and toggle transcript and status details.
+  Ctrl-T         Open the full-screen transcript pager (Ctrl-L too).
+  y, Alt-y       Copy the aria's name, or its full id.
 
   figaro send -- <prompt>              prompt the pid-bound aria, rich
   figaro send --id myid -- <prompt>    prompt a named aria (rich)
@@ -818,7 +818,7 @@ Folding an outfit onto a LIVE aria is a different act: see
 	r.Register(verb("study", &cmdkit.Command{
 		Long: `Subscribes a figaro to an unbound form, or to another figaro's bound
 form: committed patches reach the figaro as <system-reminder> blocks on
-its next turn. Durable on the figaro's own bound form (system.studies);
+its next turn. Durable on the figaro's own bound form (runtime.studies);
 revival resubscribes; a fork inherits the relationship, never a private
 copy. No arguments lists the attended figaro's studies. The form is
 always the LAST positional; with --keys a lone positional is the form.
@@ -1537,7 +1537,7 @@ flow writes both through the daemon, so a client never has to know the path.`,
 			"  --older 1d        born at least that long ago\n" +
 			"  --outfit <name>   born under that outfit, any version\n" +
 			"  --under <id>      presented under that aria or form\n" +
-			"  --match <query>   fzf syntax over mantra, handle and cwd\n" +
+			"  --match <query>   fzf syntax over mantra, handle, id and cwd\n" +
 			"  --box <name>      in that box; without it the owner's plan skips boxes\n\n" +
 			"Nothing is chosen while it has a live agent, a bound shell or attending\n" +
 			"pane, a role pointing at it, a spooled prompt, a background session, a\n" +
