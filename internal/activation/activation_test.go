@@ -5,10 +5,12 @@ package activation
 import (
 	"fmt"
 	"golang.org/x/sys/unix"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +64,14 @@ func TestHelperProcess(t *testing.T) {
 	switch os.Getenv("ACTIVATION_HELPER") {
 	case "":
 		t.Skip("child half of activation helper tests")
+	case "unnamed":
+		s, err := TakeEnv()
+		if err != nil {
+			fmt.Println("take:", err)
+			os.Exit(2)
+		}
+		fmt.Println("names", strings.Join(slices.Sorted(maps.Keys(s.TakeAll())), ","), "left", len(s.Names()))
+		os.Exit(0)
 	case "duplicate":
 		_, err := TakeEnv()
 		if err == nil {
@@ -185,6 +195,26 @@ func TestDuplicateNameClosesEveryPassedFD(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "closed-all") {
 		t.Fatalf("duplicate cleanup failed: %v\n%s", err, out)
+	}
+}
+
+func TestTwoUnnamedSocketsAreBothTaken(t *testing.T) {
+	var files []*os.File
+	for i := 0; i < 3; i++ {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		defer w.Close()
+		files = append(files, r)
+	}
+	cmd := exec.Command("sh", "-c", `LISTEN_PID=$$ exec "$0" -test.run=^TestHelperProcess$`, os.Args[0])
+	cmd.Env = append(os.Environ(), "ACTIVATION_HELPER=unnamed", "LISTEN_FDS=3", "LISTEN_FDNAMES=angelus::")
+	cmd.ExtraFiles = files
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "names angelus,unknown,unknown:5 left 0") {
+		t.Fatalf("two unnamed sockets: %v\n%s", err, out)
 	}
 }
 

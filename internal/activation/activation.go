@@ -130,9 +130,12 @@ func Take(getenv func(string) string, unsetenv func(string) error, pid int) (*So
 	s := &Sockets{files: make(map[string]*os.File, count)}
 	for i := 0; i < count; i++ {
 		fd := firstFD + i
-		name := "unknown"
-		if i < len(labels) && labels[i] != "" {
+		name := ""
+		if i < len(labels) {
 			name = labels[i]
+		}
+		if name == "" {
+			name = unnamed(fd, s.files)
 		}
 		f := os.NewFile(uintptr(fd), name)
 		if _, dup := s.files[name]; dup {
@@ -148,6 +151,24 @@ func Take(getenv func(string) string, unsetenv func(string) error, pid int) (*So
 		s.files[name] = f
 	}
 	return s, nil
+}
+
+const Unnamed = "unknown"
+
+func unnamed(fd int, taken map[string]*os.File) string {
+	if _, ok := taken[Unnamed]; !ok {
+		return Unnamed
+	}
+	return Unnamed + ":" + strconv.Itoa(fd)
+}
+
+func (s *Sockets) TakeAll() map[string]*os.File {
+	if s == nil || s.files == nil {
+		return nil
+	}
+	all := s.files
+	s.files = map[string]*os.File{}
+	return all
 }
 
 func TakeEnv() (*Sockets, error) {
