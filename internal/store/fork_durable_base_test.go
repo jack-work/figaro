@@ -198,13 +198,26 @@ func TestAForkReadsEveryParentSyncersAskedIndexBeforeItWaitsOnAny(t *testing.T) 
 	const parent = "p"
 	first, later := make(chan struct{}), make(chan struct{})
 	defer close(later)
-	a := stalledSyncer(be, parent, "a", first)
-	b := stalledSyncer(be, parent, "b", later)
+	gated := func(channel string) *channelSyncer {
+		calls := 0
+		return be.store.syncs.get(syncKey{aria: parent, channel: channel}, func(uint64) error {
+			calls++
+			if calls == 1 {
+				<-first
+				return nil
+			}
+			<-later
+			return nil
+		})
+	}
+	a, b := gated("a"), gated("b")
 	require.NoError(t, a.through(1, time.Millisecond))
+	require.NoError(t, b.through(1, time.Millisecond))
 	done := make(chan error, 1)
 	go func() { done <- be.store.awaitParentSyncs(parent) }()
 	time.Sleep(100 * time.Millisecond)
-	require.NoError(t, b.through(1, time.Millisecond))
+	require.NoError(t, a.through(2, time.Millisecond))
+	require.NoError(t, b.through(2, time.Millisecond))
 	close(first)
 	select {
 	case err := <-done:

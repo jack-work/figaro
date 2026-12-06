@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -74,7 +72,6 @@ func (s *syncers) of(aria string) []*channelSyncer {
 			out = append(out, cs)
 		}
 	}
-	slices.SortFunc(out, func(a, b *channelSyncer) int { return strings.Compare(a.key.channel, b.key.channel) })
 	return out
 }
 
