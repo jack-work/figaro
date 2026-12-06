@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/config"
 )
 
 func (r *reloadRig) configure(req rpc.ConfigureRequest) error {
@@ -83,5 +85,32 @@ func TestAPolicyThatDoesNotCompileLeavesTheDoorsAndTheConfigAsTheyWere(t *testin
 	}
 	if got := r.runningDefault(); got == "pending" {
 		t.Fatal("a refresh refused at the policy swapped the config first")
+	}
+}
+
+func TestADaemonOnItsBaseAloneRefusesEveryConfigWrite(t *testing.T) {
+	r := newReloadRig(t)
+	base := r.dir
+	loaded, err := config.LoadLayers(filepath.Join(t.TempDir(), "unused"), []string{base}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.a.Settings = loaded
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	r.a.Handlers = angelus.NewHandlers(angelus.ServerConfig{Angelus: r.a, Config: loaded, Ctx: ctx}).Map
+	for _, req := range []rpc.ConfigureRequest{
+		{DefaultOutfit: "seat"},
+		{Outfit: "fresh", Body: "[system]\nmodel = \"m\"\n"},
+	} {
+		if err := r.configure(req); err == nil || !strings.Contains(err.Error(), "Nix source") {
+			t.Fatalf("%+v: got %v", req, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "outfits", "fresh.toml")); !os.IsNotExist(err) {
+		t.Fatal("a refused write left a file in the base")
+	}
+	if err := r.configure(rpc.ConfigureRequest{Refresh: true}); err != nil {
+		t.Fatalf("a refresh of a base-only daemon: %v", err)
 	}
 }

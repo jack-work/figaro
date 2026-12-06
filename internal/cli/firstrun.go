@@ -159,6 +159,9 @@ func runSetup(loaded *config.Loaded) error {
 }
 
 func runWizard(ctx context.Context, loaded *config.Loaded, data rpc.ErrorData) error {
+	if err := refuseConfigWrite(loaded, "setup"); err != nil {
+		return err
+	}
 	if !isStdinTTY() {
 		return fmt.Errorf(
 			"figaro needs initial setup but stdin is not a TTY.\n"+

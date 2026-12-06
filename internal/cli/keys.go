@@ -59,6 +59,14 @@ func keysInit(loaded *config.Loaded) error {
 }
 
 func runKeys(loaded *config.Loaded, args []string, asJSON bool) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "bind", "unbind", "reset", "init":
+			if err := refuseConfigWrite(loaded, "keys "+args[0]); err != nil {
+				return err
+			}
+		}
+	}
 	if len(args) == 0 {
 		args = []string{"layers"}
 	}

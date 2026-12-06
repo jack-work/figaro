@@ -358,3 +358,21 @@ func TestAProfileNameIsOneDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestABaseWithNoConfigDirSetIsReadAlone(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_outfit = \"base\"\n")
+	t.Setenv(BaseEnv, r.b1)
+	t.Setenv("FIGARO_CONFIG_DIR", "")
+	l, err := Load(r.overlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.ReadOnly || l.Config.DefaultOutfit != "base" {
+		t.Fatalf("read-only %v default %q", l.ReadOnly, l.Config.DefaultOutfit)
+	}
+	t.Setenv("FIGARO_CONFIG_DIR", r.overlay)
+	if l, err = Load(r.overlay); err != nil || l.ReadOnly {
+		t.Fatalf("both set: read-only %v, %v", l.ReadOnly, err)
+	}
+}
