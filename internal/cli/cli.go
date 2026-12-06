@@ -964,6 +964,13 @@ With a prompt: ` + "`figaro fork [flags] -- <prompt>`" + `: it also sends, the w
                  fold lands on the new branch's form before anything is
                  said to it, so the first turn is answered wearing it. Legal
                  with or without a prompt. See ` + "`figaro help outfits`" + `.
+  -S/--set: form keys for the ALTERNATIVE's birth patch, ` + "`k=v`" + ` or a JSON
+                 literal; repeats. Folds after -O.
+  -D/--delete: key paths the ALTERNATIVE's birth patch removes; repeats.
+                 Folds after -S.
+  The parent's system.child_policy applies first, so a fork's own -S and
+  -D win over it: ` + "`figaro fork <id> -D system.ttl`" + ` gives the branch no
+  ttl even when the policy would set one.
 `,
 		Run: func(ctx *cmdkit.RunContext) error {
 			ld := ctx.Extra.(*config.Loaded)

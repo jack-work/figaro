@@ -321,7 +321,7 @@ var table = []Command{
 		Name:  "fork",
 		Group: "Session",
 		Help:  "Branch a conversation: keep this id, mint an alternative",
-		Usage: "fork [--id <id> | <id>[:<turn>[.<node>]]] [--stay] [--no-studies] [-r|-v|-o|-l|-x|-n|-y|-f|-j] [-- <prompt>]",
+		Usage: "fork [--id <id> | <id>[:<turn>[.<node>]]] [--stay] [--no-studies] [-O <names>] [-S <k=v>] [-D <keys>] [-r|-v|-o|-l|-x|-n|-y|-f|-j] [-- <prompt>]",
 		Raw:   true,
 		Args: []Arg{
 			{Name: "aria", Kind: Aria, Optional: true},
