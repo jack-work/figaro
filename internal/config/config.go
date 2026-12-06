@@ -1247,24 +1247,5 @@ func defaultConfig() Config {
 
 // SetDefaultOutfit rewrites only the outfit key; the rest of the file survives.
 func SetDefaultOutfit(configPath, outfitName string) error {
-	if err := os.MkdirAll(filepath.Dir(configPath), 0700); err != nil {
-		return err
-	}
-	raw := map[string]any{}
-	if data, err := os.ReadFile(configPath); err == nil {
-		if err := toml.Unmarshal(data, &raw); err != nil {
-			return fmt.Errorf("parse existing config: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	delete(raw, "default_loadout")
-	raw["default_outfit"] = outfitName
-
-	f, err := os.OpenFile(configPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return toml.NewEncoder(f).Encode(raw)
+	return EditTOMLFile(configPath, 0o600, DeleteKey("default_loadout"), SetKey(outfitName, "default_outfit"))
 }

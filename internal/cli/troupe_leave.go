@@ -8,12 +8,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"golang.org/x/term"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -39,6 +37,11 @@ func troupeLeave(ctx context.Context, d leaveDoor, site joinSite, name string, o
 	}
 	if have != name {
 		return fmt.Errorf("this node is not in troupe %s", name)
+	}
+	for _, key := range []string{"troupe", "door.tls"} {
+		if err := site.loaded.RefuseBaseOwned(key); err != nil {
+			return fmt.Errorf("leave troupe %s: %w", name, err)
+		}
 	}
 	if !o.Yes {
 		if !o.Interactive {
@@ -82,37 +85,10 @@ func writeReach(out io.Writer, reached []string, missed []rpc.NodeUnreachable) {
 }
 
 func dropTroupeConfig(path string) error {
-	raw := map[string]any{}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	if err := toml.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	delete(raw, "troupe")
-	if door, ok := raw["door"].(map[string]any); ok {
-		delete(door, "tls")
-		if len(door) == 0 {
-			delete(raw, "door")
-		}
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.toml.*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return config.EditTOMLFile(path, 0o600, config.DeleteTable("troupe"), config.DeleteTable("door", "tls"))
 }
 
 func troupeRevoke(ctx context.Context, d revokeDoor, in io.Reader, out io.Writer, site joinSite, name, node string) error {
