@@ -94,8 +94,9 @@ figaro-snapshot-reseed     # discard the copy, take a fresh one
 rm -rf $FIGARO_DEV_ROOT    # throw the whole thing away
 ```
 
-Never run a migration against `~/.local/state/figaro/arias` directly. A
-migration rewrites the store in place, and unlike a bad build it cannot be
+Never run a migration against `~/.local/state/figaro/arias` directly. The
+daemon migrates on a copy and swaps it in, but an offline open (`doctor`)
+still rewrites the store in place, and unlike a bad build that cannot be
 undone by rebuilding.
 
 An isolated shell assigns its path knobs itself, so an exported
@@ -552,6 +553,12 @@ Rules:
   made once per store.
 - Format ⇒ eager, fatal, versioned (`migrateLayout`). Content drift ⇒ lazy,
   silent, watermarked (`healMeta`). Decide which you are writing first.
+- A step that writes what an older build cannot read is one-way: it runs in
+  the open, and `PlanSteps` lists it from the sidecar alone, so the daemon
+  runs it on a copy (`internal/migration`) and never on the live store. A
+  step the plan does not list runs in place. A fix to a shape every build
+  reads is a repair instead: it goes in `repairs` (`internal/store/repairs.go`),
+  runs in place before the copy, and is recorded by name.
 
 Fixtures for a conversion, both kinds:
 

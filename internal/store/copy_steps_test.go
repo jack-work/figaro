@@ -122,3 +122,26 @@ func TestOnlyTheRunnersCopyOpensWhileItCarriesTheMigrationID(t *testing.T) {
 		t.Fatalf("the runner's own copy was refused: %v", err)
 	}
 }
+
+// A one-way step added to the open but not to PlanSteps would run in place
+// on the live store. Every such step stamps the sidecar, so an open of a
+// store with nothing planned must leave the sidecar's bytes alone.
+func TestAnOpenOfAStoreWithNothingPlannedStampsNothing(t *testing.T) {
+	root := t.TempDir()
+	storetest.Conversation(t, root, 2)
+	if p := plan(t, root); p.Pending() {
+		t.Fatalf("setup plans %v", p.Steps)
+	}
+	before, err := os.ReadFile(filepath.Join(root, "schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Close(t, storetest.Open(t, root))
+	after, err := os.ReadFile(filepath.Join(root, "schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("an open with nothing planned stamped the sidecar:\n%s\n->\n%s", before, after)
+	}
+}
