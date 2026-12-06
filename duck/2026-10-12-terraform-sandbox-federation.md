@@ -109,16 +109,16 @@ the server. Split into `internal/livelog/serve` and `sdk/aria`.
 
 ## 2. Federation: the eight designs, and the decision
 
-Found in trunk `61921be3` and its forks (`7f044820`, `4d24c0bb`,
-`93ce8b17`), `bd0cf2bd`/`fc6afdfa`, trunk `7acf6682`, the `gateway`
+Found in trunk `a0000006` and its forks (`a0000007`, `a0000005`,
+`a0000004`), `a0000008`/`a0000009`, trunk `a000000a`, the `gateway`
 worktree (branch `figaro`, 15 commits, 2026-09-29, unmerged), and
 `duck/2026-09-16-*.md`.
 
 | # | date | design | status |
 |---|---|---|---|
-| 1 | 08-09 | `history:plans/figaro-lab.md`: nspawn test fleet on spain; isolation = the four `FIGARO_*_DIR` knobs | proposal |
+| 1 | 08-09 | `history:plans/figaro-lab.md`: nspawn test fleet on a hosted node; isolation = the four `FIGARO_*_DIR` knobs | proposal |
 | 2 | 08-24 | CLI dials a remote origin behind Authelia | superseded same day |
-| 3 | 08-25 | **peer mesh, "CLI stays dumb"**: CLI → local angelus → peers; control plane fanned out, data plane direct to owner; doorkey peer links, Authelia for browsers | `gateway/history:plans/http-gateway.md` rev 3; steps 0-4c built on the branch; spain deploy lost |
+| 3 | 08-25 | **peer mesh, "CLI stays dumb"**: CLI → local angelus → peers; control plane fanned out, data plane direct to owner; doorkey peer links, Authelia for browsers | `gateway/history:plans/http-gateway.md` rev 3; steps 0-4c built on the branch; hosted deploy lost |
 | 4 | 08-26 | `figaro new --node <peer>`; forks stay on parent's node; no ambient origin; peers symmetric in role, asymmetric in reachability | decided, not built |
 | 5 | 09-10 | **"CLI speaks both doors"**: CLI can use a remote gateway natively like a browser, local angelus has the same contract, federation still behind the angelus | reverses rule 1 of #3; never reconciled into the plan |
 | 6 | 09-10/16 | topology as a form; **store UUID at its root; ids never reused; `(store,id)` on the wire, bare locally**; presence out of the form; rev is an ETag not an anti-loop token | agreed in `duck/2026-09-16-one-model-two-faces.md` |
@@ -167,7 +167,7 @@ federates, it talks to exactly one node and that node routes.
   epoch fencing (the half of #7 that is clearly right). **Directory by home
   node, not by hash.** With two or three nodes consistent hashing buys
   nothing and costs a partitioned topology form with cross-partition
-  transactions. Keep directory separate from placement (the `fc6afdfa`
+  transactions. Keep directory separate from placement (the `a0000009`
   split) so the hash function can be swapped in later.
 - **Frozen prefix.** Forks across nodes read the parent's frozen prefix
   from the parent's node through the same fork-base delegation the WAL
@@ -176,14 +176,14 @@ federates, it talks to exactly one node and that node routes.
   (fixes the loop), returning structure plus a presence channel per #6.
 - **Placement.** `--node <peer>` explicit, default local, forks on the
   parent's node (#4). No ambient origin.
-- **Reverse routing** (spain → NAT'd laptop) stays opt-in per #4: it is
+- **Reverse routing** (hosted node → NAT'd laptop) stays opt-in per #4: it is
   agent-triggered remote execution.
 
 ## 3. The sandbox contract
 
 ### 3.1 Principle
 
-The owner's constraint from `7f044820`: "the container [must] distinctly
+The owner's constraint from `a0000007`: "the container [must] distinctly
 live outside the agent runtime, so we can keep figaro secrets isolated from
 tool runtime." That rules out in-process `bwrap` wrapping as the only
 mechanism: the boundary must be a process boundary that the daemon's
@@ -224,7 +224,7 @@ Providers, in build order:
 | provider | mechanism | isolates |
 |---|---|---|
 | `local` | today's `LocalExecutor` + `os` | nothing (declares so) |
-| `uid` | `podman unshare` / `setpriv` to a dedicated uid, `bwrap` fs, `setfacl` perforation; measured at 33 ms in `7acf6682` | uid, fs, env, secrets |
+| `uid` | `podman unshare` / `setpriv` to a dedicated uid, `bwrap` fs, `setfacl` perforation; measured at 33 ms in `a000000a` | uid, fs, env, secrets |
 | `box` | `figbox serve` spawned inside `uid`/nspawn/OCI, jkrpc over its stdio | adds a process boundary and the broker |
 | `remote` | ssh/wss to a `figbox` or `figarod` on another host | adds the host |
 
@@ -461,7 +461,7 @@ integrator. Not forty worktrees.
 
 ### 7.3 Isolation
 
-- **Treebear worktrees**, `~/dev/figaro-qua/<lane>`, created with
+- **Treebear worktrees**, `<bare-repo>/<lane>`, created with
   `git worktree add -b <lane> ../<lane> terraform`. Never
   `.claude/worktrees`. One agent per worktree.
 - **One tmux session per lane**, `tmux new -d -s <lane>`, three windows:
@@ -481,7 +481,7 @@ integrator. Not forty worktrees.
   no credentials, no provider.
 - **`sandbox-uid` needs host facilities**: `podman`, `bwrap`, a second uid.
   Add them to the lane's shell, or run that lane in the nspawn container
-  `history:plans/figaro-lab.md` describes on spain, where a throwaway uid is free.
+  `history:plans/figaro-lab.md` describes on a hosted node, where a throwaway uid is free.
 - Five daemons at the 512 MB soft limit is fine on the dev box; it is not
   fine inside one small container. Size the container or stagger.
 
@@ -493,7 +493,7 @@ a `go list -deps` assertion that `cmd/figaro` reaches none of
 `internal/{angelus,figaro,store,provider,tool,outfit}`, `figwal` reaches
 nothing under `github.com/jack-work/figaro`, and `internal/tool` imports
 neither `os/exec` nor file `os` APIs. Nix makes the gate identical in every
-worktree and on spain: same toolchain, same vendor hash, no local state.
+worktree and on the hosted node: same toolchain, same vendor hash, no local state.
 
 **Conformance suites, written in wave 0 against the stubs, owned by the
 seam, run by every implementation:**
@@ -528,7 +528,7 @@ seam, run by every implementation:**
   them over tcp loopback. `ls` on A shows B's arias with B's node id;
   mutual peering terminates (hop limit); a `--node B` birth lands in B's
   store and attends from A. Later, the same script between the laptop and
-  spain's nspawn container.
+  the hosted node's nspawn container.
 
 ### 7.5 What drives the agents
 

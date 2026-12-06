@@ -1,7 +1,7 @@
 # 2026-09-16: remappable keys, a client-owned config file, and a help pit that tells the truth
 
 **Status:** brainstorm. Nothing built, no product code touched. Scribe: aria
-`a57d46f7`, working `duck/keymap-config`. Commissioned by Gluck tonight:
+`a0000003`, working `duck/keymap-config`. Commissioned by the owner tonight:
 
 > fork another aria to holistically investigate the possibility of separating
 > the tui configuration and allowing users to remap any keybindings they wish,
@@ -45,7 +45,7 @@ third (`keymap.go:139-152`). Both drift:
 
 - `keymap.go:143` lists `o` among taken plain letters. No `byteChord('o')` row
   exists anywhere; verbosity is `metaChord('m')` at `keymap.go:204`. This is
-  the astra review's finding 13.
+  the source review's finding 13.
 - `keymap.go:145-146` lists `b c h l w` and `L M` as free. Visual mode binds
   every one of them: `keymap.go:421,422,437,438,444,445`.
 - A fourth copy ships in the skill: `ui-stream.md:383-394,452-474`, with
@@ -359,7 +359,7 @@ defaults behave as they did before the table refactor, and that survives.
    inventory, and it cannot be wrong.
 
 That closes finding 13, fixes the `o`/`M-m` lie and the five letters wrongly
-called free, and builds every primitive shape B needs. If Gluck wants one thing
+called free, and builds every primitive shape B needs. If the owner wants one thing
 tonight, this is it.
 
 **Shape B, the full thing.** Add, in this order:
@@ -386,7 +386,7 @@ rename breaks files on disk, with no shim.
 
 ## 8. Open questions
 
-Gluck's, restated as questions rather than answered:
+The owner's, restated as questions rather than answered:
 
 1. Is `keys.toml` the file, or should `[cli]`/`[cli.tui]` leave `config.toml`
    for a `tui.toml` with the keymap as one table inside it? I argued the keymap

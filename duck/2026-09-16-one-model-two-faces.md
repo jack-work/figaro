@@ -1,10 +1,10 @@
 # 2026-09-16: one model behind ls and state, in two faces
 
 **Status:** brainstorm. One line of it shipped tonight (`:ls` is uncapped in
-the pager); the convergence itself is unbuilt. Scribe: aria `90ec6584`.
+the pager); the convergence itself is unbuilt. Scribe: aria `a0000001`.
 Companion to `2026-09-16-attendance-form.md`, written the same hour.
 
-## What Gluck asked
+## What the owner asked
 
 > The ls should always be -a in transcript mode, no reason not to since its
 > scrolling anyway. How structured is that output?
@@ -42,7 +42,7 @@ the pager sees it last.
 
 So `state` already has both faces (continuous in the pit, snapshot at the
 shell) and `ls` has one, drawn twice. That asymmetry is the whole of what
-Gluck is proposing to erase.
+the owner is proposing to erase.
 
 Shipped tonight, separately: inside the pager `ls`/`list` gets `--all`
 appended unless the reader typed `-a`, `-n` or `-j` (`pagerUncapped`). The
@@ -51,12 +51,13 @@ such problem.
 
 ## Where topology-in-a-form left off
 
-It was aria **`93ce8b17`**, mantra "is topology reachable through a form
-contract", on 2026-09-10 around 23:30, consulting aria **`4d24c0bb`**,
-"CLI speaks both doors; federation stays behind the angelus". No plan
+It was aria **`a0000004`**, on whether topology is reachable through a form
+contract, on 2026-09-10 around 23:30, consulting aria **`a0000005`**,
+which held that the CLI should speak both the local and the remote contract
+while federation stays behind the angelus. No plan
 document came out of it and no code was written. It ends mid-question.
 
-Gluck's framing that opened it:
+The owner's framing that opened it:
 
 > Im thinking that might work better as just a first class form that is
 > lazily created and which reflects what is on disk. forks can be atomic
@@ -119,7 +120,7 @@ question was whether the actor loop lands first as its own refactor.
 
 ## Tonight's addition: the convergence
 
-Gluck's new argument for the same design is not storage, it is the client.
+The owner's new argument for the same design is not storage, it is the client.
 One model, two faces:
 
 | face | who | shape |

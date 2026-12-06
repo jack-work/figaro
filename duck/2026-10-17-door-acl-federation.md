@@ -1,13 +1,13 @@
 # 2026-10-17: the door, the ACL, sandboxes and federation
 
-**Status:** decided with the owner in aria `d9a9cebf` (design turn plus form
+**Status:** decided with the owner in aria `a000000b` (design turn plus form
 comment threads, 2026-10-16). Supersedes §2 and §3.3 of
 `2026-10-12-terraform-sandbox-federation.md` where they disagree. Driven by the
-Impresario role; ledger at `~/.local/state/impresario`.
+coordinating seat; its ledger is in its state directory.
 
 ## Goal
 
-figaro runs on spain in an nspawn container with its own Authelia identity.
+figaro runs on a hosted node in an nspawn container with its own Authelia identity.
 Sandboxes (nspawn units from flake templates, egress but no owner credentials)
 run tools for arias and may call figaro back. Several nodes pool their arias.
 Every hop is authenticated; every service authorizes its own resources.
@@ -17,26 +17,26 @@ Every hop is authenticated; every service authorizes its own resources.
 | layer | decided |
 |---|---|
 | identity | Authelia is the only issuer (option A); see the ground truths below on what its tokens do not carry. A sandbox's Authelia client secret is held by the sandbox service on the host, never in the box; the box gets short-lived JWTs from a per-sandbox token socket. Subjects are SPIFFE-shaped so SPIRE can replace the issuer later. |
-| authn | at the edge. kelliher-web's gateway verifies an Authelia session or a bearer JWT, strips client `Remote-*`, stamps user, groups and principal kind, and forwards the original token. figaro also authenticates natively (peercred, upstream headers from loopback, JWT, mTLS between nodes) so it works without the platform. |
+| authn | at the edge. the web platform's gateway verifies an Authelia session or a bearer JWT, strips client `Remote-*`, stamps user, groups and principal kind, and forwards the original token. figaro also authenticates natively (peercred, upstream headers from loopback, JWT, mTLS between nodes) so it works without the platform. |
 | authz | in each service. Tokens carry audience and coarse scopes; roles live in each service's config: principal -> roles -> verbs on selectors. One shared Go library holds principals, the JWT verifier, the RBAC grammar and reload. |
 
-## Ground truths from spain (King of Spain, 2026-10-17)
+## Ground truths from the hosted node (its operator, 2026-10-17)
 
 - Authelia 4.39.12 access tokens (device flow at least) carry no `aud` and no
   groups, and refreshes are not re-authorised. Never authorize on token
   claims: authenticate the token, take `client_id`, fetch groups from
   userinfo per request behind a short fail-closed cache. This holds for the
   edge, for figaro's JWT authenticator and for jkauthz.
-- kelliher-web already strips client `Remote-*` and underscore identity
+- the web platform already strips client `Remote-*` and underscore identity
   headers, refuses TCP upstreams for authenticated sites (unix sockets under
   `/run/kweb`), bypasses forward_auth only for `Bearer <token>`, and has
   per-site modes (`e0bdf17`: trust `Remote-*` or a verified bearer, never
   both; `c9c6e58`: exact self-authorizing paths). Authelia already has one
   rule per gated site restricted to `group:site-<sub>-access` (except `me`).
   E1 subsumes these modes; it does not add a third.
-- Every spain switch and every terraform plan or apply is named by the
-  coordinator `@042d641e`. Program deploys go through it.
-- A test VM on spain lives in its own slice (MemoryMax, low CPUWeight, capped
+- Every hosted-node switch and every terraform plan or apply is named by the
+  coordinator `@a000000c`. Program deploys go through it.
+- A test VM on the hosted node lives in its own slice (MemoryMax, low CPUWeight, capped
   IO), off the LAN and WAN interfaces. A change that renames or replaces a
   unit owning the path we connect through goes in with boot and a reboot,
   never switch.
@@ -60,7 +60,7 @@ Every hop is authenticated; every service authorizes its own resources.
 - Selectors: `aria:<id>`, `role:@name`, `owner:self` (arias this principal
   minted; owner is server-stamped at birth), `lineage:<id>`, `*`.
 - Roles are named bundles of verbs on selectors, bound to principals.
-- Policy is TOML in the config dir, reloaded like outfits; on spain it is
+- Policy is TOML in the config dir, reloaded like outfits; on the hosted node it is
   generated from the flake. A failed reload keeps the old policy. The default
   local policy makes the daemon's own uid owner of everything, so a desktop
   behaves as today.
@@ -116,8 +116,8 @@ a credential-injecting relay: the core of `figaro serve` extracted (proposed as
 - Migration (F3) changes an aria's home node, updates the registry on every
   node and leaves a forwarding tombstone. Lineages move with their shared
   prefix and translator caches.
-- The second node for testing is a qemu VM on spain, deployed with deploy-rs.
-  gluck joins later, once it is infra.
+- The second node for testing is a qemu VM on the hosted node, deployed with deploy-rs.
+  the desktop joins later, once it is infra.
 
 ## Roadmap
 
@@ -136,6 +136,6 @@ a credential-injecting relay: the core of `figaro serve` extracted (proposed as
 | M1 | one door | figaro |
 | M2 | authenticators and ACL | figaro, jkauthz |
 | M3 | server credentials, CLI endpoints | figaro |
-| M4 | figaro in nspawn on spain | spain-flake, figaro `nix/` |
-| E1 | edge verifier | kelliher-web |
-| F1-F3 | node id, peering, migration | figaro, spain-flake |
+| M4 | figaro in nspawn on the hosted node | the host flake, figaro `nix/` |
+| E1 | edge verifier | the web platform |
+| F1-F3 | node id, peering, migration | figaro, the host flake |

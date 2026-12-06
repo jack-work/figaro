@@ -109,7 +109,7 @@ cut-scope tests (`TestARetiredStoreHoldingTheNodeCannotUndoACut`,
 box purge grace and cross-sandbox hold. All of them in the `-race
 -count=200` stress set, with internal/store/xwal and the reclaimer.
 
-## Settled with El Inspector before coding
+## Settled with the reviewer before coding
 
 1. **Peers.** The dead set lives in the root's shared state, not in one
    `Trunks`, so every in-process peer's borrow checks it whatever its

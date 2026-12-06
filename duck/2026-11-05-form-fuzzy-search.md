@@ -16,7 +16,7 @@ ranking.
 ## Matcher: fzf's own algorithm, imported
 
 Measured on this machine (benchstat-style, `-count 3`, 16 cores, one goroutine;
-raw bench and corpus in `/var/tmp/fuzzy-bench`). Corpora: Gluck's own bound
+raw bench and corpus in `/var/tmp/fuzzy-bench`). Corpora: the owner's own bound
 form (140 leaves), `@models` (1,356), and synthetic forms shaped like his big
 ones (skills with long frontmatter, comment threads, 400-word notes): 5k and
 20k leaves. Time is one query over every entry.
@@ -88,7 +88,7 @@ and a jump to the chosen item.
   the replica as today. A key the daemon marks read-only (pit-convergence's
   access) shows a lock, and `c` says why.
 - Paste in the prompt goes to the prompt. The same routing fix as the search
-  bug lane (2b86f6fd); this prompt uses that fixed input path.
+  bug lane (a000000d); this prompt uses that fixed input path.
 
 ## Drawing nesting more fluidly
 
@@ -99,7 +99,7 @@ and a jump to the chosen item.
 - A small branch (up to 3 scalar children, fitting the width) shows inline as
   `{a: 1, b: x}` and expands to rows on `Enter`.
 - A collapsed branch peeks at its first children's names: `skills (14)
-  brave, cheroot, …`.
+  alpha, beta, …`.
 - A breadcrumb above the tree names the cursor's path.
 
 ## Stages
@@ -116,4 +116,4 @@ and a jump to the chosen item.
 5. The flat list (`Tab`) and the extended syntax.
 
 Stages 1 and 2 fit one release. None of it touches access or actions, so
-there is no El Inspector read unless stage 4 adds actions.
+there is no the reviewer read unless stage 4 adds actions.

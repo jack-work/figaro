@@ -2,7 +2,7 @@
 
 Base: v0.53.0 930ad862. Status: design, no code.
 
-The pager already has the view Gluck likes: the form pit (`form_listen.go`,
+The pager already has the view the owner likes: the form pit (`form_listen.go`,
 `formView`), nested, live from deltas, editable through a replica since 0.53
 (`c` edits, pending then settled, refusals taken back; read-only when the
 daemon lacks `form.seq` or the form is an intrinsic). Three other surfaces show
@@ -112,6 +112,6 @@ a release.
   while someone watches it.
 - **Actions are a privilege surface**: each names an existing guarded method,
   and the daemon authorizes it as if called directly. No action may carry a
-  patch the client built. El Inspector reads steps 1 and 2.
+  patch the client built. the reviewer reads steps 1 and 2.
 - **Wire**: `view`, `access` and `reaped.restore` are additive, behind
   capabilities, so older CLIs and daemons keep today's behaviour.

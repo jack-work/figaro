@@ -1,8 +1,8 @@
 # 2026-09-16: the attendance ring, and whether a client's navigation lives in a form
 
-**Status:** brainstorm. Nothing built. Gluck stopped mid-thought ("I am
+**Status:** brainstorm. Nothing built. The owner stopped mid-thought ("I am
 realizing I need to think through this idea some more") and asked for the
-thinking to be captured before it evaporated. Scribe: aria `90ec6584`.
+thinking to be captured before it evaporated. Scribe: aria `a0000001`.
 Structural edits are marked; the reasoning is his, in his framing.
 
 ## What prompted it
@@ -15,13 +15,13 @@ Bugs while working the fork stack. Two seen live in this session:
   delta in the transcript so navigation between arias is possible."
 - `^O` would not go back to the aria the reader came from.
 
-The astra review (`/var/tmp/23e03e27/review.md`, finding 6) reports the same
+A source review (`/var/tmp/a0000002/review.md`, finding 6) reports the same
 thing from the source side: `a` records a departure, `:attend` records only
 an arrival, `:fork` retargets and bypasses the history entirely, startup
-seeds nothing, and a failed hop still moves the cursor. Gluck's read is that
+seeds nothing, and a failed hop still moves the cursor. The owner's read is that
 this is not loose wiring: "I think the architecture is incorrect."
 
-## Gluck's framing, preserved
+## The owner's framing, preserved
 
 ### The structure is a ring, not a list
 
@@ -198,7 +198,7 @@ reader knows what was true when this was written.
   with `visit` truncating the future and `hop` refusing at either end. It
   lives on `interactiveInput.jumps` (`internal/cli/stream.go:122`) and dies
   with the process. No cap, no config, and `where()` returns "2/5" which
-  `internal/cli/command.go:342` prints: the capacity Gluck wants hidden.
+  `internal/cli/command.go:342` prints: the capacity the owner wants hidden.
 - **Attendance is a pid binding, not a form.** Invariant 6 in `agents.md`:
   "PID binding is 1:1. Shell PID to at most one figaro. `pid.bind` /
   `pid.unbind` / `pid.resolve` go through the angelus." The binding is
@@ -208,7 +208,7 @@ reader knows what was true when this was written.
   `BindingsPath()`, and the CLI calls it on the way down. The comment above
   that call, `internal/cli/system.go:30`, reads "TODO: server should save
   bindings automatically". This is the same in-memory-then-written-at-stop
-  shape Gluck proposes for the ring.
+  shape the owner proposes for the ring.
 - **Intrinsics are the existing mechanism for a live, unwritten form.** The
   address grammar is `<host>/<intrinsic>`, documented in
   `skills/figaro/reference/forms.md:250`, with `<id>/state`, `<id>/runtime`

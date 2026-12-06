@@ -12,7 +12,7 @@ runtime + state but inherits your real config + hush (so providers and
 keys just work).
 
 ```fish
-cd ~/dev/figaro-qua/xwal-forking
+cd <worktree of the xwal-forking branch>
 nix develop .#share-config
 # inside the shell, `figaro` is the worktree build; RT/ST are dev-scoped:
 #   FIGARO_RUNTIME_DIR = $XDG_RUNTIME_DIR/figaro-dev-share-config/run
@@ -33,7 +33,7 @@ stable path, not a fresh tempdir): delete it when you want a clean run.
 ## 1. Build
 
 ```fish
-cd ~/dev/figaro-qua/xwal-forking
+cd <worktree of the xwal-forking branch>
 go build -o /tmp/figt ./cmd/figaro
 ```
 
