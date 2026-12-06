@@ -28,6 +28,7 @@ type StoreOptions struct {
 	SegmentSize int64
 	Genesis     []byte
 	MintTrunkID func(kind string, taken func(prefix string) bool) string
+	Progress    func()
 }
 
 type Store struct {
@@ -286,6 +287,7 @@ func (o StoreOptions) config() Config {
 		MaxUnflushedBytes: o.MaxUnflushedBytes,
 		Genesis:           o.Genesis,
 		MintTrunkID:       o.MintTrunkID,
+		progress:          o.Progress,
 	}
 	opaque, unkeyed := nameSet(o.Opaque), nameSet(o.Unkeyed)
 	seen := map[string]bool{o.Main: true}

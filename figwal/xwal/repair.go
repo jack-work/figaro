@@ -51,6 +51,7 @@ func repairCoherentCuts(t *Trunks) error {
 		if len(kids[key]) > 0 {
 			continue
 		}
+		t.cfg.stepped()
 		suspects := leafSuspects(t.root, keyed, key, codec)
 		if len(suspects) == 0 {
 			continue

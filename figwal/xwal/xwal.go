@@ -84,9 +84,16 @@ type Config struct {
 	channelGen func() uint64
 	newSegment func(dir string)
 	defersDir  func(dir string) bool
+	progress   func()
 	// Now is a test seam; every record carries a server timestamp stamped by
 	// xwal at append, never by the caller.
 	Now func() time.Time
+}
+
+func (c Config) stepped() {
+	if c.progress != nil {
+		c.progress()
+	}
 }
 
 var errStopRange = errors.New("xwal: stop range")

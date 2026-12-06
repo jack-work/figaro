@@ -27,6 +27,7 @@ import (
 	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/mark"
+	"github.com/jack-work/figaro/internal/progress"
 	"github.com/jack-work/figaro/internal/topo"
 )
 
@@ -165,6 +166,7 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 		SegmentSize: int64(segmentSize),
 		Genesis:     genesis,
 		MintTrunkID: mintTrunkID,
+		Progress:    func() { progress.Bump(1) },
 		Reducers: map[string]xwal.Reducer{
 			chanForm: {Fold: formFold, Initial: []byte("{}")},
 		},

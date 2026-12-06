@@ -146,6 +146,7 @@ func (t *Trunks) repairForkMarkers() error {
 		if key == "" {
 			continue
 		}
+		t.cfg.stepped()
 		m, ok := readNodeMarker(t.irDir(key))
 		if !ok {
 			continue
