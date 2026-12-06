@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/jack-work/figaro/api/command"
 	"github.com/jack-work/figaro/internal/cmdkit"
 )
@@ -81,4 +83,9 @@ var completers = map[command.Source]func(command.Command) completeFunc{
 	command.NewArgs:     fixed(completeNewPrompt),
 	command.ForkArgs:    fixed(completeForkPrompt),
 	command.SucceedArgs: fixed(completeSucceed),
+}
+
+func doctorUsage() error {
+	spec, _ := command.Shell("doctor")
+	return fmt.Errorf("usage: %s", spec.Usage)
 }

@@ -1,6 +1,9 @@
 package command
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestEveryWordResolvesToOneCommandPerSurface(t *testing.T) {
 	shell, pager := map[string]string{}, map[string]string{}
@@ -117,6 +120,34 @@ func TestBoundsFollowTheArgs(t *testing.T) {
 		c, _ := Shell(tc.name)
 		if min, max := c.Bounds(); min != tc.min || max != tc.max {
 			t.Errorf("%s bounds = %d..%d, want %d..%d", tc.name, min, max, tc.min, tc.max)
+		}
+	}
+}
+
+func TestDoctorUsageAndChoicesNameTheSameChecks(t *testing.T) {
+	c, ok := Shell("doctor")
+	if !ok {
+		t.Fatal("no doctor")
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(c.Usage, "doctor <"), ">")
+	usage := map[string]bool{}
+	depth := 0
+	for _, part := range strings.Split(inner, " | ") {
+		if depth == 0 {
+			usage[strings.Fields(part)[0]] = true
+		}
+		depth += strings.Count(part, "[") + strings.Count(part, "<") - strings.Count(part, "]") - strings.Count(part, ">")
+	}
+	choices := map[string]bool{}
+	for _, ch := range c.Choices() {
+		choices[ch.Name] = true
+		if !usage[ch.Name] {
+			t.Errorf("choice %q is not in the usage", ch.Name)
+		}
+	}
+	for name := range usage {
+		if !choices[name] {
+			t.Errorf("usage names %q, which is not a choice", name)
 		}
 	}
 }

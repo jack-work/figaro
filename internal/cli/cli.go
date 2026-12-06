@@ -1729,7 +1729,7 @@ the daemon neither reads nor writes it.`,
 				return runDoctorMisreadLineage(ctx.Flag("from"), ctx.BoolFlag("json"))
 			}
 			if len(ctx.Args) != 1 {
-				return fmt.Errorf("usage: doctor <gc [--dry-run] | schema | term | mem [-j] [--gc] | pprof <on | off> | provider [--id <aria>] [-c N] [-j] | librettos [--dry-run] | normalize [--dry-run] [-j] [--from <store> [--revert]] | prune-channel-dirs [-n|--dry-run] [-j] | toolcalls [--dry-run] | skills [-j] | keys | outfits | ttl [-j] | residents [-j] | admission [-j] | unit [-j] | mode [-j] | snapshot <dir> [--from <store>] [--arias N] [--max-mb M] [-j] | misread-lineage [--from <store>] [-j] | quarantine [ls | release <figaro> --at <offset> [--channel <name>] [--yes]]>")
+				return doctorUsage()
 			}
 			switch ctx.Args[0] {
 			case "gc":
@@ -1775,7 +1775,7 @@ the daemon neither reads nor writes it.`,
 			case "mode":
 				return runDoctorMode(loaded, ctx.BoolFlag("json"))
 			}
-			return fmt.Errorf("usage: doctor <gc [--dry-run] | schema | term | mem [-j] [--gc] | pprof <on | off> | provider [--id <aria>] [-c N] [-j] | librettos [--dry-run] | normalize [--dry-run] [-j] [--from <store> [--revert]] | prune-channel-dirs [-n|--dry-run] [-j] | toolcalls [--dry-run] | skills [-j] | keys | outfits | ttl [-j] | residents [-j] | admission [-j] | unit [-j] | mode [-j] | snapshot <dir> [--from <store>] [--arias N] [--max-mb M] [-j] | misread-lineage [--from <store>] [-j] | quarantine [ls | release <figaro> --at <offset> [--channel <name>] [--yes]]>")
+			return doctorUsage()
 		},
 	}))
 
