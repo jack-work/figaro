@@ -4,7 +4,7 @@ Single Go binary, three roles selected by invocation: CLI, supervisor (*angelus*
 
 ```
 ┌────────┐  unix   ┌──────────┐  spawns  ┌────────────┐
-│ q / l  │◄───────►│ angelus  │─────────►│  figaros   │
+│ figaro │◄───────►│ angelus  │─────────►│  figaros   │
 │  CLI   │ angelus │ registry │          │  (actors)  │
 └────────┘  .sock  └──────────┘          └────────────┘
 ephemeral          1 per user            N per user
@@ -23,7 +23,7 @@ The append-only log under a figaro is still called an aria in code, on disk and 
 ## Packages
 
 ```
-cmd/figaro/                multi-call entry: figaro / q / l + --angelus daemon
+cmd/figaro/                multi-call entry: figaro / fig + figarod (or --angelus) daemon
 sdk/                       Go client: angelus + figaro connections
 skills.go                  embeds skills/figaro into the binary
 
@@ -58,10 +58,10 @@ internal/otel/             OpenTelemetry init + span helpers
 internal/outfit/           assembles a figaro's form from on-disk config; unpacks bundled skills
 internal/partialjson/      string field from a truncated JSON prefix
 internal/provider/         Provider interface; anthropic (direct HTTP+SSE), anthropicmodels,
-                           copilot, meta, openaichat, responses, routed
+                           copilot, gemini, meta, openaichat, responses, routed
 internal/render/           markdown -> ANSI rows (glamour)
-internal/store/            generic Log[T]; XWAL backend, forms, libretto, fork tree;
-                           disk/ log/ segment/ tree/ xwal/ layers
+internal/store/            generic Log[T]; XWAL backend, forms, libretto, fork tree
+figwal/                    the WAL under it: disk/ log/ segment/ tree/ xwal/ layers, crashtest/
 internal/tape/             record/replay of the figaro wire
 internal/term/             terminal color, width, TTY detection
 internal/tokens/           context-window accounting
@@ -101,35 +101,36 @@ items. Translations remain fingerprint-invalidated.
 
 ## Actor loop
 
-One inbox per agent (selfish/patient mailbox), one drain goroutine. Every event: user prompt, live SSE delta, tool result, interrupt: enters through `Recv` and is processed in order.
+One inbox per agent, one drain goroutine (`act` in `agent.go`). The inbox carries user prompts and study marks; prompts that are ready together fold into one turn, which `runTurn` (`turn.go`) runs on the drain goroutine.
 
 ```
-Recv → synchronize → dispatch
-         │
-         ├── catchUpFigaroDelta   live deltas → UI events
-         ├── condenseLive          on SendComplete: Assemble + Decode + figStream.Append + translator.Condense
-         └── catchUpTranslator    encode any new figStream entries into the translator cache
+Recv → runTurn → round: Provider.Send (own goroutine) → bus → drain goroutine appends
+                    └── tools start as their calls complete in the stream
 ```
 
-`synchronize` is the sole owner of bidirectional translator orchestration. `startLLMStream` just projects `translator.Durable()` to `[][]json.RawMessage` and hands it to `Provider.Send`; the provider assembles the request body internally.
+Each round hands `Provider.Send` a `SendInput` (the IR log, form snapshot and accessors, tools) and runs it on its own goroutine. The provider reports deltas, ready tool calls and the finished assistant (`PushFigaro`) on a bus that the drain goroutine reads, so every append happens there. Translator rows are written on append (`internal/store/translate_on_append.go`) and on catch-up (`provider.CatchUp`); `Send` streams them into the request body (`provider.TranslationRows`) and writes none. An interrupt does not queue: `Hangup` cancels the turn's context and sets `a.interrupted`, which suppresses stragglers.
 
 ## Durability and the ack contract
 
-Every append is synced before anything sees it. figaro opens figwal with
-`NoBackgroundFlush` (`xwal_store.go`), so there is no periodic flusher:
-`xwalLog.Append` fsyncs the channel through the new record
-(`SyncChannelThrough`) before it returns, on the IR and every side channel,
-and the journal announces a message only after that. A form write goes
-through `Form.runBatch`: the batch's patches are reduced and appended, one
-`SyncThrough` covers the whole batch, and only then is the new version
-published and its subscribers told. A failed sync rejects every write in the
-batch, takes its records back, and leaves the state as it was. One fsync per
-durable write is the cost; batching recovers it under load
+Every append asks for its fsync before anything sees it, and waits for it a
+quarter second at most (`internal/store/deferred_sync.go`). There is no
+periodic flusher: `xwalLog.Append` writes the record, then hands the channel
+to its syncer, one per (figaro, channel), which coalesces requests into one
+`SyncChannelThrough`. The writer waits up to 250 ms; if the fsync is slower
+it goes on and the sync finishes in the background, with the records
+readable from figwal's pending view meanwhile. A sync over 1 s logs a
+warning. The journal announces a message only after `Append` returns. A
+form write goes through `Form.runBatch`: the batch's patches are reduced and
+appended, one `SyncThrough` covers the whole batch, and only then is the new
+version published and its subscribers told. A failed sync rejects every
+write in the batch, takes its records back, and leaves the state as it was
 ([forms-design.md](skills/figaro/contributing/forms-design.md)).
 
-So a client never renders a message or a form version that is not yet on
-disk. A hard crash loses only what was never appended: the in-flight partial
-turn, which is memory-only (below). Cooperative shutdown (drain + Close)
+So a client renders a message or form version that is on disk, or whose
+fsync has run past the 250 ms budget. A hard crash loses what was never
+appended (the in-flight partial turn, which is memory-only, below) and,
+only if the machine stops inside a stalled fsync, the records that fsync
+covered. Cooperative shutdown (drain + Close) flushes every syncer and
 loses nothing.
 
 ## In-progress turn durability
@@ -199,11 +200,11 @@ The per-message bytes are written exactly once and reused on every subsequent tu
 
 ## Credo
 
-Providers read `system.credo` from the form and inject it as the API's system prompt. The credo is a literal string (or a `ContentEnvelope` `{content, frontmatter, filePath}` when sourced via the outfitter's `fileName=` loader). No derivation, no templating: what you put in `system.credo` is what the model sees. To pick up edits to the on-disk credo file, re-apply the outfit: `figaro outfit <name>`.
+Providers read `system.credo` from the form and inject it as the API's system prompt. The credo is a literal string (or a `ContentEnvelope` `{content, frontmatter, filePath}` when sourced via the outfitter's `fileName=` loader). No derivation, no templating: what you put in `system.credo` is what the model sees. To pick up edits to the on-disk credo file, re-apply the outfit: `figaro state outfit <name>`.
 
 ## Form
 
-Structured per-figaro state. Patches ride on the user-role tic in `aria.jsonl`; the current snapshot is cached at `form.json`. Each key has a body template (`api/form/templates/`); the provider renders patches as `<system-reminder name="…">…</system-reminder>` text blocks on the user message that carries them.
+Structured per-figaro state. Patches live on the figaro's `form` channel, keyed to the IR message they ride on; figwal folds them into the current snapshot. Each key has a body template (`api/form/templates/`); the provider renders patches as `<system-reminder name="…">…</system-reminder>` text blocks on the user message that carries them.
 
 The `system.*` namespace is harness-reserved. Clients write under any other key.
 
@@ -384,11 +385,11 @@ spinners animate on the consumer, producing no timer traffic on the wire.
 
 | Command | Description |
 |---------|-------------|
-| `q <prompt>` / `figaro -- <prompt>` | Prompt (auto-resolves or creates) |
-| `figaro send [--id <id>] [-e] [-r] [-x] -- <prompt>` | Explicit prompt; `-e` ephemeral, `-r` raw, `-x` bash exec (orthogonal flags) |
+| `figaro -- <prompt>` | Prompt (auto-resolves or creates) |
+| `figaro send [--id <id>] [-r] [-x] [-f] -- <prompt>` | Explicit prompt; `-r` raw, `-x` bash exec, `-f` send and forget |
 | `figaro new -- <prompt>` | New conversation with chosen outfit/patch |
 | `figaro list` | List all figaros (live + dormant) |
-| `figaro kill <id>` | Kill + delete figaro |
+| `figaro kill <id>` | Stop a trunk and reap it; purged after a grace (`figaro reaped`) |
 | `figaro attend <id>` | Rebind this shell |
 | `figaro show <id> -j` | Dump materialized UI turns as a `Page` |
 | `figaro models` | List provider models |
@@ -401,11 +402,11 @@ spinners animate on the consumer, producing no timer traffic on the wire.
 
 ```
 ~/.config/figaro/                 config, credo.md, skills/, providers/
-$XDG_RUNTIME_DIR/figaro/          angelus.sock, angelus.pid
+$XDG_RUNTIME_DIR/figaro/          angelus.sock, angelus.pid, angelus.startup (daemon stderr)
 ~/.local/state/figaro/
-├── angelus.log                   supervisor log
-├── traces.jsonl                  OTel exporter
-└── arias/<id>/...                see "Streams" above
+├── traces.jsonl, logs.jsonl,     OTel sinks (docs/telemetry.md)
+│   metrics.jsonl
+└── arias/...                     see "Streams" above
 ```
 
 The service manager may hold the doors instead. With
@@ -433,7 +434,7 @@ the owner.
 
 ## Roadmap
 
-- **A public frontend protocol.** `figaro.hello` carries a version and
+- **A public frontend protocol.** `angelus.hello` carries a version and
   capabilities; still owed are compatibility rules, the wire/folding client
   outside `internal/`, and a language-neutral schema. Exact build matching is
   the temporary guard.
