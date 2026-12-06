@@ -130,14 +130,6 @@ func (p *searchPattern) spans(s string) [][2]int {
 	}
 }
 
-func (p *searchPattern) inText(s string) bool {
-	if p.literal() {
-		return indexFold(s, p.query, p.fold) >= 0
-	}
-	_, _, ok := p.next(s, 0)
-	return ok
-}
-
 func indexFold(s, q string, fold bool) int {
 	if !fold {
 		return strings.Index(s, q)
