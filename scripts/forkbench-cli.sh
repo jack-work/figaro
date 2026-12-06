@@ -124,27 +124,37 @@ short_forks() {
   done
 }
 
+crowd_member() {
+  local out id
+  out="$(dp_daemon_env new -j 2>"$OUT/crowd-new.err")" || { echo "forkbench: crowd member not created: $(cat "$OUT/crowd-new.err")" >&2; return 1; }
+  id="$(printf '%s' "$out" | python3 -c 'import json,sys;print(json.load(sys.stdin)["aria_id"])')" || { echo "forkbench: crowd member not created: $out $(cat "$OUT/crowd-new.err")" >&2; return 1; }
+  dp_daemon_env set --id "$id" system.provider '"gateway"' >/dev/null || return 1
+  dp_daemon_env set --id "$id" system.model '"auto"' >/dev/null || return 1
+  printf '%s\n' "$id"
+}
 crowd() {
-  local id n=0
-  id="$(dp_daemon_env new -j 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["aria_id"])')" || return
-  dp_daemon_env set --id "$id" system.provider '"gateway"' >/dev/null
-  dp_daemon_env set --id "$id" system.model '"auto"' >/dev/null
+  local id="$1" n=0
   while [ -e "$OUT/.crowd" ]; do
-    dp_daemon_env send --id "$id" -- "crowd $n" >/dev/null 2>&1
+    dp_daemon_env send --id "$id" -- "crowd $n" >/dev/null 2>>"$OUT/crowd.err"
     n=$((n + 1))
   done
 }
 lister() {
   while [ -e "$OUT/.crowd" ]; do
-    dp_daemon_env ls -j >/dev/null 2>&1
+    dp_daemon_env ls -j >/dev/null 2>>"$OUT/crowd.err"
   done
 }
 CROWD_PIDS=()
 if [ "${FORKBENCH_CROWD:-0}" -gt 0 ]; then
+  CROWD_IDS=()
+  for _ in $(seq "$FORKBENCH_CROWD"); do
+    id="$(crowd_member)" || exit 1
+    CROWD_IDS+=("$id")
+  done
   touch "$OUT/.crowd"
-  for _ in $(seq "$FORKBENCH_CROWD"); do crowd & CROWD_PIDS+=($!); done
+  for id in "${CROWD_IDS[@]}"; do crowd "$id" & CROWD_PIDS+=($!); done
   lister & CROWD_PIDS+=($!)
-  echo "forkbench: crowd of $FORKBENCH_CROWD arias taking turns and one lister" | tee -a "$OUT/parent.txt"
+  echo "forkbench: crowd of ${#CROWD_IDS[@]} arias taking turns and one lister" | tee -a "$OUT/parent.txt"
   sleep 2
 fi
 
