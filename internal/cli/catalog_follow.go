@@ -16,12 +16,7 @@ func (in *interactiveInput) followCatalog() {
 		return
 	}
 	goSettled(func() {
-		attach := func() bool {
-			ctx, cancel := context.WithTimeout(in.life, 5*time.Second)
-			defer cancel()
-			_, err := in.acli.Attach(ctx, models.PlanUsageFormID)
-			return err == nil
-		}
+		attach := func() bool { return in.attachCatalog(in.life) }
 		if !attach() {
 			return
 		}
@@ -49,6 +44,17 @@ func (in *interactiveInput) followCatalog() {
 		}
 		seed()
 	})
+}
+
+func (in *interactiveInput) attachCatalog(life context.Context) bool {
+	acli, err := in.angelus()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(life, 5*time.Second)
+	defer cancel()
+	_, err = acli.Attach(ctx, models.PlanUsageFormID)
+	return err == nil
 }
 
 func (in *interactiveInput) applyCatalogNotify(resync func()) sdk.NotifyHandler {
