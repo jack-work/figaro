@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -52,5 +54,37 @@ func TestBinaryScanReportsADiskErrorInsideAPayload(t *testing.T) {
 	err := (BinaryCodec{}).ScanFrames(r, func(int64, int) error { return nil })
 	if !errors.Is(err, errDisk) {
 		t.Fatalf("a read error inside a payload came back as %v; recovery would truncate it as a torn tail", err)
+	}
+}
+
+func TestBinaryRecoveryReadsAZeroFilledTailAsTorn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "00001.seg")
+	s, err := Create(path, BinaryCodec{}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append([]byte("kept")); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(make([]byte, 4096))
+	f.Close()
+	r, err := Open(path, BinaryCodec{}, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.Count() != 1 {
+		t.Fatalf("a zero-filled tail recovered as %d records, want the 1 written", r.Count())
+	}
+}
+
+func TestBinaryCodecRefusesAnEmptyPayload(t *testing.T) {
+	if _, err := (BinaryCodec{}).Frame(1, nil); !errors.Is(err, ErrEmptyFrame) {
+		t.Fatalf("framing an empty payload: %v", err)
 	}
 }

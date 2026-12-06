@@ -16,6 +16,7 @@ var (
 	ErrNotJSON     = errors.New("payload is not valid JSON")
 	ErrNotObject   = errors.New("payload must be a JSON object")
 	ErrReservedKey = errors.New("payload uses reserved sidecar key (_idx or _hash)")
+	ErrEmptyFrame  = errors.New("binary codec: an empty payload frames as zeros, which a torn tail also reads as")
 )
 
 type CorruptFrameError struct {
@@ -64,6 +65,9 @@ func (BinaryCodec) Hash(payload []byte) (string, error) {
 }
 
 func (BinaryCodec) Frame(_ uint64, payload []byte) ([]byte, error) {
+	if len(payload) == 0 {
+		return nil, ErrEmptyFrame
+	}
 	buf := make([]byte, headerSize+len(payload))
 	binary.LittleEndian.PutUint32(buf[0:4], uint32(len(payload)))
 	binary.LittleEndian.PutUint32(buf[4:8], crc32.ChecksumIEEE(payload))
@@ -124,7 +128,7 @@ func (BinaryCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) erro
 			return err
 		}
 		sum := binary.LittleEndian.Uint32(hdr[4:8])
-		if h.Sum32() != sum {
+		if n == 0 || h.Sum32() != sum {
 			if binaryFrameFollows(r) {
 				return &CorruptFrameError{Offset: off}
 			}

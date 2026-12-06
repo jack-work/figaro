@@ -10,7 +10,6 @@ func TestBinaryCodecRoundTrip(t *testing.T) {
 	c := BinaryCodec{}
 	cases := [][]byte{
 		[]byte("hello"),
-		{},
 		bytes.Repeat([]byte{0xAB}, 10_000),
 	}
 	for _, want := range cases {
