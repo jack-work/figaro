@@ -387,13 +387,11 @@ func Run() {
 	hushGate := boot.TakeHushGate()
 	boot.PromptPassphrase = nil
 	if err := boot.MissingConfigDir(os.Getenv); err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	loaded, err := boot.LoadConfig()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	runtimeDir := boot.AngelusRuntimeDir()
 
@@ -407,8 +405,7 @@ func Run() {
 		os.Exit(0)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	defer lockF.Close()
 
@@ -432,9 +429,7 @@ func Run() {
 	progress.Enter("opening the store")
 	backend, err := ariaBackend(loaded)
 	if err != nil {
-		slog.Error("angelus aria backend", "err", err)
-		fmt.Fprintf(os.Stderr, "angelus: aria backend: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, fmt.Errorf("aria backend: %w", err))
 	}
 
 	armMemoryLimit(loaded)
