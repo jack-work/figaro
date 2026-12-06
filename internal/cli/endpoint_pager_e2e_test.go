@@ -299,7 +299,7 @@ func newEndpointRig(t *testing.T, transport string) *endpointRig {
 	r := &endpointRig{bin: smokeBinary(t), root: root, prov: newPaintProvider(t)}
 	scope := testreap.Scope(t)
 	dirs := func(side string) []string {
-		for _, sub := range []string{"run", "state", "cache", "config/outfits", "config/troupes", "hush"} {
+		for _, sub := range []string{"run", "state", "cache", "config/outfits", "config/troupes", "hush", "xdg", "hush-config", "hush-state", "hush-run"} {
 			if err := os.MkdirAll(filepath.Join(root, side, sub), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -310,7 +310,10 @@ func newEndpointRig(t *testing.T, transport string) *endpointRig {
 			"FIGARO_CACHE_DIR="+at("cache"), "FIGARO_CONFIG_DIR="+at("config"),
 			"FIGARO_HUSH_APP=figaro-test-endpoint-"+side, "FIGARO_HUSH_DIR="+at("hush"),
 			"FIGARO_HUSH_PASSPHRASE=figaro-endpoint-e2e", "FIGARO_HUSH_TTL=2m",
-			"FIGARO_NO_ANGELUS_SCOPE=1", "HUSH_NO_AGENT_SCOPE=1", scope)
+			"FIGARO_NO_ANGELUS_SCOPE=1", "HUSH_NO_AGENT_SCOPE=1", scope,
+			"HUSH_CONFIG_DIR="+at("hush-config"), "HUSH_STATE_DIR="+at("hush-state"), "HUSH_RUNTIME_DIR="+at("hush-run"),
+			"XDG_RUNTIME_DIR="+at("xdg"), "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent",
+			"HUSH_KEYRING_SERVICE=figaro-test-endpoint-"+side)
 	}
 	r.daemon = append(dirs("node"), "ANTHROPIC_API_KEY=sk-ant-held", "ANTHROPIC_BASE_URL="+r.prov.srv.URL, "FIGARO_NO_BIND=1")
 	r.client = append(dirs("desk"), "FIGARO_NO_SELF_SPAWN=1", "FIGARO_TROUPE=node", "LANG=C.UTF-8")
