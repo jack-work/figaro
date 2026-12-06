@@ -93,7 +93,10 @@ func TestACrashAfterARemovalPlanNeverLeavesALateBirthWithoutItsPrefix(t *testing
 }
 
 // A birth that has not validated when its parent is marked dead must not
-// publish: the removal's plan is already being made without it.
+// publish, even while the parent is still indexed: the removal's plan is
+// already durable without it. The birth is released at the plan's
+// directory sync, before the removal takes the index lock, and the removal
+// waits for the birth to finish there, so only the dead mark can stop it.
 func TestABirthValidatingAfterItsParentIsMarkedDeadIsDiscarded(t *testing.T) {
 	dir := t.TempDir()
 	s := forkCacheStore(t, dir)
@@ -108,27 +111,31 @@ func TestABirthValidatingAfterItsParentIsMarkedDeadIsDiscarded(t *testing.T) {
 	durableNow(t, s)
 	held := holdFirstBirthAt(s.Trunks, "written")
 	defer held.release()
-	var planOnce sync.Once
-	s.Trunks.testRemovalStep = func(step string) {
-		if step == "sync-root" {
-			planOnce.Do(held.release)
-		}
-	}
 	type birth struct {
 		child string
 		err   error
 	}
 	born := make(chan birth, 1)
+	var b birth
+	var planOnce sync.Once
+	s.Trunks.testRemovalStep = func(step string) {
+		if step == "sync-plan-dir" {
+			planOnce.Do(func() {
+				held.release()
+				b = <-born
+			})
+		}
+	}
 	go func() {
 		child, err := s.Trunks.ForkTail(p)
 		born <- birth{child, err}
 	}()
 	held.wait(t)
-	if err := s.Remove(p, true); err != nil {
-		t.Fatal(err)
-	}
+	_ = s.Remove(p, true)
 	s.Trunks.testRemovalStep = nil
-	b := <-born
+	if b.child == "" && b.err == nil {
+		t.Fatal("the removal never reached its plan's directory sync")
+	}
 	if b.err == nil {
 		t.Fatalf("a birth that validated after its parent was marked dead published %s", b.child)
 	}
