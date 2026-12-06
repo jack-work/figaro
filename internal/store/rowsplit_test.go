@@ -153,3 +153,17 @@ func TestCacheSeededRowsDoNotAliasTheirFrame(t *testing.T) {
 			"entry %d: the two rows are contiguous in one frame, so the cache holds windows", i)
 	}
 }
+
+// A scalar row ends where its value ends, as encoding/json cuts it, not at the
+// comma or bracket after the whitespace that follows it.
+func TestSplitScalarRowsAreTheBytesEncodingJSONGives(t *testing.T) {
+	payload := []byte("[1 ,\"a\"\t, true\n]")
+	var want []json.RawMessage
+	require.NoError(t, json.Unmarshal(payload, &want))
+	got, ok := splitJSONArray(payload)
+	require.True(t, ok)
+	require.Equal(t, len(want), len(got))
+	for i := range want {
+		require.Equal(t, string(want[i]), string(got[i]), "row %d", i)
+	}
+}

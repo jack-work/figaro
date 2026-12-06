@@ -36,8 +36,9 @@ func splitJSONArray(b []byte) ([]json.RawMessage, bool) {
 		if !ok || end <= start {
 			return nil, false
 		}
+		row := trimJSONSpaceRight(b[start:end])
 		// Three-index slice: a row may not grow into its neighbour by append.
-		out = append(out, json.RawMessage(b[start:end:end]))
+		out = append(out, json.RawMessage(row[:len(row):len(row)]))
 		i = skipJSONSpace(b, end)
 		if i >= len(b) {
 			return nil, false
@@ -57,6 +58,18 @@ func splitJSONArray(b []byte) ([]json.RawMessage, bool) {
 			return nil, false
 		}
 	}
+}
+
+func trimJSONSpaceRight(b []byte) []byte {
+	for len(b) > 0 {
+		switch b[len(b)-1] {
+		case ' ', '\t', '\n', '\r':
+			b = b[:len(b)-1]
+		default:
+			return b
+		}
+	}
+	return b
 }
 
 func skipJSONSpace(b []byte, i int) int {
