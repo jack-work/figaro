@@ -232,6 +232,10 @@ func diffBetween(stateAt func(uint64) (form.Snapshot, error), after, upTo uint64
 	return nil
 }
 
+// studiedPreloadPatches bounds what one assembly holds of a studied form's
+// history at once; a longer span is read window by window.
+var studiedPreloadPatches uint64 = 2048
+
 // role is decided once per assembly from the copy's current state: a form
 // that became a role mid-history renders as a role throughout.
 type studiedForm struct {
@@ -250,9 +254,11 @@ func openStudied(b Backend, fid string, sp versionSpan) *studiedForm {
 	if _, ok := lib.State().Get("target-aria"); ok {
 		sf.role = true
 	}
-	if sp.seen {
+	if sp.seen && sp.maxUpTo-sp.minAfter <= studiedPreloadPatches {
 		ps, err := lib.PatchesBetween(sp.minAfter, sp.maxUpTo)
 		sf.patches, sf.complete = ps, err == nil
+	} else if sp.seen {
+		sf.complete = false
 	}
 	return sf
 }
