@@ -450,7 +450,7 @@ in
         RestartSec = 5;
         RestartPreventExitStatus = 78;
         KillMode = "mixed";
-        TimeoutStopSec = 30;
+        TimeoutStopSec = 80;
         RuntimeDirectory = lib.removePrefix "/run/" cfg.runtimeDir;
         RuntimeDirectoryMode = runtimeMode;
         RuntimeDirectoryPreserve = true;

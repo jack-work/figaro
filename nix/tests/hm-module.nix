@@ -168,7 +168,7 @@ let
         && svc.Service.RestartMaxDelaySec == "5min"
         && svc.Service.RestartPreventExitStatus == 78
         && svc.Service.KillMode == "mixed"
-        && svc.Service.TimeoutStopSec == 30
+        && svc.Service.TimeoutStopSec == 80
         && svc.Service.OOMPolicy == "continue"
         && svc.Install.WantedBy == [ "default.target" ];
       why = "the unit runs the angelus as Spain's does: ready when it serves, stopped by a watchdog when it wedges, restarted on failure with a growing delay, but not after a refused start";

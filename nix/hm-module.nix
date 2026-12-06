@@ -279,7 +279,7 @@ in
             RestartMaxDelaySec = "5min";
             RestartPreventExitStatus = 78;
             KillMode = "mixed";
-            TimeoutStopSec = 30;
+            TimeoutStopSec = 80;
             OOMPolicy = "continue";
             RuntimeDirectory = "figaro";
             RuntimeDirectoryMode = "0700";
