@@ -803,7 +803,7 @@ func (a *Angelus) fanoutDrift() []rpc.FanoutDrift {
 	}
 	var out []rpc.FanoutDrift
 	_ = a.topology().WithLock(func() error {
-		out = a.fanoutCounts().drift(a.fanoutNodes(), a.fanoutRoles())
+		out = a.settledFanout().drift(a.fanoutNodes(), a.fanoutRoles())
 		return nil
 	})
 	return out
