@@ -1201,7 +1201,7 @@ for this reason, well under the 365-day ceiling.
 
 A troupe file with `[auth] scheme = "api-key"` sends the key as the bearer,
 over wss only. It comes from `key_file`, which must be 0600 or tighter and
-owned by the caller, or from `troupes/<name>.key`, sealed by hush, which
+owned by the caller, or from `$FIGARO_STATE_DIR/troupe/<name>/api.key`, sealed by hush, which
 `troupe login` writes after the door accepts the key. Keys are taken on
 `authn = "bearer"` web doors and on the node door. An upstream door does not
 take them yet: the edge would have to pass them through.
