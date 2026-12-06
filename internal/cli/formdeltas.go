@@ -76,6 +76,9 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 			}
 			out = append(out, row)
 		}
+		if g.elided != "" {
+			out = append(out, deltaRow{key: sanitize(g.elided), banner: true})
+		}
 	}
 	return out
 }
@@ -96,7 +99,7 @@ func deltaRowCount(deltas map[string]livedoc.FormDelta, forked bool) int {
 			}
 			continue
 		}
-		if forked && forkKey(d.Kind, strings.TrimPrefix(key, d.Form+".")) {
+		if d.Event != livedoc.FormElided && forked && forkKey(d.Kind, strings.TrimPrefix(key, d.Form+".")) {
 			continue
 		}
 		n++
@@ -111,7 +114,7 @@ func anyDeltaRow(deltas map[string]livedoc.FormDelta, forked bool) bool {
 // One row per key: a value too long is elided, not wrapped; yank gives it back whole.
 func deltaRowText(r deltaRow, keyw, width int) string {
 	if r.banner {
-		return truncCols(r.glyph+" "+r.key, width)
+		return truncCols(strings.TrimPrefix(r.glyph+" "+r.key, " "), width)
 	}
 	var b strings.Builder
 	b.WriteString(padTo(truncCols(r.key, formDeltaKeyCap), keyw))
@@ -213,6 +216,7 @@ func sanitize(s string) string {
 type deltaGroup struct {
 	kind    livedoc.FormKind
 	deleted bool
+	elided  string
 	keys    []string
 	byKey   map[string]livedoc.FormDelta
 }
@@ -227,6 +231,10 @@ func groupDeltas(deltas map[string]livedoc.FormDelta) (map[string]*deltaGroup, [
 		}
 		if d.Event == livedoc.FormDeleted {
 			g.deleted = true
+			continue
+		}
+		if d.Event == livedoc.FormElided {
+			g.elided = unquote(d.Value).text
 			continue
 		}
 		bare := strings.TrimPrefix(k, d.Form+".")

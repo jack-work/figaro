@@ -72,6 +72,20 @@ func TestFormDeltaRemovedVersusDeleted(t *testing.T) {
 	}, 120), "⊘ @f1")
 }
 
+// Keys a bounded record left out take one row: the count and the verb that
+// shows them, after the keys it kept.
+func TestElidedKeysTakeOneRowAfterTheKept(t *testing.T) {
+	d := fd("@f1", livedoc.FormStudied, livedoc.FormElided, `"… 39,880 keys not shown: figaro state show @f1"`)
+	d.Count = 39880
+	wantTexts(t, rowTexts(map[string]livedoc.FormDelta{
+		"@f1.a": fd("@f1", livedoc.FormStudied, livedoc.FormSet, `"1"`),
+		"@f1.…": d,
+	}, 120), "@f1.a  ∅ -> 1", "… 39,880 keys not shown: figaro state show @f1")
+	if n := deltaRowCount(map[string]livedoc.FormDelta{"@f1.…": d}, false); n != 1 {
+		t.Fatalf("an elided row counts %d rows, want 1", n)
+	}
+}
+
 func TestRoleRecastIsARow(t *testing.T) {
 	wantTexts(t, rowTexts(map[string]livedoc.FormDelta{
 		"@r1.target-aria": fdPrev("@r1", livedoc.FormRole, livedoc.FormSet, `"a3"`, `"a9"`),

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -67,8 +68,8 @@ func TestStudyBlockElidesPastTheTotalAndSaysWhere(t *testing.T) {
 		t.Fatalf("expected a partial set, got %d of 5", len(shown))
 	}
 	note, _ := body["elided"].(string)
-	if !strings.Contains(note, "more delta") || !strings.Contains(note, "fig form @f1 show") {
-		t.Fatalf("the elision must name the verb that shows the rest: %q", note)
+	if want := fmt.Sprintf("… %d keys not shown: figaro state show @f1", 5-len(shown)); note != want {
+		t.Fatalf("the elision must count what it left out and name the verb that shows it: %q, want %q", note, want)
 	}
 	for i := 0; i < 5; i++ {
 		again := blockJSON(t, StudyReminderTexts(msg, boundFormWithLimits(0, 450))[0])

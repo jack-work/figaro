@@ -162,7 +162,7 @@ func studyFold(fid string, patches []message.Patch, keys []string, limits form.D
 			spent += len(v)
 		}
 		body["set"] = shown
-		if note := form.EllipsisNote(fid, elided); note != "" {
+		if note := form.ElisionHint(fid, elided); note != "" {
 			body["elided"] = note
 		}
 	}

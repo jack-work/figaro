@@ -52,7 +52,8 @@ type FormEvent string
 const (
 	FormSet     FormEvent = "set"
 	FormRemoved FormEvent = "removed"
-	FormDeleted FormEvent = "deleted" // the source died; the copy records it
+	FormDeleted FormEvent = "deleted"
+	FormElided  FormEvent = "elided"
 )
 
 type FormDelta struct {
@@ -61,6 +62,7 @@ type FormDelta struct {
 	Kind  FormKind        `json:"kind"`
 	Event FormEvent       `json:"event,omitempty"`
 	Form  string          `json:"form"` // the id, unsplit
+	Count int             `json:"count,omitempty"`
 }
 
 // Node: only the fields for its Type are meaningful. Markdown and Output are

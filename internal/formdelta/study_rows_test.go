@@ -3,9 +3,11 @@ package formdelta
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
@@ -111,5 +113,59 @@ func TestConcurrentFirstReadsAgree(t *testing.T) {
 		if !reflect.DeepEqual(r, after) {
 			t.Fatalf("racing read %d differs from the kept rows:\n%+v\n%+v", i, r, after)
 		}
+	}
+}
+
+func TestABigStudyWindowIsBoundedToTheDeltaLimitWithOneElidedRow(t *testing.T) {
+	be := backend(t)
+	big := map[string]string{}
+	for i := 0; i < 400; i++ {
+		big[fmt.Sprintf("ent.i%05d.title", i)] = fmt.Sprintf(`"%s"`, strings.Repeat("x", 100))
+	}
+	src, _, err := be.CreateForm("", patchOf(big))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendRecord(t, log, message.RoleInput)
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	e := appendRecord(t, log, message.RoleOutput)
+
+	got := PerRecord(be, aria, log.Read())[e.LT]
+	el, ok := got[src+".…"]
+	if !ok || el.Event != livedoc.FormElided {
+		t.Fatalf("no elided row among %d rows", len(got))
+	}
+	spent := 0
+	for k, d := range got {
+		if d.Event != livedoc.FormElided {
+			spent += len(k) + len(d.Value) + len(d.Prev)
+		}
+	}
+	if spent > form.DefaultDeltaBytes || spent == 0 {
+		t.Fatalf("rows hold %d bytes, want at most the %d byte limit", spent, form.DefaultDeltaBytes)
+	}
+	shown := 0
+	for k := range got {
+		if strings.HasPrefix(k, src+".ent.") {
+			shown++
+		}
+	}
+	if shown+el.Count < 400 || el.Count >= 400 {
+		t.Fatalf("%d keys shown and %d elided of 400", shown, el.Count)
+	}
+	if want := form.ElisionHint(src, el.Count); string(el.Value) != fmt.Sprintf("%q", want) {
+		t.Fatalf("hint %s, want %q", el.Value, want)
 	}
 }

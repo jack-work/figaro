@@ -3,7 +3,6 @@ package form
 import (
 	"encoding/json"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -64,22 +63,25 @@ func TruncateUTF8(s string, n int) (string, bool) {
 	return s[:cut] + "…", true
 }
 
-// EllipsisNote is the tail a bounded render appends, naming the verb that
-// shows the rest.
-func EllipsisNote(formID string, more int) string {
+func ElisionHint(formID string, more int) string {
 	if more <= 0 {
 		return ""
 	}
-	noun := "deltas"
+	noun := "keys"
 	if more == 1 {
-		noun = "delta"
+		noun = "key"
 	}
 	id := formID
 	if id == "" {
-		id = "<aria-id | studied-form-id>"
+		id = "<id>"
 	}
-	return strings.Join([]string{
-		"… and ", strconv.Itoa(more), " more ", noun,
-		". Call `fig form ", id, " show` to see their current value.",
-	}, "")
+	return "… " + groupThousands(more) + " " + noun + " not shown: figaro state show " + id
+}
+
+func groupThousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

@@ -203,6 +203,9 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 			}
 		}
 
+		if advanced {
+			sd = elide(sd, observer.limitsAt(entry.FormChannelVersion))
+		}
 		if advanced && readable && (i > 0 || !seed.zero()) {
 			rows.put(entry.LT, sd)
 		}
@@ -489,19 +492,31 @@ func (o *observerState) advance(p message.Patch) {
 	}
 }
 
+func (o *observerState) limitsAt(version uint64) form.DeltaLimits {
+	o.load(version)
+	return form.ReadDeltaLimits(o.snap)
+}
+
 func (o *observerState) keysAt(version uint64, fid string) []string {
+	if !o.load(version) {
+		return nil
+	}
+	return form.StudyKeys(o.snap, fid)
+}
+
+func (o *observerState) load(version uint64) bool {
 	if !o.loaded {
 		at, ok := o.b.(formStateAt)
 		if !ok {
-			return nil
+			return false
 		}
 		snap, err := at.FormStateAt(o.id, version)
 		if err != nil {
-			return nil
+			return false
 		}
 		o.snap, o.loaded = snap, true
 	}
-	return form.StudyKeys(o.snap, fid)
+	return true
 }
 
 type studyRows struct {
@@ -551,3 +566,38 @@ func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta) {
 		slog.Debug("study rows: not written", "lt", lt, "err", err)
 	}
 }
+
+func elide(deltas map[string]livedoc.FormDelta, limits form.DeltaLimits) map[string]livedoc.FormDelta {
+	if limits.TotalBytes <= 0 || len(deltas) == 0 {
+		return deltas
+	}
+	byForm := map[string][]string{}
+	for k, d := range deltas {
+		if d.Event != livedoc.FormDeleted && d.Event != livedoc.FormElided {
+			byForm[d.Form] = append(byForm[d.Form], k)
+		}
+	}
+	for fid, keys := range byForm {
+		slices.Sort(keys)
+		spent, cut := 0, 0
+		var kind livedoc.FormKind
+		for _, k := range keys {
+			d := deltas[k]
+			kind = d.Kind
+			size := len(k) + len(d.Value) + len(d.Prev)
+			if spent > 0 && spent+size > limits.TotalBytes {
+				delete(deltas, k)
+				cut++
+				continue
+			}
+			spent += size
+		}
+		if cut > 0 {
+			hint, _ := json.Marshal(form.ElisionHint(fid, cut))
+			deltas[fid+elidedSuffix] = livedoc.FormDelta{Value: hint, Kind: kind, Event: livedoc.FormElided, Form: fid, Count: cut}
+		}
+	}
+	return deltas
+}
+
+const elidedSuffix = ".…"
