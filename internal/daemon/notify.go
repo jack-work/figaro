@@ -79,3 +79,12 @@ func (m *manager) lockWaitStatus() func(string) {
 		}
 	}
 }
+
+const exitStoreHeldElsewhere = 75
+
+func (m *manager) storeHeldExit() int {
+	if !m.n.Active() {
+		return 0
+	}
+	return exitStoreHeldElsewhere
+}

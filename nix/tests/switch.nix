@@ -6,6 +6,18 @@ let
     paths = [ figaro ];
     meta.mainProgram = "figaro";
   };
+  # Holds the store lock with an angelus's record, as a self-spawned daemon
+  # that took the store first would.
+  storeHolder = pkgs.writeScript "figaro-store-holder" ''
+    #!${pkgs.python3}/bin/python3
+    import fcntl, os, time
+    f = open("/var/lib/figaro/.daemon.lock", "a+b")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    f.truncate(16)
+    os.pwrite(f.fileno(), (f"{os.getpid():<31}\nangelus\n").encode(), 16)
+    open("/var/lib/figaro/holder-ready", "w").close()
+    time.sleep(3600)
+  '';
   # The real build, refused by its store: the sidecar is put a generation
   # ahead (kept aside once, so the test can put it back), which the start
   # refuses before opening anything, answering every queued call and exiting
@@ -119,5 +131,20 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_unit("figaro.service")
         fig("ls --json")
         assert web() not in ("000", "503")
+
+    with subtest("a start that finds another angelus on the store exits 75 and is not rerun"):
+        machine.succeed("systemctl stop figaro.service")
+        machine.succeed("systemd-run --unit=store-holder --uid=figaro --gid=figaro ${storeHolder}")
+        machine.wait_until_succeeds("test -e /var/lib/figaro/holder-ready", timeout=30)
+        machine.succeed("systemctl start --no-block figaro.service")
+        machine.wait_until_succeeds("systemctl show -p ActiveState --value figaro.service | grep -Eqx 'failed|inactive'", timeout=60)
+        assert prop("figaro.service", "ExecMainStatus") == "75"
+        restarts = prop("figaro.service", "NRestarts")
+        machine.succeed("sleep 15")
+        assert prop("figaro.service", "NRestarts") == restarts, "the lost start was rerun"
+        assert prop("figaro.service", "ActiveState") in ("failed", "inactive")
+        machine.succeed("systemctl stop store-holder")
+        machine.succeed("systemctl reset-failed figaro.service")
+        fig("ls --json")
   '';
 }

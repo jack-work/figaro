@@ -401,6 +401,9 @@ func Run() {
 	// never opens the store or steals the socket.
 	lockF, err := lockStore(context.Background(), incumbentAnswersOn(sockets), sd.lockWaitStatus())
 	if errors.Is(err, errStoreHeld) {
+		if code := sd.storeHeldExit(); code != 0 {
+			failStart(sockets, code, err)
+		}
 		slog.Info("another angelus already owns this store; exiting")
 		os.Exit(0)
 	}

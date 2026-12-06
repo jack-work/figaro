@@ -448,7 +448,7 @@ in
         Delegate = true;
         Restart = "on-failure";
         RestartSec = 5;
-        RestartPreventExitStatus = 78;
+        RestartPreventExitStatus = "75 78";
         KillMode = "mixed";
         TimeoutStopSec = 80;
         RuntimeDirectory = lib.removePrefix "/run/" cfg.runtimeDir;

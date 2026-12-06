@@ -277,7 +277,7 @@ in
             RestartSec = 5;
             RestartSteps = 6;
             RestartMaxDelaySec = "5min";
-            RestartPreventExitStatus = 78;
+            RestartPreventExitStatus = "75 78";
             KillMode = "mixed";
             TimeoutStopSec = 80;
             OOMPolicy = "continue";

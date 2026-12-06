@@ -5,9 +5,11 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,5 +117,28 @@ func TestALockWaitUnderAUnitIsToldThroughTheNotifierTheStartTook(t *testing.T) {
 	}
 	if (&manager{n: nil}).lockWaitStatus() != nil {
 		t.Fatal("a start with no service manager waits on a tool instead of failing fast")
+	}
+}
+
+// Under Type=notify an exit before READY is a failed start whatever its
+// code, and Restart=on-failure reruns it while the other angelus holds the
+// store. The unit exit is one the units name in RestartPreventExitStatus;
+// a self-spawned daemon still exits 0, which its CLI reads as "stood down".
+func TestAStartThatLosesTheStoreExitsWithACodeTheUnitsDoNotRestart(t *testing.T) {
+	n, _ := fakeManager(t, "")
+	if got := tellManager(n, time.Hour, time.Minute).storeHeldExit(); got != exitStoreHeldElsewhere {
+		t.Fatalf("under a service manager the lost start exits %d, want %d", got, exitStoreHeldElsewhere)
+	}
+	if got := (&manager{}).storeHeldExit(); got != 0 {
+		t.Fatalf("a self-spawned lost start exits %d, want 0", got)
+	}
+	for _, path := range []string{"../../nix/hm-module.nix", "../../nix/module.nix"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), fmt.Sprintf(`RestartPreventExitStatus = "%d %d";`, exitStoreHeldElsewhere, exitRefusedStart)) {
+			t.Fatalf("%s does not keep a lost or refused start from being rerun", path)
+		}
 	}
 }

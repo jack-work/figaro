@@ -166,7 +166,7 @@ let
         && svc.Service.RestartSec == 5
         && svc.Service.RestartSteps == 6
         && svc.Service.RestartMaxDelaySec == "5min"
-        && svc.Service.RestartPreventExitStatus == 78
+        && svc.Service.RestartPreventExitStatus == "75 78"
         && svc.Service.KillMode == "mixed"
         && svc.Service.TimeoutStopSec == 80
         && svc.Service.OOMPolicy == "continue"
