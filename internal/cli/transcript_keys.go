@@ -198,8 +198,6 @@ func pagerSearchPromptBack(t *transcript) {
 	t.noteSearchFrom()
 }
 
-func pagerHelpPit(t *transcript) { t.openHelpPit() }
-
 func pagerListPit(t *transcript) { t.runListCommand("ls") }
 
 func pagerListHome(t *transcript) { t.runListCommand("ls --more") }
