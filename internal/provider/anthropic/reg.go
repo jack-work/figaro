@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/BurntSushi/toml"
 
@@ -59,12 +58,7 @@ func readProviderFile(loaded *config.Loaded) (string, []byte, error) {
 	if loaded == nil {
 		return "", nil, nil
 	}
-	path := loaded.ProviderAuthPath(providerName)
-	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return path, nil, err
-	}
-	return path, data, nil
+	return loaded.ReadProviderFile(providerName)
 }
 
 func notTOML(path string, err error) error {

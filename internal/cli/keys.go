@@ -12,7 +12,9 @@ import (
 	"github.com/jack-work/figaro/internal/keyconf"
 )
 
-func keysPath(loaded *config.Loaded) string { return keyconf.Path(loaded.ConfigDir) }
+func keysPath(loaded *config.Loaded) string { return loaded.LayerFile("keys.toml") }
+
+func keysWritePath(loaded *config.Loaded) string { return keyconf.Path(loaded.ConfigDir) }
 
 func loadKeysFile(loaded *config.Loaded) {
 	f, warnings, err := keyconf.Load(keysPath(loaded))
@@ -36,7 +38,7 @@ const keysUsage = "usage: keys [layers | actions | effective [<mode>] | describe
 const keysExample = "skills/figaro/reference/keys.example.toml"
 
 func keysInit(loaded *config.Loaded) error {
-	path := keysPath(loaded)
+	path := keysWritePath(loaded)
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s exists; `figaro keys reset` empties it, or move it aside", path)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -141,10 +143,11 @@ func keysEdit(loaded *config.Loaded, edit func(*keyconf.File) error) error {
 		applyUserKeys(before)
 		return fmt.Errorf("%s", diags[len(diags)-1])
 	}
-	if err := keyconf.Save(path, before, f); err != nil {
+	out := keysWritePath(loaded)
+	if err := keyconf.Save(out, before, f); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, path)
+	fmt.Fprintln(stdout, out)
 	return nil
 }
 

@@ -125,5 +125,8 @@ func (l *Loaded) PolicyPath() string {
 	if p == "" || filepath.IsAbs(p) {
 		return p
 	}
+	if o := l.Origin("authz.policy"); o != "" && len(l.Bases) > 0 {
+		return filepath.Join(filepath.Dir(o), p)
+	}
 	return filepath.Join(l.dir(), p)
 }

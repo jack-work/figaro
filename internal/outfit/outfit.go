@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 // Outfitter is safe for concurrent use; reads are snapshotted and cached per epoch.
 type Outfitter struct {
 	configDir string
+	layers    []string
 	roots     config.OutfitRoots
 	snaps     *snapStore
 
@@ -406,7 +408,7 @@ func (o *Outfitter) flatten(prefix string, in map[string]any, out map[string]jso
 		switch val := v.(type) {
 		case map[string]any:
 			if fn, ok := val["fileName"].(string); ok && len(val) == 1 {
-				path, perr := assetPath(o.configDir, fn)
+				path, perr := o.layerAsset(fn)
 				if perr != nil {
 					return fmt.Errorf("outfit: %s fileName=%q: %w", key, fn, perr)
 				}
@@ -421,16 +423,18 @@ func (o *Outfitter) flatten(prefix string, in map[string]any, out map[string]jso
 			if dn, ok := val["dirName"].(string); ok && len(val) == 1 {
 				// Bundled skills load after the config dir and win by name.
 				m := map[string]ContentEnvelope{}
-				udir, uerr := assetPath(o.configDir, dn)
-				if uerr != nil {
-					return fmt.Errorf("outfit: %s dirName=%q: %w", key, dn, uerr)
-				}
-				u, err := loadDir(udir, r)
-				if err != nil {
-					return fmt.Errorf("outfit: %s dirName=%q: %w", key, dn, err)
-				}
-				for name, env := range u {
-					m[name] = env
+				for _, layer := range o.assetLayers() {
+					udir, uerr := assetPath(layer, dn)
+					if uerr != nil {
+						return fmt.Errorf("outfit: %s dirName=%q: %w", key, dn, uerr)
+					}
+					u, err := loadDir(udir, r)
+					if err != nil {
+						return fmt.Errorf("outfit: %s dirName=%q: %w", key, dn, err)
+					}
+					for name, env := range u {
+						m[name] = env
+					}
 				}
 				if root := bundledSkillsRoot(); root != "" {
 					bdir, berr := assetPath(root, dn)
@@ -505,6 +509,43 @@ func underRoot(key string, roots map[string]bool) bool {
 }
 
 // assetPath refuses a reference that resolves outside root, symlinks included.
+func (o *Outfitter) SetAssetLayers(layers []string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if slices.Equal(o.layers, layers) {
+		return
+	}
+	o.layers = slices.Clone(layers)
+	o.rollLocked()
+}
+
+func (o *Outfitter) assetLayers() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.layers) == 0 {
+		return []string{o.configDir}
+	}
+	return o.layers
+}
+
+func (o *Outfitter) layerAsset(ref string) (string, error) {
+	layers := o.assetLayers()
+	var top string
+	for i := len(layers) - 1; i >= 0; i-- {
+		p, err := assetPath(layers[i], ref)
+		if err != nil {
+			return "", err
+		}
+		if top == "" {
+			top = p
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return top, nil
+}
+
 func assetPath(root, ref string) (string, error) {
 	if ref == "" {
 		return "", fmt.Errorf("empty path")

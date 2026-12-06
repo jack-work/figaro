@@ -28,7 +28,7 @@ type azureFile struct {
 
 func runAzureLogin(ctx context.Context, loaded *config.Loaded, c auth.Console) error {
 	var f azureFile
-	if _, err := toml.DecodeFile(loaded.ProviderAuthPath(azureProvider), &f); err != nil && !os.IsNotExist(err) {
+	if err := loaded.LoadProviderAuth(azureProvider, &f); err != nil {
 		return err
 	}
 	base := strings.TrimSpace(os.Getenv("AZURE_BASE_URL"))

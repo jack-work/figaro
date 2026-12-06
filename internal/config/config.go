@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,6 +58,8 @@ type Config struct {
 	Federation FederationConfig `toml:"federation"`
 
 	Outfits OutfitsConfig `toml:"outfits"`
+
+	ConfigProfile string `toml:"config_profile"`
 }
 
 type OutfitsConfig struct {
@@ -867,6 +870,10 @@ type Loaded struct {
 	ConfigDir  string
 	ConfigPath string
 	Detached   bool
+	Bases      []string
+	ReadOnly   bool
+
+	origin map[string]string
 
 	leased *leasedBoxes
 }
@@ -907,6 +914,13 @@ func (l *Loaded) OutfitsDir() string {
 }
 
 func (l *Loaded) OutfitRoots() OutfitRoots {
+	if l != nil && len(l.Bases) > 0 {
+		roots := OutfitRoots{Legacy: filepath.Join(l.dir(), "loadouts")}
+		for _, d := range l.Layers() {
+			roots.Dirs = append(roots.Dirs, OutfitRoot{Path: filepath.Join(d, "outfits"), Managed: l.ReadOnly || d != l.ConfigDir})
+		}
+		return roots
+	}
 	if l == nil || len(l.Config.Outfits.Roots) == 0 {
 		return DefaultOutfitRoots(l.dir())
 	}
@@ -963,23 +977,41 @@ func (l *Loaded) OutfitWritePath(name string) (string, error) {
 }
 
 func (l *Loaded) ListProviders() []string {
-	dir := filepath.Join(l.dir(), "providers")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
+	dirs := []string{l.ProvidersDir()}
+	if l != nil && len(l.Bases) > 0 {
+		dirs = nil
+		for _, d := range l.Layers() {
+			dirs = append(dirs, filepath.Join(d, "providers"))
+		}
 	}
 	var names []string
-	for _, e := range entries {
-		if e.IsDir() {
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		name := e.Name()
-		if !strings.HasSuffix(name, ".toml") {
-			continue
+		for _, e := range entries {
+			name := e.Name()
+			if e.IsDir() || !strings.HasSuffix(name, ".toml") {
+				continue
+			}
+			if n := strings.TrimSuffix(name, ".toml"); !slices.Contains(names, n) {
+				names = append(names, n)
+			}
 		}
-		names = append(names, strings.TrimSuffix(name, ".toml"))
 	}
 	return names
+}
+
+func (l *Loaded) ProviderAuthPaths(name string) []string {
+	if l == nil || len(l.Bases) == 0 {
+		return []string{l.ProviderAuthPath(name)}
+	}
+	var out []string
+	for _, d := range l.Layers() {
+		out = append(out, filepath.Join(d, "providers", name+".toml"))
+	}
+	return out
 }
 
 func (l *Loaded) ListOutfits() []string {
@@ -1011,6 +1043,13 @@ func (l *Loaded) ProviderSendsFigaroID(provider string) bool {
 
 // LoadProviderAuth returns nil, nil when the file is absent.
 func (l *Loaded) LoadProviderAuth(name string, target interface{}) error {
+	if l != nil && len(l.Bases) > 0 {
+		files := l.layerFiles(filepath.Join("providers", name+".toml"))
+		if len(files) == 0 {
+			return nil
+		}
+		return l.mergedTOMLFiles(files, target)
+	}
 	path := l.ProviderAuthPath(name)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1039,7 +1078,12 @@ func DefaultConfigDir() string {
 
 // Load returns defaults when config.toml is missing.
 func Load(configDir string) (*Loaded, error) {
-	l, err := load(configDir)
+	bases := BaseDirs()
+	return LoadLayers(configDir, bases, len(bases) > 0 && os.Getenv("FIGARO_CONFIG_DIR") == "")
+}
+
+func LoadLayers(configDir string, bases []string, readOnly bool) (*Loaded, error) {
+	l, err := load(configDir, bases, readOnly)
 	if err == nil && l.PoolDaemon() {
 		l.leased = newLeasedBoxes()
 	}
@@ -1051,36 +1095,68 @@ func Load(configDir string) (*Loaded, error) {
 	return l, nil
 }
 
-func load(configDir string) (*Loaded, error) {
+func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
+	if len(bases) == 0 {
+		readOnly = false
+	}
+	if readOnly {
+		configDir = bases[len(bases)-1]
+	}
 	configPath := filepath.Join(configDir, "config.toml")
 	cfg := defaultConfig()
+	stamp := func(l *Loaded) *Loaded {
+		l.Bases, l.ReadOnly = bases, readOnly
+		return l
+	}
 
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return &Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath}, nil
+	var data []byte
+	var origin map[string]string
+	where := configPath
+	if len(bases) == 0 {
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return &Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath}, nil
+			}
+			return nil, fmt.Errorf("read config: %w", err)
 		}
-		return nil, fmt.Errorf("read config: %w", err)
+		data = raw
+	} else {
+		if err := refuseInBase(bases); err != nil {
+			return nil, err
+		}
+		layers, err := mergeConfigLayers(configDir, bases, readOnly)
+		if err != nil {
+			return nil, err
+		}
+		if len(layers.files) == 0 {
+			return stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: map[string]string{}}), nil
+		}
+		data, origin = layers.data, layers.origin
+		where = strings.Join(layers.files, " under ")
 	}
 
 	md, err := toml.Decode(string(data), &cfg)
 	if err != nil {
-		return nil, fmt.Errorf("parse config %s: %w", configPath, err)
+		return nil, fmt.Errorf("parse config %s: %w", where, err)
+	}
+	if len(bases) > 0 && md.IsDefined("outfits", "roots") {
+		return nil, fmt.Errorf("%s: [outfits] roots does not combine with %s: the outfit roots are then each layer's outfits/", origin["outfits.roots"], BaseEnv)
 	}
 	if md.IsDefined("authz", "bearer") {
-		return nil, fmt.Errorf("%s: %w", configPath, errRetiredBearer)
+		return nil, fmt.Errorf("%s: %w", where, errRetiredBearer)
 	}
 	if md.IsDefined("authz", "figaro_claim") {
-		return nil, fmt.Errorf("%s: [authz] figaro_claim is now per box: set figaro_claim = \"required\" under [sandbox.boxes.<name>], which binds that box's in-box door and never its host door", configPath)
+		return nil, fmt.Errorf("%s: [authz] figaro_claim is now per box: set figaro_claim = \"required\" under [sandbox.boxes.<name>], which binds that box's in-box door and never its host door", where)
 	}
 	if err := refuseRenamedKeys(md); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.Authz.checkProtectedKeys(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	if err := (&Loaded{Config: cfg, ConfigDir: configDir}).OutfitRoots().Distinct(); err != nil {
-		return nil, fmt.Errorf("%s: [outfits] roots: %w", configPath, err)
+	if err := stamp(&Loaded{Config: cfg, ConfigDir: configDir}).OutfitRoots().Distinct(); err != nil {
+		return nil, fmt.Errorf("%s: [outfits] roots: %w", where, err)
 	}
 	// default_loadout is the pre-rename key.
 	if cfg.DefaultOutfit == "" {
@@ -1125,7 +1201,7 @@ func load(configDir string) (*Loaded, error) {
 	}
 
 	if err := cfg.validateTelemetry(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.validateWire(); err != nil {
 		return nil, err
@@ -1137,29 +1213,29 @@ func load(configDir string) (*Loaded, error) {
 		return nil, err
 	}
 	if err := cfg.validateSandbox(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.validateAngelus(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.validateForkMaxChildren(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := refuseModelsPoll(md); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := refuseUnknownWorkerKeys(md); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.validateWorker(); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
-	l := &Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath}
+	l := stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: origin})
 	if err := l.validateCatalogRefresh(); err != nil {
 		return nil, err
 	}
 	if err := cfg.refuseWhatAPoolDaemonCannotHold(md, l.ListProviders(), l.serviceTokenOf); err != nil {
-		return nil, fmt.Errorf("%s: %w", configPath, err)
+		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 
 	return l, nil

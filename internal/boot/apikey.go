@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"time"
 
 	hush "github.com/jack-work/hush/client"
 
@@ -19,33 +18,49 @@ type providerAuthFile struct {
 	loaded *config.Loaded
 	name   string
 
-	mu   sync.Mutex
-	have bool
-	mod  time.Time
-	size int64
-	pa   config.ProviderAuth
+	mu    sync.Mutex
+	have  bool
+	stamp string
+	pa    config.ProviderAuth
 }
 
 func (f *providerAuthFile) path() string { return f.loaded.ProviderAuthPath(f.name) }
 
-func (f *providerAuthFile) load() (config.ProviderAuth, error) {
-	st, err := os.Stat(f.path())
-	if errors.Is(err, fs.ErrNotExist) {
-		return config.ProviderAuth{}, nil
+func (f *providerAuthFile) stampOf() (string, bool, error) {
+	var b strings.Builder
+	found := false
+	for _, p := range f.loaded.ProviderAuthPaths(f.name) {
+		st, err := os.Stat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		found = true
+		fmt.Fprintf(&b, "%s|%d|%d;", p, st.ModTime().UnixNano(), st.Size())
 	}
+	return b.String(), found, nil
+}
+
+func (f *providerAuthFile) load() (config.ProviderAuth, error) {
+	stamp, found, err := f.stampOf()
 	if err != nil {
 		return config.ProviderAuth{}, err
 	}
+	if !found {
+		return config.ProviderAuth{}, nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.have && st.ModTime().Equal(f.mod) && st.Size() == f.size {
+	if f.have && stamp == f.stamp {
 		return f.pa, nil
 	}
 	var pa config.ProviderAuth
 	if err := f.loaded.LoadProviderAuth(f.name, &pa); err != nil {
 		return config.ProviderAuth{}, err
 	}
-	f.pa, f.mod, f.size, f.have = pa, st.ModTime(), st.Size(), true
+	f.pa, f.stamp, f.have = pa, stamp, true
 	return pa, nil
 }
 
