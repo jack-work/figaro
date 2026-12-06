@@ -13,6 +13,11 @@ let
   principalOf = u: "user:${toString (uidOf u)}";
   doorGroup = if doorUsers != [ ] then "figaro-door" else cfg.user;
   runtimeMode = if doorUsers != [ ] then "0751" else "0750";
+  webDoor = cfg.settings.door.web or { };
+  webSocket = if cfg.socketActivation then webDoor.path or null else null;
+  sockets = lib.optionals cfg.socketActivation (
+    [ "figaro.socket" ] ++ lib.optional (webSocket != null) "figaro-web.socket"
+  );
   valetBox = u: "valet-${u}";
   valetDoor = u: "${cfg.runtimeDir}/boxes/${valetBox u}/door.sock";
   valetGroup = u: "figaro-valet-${u}";
@@ -179,7 +184,8 @@ in
         no store. The copy runs as root and is chowned to `user`; spool and
         successions.json come with it, never hush, oauth or troupe keys.
         While a home-mode angelus holds that store the start is refused, and
-        the next start after `figaro rest` imports. The source is left as it
+        the next start after `figaro rest` imports; so that start is the
+        first call's, not the boot's and its retry backoff. The source is left as it
         was, so home mode is the way back; delete it once house mode is
         settled. A missing source fails the start: set this to null to begin
         with an empty store.
@@ -214,16 +220,18 @@ in
 
     socketActivation = mkOption {
       type = types.bool;
-      default = cfg.mode == "house";
-      defaultText = lib.literalExpression ''config.services.figaro.mode == "house"'';
+      default = true;
       description = ''
         Let systemd hold the CLI door, `''${runtimeDir}/angelus.sock`, in
-        figaro.socket and start the angelus on the first connection instead
-        of at boot. A call made while the service is stopped waits in the
-        socket's queue and is answered by the start it triggers; stopping
-        the service leaves the socket in place. Admission stays the
-        daemon's: every connection is still judged by peer credentials and
-        policy. False binds the socket in the daemon, as before.
+        figaro.socket, and the web door, `settings.door.web.path` when set,
+        in figaro-web.socket. The angelus still starts at boot. A call made
+        while the service restarts or is stopped waits in the socket's queue
+        and is answered by the daemon that comes up; stopping the service
+        leaves the sockets in place, and a switch restarts the service
+        without touching them. Admission stays the daemon's: every
+        connection is still judged by peer credentials and policy. False
+        binds the sockets in the daemon, and a call during a restart is
+        refused.
 
         A daemon that cannot start never fails the socket. One that refuses
         the store answers every waiting call with the reason and is not
@@ -391,14 +399,32 @@ in
       };
     };
 
+    systemd.sockets.figaro-web = lib.mkIf (webSocket != null) {
+      description = "figaro angelus web door";
+      wantedBy = [ "sockets.target" ];
+      listenStreams = [ webSocket ];
+      socketConfig = {
+        FileDescriptorName = "web";
+        Service = "figaro.service";
+        SocketUser = cfg.user;
+        SocketGroup = cfg.user;
+        SocketMode = webDoor.mode or "0660";
+        DirectoryMode = runtimeMode;
+        RemoveOnStop = true;
+        TriggerLimitIntervalSec = 0;
+        PollLimitIntervalSec = "10s";
+        PollLimitBurst = 3;
+      };
+    };
+
     systemd.services.figaro = {
       description = "figaro angelus";
-      wantedBy = lib.optional (!cfg.socketActivation) "multi-user.target";
-      after = [ "network-online.target" ] ++ lib.optional cfg.socketActivation "figaro.socket";
+      wantedBy = lib.optional (cfg.importFrom == null) "multi-user.target";
+      after = [ "network-online.target" ] ++ sockets;
       wants = [ "network-online.target" ];
-      requires = lib.optional cfg.socketActivation "figaro.socket";
+      requires = sockets;
       startLimitIntervalSec = lib.mkIf cfg.socketActivation 0;
-      restartTriggers = lib.optional cfg.socketActivation config.systemd.units."figaro.socket".unit;
+      restartTriggers = map (s: config.systemd.units.${s}.unit) sockets;
       path = cfg.toolPackages;
       environment = {
         HOME = cfg.stateDir;
@@ -440,7 +466,7 @@ in
         SetCredential = lib.mapAttrsToList (id: _: "${id}:") (lib.filterAttrs (_: src: src != "") cfg.credentials);
         ImportCredential = lib.attrNames (lib.filterAttrs (_: src: src == "") cfg.credentials);
       } // lib.optionalAttrs cfg.socketActivation {
-        Sockets = "figaro.socket";
+        Sockets = lib.concatStringsSep " " sockets;
         RestartSteps = 6;
         RestartMaxDelaySec = "5min";
       }

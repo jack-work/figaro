@@ -18,7 +18,10 @@ pkgs.testers.runNixOSTest {
 
   nodes.bound = {
     imports = [ self.nixosModules.default ];
-    services.figaro.enable = true;
+    services.figaro = {
+      enable = true;
+      socketActivation = false;
+    };
   };
 
   testScript = ''
@@ -40,14 +43,14 @@ pkgs.testers.runNixOSTest {
 
     start_all()
 
-    with subtest("the socket is up at boot and the angelus is not"):
+    with subtest("the socket and the angelus are up at boot"):
         activated.wait_for_unit("figaro.socket")
         activated.succeed("test -S /run/figaro/angelus.sock")
-        activated.fail("systemctl is-active figaro.service")
         print(activated.succeed("stat -c '%U %G %a' /run/figaro/angelus.sock"))
         inode = activated.succeed("stat -c %i /run/figaro/angelus.sock").strip()
+        activated.wait_for_unit("figaro.service")
 
-    with subtest("the first call starts the angelus and is answered"):
+    with subtest("the angelus is handed the socket and answers on it"):
         answered(activated)
         activated.succeed("systemctl is-active figaro.service")
         assert activated.succeed("stat -c %i /run/figaro/angelus.sock").strip() == inode, "the daemon rebound the socket"
@@ -84,7 +87,7 @@ pkgs.testers.runNixOSTest {
         activated.succeed("test -f /run/figaro/angelus.pid")
         print(activated.succeed("ls -la /run/figaro"))
 
-    with subtest("a switch made while the angelus runs replaces the socket with the new socketMode"):
+    with subtest("a switch made while the angelus runs applies the new socketMode"):
         base_gen = activated.succeed("readlink -f /run/current-system").strip()
         activated.succeed("/run/current-system/specialisation/tight/bin/switch-to-configuration test")
         activated.wait_for_unit("figaro.socket")
@@ -95,17 +98,15 @@ pkgs.testers.runNixOSTest {
         assert activated.succeed("stat -c %a /run/figaro/angelus.sock").strip() == "660"
         activated.succeed("systemctl stop figaro.service")
 
-    with subtest("a switch made while the angelus is idle applies socketMode in place, and stopping the socket removes it"):
+    with subtest("a switch made while the angelus is stopped applies socketMode in place, and stopping the socket removes it"):
         activated.succeed("systemctl is-active figaro.socket")
         activated.fail("systemctl is-active figaro.service")
         idle_inode = activated.succeed("stat -c %i /run/figaro/angelus.sock").strip()
         activated.succeed("/run/current-system/specialisation/tight/bin/switch-to-configuration test")
         assert activated.succeed("stat -c %a /run/figaro/angelus.sock").strip() == "600"
-        activated.fail("systemctl is-active figaro.service")
         assert activated.succeed("stat -c %i /run/figaro/angelus.sock").strip() == idle_inode, "the idle switch replaced the socket"
         activated.succeed(f"{base_gen}/bin/switch-to-configuration test")
         assert activated.succeed("stat -c %a /run/figaro/angelus.sock").strip() == "660"
-        activated.fail("systemctl is-active figaro.service")
         answered(activated)
         activated.succeed("systemctl stop figaro.service figaro.socket")
         activated.fail("test -e /run/figaro/angelus.sock")
