@@ -100,6 +100,9 @@ func TestADoorThatStopsAnsweringIsKilledByTheWatchdogWithAStackDump(t *testing.T
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	for u.show("ExecMainCode") == "0" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
 	if got := u.show("ExecMainStatus"); got != "2" {
 		t.Fatalf("ExecMainStatus=%s, want 2 (Go's exit after SIGQUIT's goroutine dump)\n%s", got, u.status())
 	}
