@@ -97,8 +97,14 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 		add = authz.DefaultPolicy(mustPrincipal(self), loaded.DooredBoxes())
 	}
 	add += fmt.Sprintf("\n[roles.%s]\npermissions = [\"*:*\"]\n\n[[bind]]\nrole = %q\nprincipals = [%q]\n", lentRole, lentRole, troupeP)
-	if path == "" {
+	if path == "" || loaded.IsBase(filepath.Dir(path)) {
+		copyUp := path != ""
 		path = filepath.Join(loaded.ConfigDir, "policy.toml")
+		if copyUp {
+			if err := os.WriteFile(path, existing, 0o600); err != nil {
+				return err
+			}
+		}
 		if err := setPolicyPath(loaded.ConfigPath, "policy.toml"); err != nil {
 			return err
 		}
@@ -146,26 +152,5 @@ func policyBinds(policy []byte, principal string) bool {
 }
 
 func setPolicyPath(configPath, rel string) error {
-	raw := map[string]any{}
-	if data, err := os.ReadFile(configPath); err == nil {
-		if err := toml.Unmarshal(data, &raw); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	table(raw, "authz")["policy"] = rel
-	tmp, err := os.CreateTemp(filepath.Dir(configPath), ".config.toml.*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), configPath)
+	return config.EditTOMLFile(configPath, 0o600, config.SetKey(rel, "authz", "policy"))
 }

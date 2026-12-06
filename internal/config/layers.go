@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -93,6 +94,40 @@ func (l *Loaded) Origin(key string) string {
 		return l.ConfigPath
 	}
 	return ""
+}
+
+func (l *Loaded) BaseOrigins(key string) []string {
+	if l == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for k, file := range l.origin {
+		if (k == key || strings.HasPrefix(k, key+".")) && l.IsBase(filepath.Dir(file)) {
+			seen[file] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for f := range seen {
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out
+}
+
+type BaseOwnedError struct {
+	Key   string
+	Files []string
+}
+
+func (e *BaseOwnedError) Error() string {
+	return fmt.Sprintf("%s is set by %s; change it in the source of that base, not here", e.Key, strings.Join(e.Files, " and "))
+}
+
+func (l *Loaded) RefuseBaseOwned(key string) error {
+	if files := l.BaseOrigins(key); len(files) > 0 {
+		return &BaseOwnedError{Key: key, Files: files}
+	}
+	return nil
 }
 
 func readTOMLMap(path string) (map[string]any, error) {

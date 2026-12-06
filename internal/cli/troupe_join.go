@@ -14,12 +14,10 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"golang.org/x/term"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -266,51 +264,20 @@ func joinConfig(path, name, listen, door string, uid int, p rpc.Principal) (stri
 	}
 	snippet := b.String()
 
-	raw := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
-		if err := toml.Unmarshal(data, &raw); err != nil {
-			return snippet, fmt.Errorf("parse %s: %w", path, err)
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return snippet, err
+	edits := []config.Edit{
+		config.SetKey(name, "troupe", "name"),
+		config.SetKey(config.ProviderFigaro, "troupe", "provider"),
+		config.DeleteKey("troupe", "version"),
+		config.SetKey(listen, "door", "tls", "listen"),
+		config.DeleteKey("door", "tls", "advertise"),
 	}
-	tr := table(raw, "troupe")
-	tr["name"], tr["provider"] = name, config.ProviderFigaro
-	delete(tr, "version")
-	tlsDoor := table(table(raw, "door"), "tls")
-	tlsDoor["listen"] = listen
-	delete(tlsDoor, "advertise")
 	if door != listen {
-		tlsDoor["advertise"] = door
+		edits = append(edits, config.SetKey(door, "door", "tls", "advertise"))
 	}
 	if principal != "" {
-		table(table(table(raw, "authz"), "peercred"), "uids")[strconv.Itoa(uid)] = principal
+		edits = append(edits, config.SetKey(principal, "authz", "peercred", "uids", strconv.Itoa(uid)))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return snippet, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.toml.*")
-	if err != nil {
-		return snippet, err
-	}
-	defer os.Remove(tmp.Name())
-	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
-		tmp.Close()
-		return snippet, err
-	}
-	if err := tmp.Close(); err != nil {
-		return snippet, err
-	}
-	return snippet, os.Rename(tmp.Name(), path)
-}
-
-func table(m map[string]any, key string) map[string]any {
-	if t, ok := m[key].(map[string]any); ok {
-		return t
-	}
-	t := map[string]any{}
-	m[key] = t
-	return t
+	return snippet, config.EditTOMLFile(path, 0o600, edits...)
 }
 
 func troupeEndpoint(tr boot.Troupe) (transport.Endpoint, error) {

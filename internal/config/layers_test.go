@@ -71,6 +71,19 @@ func TestAHigherLayersArrayReplacesTheLowerOneWhole(t *testing.T) {
 	}
 }
 
+func TestATableAHigherLayerReplacesWithAScalarLeavesNoStaleOrigin(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "[authz.peercred.uids]\n1001 = \"alice\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[authz.peercred.uids]\n1002 = \"bob\"\n")
+	l := r.load(t)
+	if len(l.Config.Authz.Peercred.UIDs) != 2 {
+		t.Fatalf("uids = %v, want both layers' entries", l.Config.Authz.Peercred.UIDs)
+	}
+	if got := l.BaseOrigins("authz.peercred.uids"); len(got) != 1 || got[0] != filepath.Join(r.b1, "config.toml") {
+		t.Fatalf("base origins = %v", got)
+	}
+}
+
 func TestNoLayerFileGivesTheDefaults(t *testing.T) {
 	r := newLayerRig(t)
 	l := r.load(t)
@@ -265,5 +278,34 @@ func BenchmarkLoadLayered(b *testing.B) {
 		if _, err := l.OutfitIndex(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestRefuseBaseOwnedNamesTheBaseAndPassesOverlayKeys(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "[troupe]\nname = \"estate\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[door.tls]\nlisten = \"x\"\n")
+	l := r.load(t)
+	err := l.RefuseBaseOwned("troupe")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(r.b1, "config.toml")) {
+		t.Fatalf("a base-owned table passed: %v", err)
+	}
+	if err := l.RefuseBaseOwned("door.tls"); err != nil {
+		t.Fatalf("an overlay table was refused: %v", err)
+	}
+	if err := l.RefuseBaseOwned("troupe.name"); err == nil {
+		t.Fatal("a base-owned key passed")
+	}
+}
+
+func TestAFlatConfigOwnsNothingAsABase(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "config.toml"), "[troupe]\nname = \"estate\"\n")
+	l, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.RefuseBaseOwned("troupe"); err != nil {
+		t.Fatal(err)
 	}
 }
