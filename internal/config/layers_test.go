@@ -24,7 +24,13 @@ type layerRig struct {
 
 func newLayerRig(t *testing.T) layerRig {
 	root := t.TempDir()
-	return layerRig{filepath.Join(root, "b1"), filepath.Join(root, "b2"), filepath.Join(root, "overlay")}
+	r := layerRig{filepath.Join(root, "b1"), filepath.Join(root, "b2"), filepath.Join(root, "overlay")}
+	for _, d := range []string{r.b1, r.b2, r.overlay} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
 }
 
 func (r layerRig) load(t *testing.T) *Loaded {

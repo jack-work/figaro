@@ -264,6 +264,13 @@ func reversed[T any](in []T) []T {
 
 func refuseInBase(bases []string) error {
 	for _, b := range bases {
+		info, err := os.Stat(b)
+		if err != nil {
+			return fmt.Errorf("config base %s: %w", b, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("config base %s is not a directory", b)
+		}
 		if _, err := os.Lstat(filepath.Join(b, "loadouts")); err == nil {
 			return fmt.Errorf("%s: a base carries outfits/, never the pre-rename loadouts/", filepath.Join(b, "loadouts"))
 		}

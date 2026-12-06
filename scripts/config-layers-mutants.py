@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+import argparse
+import pathlib
+import subprocess
+import tempfile
+
+p = argparse.ArgumentParser()
+p.add_argument("--commit", default="HEAD")
+a = p.parse_args()
+mutants = [
+    ("L1-overlay-loses", "internal/config/layers.go", "order = append(order, top)", "order = append([]doc{top}, order...)", "TestLayersApplyLowestFirst"),
+    ("L2-base-order-reversed", "internal/config/layers.go", "order := slices.Clone(baseDocs)", "order := reversed(baseDocs)", "TestLayersApplyLowestFirst"),
+    ("L3-table-replaced", "internal/config/layers.go", "if have, ok := dst[k].(map[string]any); ok && isTable {", "if have, ok := dst[k].(map[string]any); false && ok && isTable {", "TestLayersApplyLowestFirst"),
+    ("L4-base-delete-allowed", "internal/config/layers.go", "if files := l.BaseOrigins(key); len(files) > 0 {", "if files := l.BaseOrigins(key); false && len(files) > 0 {", "TestRefuseBaseOwned"),
+    ("L5-secret-admitted", "internal/config/layers.go", "if len(held) > 0 {", "if false && len(held) > 0 {", "TestABaseNeverHoldsASecret"),
+    ("L6-profile-below-bases", "internal/config/layers.go", "order = append(order, d)", "order = append([]doc{d}, order...)", "TestAConfigProfileSits"),
+    ("L7-lock-ignored", "internal/config/locks.go", "if matches {", "if false && matches {", "TestAPolicyLockCovers"),
+    ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
+]
+with tempfile.TemporaryDirectory(prefix="figaro-cl-mutants-") as temp:
+    root = pathlib.Path(temp)
+    archive = subprocess.Popen(["git", "archive", a.commit], stdout=subprocess.PIPE)
+    subprocess.run(["tar", "xf", "-", "-C", temp], stdin=archive.stdout, check=True)
+    archive.stdout.close()
+    if archive.wait():
+        raise SystemExit("git archive failed")
+    for name, path, old, new, test in mutants:
+        f = root / path
+        src = f.read_text()
+        if src.count(old) != 1:
+            raise SystemExit(f"{name}: expected one edit, got {src.count(old)}")
+        try:
+            f.write_text(src.replace(old, new))
+            r = subprocess.run(["go", "test", "./internal/config", "-run", test, "-count=1"], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if r.returncode == 0:
+                print(f"{name}: SURVIVED", flush=True)
+                raise SystemExit(1)
+            if "[build failed]" in r.stdout or "setup failed" in r.stdout:
+                print(r.stdout)
+                raise SystemExit(f"{name}: invalid mutant")
+            print(f"{name}: KILLED", flush=True)
+        finally:
+            f.write_text(src)

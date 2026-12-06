@@ -166,19 +166,20 @@ func OutfitFiles(roots OutfitRoots, visit func(path string)) (OutfitIndex, error
 		if !root.Managed {
 			continue
 		}
-		lock := filepath.Join(root.Path, OutfitLockFile)
-		names, err := readOutfitLock(lock, visit)
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range names {
-			e := idx[name]
-			if e == nil {
-				e = &OutfitEntry{Root: root}
-				idx[name] = e
+		for _, lock := range []string{filepath.Join(root.Path, OutfitLockFile), filepath.Join(filepath.Dir(root.Path), OutfitLockFile)} {
+			names, err := readOutfitLock(lock, visit)
+			if err != nil {
+				return nil, err
 			}
-			if e.LockedBy == "" {
-				e.LockedBy = lock
+			for _, name := range names {
+				e := idx[name]
+				if e == nil {
+					e = &OutfitEntry{Root: root}
+					idx[name] = e
+				}
+				if e.LockedBy == "" {
+					e.LockedBy = lock
+				}
 			}
 		}
 		for _, e := range idx {

@@ -16,6 +16,7 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/outfit"
+	"github.com/jack-work/figaro/internal/peer"
 	"github.com/jack-work/figaro/internal/provider/routed"
 )
 
@@ -63,7 +64,6 @@ func (h *handlers) outfits(_ context.Context, params json.RawMessage) (interface
 	return resp, nil
 }
 
-// configure is the only config the CLI may change.
 func (h *handlers) configure(_ context.Context, params json.RawMessage) (interface{}, error) {
 	var req rpc.ConfigureRequest
 	if err := json.Unmarshal(params, &req); err != nil {
@@ -75,6 +75,16 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 	resp.Refreshed = req.Refresh
 	if loaded.ReadOnly && (req.Outfit != "" || req.Body != "" || req.DefaultOutfit != "") {
 		return nil, fmt.Errorf("configure: this daemon runs on its config base alone (%s), with no overlay to write; change it in the Nix source", strings.Join(loaded.Bases, ", "))
+	}
+	if req.DefaultOutfit != "" {
+		if err := loaded.RefuseLocked("key:default_outfit"); err != nil {
+			return nil, err
+		}
+	}
+	if req.Outfit != "" {
+		if err := loaded.RefuseLocked("outfit:" + req.Outfit); err != nil {
+			return nil, err
+		}
 	}
 	if req.Outfit != "" || req.Body != "" {
 		if req.Outfit == "" || req.Body == "" {
@@ -105,9 +115,6 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		resp.OutfitPath = path
 	}
 	if req.DefaultOutfit != "" {
-		if err := loaded.RefuseLocked("key:default_outfit"); err != nil {
-			return nil, err
-		}
 		if err := config.SetDefaultOutfit(loaded.ConfigPath, req.DefaultOutfit); err != nil {
 			return nil, fmt.Errorf("configure: %w", err)
 		}
@@ -174,6 +181,24 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 			return refuse(err)
 		}
 	}
+	var troupe *authz.PreparedTroupe
+	var troupeBody []byte
+	if _, ledger := h.angelus.Peers.(*peer.Ledger); !ledger && policies != nil {
+		path, perr := fresh.StaticTroupePolicy()
+		if perr != nil {
+			return refuse(perr)
+		}
+		if path != "" {
+			troupeBody, err = os.ReadFile(path)
+			if err != nil {
+				return refuse(err)
+			}
+			troupe, err = policies.PrepareTroupe(fresh.Config.Troupe.Name, troupeBody)
+			if err != nil {
+				return refuse(err)
+			}
+		}
+	}
 	idx, err := fresh.OutfitIndex()
 	if err != nil {
 		return refuse(fmt.Errorf("its outfits do not index: %w", err))
@@ -206,8 +231,14 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 		slog.Info("authz: policy reloaded", "path", fresh.PolicyPath())
 	}
 	ofit.Warm(fresh.Config.DefaultOutfit)
-	if err := h.reloadStaticTroupePolicy(fresh); err != nil {
-		return nil, fmt.Errorf("configure: the new config is in force, but the troupe policy did not load: %w", err)
+	if troupe != nil {
+		policies.CommitTroupe(troupe)
+		if h.angelus.Issuers != nil && fresh.Config.Authz.TakesTroupeIssuers() {
+			doc, _ := authz.ParseTroupeDocument(troupeBody)
+			if err := h.angelus.Issuers.SetTroupe(doc.Issuers); err != nil {
+				slog.Error("troupe policy: issuers not taken up", "err", err)
+			}
+		}
 	}
 	resp.Refused = outfitRefusalsWire(idx)
 	return resp, nil

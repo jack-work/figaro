@@ -371,6 +371,9 @@ func runProviderVerb(loaded *config.Loaded, args []string, jsonOut bool) error {
 		if err := refuseConfigWrite(loaded, "provider "+verb); err != nil {
 			die("%s", err)
 		}
+		if err := loaded.RefuseLocked("provider:" + rest[0]); err != nil {
+			die("%s", err)
+		}
 		if verb == "login" {
 			runProviderLogin(loaded, rest[0])
 		} else {
