@@ -195,6 +195,10 @@ func Print(t testing.TB, root string) map[string]string {
 			out[rel] = "link " + dest
 			return nil
 		}
+		if !info.Mode().IsRegular() {
+			out[rel] = info.Mode().String()
+			return nil
+		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
