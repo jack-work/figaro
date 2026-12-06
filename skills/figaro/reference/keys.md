@@ -47,7 +47,7 @@ prefix.
 
 `figaro listen` (and bare `figaro` at a terminal) and `figaro replay` never stream inline: they open in
 `transcript` and stay in the pager until they end. There `^T` and `^L`
-(`listen`) do nothing, `q` (`leave`) with no pit open ends the session, and
+(`open-transcript`) do nothing, `q` (`leave`) with no pit open ends the session, and
 `Esc` (`cancel`) only cancels what is open.
 
 A figaro with no messages opens on a landing page: the figaro mark (a smaller
@@ -96,7 +96,7 @@ figaro keys effective [mode]         # what each key does in a mode, after prece
 figaro keys describe ^N [mode]       # one key: its action, its layer, what follows a prefix
 figaro keys -j                       # layers, or any verb above, as one line of JSON
 figaro keys bind J half-down         # user layer
-figaro keys bind w status leader     # into a named layer
+figaro keys bind w status-pit leader # into a named layer
 figaro keys unbind d motions
 figaro keys reset [J [user]]         # forget one of yours, or all of them
 figaro doctor keys                   # what the file asked that figaro refused

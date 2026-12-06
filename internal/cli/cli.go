@@ -1702,7 +1702,7 @@ that arms it (g, f, c, Space).
   figaro keys -j                       the same, as one line of JSON
   figaro keys init                     start a keys.toml from the shipped recipes
   figaro keys bind J half-down         in the user layer, above all the others
-  figaro keys bind w status leader     Space w opens the status pit
+  figaro keys bind w status-pit leader Space w opens the status pit
   figaro keys unbind d motions         d does nothing where motions apply
   figaro keys reset                    back to the defaults
   figaro doctor keys                   what the file asks that figaro refused
