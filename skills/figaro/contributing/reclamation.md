@@ -134,7 +134,7 @@ stays `dormant | idle | active`. "Was it reclaimed or never loaded" is a
 ### The race that matters
 
 A prompt can arrive between the sweep's decision and the teardown. `Hibernate`
-holds a `retiring[id]` flag mirroring `killing`, re-checks `TurnActive()`
+holds a `retiring[id]` flag mirroring `killing`, re-checks `Info().State` is `idle`
 immediately before teardown, and keeps the id published until teardown
 completes so a concurrent restore cannot build a second agent against a
 still-sealing log. **Losing that race costs a skipped reclamation, never a
@@ -241,7 +241,8 @@ whole store. A window believing it held 4 MiB held about 0.9 MiB, so it evicted
 roughly 4.4x earlier than its number claimed. The factor is now 1.35 (chosen
 above the measured 1.30 so a budget under-holds) and THE DEFAULT DROPPED FROM 4
 MiB TO 1 MiB, WHICH IS THE SAME REAL MEMORY AS BEFORE. `TestTheEstimateMatchesTheHeap`
-compares what the store estimates against what dropping the window frees: 0.96.
+compared what the store estimates against what dropping the window frees: 0.96
+(it needed a real store and was removed in 453c4464).
 
 **AND THE DEFAULT IS THE STORE'S, NOT THE CONFIG'S** (2026-08-19). It used to
 live in `internal/config` and reach the store through three calls in the
