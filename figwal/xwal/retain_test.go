@@ -366,3 +366,33 @@ func TestRetainRefusesWhenAChildsForkMarkerIsUnreadable(t *testing.T) {
 		t.Fatalf("a retain beside an unreadable fork marker went on and dropped %v", r.Dropped)
 	}
 }
+
+// A form forked from an empty form owns no record 1 until a Detach absorbs
+// its inherited prefix; then a child born there at base 2 pins record 1 in
+// the form's own log, and a retain must keep that segment.
+func TestARetainKeepsTheRecordABaseTwoChildReadsInADetachedForm(t *testing.T) {
+	fx := newRetainFixture(t)
+	f1, err := fx.f.SpawnChildKind(fx.form, "form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.form = f1
+	fx.birth()
+	for range 40 {
+		fx.n++
+		p, _ := MapSetPatch([]string{fmt.Sprintf("k%03d", fx.n)}, fmt.Appendf(nil, `%q`, strings.Repeat("x", 200)))
+		if _, err := fx.f.AppendChannel(string(f1), "chalkboard", 0, p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := fx.f.SyncChannelThrough(string(f1), "chalkboard", fx.last(f1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.f.Detach(fx.formNode()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.f.Retain(fx.formNode(), "chalkboard", false); err != nil {
+		t.Fatal(err)
+	}
+	fx.childrenRead("after a retain of a detached form")
+}
