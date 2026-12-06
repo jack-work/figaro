@@ -91,3 +91,45 @@ func TestACrashAfterARemovalPlanNeverLeavesALateBirthWithoutItsPrefix(t *testing
 		t.Fatalf("after a crash at the removal's durable plan the late child %s reads %d records (err %v), not its 3-record prefix", b.child, len(rs), err)
 	}
 }
+
+// A birth that has not validated when its parent is marked dead must not
+// publish: the removal's plan is already being made without it.
+func TestABirthValidatingAfterItsParentIsMarkedDeadIsDiscarded(t *testing.T) {
+	dir := t.TempDir()
+	s := forkCacheStore(t, dir)
+	defer s.Close()
+	p, err := s.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Append(p, "main", 0, []byte(`"p0"`), nil); err != nil {
+		t.Fatal(err)
+	}
+	durableNow(t, s)
+	held := holdFirstBirthAt(s.Trunks, "written")
+	defer held.release()
+	var planOnce sync.Once
+	s.Trunks.testRemovalStep = func(step string) {
+		if step == "sync-root" {
+			planOnce.Do(held.release)
+		}
+	}
+	type birth struct {
+		child string
+		err   error
+	}
+	born := make(chan birth, 1)
+	go func() {
+		child, err := s.Trunks.ForkTail(p)
+		born <- birth{child, err}
+	}()
+	held.wait(t)
+	if err := s.Remove(p, true); err != nil {
+		t.Fatal(err)
+	}
+	s.Trunks.testRemovalStep = nil
+	b := <-born
+	if b.err == nil {
+		t.Fatalf("a birth that validated after its parent was marked dead published %s", b.child)
+	}
+}
