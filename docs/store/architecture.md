@@ -194,13 +194,14 @@ within one lineage remain ordered. Forks and other filesystem topology
 changes additionally take a root-global mutation lease shared by every
 registered `Trunks` for that root. Callers must close borrowed
 `Head`/`StumpHead` views on every peer before a topology mutation; the
-mutation returns `ErrTopologyBusy` rather than risking a partial rename or
+mutation waits for open heads to close and fails ("topology mutation timed
+out waiting for N open head(s)") rather than risking a partial rename or
 removal while Windows still has segment handles open.
 
 Provides the trunk-level operations: `CreateTrunks` / `OpenTrunks`,
 `Head`, `Append`, `ForkAt` / `ForkTail`, `SpawnChildKind`, `Remove`,
-`Owner`, `EnsureChannel`, `AppendChannel`, `SyncChannel`,
-`LatestChannelRecord`, `List` / `Nodes`.
+`Owner`, `EnsureChannel`, `AppendChannel` / `AppendChannelBatch`,
+`SyncChannelThrough`, `LatestChannelRecord`, `List` / `Nodes`.
 
 `EnsureChannel` registers a channel: it creates the channel's root directory
 (and root watermark for a reducible channel) and then appends the manifest
@@ -225,7 +226,8 @@ Existing reducible watermarks are opened and their headers checked rather than
 trusted by name. Repairs write and fsync a temporary segment, atomically rename
 it, and sync the directory. The Windows two-rename fallback is guarded by a
 synced `.replace-pending` sentinel and recoverable `.invalid` backup.
-`AppendChannel` and `SyncChannel` use the same per-lineage mutex.
+`AppendChannel` takes the same per-lineage mutex; `SyncChannelThrough` takes
+none, so a slow fsync never holds the lineage's appends.
 `LatestChannelRecord` scans backward from one immutable hot snapshot and
 stops after the newest record, including duplicate-main-LT checkpoints and
 inherited fork prefixes. Opaque records retain payload bytes exactly across
