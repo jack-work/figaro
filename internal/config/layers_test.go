@@ -309,3 +309,52 @@ func TestAFlatConfigOwnsNothingAsABase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAConfigProfileSitsAboveEveryBaseAndUnderTheOverlay(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "config_profile = \"work\"\ndefault_outfit = \"b1\"\n[cli]\necho_prompt = true\n")
+	put(t, filepath.Join(r.b2, "config.toml"), "default_outfit = \"b2\"\n")
+	put(t, filepath.Join(r.b1, "profiles", "work", "config.toml"), "default_outfit = \"work\"\n[cli]\necho_prompt = false\nstatus_line = false\n")
+	put(t, filepath.Join(r.b1, "profiles", "work", "outfits", "desk.toml"), "[system]\nmodel = \"w\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[cli]\nstatus_line = true\n")
+	l := r.load(t)
+	if l.Config.DefaultOutfit != "work" {
+		t.Errorf("default_outfit = %q, want the profile's over the higher base", l.Config.DefaultOutfit)
+	}
+	if l.EchoPrompt() || !l.StatusLine() {
+		t.Error("the profile did not sit between the bases and the overlay")
+	}
+	if idx, err := l.OutfitIndex(); err != nil || idx["desk"] == nil {
+		t.Fatalf("a profile's outfits are not a root: %v", err)
+	}
+}
+
+func TestTheOverlayPicksTheProfile(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "config_profile = \"work\"\n")
+	put(t, filepath.Join(r.b1, "profiles", "work", "config.toml"), "default_outfit = \"work\"\n")
+	put(t, filepath.Join(r.b1, "profiles", "home", "config.toml"), "default_outfit = \"home\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "config_profile = \"home\"\n")
+	if got := r.load(t).Config.DefaultOutfit; got != "home" {
+		t.Fatalf("default_outfit = %q, want home", got)
+	}
+}
+
+func TestAProfileNeverPicksAProfile(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.overlay, "config.toml"), "config_profile = \"work\"\n")
+	put(t, filepath.Join(r.b1, "profiles", "work", "config.toml"), "config_profile = \"other\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil {
+		t.Fatal("a profile that names a profile was accepted")
+	}
+}
+
+func TestAProfileNameIsOneDirectory(t *testing.T) {
+	for _, name := range []string{"../x", "a/b", ".."} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.overlay, "config.toml"), "config_profile = \""+name+"\"\n")
+		if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil {
+			t.Errorf("config_profile %q was accepted", name)
+		}
+	}
+}
