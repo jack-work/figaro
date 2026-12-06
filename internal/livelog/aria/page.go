@@ -16,6 +16,26 @@ func nodeSize(n livedoc.Node) int {
 	return len(b)
 }
 
+// turnHeadSize is what every part of a turn carries whichever nodes it holds:
+// the question when nodes follow it, and the turn's form deltas.
+func turnHeadSize(t Turn) int {
+	n := formDeltaBytes(t.FormDeltas)
+	if len(t.Nodes) > 0 {
+		n += len(t.Inquiry)
+	}
+	return n
+}
+
+const formDeltaFraming = 48
+
+func formDeltaBytes(deltas map[string]livedoc.FormDelta) int {
+	n := 0
+	for k, d := range deltas {
+		n += len(k) + len(d.Value) + len(d.Prev) + len(d.Form) + formDeltaFraming
+	}
+	return n
+}
+
 type cursor struct{ turn, node int }
 
 // units is how many positions a turn occupies; an inquiry with no nodes has one.
@@ -170,12 +190,16 @@ func paginate(turns []Turn, at Anchor, dir Direction, budget int, bound Anchor) 
 	}
 
 	// Always take the first node so a page can never be empty.
-	spent, end := 0, start
+	spent, end, entered := 0, start, -1
 	for c, ok := start, true; ok; c, ok = step(turns, c, dir) {
 		if outside(c) {
 			break
 		}
 		sz := unitSize(turns[c.turn], c.node)
+		if c.turn != entered {
+			sz += turnHeadSize(turns[c.turn])
+			entered = c.turn
+		}
 		if c != start && spent+sz > budget {
 			break
 		}
