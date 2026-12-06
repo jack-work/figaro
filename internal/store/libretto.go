@@ -214,8 +214,12 @@ func (l *Libretto) seed(snap form.Snapshot, at uint64) error {
 	}
 	base, _ := l.form.Snapshot()
 	next := base
+	leaves := map[string]bool{}
+	for k := range snap.All() {
+		leaves[k] = true
+	}
 	for k := range base.All() {
-		if !isLibrettoKey(k) && !snap.Has(k) {
+		if !isLibrettoKey(k) && !leaves[k] {
 			next = next.DeletePath(k)
 		}
 	}
