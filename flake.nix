@@ -292,6 +292,7 @@
           house-mode-vm = import ./nix/tests/house-mode.nix { inherit pkgs self; };
           hm-module = import ./nix/tests/hm-module.nix { inherit pkgs self; };
           hm-daemon-unit-vm = import ./nix/tests/hm-daemon-unit.nix { inherit pkgs self; };
+          hm-switch-vm = import ./nix/tests/hm-switch.nix { inherit pkgs self; };
         };
         tier = name: members: pkgs.linkFarm "figaro-${name}"
           (nixpkgs.lib.mapAttrsToList (n: path: { name = n; inherit path; }) members);
