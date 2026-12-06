@@ -249,3 +249,147 @@ func TestABirthWhoseReadWasTakenBackIsRetriedNotPublished(t *testing.T) {
 		t.Fatalf("the birth read its bases %d time(s); a take-back after the first read must send it back to read again", reads)
 	}
 }
+
+func TestABirthTakesNoCutGate(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	f.cutMu.Lock()
+	defer f.cutMu.Unlock()
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(trunk); forked <- err }()
+	select {
+	case err := <-forked:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a birth waited on the cut gate")
+	}
+}
+
+func TestARetainWhileABirthReadsItsBasesDropsNothing(t *testing.T) {
+	fx := newRetainFixture(t)
+	fx.patch(10)
+	held := holdFirstBirthAt(fx.f, "registered")
+	defer held.release()
+	born := make(chan error, 1)
+	go func() {
+		_, err := fx.f.SpawnChildKind(fx.form, "conversation")
+		born <- err
+	}()
+	held.wait(t)
+	fx.patch(30)
+	r, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Dropped) != 0 {
+		t.Fatalf("a retain dropped %v while a birth on the node had not yet named its bases", r.Dropped)
+	}
+	held.release()
+	if err := <-born; err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := fx.f.Retain(fx.formNode(), "chalkboard", true); len(again.Dropped) == 0 {
+		t.Fatal("the fixture has nothing to drop once the birth is done; the test proves nothing")
+	}
+}
+
+func TestABirthWaitsOnlyForACutOfItsOwnParentAlreadyRunning(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	parent, ok := f.idx.Head(string(trunk))
+	if !ok {
+		t.Fatal("no head")
+	}
+	endCut := f.beginSegmentCut(parent)
+	other := make(chan error, 1)
+	go func() { _, err := f.SpawnUnderRoot(); other <- err }()
+	select {
+	case err := <-other:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		endCut()
+		t.Fatal("a birth under another node waited for the cut")
+	}
+	forked := make(chan error, 1)
+	go func() { _, err := f.ForkTail(trunk); forked <- err }()
+	select {
+	case err := <-forked:
+		endCut()
+		t.Fatalf("a fork read its parent while a cut of it was running (err %v)", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	endCut()
+	if err := <-forked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func holdCut(f *Trunks) (reached, gate chan struct{}) {
+	reached, gate = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.testCutStep = func() {
+		once.Do(func() {
+			close(reached)
+			<-gate
+		})
+	}
+	return reached, gate
+}
+
+func forkWaitsForTheHeldCut(t *testing.T, fork func() error, reached, gate chan struct{}) {
+	t.Helper()
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cut never reached its step")
+	}
+	forked := make(chan error, 1)
+	go func() { forked <- fork() }()
+	select {
+	case err := <-forked:
+		close(gate)
+		t.Fatalf("a birth read its parent while the parent was being cut (err %v)", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(gate)
+	if err := <-forked; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABirthWaitsForARetainOfItsParentInProgress(t *testing.T) {
+	fx := newRetainFixture(t)
+	fx.patch(40)
+	reached, gate := holdCut(fx.f)
+	retained := make(chan error, 1)
+	go func() {
+		_, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
+		retained <- err
+	}()
+	forkWaitsForTheHeldCut(t, func() error {
+		_, err := fx.f.SpawnChildKind(fx.form, "conversation")
+		return err
+	}, reached, gate)
+	if err := <-retained; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABirthWaitsForAQuarantineReleaseOfItsLineageInProgress(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	reached, gate := holdCut(f)
+	released := make(chan error, 1)
+	go func() {
+		_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+		released <- err
+	}()
+	forkWaitsForTheHeldCut(t, func() error {
+		_, err := f.ForkTail(trunk)
+		return err
+	}, reached, gate)
+	if err := <-released; !errors.Is(err, ErrNotQuarantined) {
+		t.Fatalf("release = %v, want ErrNotQuarantined", err)
+	}
+}

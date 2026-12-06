@@ -127,9 +127,13 @@ func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir
 	}
 	if apply {
 		lineage := map[string]bool{leaf: true}
+		keys := []string{leaf}
 		for _, k := range t.lineageKeys(leaf) {
 			lineage[k] = true
+			keys = append(keys, k)
 		}
+		defer t.beginSegmentCut(keys...)()
+		t.cutStep()
 		if t.drainBirthsOn(lineage) {
 			return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrBirthInFlight, trunk)
 		}

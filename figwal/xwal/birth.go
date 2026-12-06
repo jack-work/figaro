@@ -54,16 +54,19 @@ type birthInFlight struct {
 	bases map[string]uint64
 }
 
-func (t *Trunks) holdBirth(node string, bases map[string]uint64) func() {
+func (t *Trunks) holdBirth(node string) (*birthInFlight, func()) {
 	state := rootTopologyStateFor(t.registryRoot)
-	b := &birthInFlight{node: node, bases: bases}
+	b := &birthInFlight{node: node}
 	state.mu.Lock()
+	for state.cutsInFlight[node] > 0 {
+		state.ready.Wait()
+	}
 	if state.inflight == nil {
 		state.inflight = map[*birthInFlight]struct{}{}
 	}
 	state.inflight[b] = struct{}{}
 	state.mu.Unlock()
-	return func() {
+	return b, func() {
 		state.mu.Lock()
 		delete(state.inflight, b)
 		state.ready.Broadcast()
@@ -71,20 +74,52 @@ func (t *Trunks) holdBirth(node string, bases map[string]uint64) func() {
 	}
 }
 
-func (t *Trunks) birthPinsOn(node, channel string) []uint64 {
+func (t *Trunks) setBirthBases(b *birthInFlight, bases map[string]uint64) {
+	state := rootTopologyStateFor(t.registryRoot)
+	state.mu.Lock()
+	b.bases = bases
+	state.mu.Unlock()
+}
+
+func (t *Trunks) beginSegmentCut(nodes ...string) func() {
+	state := rootTopologyStateFor(t.registryRoot)
+	state.mu.Lock()
+	if state.cutsInFlight == nil {
+		state.cutsInFlight = map[string]int{}
+	}
+	for _, n := range nodes {
+		state.cutsInFlight[n]++
+	}
+	state.mu.Unlock()
+	return func() {
+		state.mu.Lock()
+		for _, n := range nodes {
+			if state.cutsInFlight[n]--; state.cutsInFlight[n] == 0 {
+				delete(state.cutsInFlight, n)
+			}
+		}
+		state.ready.Broadcast()
+		state.mu.Unlock()
+	}
+}
+
+func (t *Trunks) birthPinsOn(node, channel string) (pins []uint64, reading bool) {
 	state := rootTopologyStateFor(t.registryRoot)
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	var pins []uint64
 	for b := range state.inflight {
 		if b.node != node {
+			continue
+		}
+		if b.bases == nil {
+			reading = true
 			continue
 		}
 		if base := b.bases[channel]; base > 1 {
 			pins = append(pins, base-1)
 		}
 	}
-	return pins
+	return pins, reading
 }
 
 func (t *Trunks) drainBirthsOn(nodes map[string]bool) bool {
@@ -141,13 +176,14 @@ func (t *Trunks) bearNode(p birthPlan) (string, string, error) {
 }
 
 func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
+	inflight, release := t.holdBirth(p.parent)
+	defer release()
+	t.birthStep("registered")
 	snap, err := t.snapshotBases(p.parent, p.at)
 	if err != nil {
 		return "", "", err
 	}
-	release := t.holdBirth(p.parent, plainBases(snap.bases))
-	defer release()
-	t.cutMu.RUnlock()
+	t.setBirthBases(inflight, plainBases(snap.bases))
 	t.birthStep("read")
 
 	child, err := t.mintNode()
@@ -204,19 +240,16 @@ func (t *Trunks) bearOnce(p birthPlan) (string, string, error) {
 }
 
 func (t *Trunks) snapshotBases(parent string, at uint64) (forkSnapshot, error) {
-	t.cutMu.RLock()
 	snap := forkSnapshot{parent: parent}
 	if parent != "" {
 		n := t.node(parent)
 		if n == nil {
-			t.cutMu.RUnlock()
 			return snap, fmt.Errorf("%w %q", ErrUnknownTrunk, parent)
 		}
 		snap.from, snap.kind = n.From, n.Kind
 	}
 	bases, err := t.channelBases(parent, at)
 	if err != nil {
-		t.cutMu.RUnlock()
 		return snap, err
 	}
 	snap.bases = bases

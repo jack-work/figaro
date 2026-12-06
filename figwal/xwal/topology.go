@@ -26,6 +26,7 @@ type rootTopologyState struct {
 	cutting        map[string]int
 	pending        []*pendingRemoval
 	inflight       map[*birthInFlight]struct{}
+	cutsInFlight   map[string]int
 	drainMu        sync.Mutex
 	drainerRunning bool
 }
