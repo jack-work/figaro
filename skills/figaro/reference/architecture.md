@@ -107,8 +107,8 @@ type Snapshot struct {
   new; every other subtree is shared with the receiver. A patch that changes
   nothing returns the receiver *pointer-identically*, and `State.Apply` then
   does not even mark the bound form dirty.
-- `Diff` (`treediff.go`) is a merge-join by key with a **pointer-identity
-  short-circuit**: `prev == next` proves a whole subtree is unchanged, so a
+- `Diff` (`diffTrees` in `form.go`) walks only the nodes the two trees do not
+  share, a **pointer-identity short-circuit**: `prev == next` proves a whole subtree is unchanged, so a
   one-key delta costs ~10 node comparisons on a 1024-key bound form. The
   short-circuit is a pure optimisation: the algorithm is correct without it,
   which matters because AVL rotations move nodes.
@@ -139,21 +139,21 @@ type Snapshot struct {
   `\u0026`, and that post-processing is part of the bytes already on disk.
 - **The custom codec is charged twice.** `encoding/json` re-scans a marshaler's
   output and pre-scans an unmarshaler's input: ~2x on a 15KB bound form, for
-  identical bytes. Hot paths (`formReduce`, `State.Open`/`Save`) call
+  identical bytes. Hot paths (`internal/store/form_watermark.go`, `form.Open`, `State.Save`) call
   `MarshalJSON`/`UnmarshalJSON` **directly** to skip it;
   `TestSnapshotDirectCodecMatchesEncodingJSON` pins that the two spellings
   agree. Re-measure with `scripts/formbench-go.sh` if the question returns.
 
-`State` (`state.go`) is **one writer, many readers**. The writer is the agent's
-drain loop (`act` → `applyControlPatch` → `State.Apply`); readers are the
-`figaro.form` handler and
-`Agent.formString`/`formInt`, all on RPC goroutines. `State`
-publishes `{snapshot, dirty}` as one immutable value through an
-`atomic.Pointer`, so readers are **lock-free** and always see a complete
-bound form. (Before that, `State.snapshot` was a plain field read with no
-happens-before edge, a genuine data race, 11 reports per `-race` run.) One
-writer means the update path stores unconditionally; no CAS loop. `Save`
-clears the dirty flag with a single non-looping CAS.
+`State` (`state.go`) publishes `{snapshot, dirty}` as one immutable value
+through an `atomic.Pointer`, so readers (the `figaro.form` handler,
+`Agent.formString`/`formInt`, all on RPC goroutines) are **lock-free** and
+always see a complete bound form. Writers need not be the drain loop:
+`Agent.applyFormPatch` → `writeForm` → `State.Apply` runs from any goroutine.
+The durable write is serialized by the form's actor in the store, and
+`State.Apply` publishes the in-memory result with a CAS loop over the
+immutable snapshot. (Before the pointer, `State.snapshot` was a plain field
+read with no happens-before edge, a genuine data race, 11 reports per `-race`
+run.) `Save` clears the dirty flag with a single non-looping CAS.
 
 Outfits (`internal/outfit`) assemble a form patch from outfit NAMES and the
 layers they declare, defaulting to `config.toml`'s `default_outfit`
@@ -854,7 +854,7 @@ rendered as "No provider connected".
   `""` means this installation does not exchange (Copilot's direct mode
   presents the GitHub token unchanged).
 - For such a provider the credential chain is **only** the hush strategy
-  (`internal/cli/provider.go`). The env var and the stored `api_key` are the
+  (`internal/boot/resolver.go`). The env var and the stored `api_key` are the
   DURABLE secret, not a bearer; presenting either would present the wrong
   credential. They are handed to hush once by
   `ensureExchangeCredential`, which is also the migration path off
@@ -865,9 +865,10 @@ rendered as "No provider connected".
 - **The agent outlives the binary that spawned it.** figaro's hush is
   embedded, figaro re-execs itself as the agent, so a new figaro can be
   talking to an agent from the previous release, which answers a grant
-  registration with "client_id is required". `ensureAgentKnowsGrant` asks
-  the agent what grants it supports (`Client.SupportsGrant`) and, when
-  figaro owns it, restarts its own child. An external agent is the user's,
+  registration with "client_id is required". `ensureExchangeCredential`
+  calls hush's `managed.Hush.EnsureGrant`, which asks the agent what grants
+  it supports (`Client.SupportsGrant`) and, when figaro owns it, restarts its
+  own child. An external agent is the user's,
   so figaro says what is wrong instead of killing it.
 - **A failed mint is not a missing credential.** `authFailureHint`
   (`internal/cli/provider.go`) keeps them apart: no credential at all gets
@@ -876,23 +877,23 @@ rendered as "No provider connected".
 
 ## Tools: bash & backgrounding
 
-The bash tool (`internal/tool/bash.go`, `exec_local.go`) runs each command via
+The bash tool (`internal/tool/bash.go`, run by `internal/sandbox/local/exec.go`) runs each command via
 `bash -c` in its **own process group** (`Setpgid`). It waits up to `yieldMs`
 (default 10s); if the command is still running it **auto-backgrounds as a
 tracked session** (not killed): follow up with the **`process`** tool. Args:
 `background:true` (background immediately), `timeout` (hard-kill deadline,
-default 30m), `pty`, `yieldMs`. `killProcessGroup` SIGKILLs the whole group
+default 30m), `pty`, `yieldMs`. `killTree` SIGKILLs the whole group
 only on **timeout or cancel**, never on normal completion.
 
-Completion is signalled by the stdout/stderr **pipe reaching EOF**, not the
-foreground exit, and that has consequences for `&`:
+Completion is the foreground exit plus at most **3 s** (`waitDelay`) for the
+stdout/stderr pipe to drain, and that has consequences for `&`:
 
-- A bare `cmd &` child **inherits** the stdout/stderr pipe, so the command
-  keeps "running" until that child finishes and backgrounds as a session. Its
-  work is captured, but **not done when the call returns**: poll via the
-  `process` tool, or use `cmd & wait`, or just run serially. (An agent that
-  fires parallel `git clone … &` and immediately `ls` will see incomplete
-  results: it must wait.)
+- A bare `cmd &` child **inherits** the stdout/stderr pipe, so the call
+  returns about 3 s after the shell exits, with the pipe closed under the
+  child. The child keeps running, but whatever it writes after that is
+  **lost**, and it is not a session the `process` tool can see. Use
+  `background:true`, `cmd & wait`, or serial commands. (An agent that fires
+  parallel `git clone … &` and immediately `ls` will see incomplete results.)
 - A **redirected** `cmd >/dev/null 2>&1 &` releases the pipe, so the call
   returns immediately and that child **orphans**: it keeps running to
   completion but is untracked: no captured output, no supervision, invisible

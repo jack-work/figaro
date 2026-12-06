@@ -108,7 +108,7 @@ nothing, and it never enters telemetry.
 Planned, not built: rather than one flat policy, score each span of nodes for
 cache eligibility and promote hot, many-branch spans (high descendant count in
 a conversation fork graph) to long retention. The decision is funnelled
-through `resolveCacheControl` so a provider-implemented, memoized scorer can
+through `provider.ResolveCachePolicy` so a provider-implemented, memoized scorer can
 slot in once the IR carries a fork graph. The fourth breakpoint is reserved
 for it.
 

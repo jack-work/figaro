@@ -49,10 +49,11 @@ spec change.
    before the prompt. The branch retains everything through the end of turn T−1
    and your new prompt becomes the new turn T.
    The −1 is fork *policy* and lives in exactly one place, `cli.resolveTurn`;
-   `compose.TurnSpan` reports the honest span and applies no adjustment.
-   Related channels do not cut at the same index: each cuts at `boundaryFor` -
-   the first own entry whose referenced `mainLT >= atMainLT`
-   (figwal `xwal/fork.go:638`).
+   `turns.Span` reports the honest span and applies no adjustment.
+   Related channels do not cut at the same index: `channelBases` (figwal
+   `xwal/fork.go`) gives a keyed channel what is keyed at or below `atMainLT`,
+   and an unkeyed one what the main record's cursor stamp at the fork point
+   names.
 
 4. **A closed node never reopens.** Therefore **open nodes form a strict
    suffix** of the turn.
