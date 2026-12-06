@@ -74,7 +74,7 @@ func (l *Log) DropSealed(keep func(first, last uint64) bool) ([]SealedSpan, erro
 	}
 	if front > 0 {
 		l.sealed = append([]*sealedSeg(nil), l.sealed[front:]...)
-		if err := syncDir(l.dir); err != nil {
+		if err := observedSyncDir(l.dir); err != nil {
 			return dropped, err
 		}
 	}
@@ -119,7 +119,7 @@ func (l *Log) holeOutLocked(ss *sealedSeg) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := syncDir(l.dir); err != nil {
+	if err := observedSyncDir(l.dir); err != nil {
 		return err
 	}
 	if err := ss.close(); err != nil {
@@ -129,7 +129,7 @@ func (l *Log) holeOutLocked(ss *sealedSeg) error {
 		return err
 	}
 	ss.hole = true
-	return syncDir(l.dir)
+	return observedSyncDir(l.dir)
 }
 
 func SegmentFiles(dir string) (int, error) {
@@ -171,5 +171,5 @@ func StubHole(dir, segFile string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	return observedSyncDir(dir)
 }

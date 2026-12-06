@@ -1136,7 +1136,7 @@ func writeIndexFile(dir, name string, idx uint64) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	return observedSyncDir(dir)
 }
 
 func readIndexFile(dir, name string) (uint64, bool, error) {
