@@ -40,7 +40,7 @@ var table = []Command{
 		Aliases: []string{"qua"},
 		Group:   "Prompt",
 		Help:    "Send a prompt to an aria",
-		Usage:   "send [--id <id>] [-O <spec>] [-S <k=v>] [-D <paths>] [-r] [-v] [-o] [-l] [-x] [-n] [-y] [-f] [-j] [--image <file>]... [--stdin | -- <prompt>]",
+		Usage:   "send [<id> | --id <id>] [-O <spec>] [-S <k=v>] [-D <paths>] [-r] [-v] [-o|-t] [-l] [-x] [-n] [-y] [-f] [-j] [--stay] [--record <tape>] [--image <file>]... [--stdin | -- <prompt>]",
 		Raw:     true,
 		Args: []Arg{
 			{Name: "aria", Kind: Aria, Optional: true},
@@ -71,7 +71,7 @@ var table = []Command{
 		Name:  "new",
 		Group: "Prompt",
 		Help:  "Start a fresh aria and prompt it",
-		Usage: "new [-j|--json] [-O <spec>] [-C [<@form>]] [--log] [--image <file>]... [--stdin | -- <prompt>]",
+		Usage: "new [-j|--json] [-O <spec>] [-S <k=v>] [-D <paths>] [-C [<@form>]] [--log] [-r] [-v] [-o] [-l] [-f] [--record <tape>] [--image <file>]... [--stdin | -- <prompt>]",
 		Raw:   true,
 		Args: []Arg{
 			{Name: "prompt", Kind: Text, Optional: true},
@@ -85,7 +85,7 @@ var table = []Command{
 		Name:  "listen",
 		Group: "Prompt",
 		Help:  "Open an aria in the pager without sending a prompt",
-		Usage: "listen [<id>]",
+		Usage: "listen [<id>] [--record <tape>] [--note <text>]",
 		Args: []Arg{
 			{Name: "aria", Kind: Aria, Optional: true},
 		},
