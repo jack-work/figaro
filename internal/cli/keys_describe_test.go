@@ -105,3 +105,39 @@ func TestKeysDescribeNamesTheLayerTheActionAndWhatFollowsAPrefix(t *testing.T) {
 		t.Error("an unknown mode was accepted")
 	}
 }
+
+func TestKeysModesAreTheWordsKeysTomlUses(t *testing.T) {
+	for _, word := range []string{"command", "pit"} {
+		out, err := runKeysCaptured(t, true, "effective", word)
+		if err != nil {
+			t.Fatalf("effective %s: %v", word, err)
+		}
+		var modes []keyEffectiveJSON
+		if err := json.Unmarshal([]byte(out), &modes); err != nil || len(modes) != 1 || modes[0].Mode != word {
+			t.Fatalf("effective %s: %v\n%s", word, err, out)
+		}
+		if _, err := runKeysCaptured(t, false, "describe", "j", word); err != nil && strings.Contains(err.Error(), "no mode named") {
+			t.Errorf("describe j %s: %v", word, err)
+		}
+	}
+	for _, word := range []string{"jump", "panel"} {
+		if _, err := runKeysCaptured(t, true, "effective", word); err == nil {
+			t.Errorf("effective %s accepted a name keys.toml does not use", word)
+		}
+	}
+	out, err := runKeysCaptured(t, true, "actions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []keyActionJSON
+	if err := json.Unmarshal([]byte(out), &actions); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range actions {
+		for _, m := range a.Modes {
+			if m == "jump" || m == "panel" {
+				t.Errorf("%s lists mode %q, which effective and describe refuse", a.Name, m)
+			}
+		}
+	}
+}

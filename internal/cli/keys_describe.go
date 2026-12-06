@@ -48,7 +48,7 @@ func modeNamesOf(set keyModeSet) []string {
 	var out []string
 	for m := keyMode(0); m < numKeyModes; m++ {
 		if set&(1<<m) != 0 {
-			out = append(out, modeName(m))
+			out = append(out, userModeName(m))
 		}
 	}
 	return out
@@ -90,13 +90,13 @@ func keyActionsJSON() []keyActionJSON {
 
 func modeByWord(word string) (keyMode, error) {
 	for m := keyMode(0); m < numKeyModes; m++ {
-		if modeName(m) == word {
+		if userModeName(m) == word {
 			return m, nil
 		}
 	}
 	names := make([]string, 0, numKeyModes)
 	for m := keyMode(0); m < numKeyModes; m++ {
-		names = append(names, modeName(m))
+		names = append(names, userModeName(m))
 	}
 	return 0, fmt.Errorf("no mode named %q (%s)", word, strings.Join(names, ", "))
 }
@@ -135,7 +135,7 @@ func keysEffective(args []string, asJSON bool) error {
 	}
 	var all []keyEffectiveJSON
 	for _, m := range modes {
-		all = append(all, keyEffectiveJSON{Mode: modeName(m), Keys: effectiveRows(m)})
+		all = append(all, keyEffectiveJSON{Mode: userModeName(m), Keys: effectiveRows(m)})
 	}
 	if asJSON {
 		return printJSON(all)
@@ -189,7 +189,7 @@ func keysDescribe(args []string, asJSON bool) error {
 			if bd.prefix != "" || bd.modes&(1<<m) == 0 || !chordIn(spec.chords, bd.chord) {
 				continue
 			}
-			d := keyDescribeJSON{Key: args[0], Mode: modeName(m), Layer: bd.layer, Action: bd.action, Summary: actionSummary(bd.action, m, true)}
+			d := keyDescribeJSON{Key: args[0], Mode: userModeName(m), Layer: bd.layer, Action: bd.action, Summary: actionSummary(bd.action, m, true)}
 			if name, ok := strings.CutPrefix(bd.action, prefixAction); ok {
 				d.Then = prefixRowsIn(name, m)
 			}
