@@ -51,6 +51,7 @@ type Angelus struct {
 	inherited  net.Listener
 	Spool      *figaro.Spool
 	StopSelf   func()
+	OnReady    func()
 	StartedAt  time.Time
 	Build      string
 	Release    string
@@ -206,6 +207,9 @@ func (a *Angelus) Run(ctx context.Context) error {
 
 	slog.Info("angelus started", "pid", os.Getpid(), "socket", a.SocketPath)
 	mark.Mark("boot.ready")
+	if a.OnReady != nil {
+		a.OnReady()
+	}
 
 	_ = a.StartPprof(ctx)
 

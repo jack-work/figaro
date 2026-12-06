@@ -38,7 +38,9 @@ import (
 	"github.com/jack-work/figaro/internal/figaro/wire"
 	"github.com/jack-work/figaro/internal/mark"
 	figOtel "github.com/jack-work/figaro/internal/otel"
+	"github.com/jack-work/figaro/internal/progress"
 	providerPkg "github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/sdnotify"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/toolcgroup"
 	"github.com/jack-work/figaro/sdk"
@@ -361,6 +363,8 @@ func registerOnAppend(backend store.Backend, p providerPkg.Provider) {
 func Run() {
 	mark.Init("angelus")
 	mark.Mark("boot.begin")
+	progress.Enter("loading config")
+	sd := tellManager(sdnotify.TakeEnv(), startSample, startExtend)
 	sockets, err := activation.TakeEnv()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
@@ -378,6 +382,8 @@ func Run() {
 		os.Exit(1)
 	}
 	runtimeDir := boot.AngelusRuntimeDir()
+
+	progress.Enter("waiting for the store lock")
 
 	// Lock before the backend opens or the socket binds, so a losing daemon
 	// never opens the store or steals the socket.
@@ -409,6 +415,7 @@ func Run() {
 
 	applyStoreSettings(loaded)
 
+	progress.Enter("opening the store")
 	backend, err := ariaBackend(loaded)
 	if err != nil {
 		slog.Error("angelus aria backend", "err", err)
@@ -436,6 +443,7 @@ func Run() {
 	})
 	a.Build = boot.BuildRevision()
 	a.Release = boot.BuildRelease()
+	a.OnReady = func() { sd.serving(a.AnswersStatus) }
 	if err := a.Spool.Prepare(); err != nil {
 		slog.Error("spool: queued prompts from before this start may not be redelivered", "err", err)
 	}
@@ -559,6 +567,7 @@ func Run() {
 		go handlers.KeepReleasingWorkers(ctx)
 	}
 
+	progress.Enter("opening the doors")
 	if !hushGate.Await() {
 		slog.Error("angelus exiting", "err", boot.ErrHushGateShut)
 		fmt.Fprintf(os.Stderr, "angelus: %v; exiting\n", boot.ErrHushGateShut)
@@ -594,6 +603,7 @@ func Run() {
 	go func() {
 		defer close(drained)
 		<-ctx.Done()
+		sd.stopping()
 		slog.Info("angelus signal received, draining figaros")
 		a.Shutdown(5 * time.Second)
 	}()

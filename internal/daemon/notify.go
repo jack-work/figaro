@@ -1,0 +1,69 @@
+package daemon
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jack-work/figaro/internal/progress"
+	"github.com/jack-work/figaro/internal/sdnotify"
+)
+
+const (
+	startSample     = 5 * time.Second
+	startExtend     = 60 * time.Second
+	watchdogTimeout = 10 * time.Second
+)
+
+type manager struct {
+	n         *sdnotify.Notifier
+	ready     chan struct{}
+	beatDone  chan struct{}
+	readyOnce sync.Once
+
+	mu      sync.Mutex
+	dog     *sdnotify.Watchdog
+	stopped bool
+}
+
+func tellManager(n *sdnotify.Notifier, every, extend time.Duration) *manager {
+	m := &manager{n: n, ready: make(chan struct{}), beatDone: make(chan struct{})}
+	go func() {
+		defer close(m.beatDone)
+		sdnotify.Start{Notifier: n, Every: every, Extend: extend, Progress: progress.Sample}.Beat(m.ready)
+	}()
+	return m
+}
+
+func (m *manager) serving(probe func(context.Context) error) {
+	m.readyOnce.Do(func() {
+		close(m.ready)
+		<-m.beatDone
+		if err := m.n.SendAndWait("READY=1", "STATUS=serving"); err != nil {
+			slog.Warn("could not tell the service manager the daemon is ready", "err", err)
+		}
+		every := m.n.Watchdog() / 4
+		if every <= 0 {
+			return
+		}
+		dog := &sdnotify.Watchdog{Notifier: m.n, Every: every, Timeout: watchdogTimeout, Probe: probe}
+		m.mu.Lock()
+		m.dog = dog
+		if m.stopped {
+			dog.Stopping()
+		}
+		m.mu.Unlock()
+		go dog.Run(context.Background())
+	})
+}
+
+func (m *manager) stopping() {
+	m.mu.Lock()
+	m.stopped = true
+	if m.dog != nil {
+		m.dog.Stopping()
+	}
+	m.mu.Unlock()
+	_ = m.n.Send("STOPPING=1", "STATUS=draining")
+}
