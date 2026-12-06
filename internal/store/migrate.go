@@ -12,6 +12,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/figwal/segment"
+	"github.com/jack-work/figaro/internal/progress"
 	"github.com/jack-work/figaro/internal/turns"
 )
 
@@ -80,6 +81,7 @@ func rewriteChannel(root, channel string, seed func() any,
 					return fmt.Errorf("rewrite %s: %w", sg.path, err)
 				}
 			}
+			progress.Bump(1)
 		}
 		n.seen = true
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/progress"
 )
 
 const runtimeNamesGeneration = 3
@@ -84,6 +85,7 @@ func eachForm(ids []string, do func(id string) (bool, error)) (int, error) {
 					return
 				}
 				did, err := do(ids[i])
+				progress.Bump(1)
 				if err != nil {
 					errMu.Lock()
 					if first == nil {
