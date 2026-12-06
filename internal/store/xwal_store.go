@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"os"
 	"slices"
@@ -27,6 +26,7 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/mark"
 	"github.com/jack-work/figaro/internal/topo"
 )
 

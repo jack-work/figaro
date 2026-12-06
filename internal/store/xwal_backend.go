@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -28,6 +27,7 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 	fwtree "github.com/jack-work/figaro/figwal/tree"
 	"github.com/jack-work/figaro/figwal/xwal"
+	"github.com/jack-work/figaro/internal/mark"
 	figOtel "github.com/jack-work/figaro/internal/otel"
 	"github.com/jack-work/figaro/internal/topo"
 )
