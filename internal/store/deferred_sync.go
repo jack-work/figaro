@@ -34,7 +34,7 @@ type syncers struct {
 	mu sync.Mutex
 	by map[syncKey]*channelSyncer
 
-	before func()
+	before func(aria string)
 }
 
 func (s *syncers) get(key syncKey, sync func(uint64) error) *channelSyncer {
@@ -161,22 +161,6 @@ func (cs *channelSyncer) run() {
 	}
 }
 
-func (cs *channelSyncer) idleBy(deadline time.Time) {
-	cs.mu.Lock()
-	if !cs.running {
-		cs.mu.Unlock()
-		return
-	}
-	idle := cs.idle
-	cs.mu.Unlock()
-	t := time.NewTimer(time.Until(deadline))
-	defer t.Stop()
-	select {
-	case <-idle:
-	case <-t.C:
-	}
-}
-
 func (cs *channelSyncer) flush() {
 	cs.mu.Lock()
 	if !cs.running {
@@ -194,7 +178,7 @@ func (s *XwalStore) syncChannel(aria, channel string, idx uint64) error {
 	}
 	cs := s.syncs.get(syncKey{aria: aria, channel: channel}, func(through uint64) error {
 		if s.syncs.before != nil {
-			s.syncs.before()
+			s.syncs.before(aria)
 		}
 		if _, ok := s.trunks.Kind(aria); !ok {
 			return nil
@@ -207,7 +191,12 @@ func (s *XwalStore) syncChannel(aria, channel string, idx uint64) error {
 func (s *XwalStore) awaitParentSyncs(aria string) {
 	deadline := time.Now().Add(syncWaitBudget)
 	for _, cs := range s.syncs.of(aria) {
-		cs.idleBy(deadline)
+		cs.mu.Lock()
+		asked := cs.want
+		cs.mu.Unlock()
+		if left := time.Until(deadline); left > 0 {
+			_ = cs.through(asked, left)
+		}
 	}
 }
 

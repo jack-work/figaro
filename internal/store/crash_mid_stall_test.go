@@ -67,7 +67,7 @@ func crashChild(spec string) {
 		fmt.Println("open:", err)
 		os.Exit(2)
 	}
-	b.store.syncs.before = func() { select {} }
+	b.store.syncs.before = func(string) { select {} }
 	log, err := b.OpenFigIR(conv)
 	if err != nil {
 		fmt.Println("open log:", err)

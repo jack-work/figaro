@@ -61,7 +61,7 @@ func bornThenDie(dir, parent string) {
 		os.Exit(5)
 	}
 	stalled := make(chan struct{})
-	be.store.syncs.before = func() { <-stalled }
+	be.store.syncs.before = func(string) { <-stalled }
 	child, _, _, err := be.store.ForkWith(parent, 0, birthPatch("crash"))
 	if err != nil {
 		os.Exit(6)

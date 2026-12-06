@@ -1,6 +1,7 @@
 package store
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func TestAForkWaitsForItsParentsStalledSyncAndInheritsWhatItAcknowledged(t *test
 	t.Cleanup(func() { be.Close() })
 	parent := mustNewAriaTB(t, be)
 	gate := make(chan struct{})
-	be.store.syncs.before = func() { <-gate }
+	be.store.syncs.before = func(string) { <-gate }
 	appendAckedInStall(t, be, parent, "acked during the stall")
 	go func() {
 		time.Sleep(50 * time.Millisecond)
@@ -58,7 +59,7 @@ func TestAForkLeavesOutWhatItsParentCouldNotMakeDurableWithinTheBudget(t *testin
 	t.Cleanup(func() { be.Close() })
 	parent := mustNewAriaTB(t, be)
 	gate := make(chan struct{})
-	be.store.syncs.before = func() { <-gate }
+	be.store.syncs.before = func(string) { <-gate }
 	defer close(gate)
 	appendAckedInStall(t, be, parent, "acked during a long stall")
 	started := time.Now()
@@ -68,4 +69,79 @@ func TestAForkLeavesOutWhatItsParentCouldNotMakeDurableWithinTheBudget(t *testin
 	require.Contains(t, irTexts(t, be, parent), "acked during a long stall")
 	require.NotContains(t, irTexts(t, be, child), "acked during a long stall",
 		"the fork inherited a record its parent has not made durable")
+}
+
+func TestAForkWaitsForTheParentSyncsAskedBeforeItAndNotForLaterOnes(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 3 * time.Second
+	t.Cleanup(func() { syncWaitBudget = budget })
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	parent := mustNewAriaTB(t, be)
+
+	first, later := make(chan struct{}), make(chan struct{})
+	entered := make(chan struct{}, 8)
+	var mu sync.Mutex
+	calls := 0
+	be.store.syncs.before = func(aria string) {
+		if aria != parent {
+			return
+		}
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		entered <- struct{}{}
+		if n == 1 {
+			<-first
+			return
+		}
+		<-later
+	}
+	appended := make(chan struct{}, 2)
+	appendInStall := func(text string) {
+		defer func() { appended <- struct{}{} }()
+		log, err := be.OpenFigIR(parent)
+		if err == nil {
+			_, err = log.Append(arialog.Entry[message.Message]{Payload: message.Message{
+				Role:    message.RoleInput,
+				Content: []message.Content{message.TextContent(text)},
+			}})
+		}
+		if err != nil {
+			t.Errorf("append %q: %v", text, err)
+		}
+	}
+	defer func() {
+		close(later)
+		<-appended
+		<-appended
+	}()
+
+	go appendInStall("asked before the fork")
+	<-entered
+	type forked struct {
+		child string
+		err   error
+	}
+	done := make(chan forked, 1)
+	go func() {
+		child, _, _, err := be.store.ForkWith(parent, 0, birthPatch("x"))
+		done <- forked{child, err}
+	}()
+	time.Sleep(100 * time.Millisecond)
+	go appendInStall("asked after the fork")
+	time.Sleep(50 * time.Millisecond)
+	close(first)
+	var f forked
+	select {
+	case f = <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the fork chased a sync its parent asked for after the fork began")
+	}
+	require.NoError(t, f.err)
+	texts := irTexts(t, be, f.child)
+	require.Contains(t, texts, "asked before the fork")
+	require.NotContains(t, texts, "asked after the fork")
 }
