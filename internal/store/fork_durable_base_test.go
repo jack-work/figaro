@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -144,4 +145,36 @@ func TestAForkWaitsForTheParentSyncsAskedBeforeItAndNotForLaterOnes(t *testing.T
 	texts := irTexts(t, be, f.child)
 	require.Contains(t, texts, "asked before the fork")
 	require.NotContains(t, texts, "asked after the fork")
+}
+
+func TestAForkSaysWhenItsParentsSyncsDidNotFinishInItsBudget(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	parent := mustNewAriaTB(t, be)
+	gate := make(chan struct{})
+	be.store.syncs.before = func(string) { <-gate }
+	defer close(gate)
+	appendAckedInStall(t, be, parent, "acked during a long stall")
+	require.ErrorIs(t, be.store.awaitParentSyncs(parent), errSyncPending,
+		"a fork that leaves out acknowledged records must say so")
+}
+
+func TestAForkSaysWhenItsParentsSyncFailed(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	parent := mustNewAriaTB(t, be)
+	gate := make(chan struct{})
+	boom := errors.New("input/output error")
+	cs := be.store.syncs.get(syncKey{aria: parent, channel: "failing"}, func(uint64) error {
+		<-gate
+		return boom
+	})
+	require.NoError(t, cs.through(1, time.Millisecond))
+	got := make(chan error, 1)
+	go func() { got <- be.store.awaitParentSyncs(parent) }()
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	require.ErrorIs(t, <-got, boom)
 }

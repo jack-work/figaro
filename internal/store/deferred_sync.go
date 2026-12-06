@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -90,6 +92,13 @@ func (s *syncers) flush() {
 }
 
 func (cs *channelSyncer) through(idx uint64, budget time.Duration) error {
+	if err := cs.reach(idx, budget); !errors.Is(err, errSyncPending) {
+		return err
+	}
+	return nil
+}
+
+func (cs *channelSyncer) reach(idx uint64, budget time.Duration) error {
 	ch := make(chan error, 1)
 	cs.mu.Lock()
 	if idx <= cs.done {
@@ -112,7 +121,7 @@ func (cs *channelSyncer) through(idx uint64, budget time.Duration) error {
 	case err := <-ch:
 		return err
 	case <-t.C:
-		return nil
+		return errSyncPending
 	}
 }
 
@@ -188,15 +197,36 @@ func (s *XwalStore) syncChannel(aria, channel string, idx uint64) error {
 	return cs.through(idx, syncWaitBudget)
 }
 
-func (s *XwalStore) awaitParentSyncs(aria string) {
+var errSyncPending = errors.New("not durable within the budget")
+
+func (s *XwalStore) awaitParentSyncs(aria string) error {
 	deadline := time.Now().Add(syncWaitBudget)
+	type asked struct {
+		cs  *channelSyncer
+		idx uint64
+	}
+	var all []asked
 	for _, cs := range s.syncs.of(aria) {
 		cs.mu.Lock()
-		asked := cs.want
+		all = append(all, asked{cs, cs.want})
 		cs.mu.Unlock()
-		if left := time.Until(deadline); left > 0 {
-			_ = cs.through(asked, left)
+	}
+	var errs []error
+	for _, a := range all {
+		left := time.Until(deadline)
+		if left <= 0 {
+			left = 0
 		}
+		if err := a.cs.reach(a.idx, left); err != nil {
+			errs = append(errs, fmt.Errorf("%s through %d: %w", a.cs.key.channel, a.idx, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *XwalStore) settleParent(aria string) {
+	if err := s.awaitParentSyncs(aria); err != nil {
+		slog.Warn("fork: the parent's records past its durable tail are left out of the fork", "parent", aria, "err", err)
 	}
 }
 
