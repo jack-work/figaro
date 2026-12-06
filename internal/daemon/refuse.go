@@ -14,6 +14,11 @@ import (
 	"github.com/jack-work/jkrpc"
 )
 
+// exitRefusedStart is EX_CONFIG. The units carry RestartPreventExitStatus=78,
+// so a refused start is not retried in the background; the next call starts
+// it again and is refused at once.
+const exitRefusedStart = 78
+
 const (
 	queueGrace   = 100 * time.Millisecond
 	firstRequest = 2 * time.Second

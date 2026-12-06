@@ -425,6 +425,7 @@ func Run() {
 	applyDaemonPath(loaded.AngelusPath())
 
 	applyStoreSettings(loaded)
+	prepareStore(sockets, loaded)
 
 	progress.Enter("opening the store")
 	backend, err := ariaBackend(loaded)
@@ -620,6 +621,7 @@ func Run() {
 	go angelus.PersistBindings(a.Registry, a.BindingsPath())
 	a.Go("nav persistence", func() { handlers.PersistNav(ctx.Done()) })
 	a.Go("spool redelivery", func() { handlers.Redeliver(ctx) })
+	a.Go("arias.prev prune", func() { pruneAfterReady(ctx, a.Ready()) })
 
 	drained := make(chan struct{})
 	go func() {
