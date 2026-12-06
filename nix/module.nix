@@ -42,7 +42,7 @@ let
       fi
       work=$(mktemp -d)
       trap 'rm -rf "$work" "$dst/arias.import"' EXIT
-      export HOME="$work" XDG_STATE_HOME="$work" FIGARO_STATE_DIR="$work" FIGARO_CONFIG_DIR="$work" FIGARO_NO_SELF_SPAWN=1
+      export HOME="$work" XDG_STATE_HOME="$work" FIGARO_STATE_DIR="$work" FIGARO_CONFIG_DIR="$work" FIGARO_CONFIG_BASE="" FIGARO_NO_SELF_SPAWN=1
       rm -rf "$dst/arias.import"
       snapshot=(figaro doctor snapshot --from "$src/arias" --arias 0 --max-mb 0 "$dst/arias.import")
       rc=0
@@ -465,7 +465,7 @@ in
         HOME = cfg.stateDir;
         FIGARO_STATE_DIR = cfg.stateDir;
         FIGARO_CACHE_DIR = "${cfg.stateDir}/cache";
-        FIGARO_CONFIG_DIR = "${configDir}";
+        FIGARO_CONFIG_BASE = "${configDir}";
         FIGARO_RUNTIME_DIR = cfg.runtimeDir;
         XDG_RUNTIME_DIR = cfg.runtimeDir;
         FIGARO_NO_SELF_SPAWN = "1";
@@ -511,6 +511,7 @@ in
     environment.variables = {
       FIGARO_RUNTIME_DIR = cfg.runtimeDir;
       FIGARO_NO_SELF_SPAWN = "1";
+      FIGARO_CONFIG_BASE = "${configDir}";
     };
   };
 }

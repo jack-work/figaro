@@ -122,6 +122,9 @@ func writeAzureSettings(loaded *config.Loaded, base string, s auth.AzureSettings
 }
 
 func mergeProviderFile(loaded *config.Loaded, provider string, kv map[string]string) error {
+	if err := loaded.RefuseLocked("provider:" + provider); err != nil {
+		return err
+	}
 	path := loaded.ProviderAuthPath(provider)
 	doc := map[string]any{}
 	if _, err := toml.DecodeFile(path, &doc); err != nil && !os.IsNotExist(err) {

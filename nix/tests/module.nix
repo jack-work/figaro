@@ -29,7 +29,7 @@ pkgs.testers.runNixOSTest {
 
     # The declared outfit lands where the daemon looks for outfits.
     env = machine.succeed("systemctl show figaro.service -p Environment --value")
-    config_dir = [kv.split("=", 1)[1] for kv in env.split() if kv.startswith("FIGARO_CONFIG_DIR=")][0]
+    config_dir = [kv.split("=", 1)[1] for kv in env.split() if kv.startswith("FIGARO_CONFIG_BASE=")][0]
     machine.succeed(f"test -f {config_dir}/outfits/guest.toml")
     print(machine.succeed(f"cat {config_dir}/outfits/guest.toml"))
 

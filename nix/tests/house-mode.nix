@@ -158,7 +158,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the rendered config names the owner, the door users and no local tools"):
         env = house.succeed("systemctl show figaro.service -p Environment --value")
-        config_dir = [kv.split("=", 1)[1] for kv in env.split() if kv.startswith("FIGARO_CONFIG_DIR=")][0]
+        config_dir = [kv.split("=", 1)[1] for kv in env.split() if kv.startswith("FIGARO_CONFIG_BASE=")][0]
         rendered = house.succeed(f"cat {config_dir}/config.toml")
         print(rendered)
         assert 'owner = "user:1000"' in rendered, rendered
@@ -233,7 +233,7 @@ pkgs.testers.runNixOSTest {
         house.succeed("chmod 700 /var/lib/figaro/arias")
         house.wait_until_succeeds("su - alice -c 'timeout 10 figaro ls --json'", timeout=60)
         house.succeed("systemctl is-active figaro.service")
-    home_env = "env -u FIGARO_NO_SELF_SPAWN FIGARO_RUNTIME_DIR=/tmp/fighome FIGARO_CONFIG_DIR=/etc/figaro-home FIGARO_HUSH_APP=figaro-house-test FIGARO_HUSH_DIR=/tmp/fighush FIGARO_HUSH_PASSPHRASE=house-test"
+    home_env = "env -u FIGARO_NO_SELF_SPAWN -u FIGARO_CONFIG_BASE FIGARO_RUNTIME_DIR=/tmp/fighome FIGARO_CONFIG_DIR=/etc/figaro-home FIGARO_HUSH_APP=figaro-house-test FIGARO_HUSH_DIR=/tmp/fighush FIGARO_HUSH_PASSPHRASE=house-test"
 
     def moving_alice(cmd):
         return moving.succeed(f"su - alice -c {json.dumps(cmd)}")

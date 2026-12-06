@@ -176,6 +176,7 @@ var replayedEnv = map[string]bool{
 	"FIGARO_RUNTIME_DIR":      true,
 	"FIGARO_STATE_DIR":        true,
 	"FIGARO_CONFIG_DIR":       true,
+	"FIGARO_CONFIG_BASE":      true,
 	"FIGARO_CACHE_DIR":        true,
 	"FIGARO_DEV_ROOT":         true,
 	"FIGARO_HUSH_APP":         true,

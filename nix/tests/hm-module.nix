@@ -10,9 +10,17 @@ let
       type = lib.types.listOf lib.types.anything;
       default = [ ];
     };
-    options.xdg.configFile = lib.mkOption {
+    options.xdg.dataFile = lib.mkOption {
       type = lib.types.attrsOf lib.types.anything;
       default = { };
+    };
+    options.xdg.dataHome = lib.mkOption {
+      type = lib.types.str;
+      default = "/home/u/.local/share";
+    };
+    options.xdg.configHome = lib.mkOption {
+      type = lib.types.str;
+      default = "/home/u/.config";
     };
     options.home.packages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
@@ -60,6 +68,7 @@ let
     set -euo pipefail
     test "''${FIGARO_RUNTIME_DIR:-}" = /fixture/roles
     test "''${FIGARO_CONFIG_DIR:-}" = ${pkgs.emptyDirectory}
+    test -z "''${FIGARO_CONFIG_BASE:-}"
     test "''${FIGARO_NO_SELF_SPAWN:-}" = 1
     test -z "''${FIGARO_ARIA:-}"
     test -z "''${FIGARO_TROUPE:-}"
@@ -152,8 +161,8 @@ let
   };
   checks = [
     {
-      ok = !(off.systemd.user.services ? figaro) && !(off.systemd.user.sockets ? figaro) && off.home.sessionVariables == { };
-      why = "no daemon unit and no session variable unless daemon.enable";
+      ok = !(off.systemd.user.services ? figaro) && !(off.systemd.user.sockets ? figaro) && !(off.home.sessionVariables ? FIGARO_NO_SELF_SPAWN);
+      why = "no daemon unit and no self-spawn refusal unless daemon.enable";
     }
     {
       ok =
@@ -249,12 +258,26 @@ let
       why = "no activation step restarts the daemon; the unit's switch method does";
     }
     {
-      ok = dressed.xdg.configFile ? "figaro/outfits/fixture.toml";
-      why = "a declared outfit is installed";
+      ok =
+        (
+          let
+            e = dressed.xdg.dataFile."figaro/base".source.entries;
+          in
+          if builtins.isList e then builtins.any (x: x.name == "outfits/fixture.toml") e else e ? "outfits/fixture.toml"
+        );
+      why = "a declared outfit lands in the config base";
     }
     {
       ok = removed "restartOnSwitch" && removed "restartWait";
       why = "setting a removed restart option fails evaluation and names what replaced it";
+    }
+    {
+      ok =
+        off.home.sessionVariables.FIGARO_CONFIG_BASE == "/home/u/.local/share/figaro/base"
+        && off.home.sessionVariables.FIGARO_CONFIG_DIR == "/home/u/.config/figaro"
+        && builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" env
+        && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" env;
+      why = "the session and the daemon name both the base and the overlay, so neither reads a base alone";
     }
     {
       ok = off.programs.figaro.roleApplications == { } && !(off.home.activation ? figaroApplyRoles);
@@ -265,7 +288,7 @@ let
       why = "declaring a role defaults to check, not apply";
     }
     {
-      ok = rolesPackage != null && roles.xdg.configFile ? "figaro/outfits/fixture.toml";
+      ok = rolesPackage != null && roles.xdg.dataFile ? "figaro/base";
       why = "declared outfits and their application command are installed";
     }
     {

@@ -11,7 +11,7 @@ go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt"
 cp -a "${HOME}/.config/figaro/." "$ROOT/config/" 2>/dev/null || true
 cp -a --reflink=auto "${HOME}/.local/state/figaro/arias" "$ROOT/state/arias" || exit 1
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
 t0=$(date +%s.%N)

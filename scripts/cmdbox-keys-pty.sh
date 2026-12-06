@@ -8,7 +8,7 @@ set -uo pipefail
 BIN=${BIN:-/tmp/cmdkeys/figaro}
 DIR=$(mktemp -d /tmp/cmdkeys-pty.XXXXXX)
 SOCK=$DIR/tmux.sock
-export FIGARO_STATE_DIR=$DIR/state FIGARO_RUNTIME_DIR=$DIR/run FIGARO_CONFIG_DIR=$DIR/config
+export FIGARO_STATE_DIR=$DIR/state FIGARO_RUNTIME_DIR=$DIR/run FIGARO_CONFIG_DIR=$DIR/config FIGARO_CONFIG_BASE=
 mkdir -p "$FIGARO_STATE_DIR" "$FIGARO_RUNTIME_DIR" "$FIGARO_CONFIG_DIR"
 cp -r "$HOME/.config/figaro/." "$FIGARO_CONFIG_DIR" 2>/dev/null
 chmod 700 "$FIGARO_CONFIG_DIR"

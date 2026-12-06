@@ -29,7 +29,7 @@ ui_window_mb           = $UIMB
 sweep_interval_seconds = 2
 dormant_after_minutes  = 1
 CFG
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
 mapfile -t ARIAS < <("$BIN" ls -j 2>/dev/null | grep -oE '"id": *"[0-9a-f]+"' | grep -oE '[0-9a-f]{8,32}' | head -12)

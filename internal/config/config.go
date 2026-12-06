@@ -1231,6 +1231,9 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	l := stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: origin})
+	if err := l.validateLocks(); err != nil {
+		return nil, err
+	}
 	if err := l.validateCatalogRefresh(); err != nil {
 		return nil, err
 	}

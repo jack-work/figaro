@@ -80,6 +80,12 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 		fmt.Fprintf(out, "this node lends troupe %s nothing: its policy grants nothing here until policy.toml binds %s to a role\n", name, troupeP)
 		return nil
 	}
+	if err := loaded.RefuseLocked("file:policy.toml"); err != nil {
+		return err
+	}
+	if err := loaded.RefuseLocked("key:authz.policy"); err != nil {
+		return err
+	}
 	path := loaded.PolicyPath()
 	var existing []byte
 	if path != "" {

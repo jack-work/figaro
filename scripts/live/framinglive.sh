@@ -66,7 +66,7 @@ SINK=$!
 trap 'kill $SINK 2>/dev/null; pkill -f "$ROOT/figaro" 2>/dev/null' EXIT
 sleep 3
 
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 export ANTHROPIC_BASE_URL="http://127.0.0.1:8791/v1" ANTHROPIC_API_KEY="sink"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
