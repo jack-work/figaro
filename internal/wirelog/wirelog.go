@@ -163,6 +163,9 @@ func emitMeta(req *http.Request, resp *http.Response, duration time.Duration, re
 		for k, v := range rateLimitHeaders(resp.Header) {
 			attrs = append(attrs, attribute.String("http.ratelimit."+k, v))
 		}
+		if isCopilotHost(req.URL) {
+			attrs = append(attrs, copilotQuotaAttrs(resp.Header)...)
+		}
 	}
 	if err != nil {
 		attrs = append(attrs, attribute.String("http.error", err.Error()))

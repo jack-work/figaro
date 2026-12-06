@@ -3,11 +3,15 @@ package wirelog
 import (
 	"context"
 	"log/slog"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // RoundLog is the slog message the daemon's log ring retains regardless of
@@ -164,4 +168,58 @@ func requestID(h http.Header) string {
 		return v
 	}
 	return h.Get("x-request-id")
+}
+
+var copilotQuotaScopes = []string{"premium_models", "premium_interactions", "chat"}
+
+func isCopilotHost(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == "githubcopilot.com" || strings.HasSuffix(h, ".githubcopilot.com")
+}
+
+func copilotQuotaAttrs(h http.Header) []attribute.KeyValue {
+	var out []attribute.KeyValue
+	for _, scope := range copilotQuotaScopes {
+		raw := h.Get("x-quota-snapshot-" + scope)
+		if raw == "" {
+			continue
+		}
+		q, _ := url.ParseQuery(raw)
+		key := "http.quota." + scope + "."
+		if v, err := strconv.ParseInt(q.Get("ent"), 10, 64); err == nil {
+			out = append(out, attribute.Int64(key+"ent", v))
+		}
+		if v, ok := finiteFloat(q.Get("rem")); ok {
+			out = append(out, attribute.Float64(key+"rem", v))
+		}
+		if v, ok := finiteFloat(q.Get("ov")); ok {
+			out = append(out, attribute.Float64(key+"ov", v))
+		}
+		if v, err := strconv.ParseBool(q.Get("ovPerm")); err == nil {
+			out = append(out, attribute.Bool(key+"ovPerm", v))
+		}
+		if v := q.Get("rst"); isISO8601(v) {
+			out = append(out, attribute.String(key+"rst", v))
+		}
+	}
+	return out
+}
+
+func finiteFloat(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
+
+func isISO8601(s string) bool {
+	if _, err := time.Parse(time.RFC3339, s); err == nil {
+		return true
+	}
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
 }
