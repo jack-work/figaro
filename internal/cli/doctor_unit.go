@@ -28,6 +28,7 @@ type daemonUnit struct {
 	EnvFiles    []string `json:"-"`
 	Unset       []string `json:"-"`
 	Status      string   `json:"-"`
+	CGroup      string   `json:"-"`
 }
 
 type socketUnit struct {
@@ -109,6 +110,8 @@ func parseUnitShow(out string) daemonUnit {
 			u.TriggeredBy = strings.Fields(v)
 		case "StatusText":
 			u.Status = v
+		case "ControlGroup":
+			u.CGroup = v
 		}
 	}
 	return u
@@ -149,7 +152,7 @@ func findDaemonUnit(name string) *daemonUnit {
 }
 
 func showDaemonUnit(name, scope string) *daemonUnit {
-	args := []string{"show", "-p", "Id,LoadState,ActiveState,SubState,MainPID,TriggeredBy,Environment,EnvironmentFiles,UnsetEnvironment,ExecStart,NeedDaemonReload,StatusText", name}
+	args := []string{"show", "-p", "Id,LoadState,ActiveState,SubState,MainPID,TriggeredBy,Environment,EnvironmentFiles,UnsetEnvironment,ExecStart,NeedDaemonReload,StatusText,ControlGroup", name}
 	if scope == "user" {
 		args = append([]string{"--user"}, args...)
 	}

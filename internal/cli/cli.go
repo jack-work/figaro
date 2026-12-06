@@ -1635,14 +1635,19 @@ error of its last attempt if that failed.
 				}
 				wait = time.Duration(n) * time.Second
 			}
-			runUpgrade(upgradeOptions{
+			o := upgradeOptions{
 				dryRun:     ctx.BoolFlag("dry-run"),
 				ifChanged:  ctx.BoolFlag("if-changed"),
 				force:      ctx.BoolFlag("force"),
+				drain:      ctx.BoolFlag("drain"),
 				to:         ctx.Flag("to"),
 				wait:       wait,
 				tmuxSocket: ctx.Flag("tmux-socket"),
-			})
+			}
+			if err := checkDrainFlags(o, ctx.Flag("wait") != ""); err != nil {
+				dieUsage("%s", err)
+			}
+			runUpgrade(o)
 			return nil
 		},
 	}))

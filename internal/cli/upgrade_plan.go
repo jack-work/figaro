@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,9 +16,20 @@ type upgradeOptions struct {
 	dryRun     bool
 	ifChanged  bool
 	force      bool
+	drain      bool
 	to         string
 	wait       time.Duration
 	tmuxSocket string
+}
+
+func checkDrainFlags(o upgradeOptions, waitGiven bool) error {
+	switch {
+	case o.drain && o.force:
+		return errors.New("--drain and --force do not mix: the drain lets running tool calls finish, --force interrupts them")
+	case o.drain && waitGiven:
+		return errors.New("--drain and --wait do not mix: the drain waits for no aria to go quiet, the angelus finishes running tool calls before it stops")
+	}
+	return nil
 }
 
 type paneClient struct {

@@ -343,6 +343,12 @@ func runUpgrade(o upgradeOptions) {
 			die("%s", err)
 		}
 	}
+	var route drainRoute
+	if o.drain {
+		if route, err = planDrain(unit, liveDrainSite(unit)); err != nil {
+			die("%s", err)
+		}
+	}
 	if !up && !o.dryRun {
 		recordSwitchExe(to)
 		if unit != nil {
@@ -371,13 +377,18 @@ func runUpgrade(o upgradeOptions) {
 	if line := telefonoLine(); line != "" {
 		notes = append(notes, line)
 	}
+	if o.drain && o.dryRun {
+		notes = append(notes, "--drain: "+route.String())
+	}
 	printPlan(steps, skipped, notes)
 	if o.dryRun {
 		return
 	}
 
-	if err := waitQuiet(o, liveBusyArias, 2*time.Second); err != nil {
-		die("%s", err)
+	if !o.drain {
+		if err := waitQuiet(o, liveBusyArias, 2*time.Second); err != nil {
+			die("%s", err)
+		}
 	}
 	var unconfirmed []string
 	for i := range steps {
@@ -385,10 +396,17 @@ func runUpgrade(o upgradeOptions) {
 			unconfirmed = append(unconfirmed, o.stopClient(&steps[i])...)
 		}
 	}
-	runStop(stopOptions{keepAgent: true})
-	if unit != nil {
+	switch {
+	case o.drain && route == drainThroughUnit:
+		if err := liveUnitRestart(unit).restart(unit); err != nil {
+			die("%s", err)
+		}
 		restartUnitServing(unit, to)
-	} else {
+	case unit != nil:
+		runStop(stopOptions{keepAgent: true})
+		restartUnitServing(unit, to)
+	default:
+		runStop(stopOptions{keepAgent: true})
 		start := exec.Command(to, "ls", "-j")
 		start.Stdout = nil
 		start.Stderr = stderrw
