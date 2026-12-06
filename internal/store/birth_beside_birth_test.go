@@ -96,3 +96,27 @@ func TestABirthsStalledSyncHoldsNoStoreLock(t *testing.T) {
 	})
 	require.NoError(t, <-born)
 }
+
+// A child is in the index from its publish until its birth records land. A
+// listing in that window sees it whole, as the index has it, and the view
+// it caches matches the one taken after the birth.
+func TestAListingBetweenABirthsPublishAndItsRecordsSeesTheChildWhole(t *testing.T) {
+	be, _ := realAria(t, 2, 16)
+	parent := mustNewAriaTB(t, be)
+	var during NodeView
+	var seen bool
+	be.store.testBorn = func(child string) {
+		during, seen = be.store.topologySnapshot().byID[child]
+		be.store.LastTS(child)
+		be.store.LineageLinks(child)
+	}
+	child, _, _, err := be.store.ForkWith(parent, 0, birthPatch("window"))
+	be.store.testBorn = nil
+	require.NoError(t, err)
+	require.True(t, seen, "a listing between publish and the birth records did not see the child")
+	after, ok := be.store.topologySnapshot().byID[child]
+	require.True(t, ok)
+	require.Equal(t, parent, after.Parent)
+	require.Equal(t, after, during, "the view cached in the window differs from the one after the birth")
+	require.NotZero(t, be.store.LastTS(child), "the child's birth record is not read after the birth")
+}

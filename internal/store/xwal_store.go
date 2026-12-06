@@ -199,6 +199,8 @@ type XwalStore struct {
 	// under a parent the other is in the middle of taking.
 	deleting sync.Mutex
 
+	testBorn func(child string)
+
 	detachCarry atomic.Pointer[func(ids []string) error]
 
 	syncs   syncers
@@ -581,6 +583,9 @@ func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, ki
 		return "", 0, message.Patch{}, 0, err
 	}
 	markSpawn()
+	if s.testBorn != nil {
+		s.testBorn(child)
+	}
 	markWrite := mark.Span("fork.part", "part", "write")
 	defer markWrite()
 	version, stamped, mainLT, err = s.writeBirth(child, patch, b)
