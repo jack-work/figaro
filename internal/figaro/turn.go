@@ -184,6 +184,7 @@ func (a *Agent) runTurn(ctx context.Context, prompt event) {
 	a.turnCancel = cancel
 	a.interrupted = a.halted.Load()
 	a.hungUp = a.interrupted
+	a.drained = a.suspended.Load()
 	a.mu.Unlock()
 	a.turnRunning.Store(true)
 	a.publishRuntime(rpc.RuntimeCommitting, "")
@@ -338,7 +339,7 @@ func (a *Agent) startAssistantUnit() {
 // driveOneRound runs one provider.Send + tool dispatch cycle; true when the turn is complete.
 func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done bool) {
 	// An interrupt between rounds ends as "interrupted", not as a dead-context provider error.
-	if a.isInterrupted() {
+	if !a.openStream() {
 		if repaired, err := a.repairTurnTail(); err != nil {
 			a.reconcileAriaServer()
 			a.finishTurn("error: interrupt recovery: " + err.Error())
@@ -349,6 +350,7 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		a.endTurn("interrupted")
 		return true
 	}
+	defer a.closeStream()
 	if allowSteering {
 		if err := a.prepareProviderRound(); err != nil {
 			a.endTurn("error: append steering prompt: " + err.Error())
@@ -496,6 +498,7 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 				staged := arialog.Entry[message.Message]{Payload: ev.msg}
 				a.stageAssistant(&staged)
 				calls := assistantToolInvokes(staged.Payload)
+				a.closeStream()
 				appendedEntry, err := a.appendMsg(staged.Payload)
 				if err != nil {
 					roundErr = fmt.Errorf("append assistant: %w", err)
@@ -763,7 +766,7 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		a.emitDelta(a.composeTurn(nil))
 	}
 
-	if a.isInterrupted() {
+	if a.isInterrupted() || a.isDrained() {
 		a.endTurn("interrupted")
 		return true
 	}
@@ -1521,6 +1524,28 @@ func (a *Agent) isInterrupted() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.interrupted
+}
+
+func (a *Agent) isDrained() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.drained
+}
+
+func (a *Agent) openStream() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.interrupted || a.drained {
+		return false
+	}
+	a.streaming = true
+	return true
+}
+
+func (a *Agent) closeStream() {
+	a.mu.Lock()
+	a.streaming = false
+	a.mu.Unlock()
 }
 
 func (a *Agent) markInterrupted() {

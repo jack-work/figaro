@@ -156,6 +156,8 @@ type Agent struct {
 	turnCancel  context.CancelFunc
 	turnRunning atomic.Bool // mirrors turnCancel != nil
 	interrupted bool
+	streaming   bool
+	drained     bool
 	hungUp      bool
 	suspended   atomic.Bool
 	halted      atomic.Bool
@@ -662,12 +664,25 @@ func (a *Agent) Halt() bool {
 	return stopped
 }
 
-func (a *Agent) Suspend() {
+func (a *Agent) Drain() {
+	a.suspend(false)
+}
+
+func (a *Agent) Cut() {
+	a.suspend(true)
+}
+
+func (a *Agent) suspend(cutTools bool) {
 	a.suspended.Store(true)
 	a.mu.Lock()
 	cancel := a.turnCancel
-	if cancel != nil {
+	switch {
+	case cancel == nil:
+	case cutTools || a.streaming:
 		a.interrupted = true
+	default:
+		a.drained = true
+		cancel = nil
 	}
 	a.mu.Unlock()
 	if cancel != nil {
@@ -1229,7 +1244,7 @@ func (a *Agent) finishTurn(reason string) {
 			lts = []uint64{a.turnFirstLT, last[0].LT}
 		}
 	}
-	a.settleCut()
+	a.settleCut(reason)
 	a.stampSealDeltas()
 	a.ariaSrv.Seal(lts)
 	a.retireIfFull()

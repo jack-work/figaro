@@ -16,7 +16,8 @@ type haltRecorder struct {
 }
 
 func (h *haltRecorder) ID() string { return h.id }
-func (h *haltRecorder) Suspend()   {}
+func (h *haltRecorder) Drain()     {}
+func (h *haltRecorder) Cut()       {}
 func (h *haltRecorder) Halt() bool { h.halted = true; return true }
 func (h *haltRecorder) Kill()      {}
 func (h *haltRecorder) Info() figaro.FigaroInfo {

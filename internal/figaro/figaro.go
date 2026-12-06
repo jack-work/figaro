@@ -7,7 +7,8 @@ import (
 
 type Figaro interface {
 	ID() string
-	Suspend()
+	Drain()
+	Cut()
 	Halt() bool
 	Info() FigaroInfo
 	Kill()

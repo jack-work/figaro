@@ -148,7 +148,7 @@ func TestASuspendedTurnAndItsQueueAreRedeliveredByTheNextAgent(t *testing.T) {
 	a1.SubmitPrompt(rpc.QuaRequest{Text: "second"})
 	awaitQueued(t, a1, 1)
 
-	a1.Suspend()
+	a1.Cut()
 	awaitState(t, a1, figaro.StateSuspended)
 	a1.Kill()
 	first.quiet(t, 200*time.Millisecond, "a suspended agent started the queued turn")
@@ -168,7 +168,7 @@ func TestAPromptSentWhileSuspendedWaitsForTheNextAgent(t *testing.T) {
 
 	idle := newSpoolProvider(false)
 	a1 := spoolAgent(t, be, id, spool, idle)
-	a1.Suspend()
+	a1.Cut()
 	a1.SubmitPrompt(rpc.QuaRequest{Text: "late"})
 	idle.quiet(t, 200*time.Millisecond, "a suspended agent ran a prompt")
 	a1.Kill()
@@ -193,7 +193,7 @@ func TestAHungUpTurnLeavesNothingToRedeliver(t *testing.T) {
 	first.await(t)
 	a1.Hangup(rpc.QueueKeep)
 	awaitState(t, a1, "idle")
-	a1.Suspend()
+	a1.Cut()
 	a1.Kill()
 
 	ids, err := spool.Arias()

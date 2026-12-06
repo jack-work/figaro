@@ -20,7 +20,8 @@ type wokenFigaro struct {
 }
 
 func (m *wokenFigaro) ID() string { return m.id }
-func (m *wokenFigaro) Suspend()   {}
+func (m *wokenFigaro) Drain()     {}
+func (m *wokenFigaro) Cut()       {}
 func (m *wokenFigaro) Halt() bool { return false }
 func (m *wokenFigaro) Kill()      { m.killed++ }
 func (m *wokenFigaro) Info() figaro.FigaroInfo {

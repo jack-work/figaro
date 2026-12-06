@@ -653,7 +653,7 @@ func (a *Angelus) Shutdown(perAgentGrace time.Duration) {
 	slog.Info("angelus graceful shutdown beginning", "figaros", len(figaros))
 
 	for _, f := range figaros {
-		f.Suspend()
+		f.Cut()
 	}
 
 	var wg sync.WaitGroup

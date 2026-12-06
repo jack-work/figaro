@@ -65,7 +65,8 @@ func sweepNow(a *Angelus) {
 type ttlMockFigaro struct{ id string }
 
 func (m *ttlMockFigaro) ID() string { return m.id }
-func (m *ttlMockFigaro) Suspend()   {}
+func (m *ttlMockFigaro) Drain()     {}
+func (m *ttlMockFigaro) Cut()       {}
 func (m *ttlMockFigaro) Halt() bool { return false }
 func (m *ttlMockFigaro) Kill()      {}
 func (m *ttlMockFigaro) Info() figaro.FigaroInfo {

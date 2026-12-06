@@ -377,12 +377,13 @@ func (a *Agent) markCut(turn uint64, resumed bool) {
 	a.spoolMu.Unlock()
 }
 
-func (a *Agent) settleCut() {
+func (a *Agent) settleCut(reason string) {
 	a.mu.RLock()
 	hungUp := a.hungUp
+	finishedWhileDraining := a.drained && reason != "interrupted"
 	a.mu.RUnlock()
 	a.spoolMu.Lock()
-	if a.cut != nil && a.suspended.Load() && !hungUp && !a.halted.Load() {
+	if a.cut != nil && a.suspended.Load() && !hungUp && !a.halted.Load() && !finishedWhileDraining {
 		a.cut.Suspended = true
 	} else {
 		a.cut = nil

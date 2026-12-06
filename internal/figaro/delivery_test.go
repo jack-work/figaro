@@ -52,7 +52,7 @@ func TestAQueuedDeliveryKeepsItsIDAcrossARestart(t *testing.T) {
 	spool := figaro.NewSpool(filepath.Join(t.TempDir(), "spool"))
 
 	a1 := spoolAgent(t, be, id, spool, newSpoolProvider(false))
-	a1.Suspend()
+	a1.Cut()
 	require.NoError(t, a1.SubmitDelivery("user:broker", "m7", "late"))
 	require.Equal(t, []string{"m7"}, a1.UnansweredDeliveries())
 	a1.Kill()

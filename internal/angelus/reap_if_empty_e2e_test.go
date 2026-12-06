@@ -220,7 +220,7 @@ func spooledAcrossARestart(t *testing.T, birth *form.Patch, expire func(*testing
 	require.NoError(t, err)
 	live := a.Registry.Get(c.FigaroID)
 	require.NotNil(t, live)
-	live.Suspend()
+	live.Cut()
 	fcli, err := sdk.DialAria(ariaAddr(a, c.FigaroID), nil)
 	require.NoError(t, err)
 	_, _, err = fcli.Qua(ctx, "the prompt that waited", nil)
