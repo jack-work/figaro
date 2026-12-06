@@ -161,6 +161,15 @@
             script = "go test -race -short -timeout 60m ./...";
           };
 
+          endpoint-pager = goCheck {
+            name = "endpoint-pager";
+            inputs = [ pkgs.git pkgs.tmux pkgs.bashInteractive ];
+            script = ''
+              export FIGARO_SMOKE_BIN=${figaro}/bin/figaro FIGARO_TMUX_SMOKE_MIN_RAN=2 LANG=C.UTF-8 LC_ALL=C.UTF-8
+              go test -count=1 -timeout 20m -v -run 'TestThePagerOverTheEndpoint|TestTheCatalogAttach|TestTheLazyDial' ./internal/cli 2>&1 | tail -120
+            '';
+          };
+
           vet = goCheck {
             name = "vet";
             script = "go vet ./...";

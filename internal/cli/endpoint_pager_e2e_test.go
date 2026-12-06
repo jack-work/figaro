@@ -287,7 +287,11 @@ func endpointRun(t *testing.T, bin string, env []string, args ...string) string 
 
 func newEndpointRig(t *testing.T, transport string) *endpointRig {
 	t.Helper()
-	root, err := os.MkdirTemp("/var/tmp", "figaro-endpoint-")
+	base := "/var/tmp"
+	if _, err := os.Stat(base); err != nil {
+		base = os.TempDir()
+	}
+	root, err := os.MkdirTemp(base, "figaro-endpoint-")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,18 +431,21 @@ func (p *pane) compose(text string) {
 
 func endpointPagerCase(t *testing.T) {
 	t.Helper()
+	smokeCase(t)
 	if testing.Short() {
-		t.Skip("drives the real pager in tmux against a daemon; skipped under -short")
+		decline(t, "drives the real pager in tmux against a daemon; skipped under -short")
 	}
 	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not available")
+		decline(t, "tmux not available")
 	}
 }
 
 func TestThePagerOverTheEndpoint(t *testing.T) {
-	endpointPagerCase(t)
 	for _, transport := range []string{"unix", "wss"} {
-		t.Run(transport, func(t *testing.T) { pagerScript(t, newEndpointRig(t, transport)) })
+		t.Run(transport, func(t *testing.T) {
+			endpointPagerCase(t)
+			pagerScript(t, newEndpointRig(t, transport))
+		})
 	}
 }
 
@@ -565,7 +572,7 @@ func pagerScript(t *testing.T, r *endpointRig) {
 func TestPaintLatencyOverTheEndpoint(t *testing.T) {
 	endpointPagerCase(t)
 	if os.Getenv("FIGARO_ENDPOINT_BENCH") == "" {
-		t.Skip("set FIGARO_ENDPOINT_BENCH=1 to measure")
+		decline(t, "set FIGARO_ENDPOINT_BENCH=1 to measure")
 	}
 	const turns = 20
 	for _, transport := range []string{"unix", "wss"} {
