@@ -414,8 +414,7 @@ func Run() {
 
 	figOtel.SetConfiguredLevel(loaded.TelemetryLevel())
 	if loaded.PoolDaemon() && figOtel.LogsAtDebug() {
-		fmt.Fprintln(os.Stderr, "angelus: FIGARO_LOG_LEVEL asks for debug logs, which carry prompt text; a daemon that leases workers does not start at that level")
-		os.Exit(1)
+		failStart(sockets, 1, errors.New("FIGARO_LOG_LEVEL asks for debug logs, which carry prompt text; a daemon that leases workers does not start at that level"))
 	}
 	figOtel.SetOTLPEndpoint(loaded.TelemetryOTLPEndpoint())
 	figOtel.SetServiceVersion(boot.ServiceVersion())

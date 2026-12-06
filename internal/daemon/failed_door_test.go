@@ -19,6 +19,20 @@ import (
 // door, whose credentials are missing) must still answer the call systemd
 // queued on it: the queue outlives the process and would start it again.
 func TestAStartThatFailsAfterItsDoorsAnswersTheirQueue(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	conf := "[door.tls]\nlisten = \"127.0.0.1:0\"\ncert = \"" + missing + "/c.pem\"\nkey = \"" + missing + "/k.pem\"\nclient_ca = \"" + missing + "/ca.pem\"\n"
+	queuedCallAnswered(t, conf, nil, "door.tls")
+}
+
+// A pool daemon refuses debug logs before it opens the store; that exit
+// answers the queue too.
+func TestAPoolDaemonRefusingDebugLogsAnswersTheQueue(t *testing.T) {
+	conf := "[authz]\npolicy = \"policy.toml\"\n[worker.pools.chat-groups]\nenabled = true\noutfit = \"broker-group\"\nprovider = \"rou2\"\nrou2_lease_class = \"chat-group\"\nrou2_url = \"http://127.0.0.1:9110\"\nsay_url = \"https://broker.example/groups/say\"\nworkers = [\"worker0\"]\n"
+	queuedCallAnswered(t, conf, []string{"FIGARO_LOG_LEVEL=debug"}, "debug logs")
+}
+
+func queuedCallAnswered(t *testing.T, conf string, env []string, want string) {
+	t.Helper()
 	dir := t.TempDir()
 	state, config, run, home := filepath.Join(dir, "state"), filepath.Join(dir, "config"), filepath.Join(dir, "run"), filepath.Join(dir, "home")
 	for _, d := range []string{state, config, run, home} {
@@ -26,8 +40,6 @@ func TestAStartThatFailsAfterItsDoorsAnswersTheirQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	missing := filepath.Join(dir, "missing")
-	conf := "[door.tls]\nlisten = \"127.0.0.1:0\"\ncert = \"" + missing + "/c.pem\"\nkey = \"" + missing + "/k.pem\"\nclient_ca = \"" + missing + "/ca.pem\"\n"
 	if err := os.WriteFile(filepath.Join(config, "config.toml"), []byte(conf), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +72,7 @@ func TestAStartThatFailsAfterItsDoorsAnswersTheirQueue(t *testing.T) {
 		"FIGARO_CACHE_DIR=" + filepath.Join(dir, "cache"), "FIGARO_NO_SELF_SPAWN=1",
 		"LISTEN_FDS=1", "LISTEN_FDNAMES=angelus",
 	}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.ExtraFiles = []*os.File{f}
 	out := &strings.Builder{}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -81,7 +94,7 @@ func TestAStartThatFailsAfterItsDoorsAnswersTheirQueue(t *testing.T) {
 	}
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	msg, err := jkrpc.NewConn(c).Recv()
-	if err != nil || msg.Error == nil || !strings.Contains(msg.Error.Message, "door.tls") {
+	if err != nil || msg.Error == nil || !strings.Contains(msg.Error.Message, want) {
 		t.Fatalf("the queued call got %+v (err %v):\n%s", msg, err, out)
 	}
 }
