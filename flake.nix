@@ -253,6 +253,35 @@
             pair c a warn | tee -a $out
           '';
         };
+        ownerSocketRefusals = sock: let
+          eval = nixpkgs.lib.nixosSystem {
+            system = pkgs.stdenv.hostPlatform.system;
+            modules = [
+              self.nixosModules.container
+              {
+                services.figaro-container = { enable = true; externalInterface = "eth0"; ownerSocket = sock; };
+                users.users.owner = { isNormalUser = true; };
+                boot.loader.grub.enable = false;
+                fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+                system.stateVersion = "26.05";
+              }
+            ];
+          };
+        in map (a: a.message) (builtins.filter (a: !a.assertion) eval.config.assertions);
+        evals = nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          container-owner-socket-eval = let
+            refused = {
+              declared = ownerSocketRefusals { user = "owner"; };
+              typo = ownerSocketRefusals { user = "onwer"; };
+              relative = ownerSocketRefusals { user = "owner"; path = "run/owner.sock"; };
+            };
+            has = word: msgs: builtins.any (m: nixpkgs.lib.hasInfix word m) msgs;
+          in
+            assert refused.declared == [ ];
+            assert has "ownerSocket.user" refused.typo;
+            assert has "ownerSocket.path" refused.relative;
+            pkgs.writeText "container-owner-socket-eval" (builtins.toJSON refused);
+        };
         vms = nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           container-vm = import ./nix/tests/container.nix { inherit pkgs self; };
           module-vm = import ./nix/tests/module.nix { inherit pkgs self; };
@@ -265,9 +294,9 @@
         tier = name: members: pkgs.linkFarm "figaro-${name}"
           (nixpkgs.lib.mapAttrsToList (n: path: { name = n; inherit path; }) members);
         quick = { inherit (base) unit vet fmt boundary; };
-      in base // vms // {
+      in base // evals // vms // {
         quick = tier "quick" quick;
-        release = tier "release" (base // vms);
+        release = tier "release" (base // evals // vms);
       });
 
       devShells = forAllSystems ({ pkgs }: let

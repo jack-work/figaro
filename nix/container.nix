@@ -162,6 +162,14 @@ in
         message = "services.figaro-container.uidBase must be a multiple of 65536 above the host's uid range.";
       }
       {
+        assertion = cfg.ownerSocket == null || config.users.users ? ${cfg.ownerSocket.user};
+        message = "services.figaro-container.ownerSocket.user names a user that users.users does not declare.";
+      }
+      {
+        assertion = cfg.ownerSocket == null || lib.hasPrefix "/" cfg.ownerSocket.path;
+        message = "services.figaro-container.ownerSocket.path must be absolute.";
+      }
+      {
         assertion = lib.all (p: lib.hasPrefix "/" p) (lib.attrValues cfg.credentials);
         message = "services.figaro-container.credentials take host PATHS, never values.";
       }
