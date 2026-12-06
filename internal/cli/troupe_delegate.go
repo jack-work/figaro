@@ -86,6 +86,9 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 	if err := loaded.RefuseLocked("key:authz.policy"); err != nil {
 		return err
 	}
+	if err := loaded.RefuseBaseOwned("authz.policy"); err != nil {
+		return err
+	}
 	path := loaded.PolicyPath()
 	var existing []byte
 	if path != "" {

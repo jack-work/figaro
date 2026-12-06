@@ -38,7 +38,7 @@ const keysUsage = "usage: keys [layers | actions | effective [<mode>] | describe
 const keysExample = "skills/figaro/reference/keys.example.toml"
 
 func keysInit(loaded *config.Loaded) error {
-	if err := loaded.RefuseLocked("file:keys.toml"); err != nil {
+	if err := loaded.RefuseBaseFile("keys.toml"); err != nil {
 		return err
 	}
 	path := keysWritePath(loaded)
@@ -138,7 +138,7 @@ func layerArg(args []string, i int) string {
 }
 
 func keysEdit(loaded *config.Loaded, edit func(*keyconf.File) error) error {
-	if err := loaded.RefuseLocked("file:keys.toml"); err != nil {
+	if err := loaded.RefuseBaseFile("keys.toml"); err != nil {
 		return err
 	}
 	path := keysPath(loaded)

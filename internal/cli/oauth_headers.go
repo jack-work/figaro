@@ -19,6 +19,9 @@ func persistLoginHeaders(loaded *config.Loaded, name string, headers map[string]
 	if err := loaded.RefuseLocked("provider:" + name); err != nil {
 		return err
 	}
+	if err := loaded.RefuseProviderKeys(name, "headers"); err != nil {
+		return err
+	}
 	path := loaded.ProviderAuthPath(name)
 	data, err := os.ReadFile(path)
 	if err != nil {

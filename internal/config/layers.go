@@ -390,3 +390,34 @@ func (l *Loaded) ReadProviderFile(name string) (where string, data []byte, err e
 	data, err = encodeTOML(merged)
 	return where, data, err
 }
+
+func (l *Loaded) RefuseBaseFile(name string) error {
+	p := l.LayerFile(name)
+	if l.IsBase(filepath.Dir(p)) {
+		return &BaseOwnedError{Key: name, Files: []string{p}}
+	}
+	return l.RefuseLocked("file:" + name)
+}
+
+func (l *Loaded) RefuseProviderKeys(name string, keys ...string) error {
+	if err := l.RefuseLocked("provider:" + name); err != nil {
+		return err
+	}
+	merged := map[string]any{}
+	origins := map[string]string{}
+	for _, p := range l.ProviderFiles(name) {
+		doc, err := readTOMLMap(p)
+		if err != nil {
+			return err
+		}
+		mergeTOML(merged, doc, "", p, origins)
+	}
+	for _, key := range keys {
+		for k, p := range origins {
+			if (k == key || strings.HasPrefix(k, key+".")) && l.IsBase(filepath.Dir(p)) {
+				return &BaseOwnedError{Key: "provider " + name + "." + key, Files: []string{p}}
+			}
+		}
+	}
+	return nil
+}
