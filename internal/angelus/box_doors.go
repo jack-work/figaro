@@ -87,6 +87,16 @@ func (a *Angelus) ReloadBoxDoors(loaded *config.Loaded) error {
 	return a.boxDoors.apply(a, loaded)
 }
 
+func (a *Angelus) CheckBoxDoors(loaded *config.Loaded) error {
+	want, _ := wantedBoxDoors(loaded)
+	for _, s := range sortedSpecs(want) {
+		if err := a.checkBoxDoorPath(loaded, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (a *Angelus) checkBoxDoorPath(loaded *config.Loaded, s boxDoorSpec) error {
 	if s.path == filepath.Clean(a.SocketPath) {
 		return fmt.Errorf("sandbox.boxes.%s.%s: %s is the CLI door", s.box, s.field, s.path)
@@ -98,12 +108,10 @@ func (a *Angelus) checkBoxDoorPath(loaded *config.Loaded, s boxDoorSpec) error {
 }
 
 func (d *boxDoors) apply(a *Angelus, loaded *config.Loaded) error {
-	want, refused := wantedBoxDoors(loaded)
-	for _, s := range sortedSpecs(want) {
-		if err := a.checkBoxDoorPath(loaded, s); err != nil {
-			return err
-		}
+	if err := a.CheckBoxDoors(loaded); err != nil {
+		return err
 	}
+	want, refused := wantedBoxDoors(loaded)
 
 	held := map[string]string{}
 	for k, o := range d.open {
