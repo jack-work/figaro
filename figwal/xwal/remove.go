@@ -71,6 +71,7 @@ func (t *Trunks) planRemoval(trunk string, recursive bool) (Component, []TrunkID
 	for tries := 1; ; tries++ {
 		keys := componentKeys(c)
 		t.markDead(keys)
+		t.awaitPublishesInFlight()
 		now, nowRemoved, err := t.readRemovalSet(trunk, recursive)
 		if err != nil {
 			t.unmarkDead(keys)
@@ -160,4 +161,9 @@ func (t *Trunks) removalSet(trunk string, recursive bool) (Component, []TrunkID,
 		removed = append(removed, id)
 	}
 	return t.componentOfLocked(keys), removed, nil
+}
+
+func (t *Trunks) awaitPublishesInFlight() {
+	t.mu.Lock()
+	t.mu.Unlock()
 }
