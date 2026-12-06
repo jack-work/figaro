@@ -263,7 +263,6 @@ func Merge(p, q Patch) Patch {
 	case p.List != nil && q.List != nil:
 		return Patch{List: mergeList(p.List, q.List)}
 	}
-	// Kinds disagree: the value changed shape between the steps.
 	if p.Scalar != nil {
 		after, err := q.Apply(p.Scalar.After)
 		if err != nil {
@@ -272,7 +271,6 @@ func Merge(p, q Patch) Patch {
 		return Patch{Scalar: &ScalarPatch{Before: p.Scalar.Before, After: after}}
 	}
 	if q.Scalar != nil {
-		// Q.Before is the value after P; P inverted carries it back.
 		before, err := p.Inverse().Apply(q.Scalar.Before)
 		if err != nil {
 			return q
@@ -331,7 +329,6 @@ func mergeObject(p, q *ObjectPatch) *ObjectPatch {
 func mergeList(p, q *ListPatch) *ListPatch {
 	out := &ListPatch{Update: map[string]Patch{}}
 
-	// Create order is positional: Apply appends in array order.
 	created := newKeyedSeq()
 	deleted := newKeyedSeq()
 	for _, c := range p.Create {
@@ -711,7 +708,6 @@ func Build(base Snapshot, set map[string]json.RawMessage, remove []string) Patch
 	}
 	p := next.Diff(base)
 
-	// A removal of a key the base lacks still has to appear in the patch.
 	var missing []string
 	for _, k := range remove {
 		if _, ok := p.Entry(k); !ok {

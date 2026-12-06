@@ -24,13 +24,10 @@ func (h *handlers) studyForHub(ariaID, formID string, keys []string, drop bool) 
 			return nil, err
 		}
 	}
-	// The two-participant write and its crash ordering live in the store, once.
 	decl, err := studyThroughStore(b, ariaID, formID, keys, drop)
 	if err != nil {
 		return nil, err
 	}
-	// Only a call that wrote declares: the observed set is a whole slice and
-	// the hub serves from RPC goroutines.
 	if decl.Changed {
 		b.SetObservedForms(ariaID, decl.Studies)
 		if formID != "" {
