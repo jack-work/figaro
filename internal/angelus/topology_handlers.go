@@ -331,6 +331,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
+	markPre := mark.Span("fork.part", "part", "pre")
 	judged, err := h.angelus.Backend.FormAt(req.FigaroID)
 	if err != nil {
 		return nil, fmt.Errorf("fork: the board of %s cannot be read to check the patch against it: %w", req.FigaroID, err)
@@ -547,6 +548,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		return nil
 	}
 
+	markPre()
 	if err := runFork(); err != nil {
 		return nil, fmt.Errorf("fork %q: %w", req.FigaroID, err)
 	}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"os"
 	"slices"
@@ -521,12 +522,16 @@ func (s *XwalStore) forkWithKind(parent string, atMainLT uint64, patch message.P
 	if err != nil {
 		return "", 0, message.Patch{}, err
 	}
+	markSync := mark.Span("fork.part", "part", "sync")
 	if err := s.syncBirth(child, mainLT, version); err != nil {
 		return "", 0, message.Patch{}, fmt.Errorf("xwal store: %s birth sync: %w", child, err)
 	}
+	markSync()
+	markCommit := mark.Span("fork.part", "part", "commit")
 	if err := s.trunks.CommitBirth(child); err != nil {
 		return "", 0, message.Patch{}, fmt.Errorf("xwal store: %s birth commit: %w", child, err)
 	}
+	markCommit()
 	return child, version, stamped, nil
 }
 
@@ -551,10 +556,15 @@ func (s *XwalStore) syncBirth(child string, mainLT, version uint64) error {
 }
 
 func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, kind string, b birthSpec) (child string, version uint64, stamped message.Patch, mainLT uint64, err error) {
+	markAwait := mark.Span("fork.part", "part", "await")
 	s.awaitParentSyncs(parent)
+	markAwait()
+	markLock := mark.Span("fork.part", "part", "lock")
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	markLock()
 
+	markSpawn := mark.Span("fork.part", "part", "spawn")
 	commit := xwal.CommitWithFirstSegment()
 	switch {
 	case parent == "":
@@ -575,6 +585,9 @@ func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, ki
 	if err != nil {
 		return "", 0, message.Patch{}, 0, err
 	}
+	markSpawn()
+	markWrite := mark.Span("fork.part", "part", "write")
+	defer markWrite()
 	version, stamped, mainLT, err = s.writeBirth(child, patch, b)
 	if err != nil {
 		return "", 0, message.Patch{}, 0, err

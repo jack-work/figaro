@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -765,6 +766,7 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if err != nil {
 		return "", 0, err
 	}
+	defer mark.Span("fork.part", "part", "after")()
 	b.mirrorMintedBy(child, births(opts))
 	// The Form for a node born a moment ago must not be a replay of a channel
 	// that was empty when someone opened it first. Close what is dropped: a
