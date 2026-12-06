@@ -138,6 +138,39 @@ func TestProvidersMergeByKeyAcrossLayers(t *testing.T) {
 	}
 }
 
+func TestABaseNeverHoldsASecret(t *testing.T) {
+	for _, line := range []string{
+		"api_key = \"sk-x\"",
+		"service_token = \"t\"",
+		"access_token = \"a\"",
+		"refresh_token = \"r\"",
+		"[oauth]\nclient_id = \"c\"",
+	} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.b1, "providers", "gw.toml"), line+"\n")
+		_, err := LoadLayers(r.overlay, []string{r.b1}, false)
+		if err == nil || !strings.Contains(err.Error(), "never holds a secret") {
+			t.Errorf("%q in a base was accepted: %v", line, err)
+		}
+	}
+}
+
+func TestABaseMayNameItsCredentialsByFileOrMinter(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "api_key_file = \"gw\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheOverlayMayHoldASecret(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.overlay, "providers", "gw.toml"), "api_key = \"AGE-ENC[x]\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestABaseRefusesLoadoutsAndDaemonEnv(t *testing.T) {
 	for _, name := range []string{"loadouts/x.toml", "daemon.env"} {
 		r := newLayerRig(t)

@@ -235,6 +235,46 @@ func refuseInBase(bases []string) error {
 		if _, err := os.Stat(filepath.Join(b, "daemon.env")); err == nil {
 			return fmt.Errorf("%s: daemon.env holds secrets and never sits in a config base", filepath.Join(b, "daemon.env"))
 		}
+		entries, _ := os.ReadDir(filepath.Join(b, "providers"))
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
+				continue
+			}
+			p := filepath.Join(b, "providers", e.Name())
+			if err := refuseSecrets(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func refuseSecrets(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	var pa ProviderAuth
+	if err := toml.Unmarshal(data, &pa); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	var held []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"api_key", pa.APIKey != ""},
+		{"service_token", pa.ServiceToken != ""},
+		{"access_token", pa.AccessToken != ""},
+		{"refresh_token", pa.RefreshToken != ""},
+		{"oauth", len(pa.OAuth) > 0},
+	} {
+		if f.set {
+			held = append(held, f.name)
+		}
+	}
+	if len(held) > 0 {
+		return fmt.Errorf("%s: a config base is world-readable store content and never holds a secret (%s); keep it in the overlay, or name it by api_key_file or cred", path, strings.Join(held, ", "))
 	}
 	return nil
 }
