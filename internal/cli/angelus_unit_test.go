@@ -228,13 +228,62 @@ func TestUnitWatchRestartsTheStallClockForANewPid(t *testing.T) {
 	}
 }
 
+// r3 section 3: a notify unit that is still activating is timed by systemd,
+// which extends the start while the daemon reports progress. The watch's own
+// limit and stall clock stand still meanwhile, and it prints the daemon's
+// STATUS as it changes.
+func TestUnitWatchFollowsAStartSystemdIsStillTiming(t *testing.T) {
+	starting := func(status string) daemonUnit {
+		return daemonUnit{Name: "x.service", Scope: "user", Active: "activating", Sub: "start", MainPID: 4242, Status: status}
+	}
+	var states []daemonUnit
+	for range 4 {
+		states = append(states, starting("copying 1/3 GB"))
+	}
+	for range 4 {
+		states = append(states, starting("copying 2/3 GB"))
+	}
+	states = append(states, daemonUnit{Name: "x.service", Scope: "user", Active: "active", Sub: "running", MainPID: 4242})
+	f := &fakeUnit{states: states, answer: len(states) + 1}
+	var say bytes.Buffer
+	w := f.watch(&say)
+	w.dial = 30 * time.Millisecond
+	w.limit = 100 * time.Millisecond
+	w.stall = 100 * time.Millisecond
+	first := states[0]
+	if err := w.await(&first); err != nil {
+		t.Fatalf("gave up on a start systemd still allows: %v", err)
+	}
+	if got := strings.Count(say.String(), "is starting: copying"); got != 2 || !strings.Contains(say.String(), "x.service is starting: copying 2/3 GB") {
+		t.Fatalf("want each STATUS once, got:\n%s", say.String())
+	}
+}
+
+func TestUnitWatchStillGivesUpOnARestartBackoff(t *testing.T) {
+	backoff := daemonUnit{Name: "x.service", Scope: "user", Active: "activating", Sub: "auto-restart", Status: "refused"}
+	f := &fakeUnit{states: []daemonUnit{backoff}}
+	w := f.watch(&bytes.Buffer{})
+	w.limit = 20 * time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- w.await(&backoff) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "has not answered") {
+			t.Fatalf("err=%v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a unit in its restart backoff held the client past the limit")
+	}
+}
+
 func TestParseUnitShowCarriesSubStateAndEnvironment(t *testing.T) {
 	u := parseUnitShow("Id=f.service\nLoadState=loaded\nActiveState=activating\nSubState=auto-restart\n" +
 		"NeedDaemonReload=yes\n" +
 		"ExecStart={ path=/nix/store/x-figaro/bin/figaro ; argv[]=/nix/store/x-figaro/bin/figaro --angelus ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n" +
 		"Environment=FIGARO_RUNTIME_DIR=/tmp/r \"A=b c\" D=\\\"q\\\"\n" +
 		"EnvironmentFiles=/etc/a.env (ignore_errors=no)\nEnvironmentFiles=/etc/b env (ignore_errors=yes)\n" +
-		"UnsetEnvironment=FIGARO_ARIA C\n")
+		"UnsetEnvironment=FIGARO_ARIA C\n" +
+		"StatusText=copying 41.2/100 GB\n")
 	if u.Sub != "auto-restart" || !u.restarting() || u.down() {
 		t.Fatalf("%+v", u)
 	}
@@ -247,6 +296,9 @@ func TestParseUnitShowCarriesSubStateAndEnvironment(t *testing.T) {
 	}
 	if u.ExecPath != "/nix/store/x-figaro/bin/figaro" || !u.NeedReload {
 		t.Fatalf("exec %q reload %v", u.ExecPath, u.NeedReload)
+	}
+	if u.Status != "copying 41.2/100 GB" || u.starting() {
+		t.Fatalf("status %q starting %v", u.Status, u.starting())
 	}
 }
 

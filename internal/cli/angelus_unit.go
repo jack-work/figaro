@@ -25,6 +25,10 @@ func (u *daemonUnit) restarting() bool {
 	return false
 }
 
+func (u *daemonUnit) starting() bool {
+	return u.Active == "activating" && !u.restarting()
+}
+
 func (u *daemonUnit) down() bool {
 	return !u.restarting() && (u.Active == "inactive" || u.Active == "failed")
 }
@@ -151,10 +155,12 @@ func journalHint(u *daemonUnit) string {
 
 func (w unitWatch) await(u *daemonUnit) error {
 	began := time.Now()
+	limitFrom := began
 	started, noticed := false, false
 	lastShow := began
 	var seenPID int
 	var seenAt time.Time
+	said := ""
 	for {
 		if u.down() {
 			if started {
@@ -186,11 +192,18 @@ func (w unitWatch) await(u *daemonUnit) error {
 		if u.MainPID != seenPID {
 			seenPID, seenAt = u.MainPID, now
 		}
+		if u.starting() {
+			limitFrom, seenAt = now, now
+			if u.Status != "" && u.Status != said {
+				said = u.Status
+				fmt.Fprintf(w.say, "angelus: %s is starting: %s\n", u.Name, u.Status)
+			}
+		}
 		if seenPID > 0 && now.Sub(seenAt) > w.stall && !w.working(seenPID) {
 			return fmt.Errorf("%s runs pid %d, which has not answered %s in %s: %s",
 				u.Name, seenPID, w.sock, w.stall, journalHint(u))
 		}
-		if now.Sub(began) > w.limit {
+		if now.Sub(limitFrom) > w.limit {
 			return fmt.Errorf("%s has not answered the socket in %s: %s", u.Name, w.limit, journalHint(u))
 		}
 		if !noticed && now.Sub(began) > w.notice {
