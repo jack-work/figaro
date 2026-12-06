@@ -12,10 +12,18 @@ Reinstalling into `~/.nix-profile` stomps the running angelus, the owner's
 figaros, and the hush identity. Work in a worktree, test through a dev shell.
 
 The angelus is a strict singleton via an exclusive flock on
-`<store>/arias/.daemon.lock`, taken before it opens the backend or binds the
+`.daemon.lock` beside `arias/`, taken before it opens the backend or binds the
 socket, so a second daemon on the same store loses and exits without touching
 anything. That protects against an accidental race. It does not make sharing a
 store safe: the lock makes two daemons contend, it does not merge them.
+
+Every other process that opens the store takes the same lock first and holds
+it through the migrations and the open: the offline `figaro doctor` checks
+refuse while it is held and name the holder. A maintenance step takes it with
+`boot.HoldStoreForMaintenance`, which stops each angelus that holds it until
+the step does; a daemon a client starts meanwhile under a service manager
+(NOTIFY_SOCKET set) waits for the step and says so in its status, instead of
+exiting. No unit needs masking for a step that must hold the store.
 
 The corollary for an agent: **never stop, restart or upgrade the daemon from
 inside a figaro.** `figaro stop`, `nix profile upgrade` and `.#swap` all swap or

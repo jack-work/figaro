@@ -43,8 +43,12 @@ spread across the node dirs along its path.
 ├── schema.json                per-channel format versions (`figaro doctor schema`)
 ├── policy.json                written by the xwal layer, not by figaro; empty in
 │                              practice, so nothing here reads it
-└── .daemon.lock               the exclusive store flock (one angelus per store)
+└── .lock                      figwal's writer flock (one open store)
 ```
+
+Beside it, `~/.local/state/figaro/.daemon.lock` is the store's lock: the
+angelus and every offline opener hold it from before the first migration, and
+it records the holder's pid and role (`angelus`, `doctor gc`, ...).
 
 A live store also carries **dead channels**: `turn-wal/` (superseded by drain
 plus tail repair), `_live/` (a retired transcript pivot, never a manifest
