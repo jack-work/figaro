@@ -144,10 +144,13 @@ already declares is what gets cut.
 
 Versioning: a minor only for a break of wire, store, config or CLI;
 everything else is a patch. The release commit records the wire golden
-(api/rpc/testdata/wire_shape/release.json). A patch over a ProtocolVersion
-bump is refused, and so is any cut whose wire lost or changed a field of the
-last release without one. The golden must be the one the last release's
-tag shipped; an edited, missing or untagged golden is refused.
+(api/rpc/testdata/wire_shape/release.json) and the store golden
+(internal/store/testdata/store_shape/release.json). A patch over a
+ProtocolVersion bump is refused, and so is any cut whose wire lost or
+changed a field of the last release without one. A patch over a store
+generation or channel schema change is refused; a new one-shot repair alone
+is a patch. Each golden must be the one the last release's tag shipped; an
+edited, missing or untagged golden is refused.
 
   -m, --message <subject>  Tag subject text (the part after "vX.Y.Z: ").
                            Skips the editor when --notes-file is also given.
@@ -248,9 +251,12 @@ if [ "$TAG" != "$last_tag" ] \
 fi
 
 WIRE_GOLDEN=api/rpc/testdata/wire_shape/release.json
-command -v go >/dev/null || die "go not found: the cut records the wire golden"
+STORE_GOLDEN=internal/store/testdata/store_shape/release.json
+command -v go >/dev/null || die "go not found: the cut records the wire and store goldens"
 go run ./scripts/wiregolden -check -version "$VERSION" \
 	|| die "the wire refuses $TAG (above); see skills/figaro/reference/compatibility.md"
+go run ./scripts/storegolden -check -version "$VERSION" \
+	|| die "the store refuses $TAG (above); see skills/figaro/reference/compatibility.md"
 
 if [ -n "$BUMP" ]; then
 	say "$flake_version -> $VERSION   ($BUMP; latest tag $last_tag)"
@@ -269,13 +275,14 @@ if [ "$flake_version" = "$VERSION" ]; then
 else
 	say "flake.nix $flake_version -> $VERSION"
 fi
-say "recording the wire golden at $VERSION"
+say "recording the wire and store goldens at $VERSION"
 if [ "$DRY" = 1 ]; then
-	printf '   \033[2m[dry-run]\033[0m edit flake.nix, record %s, commit\n' "$WIRE_GOLDEN" >&2
+	printf '   \033[2m[dry-run]\033[0m edit flake.nix, record %s and %s, commit\n' "$WIRE_GOLDEN" "$STORE_GOLDEN" >&2
 else
 	sed -i "s/^\( *version = \)\"[0-9.]*\";/\1\"$VERSION\";/" flake.nix
 	go run ./scripts/wiregolden -version "$VERSION" || die "recording the wire golden failed"
-	git add flake.nix "$WIRE_GOLDEN"
+	go run ./scripts/storegolden -version "$VERSION" || die "recording the store golden failed"
+	git add flake.nix "$WIRE_GOLDEN" "$STORE_GOLDEN"
 	git diff --cached --quiet || git commit -q -m "chore: figaro $VERSION (flake version)"
 fi
 

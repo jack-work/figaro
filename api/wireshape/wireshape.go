@@ -235,7 +235,7 @@ func Cut(golden *Shape, now Shape, version string) (Shape, error) {
 	if golden == nil {
 		return out, nil
 	}
-	cut, err := cutBetween(golden.Version, version)
+	cut, err := CutKind(golden.Version, version)
 	if err != nil {
 		return Shape{}, err
 	}
@@ -249,7 +249,7 @@ func Cut(golden *Shape, now Shape, version string) (Shape, error) {
 	return out, nil
 }
 
-func cutBetween(from, to string) (string, error) {
+func CutKind(from, to string) (string, error) {
 	a, err := semver(from)
 	if err != nil {
 		return "", err
@@ -266,7 +266,7 @@ func cutBetween(from, to string) (string, error) {
 	case b[0] == a[0] && b[1] == a[1] && b[2] > a[2]:
 		return "patch", nil
 	}
-	return "", fmt.Errorf("%s is not newer than %s, which recorded the wire golden", to, from)
+	return "", fmt.Errorf("%s is not newer than %s, which recorded the golden", to, from)
 }
 
 func semver(v string) ([3]int, error) {

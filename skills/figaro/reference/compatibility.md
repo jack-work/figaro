@@ -17,6 +17,16 @@ capabilities.
   break is also a `ProtocolVersion` bump (see "Adding something to the
   wire"). `scripts/release.sh` records the wire golden at every cut and
   refuses a patch when `ProtocolVersion` moved since the last release.
+- **Store.** A store break is a generation (`storeVersion`) or channel
+  schema (`channelSchemas`) change, or a new channel: an older build
+  refuses or misreads the store a newer one wrote. `scripts/release.sh`
+  records the store golden (`internal/store/testdata/store_shape/release.json`:
+  generation, channel versions, one-shot repairs) at every cut, beside the
+  wire golden, and refuses a patch over a store break. A repair alone
+  writes a shape every build reads, so it is a patch. The two goldens are
+  independent: a store break leaves `ProtocolVersion` alone. `version -j`
+  and `angelus.status` carry the same fingerprint as `store`, so a deploy
+  can compare a binary or a running daemon against the golden.
 - **Anything an older side would get wrong without saying so** is a
   capability. The daemon lists it; the CLI refuses the feature by name
   against a daemon that does not. `qua.images` is the first: a daemon

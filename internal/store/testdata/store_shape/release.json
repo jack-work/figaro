@@ -1,0 +1,10 @@
+{
+  "version": "0.102.6",
+  "generation": 3,
+  "channels": {
+    "form": 2,
+    "ir": 5,
+    "translations-v2/": 5,
+    "ui": 1
+  }
+}
