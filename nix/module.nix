@@ -410,9 +410,11 @@ in
         FIGARO_NO_SELF_SPAWN = "1";
       };
       serviceConfig = {
-        Type = "exec";
+        Type = "notify";
         ExecStartPre = lib.optional (cfg.importFrom != null) "+${lib.getExe importStore}";
-        TimeoutStartSec = lib.mkIf (cfg.importFrom != null) "1h";
+        TimeoutStartSec = if cfg.importFrom != null then "1h" else "60s";
+        WatchdogSec = "60s";
+        WatchdogSignal = "SIGQUIT";
         User = cfg.user;
         Group = cfg.user;
         ExecStart = "${lib.getExe cfg.package} --angelus";

@@ -246,7 +246,10 @@ in
           }
           // lib.optionalAttrs d.socketActivation { StartLimitIntervalSec = 0; };
           Service = {
-            Type = "exec";
+            Type = "notify";
+            TimeoutStartSec = "60s";
+            WatchdogSec = "60s";
+            WatchdogSignal = "SIGQUIT";
             ExecStart = "${figaro} --angelus";
             Delegate = true;
             Restart = "on-failure";

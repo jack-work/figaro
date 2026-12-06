@@ -83,6 +83,19 @@ pkgs.testers.runNixOSTest {
         assert doc["unit"]["main_pid"] == main_pid(), doc
         machine.fail("pgrep -u alice -f figaro-angelus-")
 
+    with subtest("a restart returns once the daemon serves, and the watchdog keeps it"):
+        alice("systemctl --user restart figaro.service")
+        pid = main_pid()
+        assert alice("cat /run/user/1000/figaro/angelus.pid").strip() == str(pid), "restart returned before the daemon bound its door"
+        assert alice("systemctl --user show -p StatusText --value figaro.service").strip() == "serving"
+        serving()
+        first = alice("systemctl --user show -p WatchdogTimestampMonotonic --value figaro.service").strip()
+        machine.sleep(20)
+        assert alice("systemctl --user show -p WatchdogTimestampMonotonic --value figaro.service").strip() != first, "no keep-alive in 20 s"
+        machine.sleep(55)
+        assert main_pid() == pid, "the watchdog killed a serving daemon"
+        serving()
+
     with subtest("kill -9 and the unit brings the angelus back"):
         before = main_pid()
         machine.succeed(f"kill -9 {before}")

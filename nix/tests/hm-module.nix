@@ -148,7 +148,10 @@ let
     {
       ok =
         svc.Service.ExecStart == "${exe} --angelus"
-        && svc.Service.Type == "exec"
+        && svc.Service.Type == "notify"
+        && svc.Service.TimeoutStartSec == "60s"
+        && svc.Service.WatchdogSec == "60s"
+        && svc.Service.WatchdogSignal == "SIGQUIT"
         && svc.Service.Restart == "on-failure"
         && svc.Service.RestartSec == 5
         && svc.Service.RestartSteps == 6
@@ -157,7 +160,7 @@ let
         && svc.Service.TimeoutStopSec == 30
         && svc.Service.OOMPolicy == "continue"
         && svc.Install.WantedBy == [ "default.target" ];
-      why = "the unit runs the angelus as Spain's does, restarted on failure with a growing delay";
+      why = "the unit runs the angelus as Spain's does: ready when it serves, stopped by a watchdog when it wedges, restarted on failure with a growing delay";
     }
     {
       ok =

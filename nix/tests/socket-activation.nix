@@ -118,6 +118,13 @@ pkgs.testers.runNixOSTest {
         bound.fail("systemctl cat figaro.socket")
         fig(bound, "ls --json")
 
+    with subtest("a restart returns once the daemon serves"):
+        bound.succeed("systemctl restart figaro.service")
+        main_pid = bound.succeed("systemctl show -p MainPID --value figaro.service").strip()
+        assert bound.succeed("cat /run/figaro/angelus.pid").strip() == main_pid, "restart returned before the daemon bound its door"
+        assert bound.succeed("systemctl show -p StatusText --value figaro.service").strip() == "serving"
+        fig(bound, "ls --json")
+
     with subtest("start latency"):
         cold, warm, bound_cold = [], [], []
         for _ in range(5):
