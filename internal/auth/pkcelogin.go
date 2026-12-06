@@ -265,7 +265,7 @@ func pkceCallback(provider, state string, redirect *url.URL, done chan<- pkceRed
 }
 
 func randomState() (string, error) {
-	b := make([]byte, 24)
+	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
