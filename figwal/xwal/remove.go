@@ -71,11 +71,6 @@ func (t *Trunks) planRemoval(trunk string, recursive bool) (Component, []TrunkID
 	for tries := 1; ; tries++ {
 		keys := componentKeys(c)
 		t.markDead(keys)
-		nodes := make(map[string]bool, len(keys))
-		for _, k := range keys {
-			nodes[k] = true
-		}
-		t.drainBirthsOn(nodes)
 		now, nowRemoved, err := t.readRemovalSet(trunk, recursive)
 		if err != nil {
 			t.unmarkDead(keys)

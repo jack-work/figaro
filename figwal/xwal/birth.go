@@ -10,10 +10,9 @@ import (
 	"time"
 )
 
-const (
-	birthAttempts   = 3
-	birthDrainLimit = 100 * time.Millisecond
-)
+const birthAttempts = 3
+
+var birthDrainLimit = 100 * time.Millisecond
 
 var errBirthRaced = errors.New("xwal: the fork's parent changed under it")
 

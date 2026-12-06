@@ -117,6 +117,9 @@ func TestAForkDoesNotWaitOnItsParentsAppendsNorTheyOnIt(t *testing.T) {
 }
 
 func TestARemovalDoesNotWaitForABirthAndTheLateBirthIsDiscarded(t *testing.T) {
+	limit := birthDrainLimit
+	birthDrainLimit = time.Minute
+	t.Cleanup(func() { birthDrainLimit = limit })
 	dir := filepath.Join(t.TempDir(), "f")
 	f, _ := seedTrunk(t, dir)
 	victim, err := f.SpawnUnderStump("s")
