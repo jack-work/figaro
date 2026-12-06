@@ -315,8 +315,7 @@ written them.
 
 - *the painter's model can be void or stale*, an unannounced scroll of the VT
   followed by a frame must not leave stale rows once the painter is told
-  (`internal/cli/transcript_screenmoved_test.go`, on `fix/resize-bleed`, is the
-  first of these).
+  (`internal/cli/transcript_screenmoved_test.go` is the first of these).
 - *width invariant* (§3d) over a matrix of widths × content shapes.
 - *chrome uniqueness* (§3c) on any composed frame.
 - *idempotence under repaint* (§3g).
@@ -331,8 +330,7 @@ that fit its shape, each naming the bug it would have caught:
   is precisely what the paint hunts found `pp_fixture` lacking.
 - `TestSmoke_StrayWriteDoesNotSmear`: inject to `#{pane_tty}`, hold still,
   assert one status row. Needs only what `scripts/paint-strayscroll.sh` already
-  does (on `fix/resize-bleed`, with `scripts/paint-fuzz.sh`; neither is on main
-  yet).
+  does (with `scripts/paint-fuzz.sh`).
 - `TestSmoke_TinyPaneRecovers`: shrink below the pager's chrome and back;
   assert the next workable size is clean. Needs the "unmeasurable" gate of §4b
   expressed as a skip.
