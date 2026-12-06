@@ -111,6 +111,7 @@ func (t *Trunks) pinsOn(node, channel string) ([]uint64, error) {
 			pins = append(pins, base-1)
 		}
 	}
+	t.readIndex()
 	slices.Sort(pins)
 	return pins, nil
 }

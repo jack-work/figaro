@@ -57,6 +57,7 @@ type Trunks struct {
 	testBirthStep     func(step string)
 	testCutStep       func()
 	testInspectBirths func()
+	testReadIndex     func()
 	testDetachStep    func(step string)
 	testBatchSync     func(sync func() error) error
 }
@@ -434,6 +435,12 @@ func ownFirstIdx(x *XWAL) uint64 {
 func (t *Trunks) birthStep(step string) {
 	if t.testBirthStep != nil {
 		t.testBirthStep(step)
+	}
+}
+
+func (t *Trunks) readIndex() {
+	if t.testReadIndex != nil {
+		t.testReadIndex()
 	}
 }
 

@@ -306,9 +306,9 @@ func TestAChildExportsFromACompactedForm(t *testing.T) {
 	}
 }
 
-// A birth that registered before the cut and publishes between the cut's
-// two reads of pins must be in one of them: births in flight are read
-// first, and a birth publishes before it leaves the registry.
+// A birth that registered before the cut and publishes and leaves the
+// registry right after the cut reads published children must already have
+// been seen among the births in flight: births are read first.
 func TestARetainSeesABirthThatPublishesBetweenItsTwoPinReads(t *testing.T) {
 	fx := newRetainFixture(t)
 	fx.patch(10)
@@ -330,12 +330,12 @@ func TestARetainSeesABirthThatPublishesBetweenItsTwoPinReads(t *testing.T) {
 	held.wait(t)
 	fx.patch(30)
 	var child TrunkID
-	fx.f.testCutStep = func() {
+	fx.f.testReadIndex = func() {
 		held.release()
 		child = <-born
 	}
 	r, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
-	fx.f.testCutStep = nil
+	fx.f.testReadIndex = nil
 	if err != nil {
 		t.Fatal(err)
 	}
