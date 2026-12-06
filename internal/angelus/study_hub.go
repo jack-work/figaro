@@ -81,14 +81,11 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 	res := rpc.CastResponse{RoleID: req.FormID}
 
 	if req.RolePatch != nil && !req.RolePatch.IsIdentity() {
-		patch := *req.RolePatch
-		set := map[string]json.RawMessage{}
 		raw, err := json.Marshal(ariaID)
 		if err != nil {
 			return res, err
 		}
-		set["target-aria"] = raw
-		id, _, err := b.CreateForm("", form.Merge(patch, form.Build(form.Snapshot{}, set, nil)), mintedBy(ctx), store.AtRoot())
+		id, _, err := b.CreateForm("", req.RolePatch.With("target-aria", raw), mintedBy(ctx), store.AtRoot())
 		if err != nil {
 			return res, fmt.Errorf("cast: mint role: %w", err)
 		}
@@ -115,7 +112,7 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 		if err != nil {
 			return res, err
 		}
-		if _, err := b.ApplyForm(res.RoleID, form.Build(form.Snapshot{}, map[string]json.RawMessage{"target-aria": raw}, nil)); err != nil {
+		if _, err := b.ApplyForm(res.RoleID, form.Patch{}.With("target-aria", raw)); err != nil {
 			return res, fmt.Errorf("cast: point %s here (study registered, partial): %w", res.RoleID, err)
 		}
 		res.Patched = true

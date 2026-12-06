@@ -3,6 +3,7 @@ package form
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 )
@@ -690,6 +691,25 @@ func namesOf(o *ObjectPatch) map[string]bool {
 		out[k] = true
 	}
 	return out
+}
+
+// With is p, an object patch or identity, that also sets the member key to v.
+func (p Patch) With(key string, v json.RawMessage) Patch {
+	o := ObjectPatch{}
+	if p.Object != nil {
+		o.Delete = maps.Clone(p.Object.Delete)
+		o.Update = maps.Clone(p.Object.Update)
+		o.New = maps.Clone(p.Object.New)
+		o.Set = maps.Clone(p.Object.Set)
+	}
+	delete(o.Delete, key)
+	delete(o.Update, key)
+	delete(o.New, key)
+	if o.Set == nil {
+		o.Set = map[string]Value{}
+	}
+	o.Set[key] = NewValue(v)
+	return Patch{Object: &o}
 }
 
 // Build states what a form should hold and diffs the result.
