@@ -9,6 +9,11 @@ let
   hostUid = cfg.uidBase + cfg.uid;
   hostGid = cfg.uidBase + cfg.gid;
   fw = config.networking.firewall;
+  guest = config.containers.figaro.path;
+  nspawnConf = builtins.hashString "sha256" (
+    builtins.replaceStrings [ "SYSTEM_PATH=${guest}" ] [ "" ]
+      config.environment.etc."nixos-containers/figaro.conf".text
+  );
   iface = "ve-figaro";
   open =
     proto:
@@ -234,7 +239,10 @@ in
     systemd.services."container@figaro" = {
       bindsTo = [ "figaro-guard-net.service" ];
       after = [ "figaro-guard-net.service" ];
+      reloadTriggers = [ guest ];
+      restartTriggers = lib.mkForce [ nspawnConf ];
       serviceConfig = {
+        TimeoutStopSec = 110;
         Slice = lib.mkForce "figaro.slice";
         LoadCredential = lib.mapAttrsToList (id: path: "${id}:${path}") cfg.credentials;
         SetCredential = lib.mapAttrsToList (id: _: "${id}:") cfg.credentials;
@@ -281,6 +289,7 @@ in
 
     containers.figaro = {
       autoStart = true;
+      timeoutStartSec = "30min";
       privateNetwork = true;
       inherit (cfg) hostAddress localAddress;
       privateUsers = cfg.uidBase;
