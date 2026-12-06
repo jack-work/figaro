@@ -3,8 +3,12 @@
 Every frame an application can send to, or hear from, ONE form. Not the
 queue — an ordinary unbound form (`@id`).
 
-Every payload below is a **verbatim capture** from `cmd/form-test` against a
-live daemon on 2026-09-09, not a reconstruction. The form is `@1f84ca51`.
+Every payload below is a **verbatim capture** from `cmd/form-test` (since
+removed, 081c65c7) against a live daemon on 2026-09-09, not a
+reconstruction. The form is `@1f84ca51`. Since the capture, `form.delta`
+moved to schema 2 (d17fbca7) and gained `origin` and `seq`, and
+`figaro.set` gained `client` and `seq` for idempotent resends; the tables
+below describe v0.102.5.
 
 ---
 
@@ -26,7 +30,8 @@ Content-Length, no batching.
 **Three rules that are not guessable:**
 
 1. **Follow explicitly.** `figaro.follow` makes the connection a follower of
-   `@1f84ca51`, and `ariaHub.Notify` fans to every follower. Reads and sets
+   `@1f84ca51`, and the form's hub (`hb.Notify` in `internal/angelus/hubs.go`)
+   fans to every follower. Reads and sets
    never subscribe. Every push carries `figaro_id`.
 2. **Notifications interleave with responses, and the push usually wins.**
    Measured: `figaro.set` on a connection returns `form.delta` for your own
@@ -64,7 +69,7 @@ the durable version, and it is the number every delta is sequenced against.
 in between. Subscribing first (`figaro.follow`, per rule 1)
 and reading second means the seed may be *older* than a delta already in hand
 — which the version check below catches. That is the correct order and it is
-what `openFormView` does (`internal/cli/form_listen.go:33`).
+what `openFormView` does (`internal/cli/form_listen.go`).
 
 ---
 
@@ -86,7 +91,7 @@ Full `params`:
 | `outfits` | `[]string` | outfit NAMES, folded **under** the patch's own keys |
 | `if_version` | `uint64` | refuse unless the bound form is still at this version; 0 = unconditional |
 | `assert` | `bool` | make a removal of an absent key a **refusal** rather than a no-op |
-| `wait` | `bool` | ask a live aria for the writer's verdict instead of `queued` (moot for a form: no agent, always synchronous) |
+| `client`, `seq` | `string`, `uint64` | name this writer and number its writes; a resend of a `seq` already applied answers `outcome: "duplicate"`. May not be combined with `if_version` or `assert` |
 
 ### Response
 
@@ -107,7 +112,8 @@ Setting a key to the value it already holds:
 ```
 
 `outcome: "unchanged"`, **the version does not advance, and NO `form.delta` is
-emitted.** The writer diffs (`snap.Apply(p).Diff(snap)`) and drops an identity.
+emitted.** The writer reduces the patch against the snapshot and drops an
+identity.
 A client may therefore republish state unconditionally and pay nothing —
 which is the property that makes a form a good push channel.
 
@@ -146,11 +152,12 @@ Unasked, to every attached connection, once per committed patch.
 
 | field | meaning |
 |---|---|
-| `schema` | envelope version, currently `1`. A frame you cannot read → **stop tracking**; there is nothing to re-read. |
+| `schema` | envelope version, currently `2` (`rpc.FormDeltaSchema`). A frame you cannot read → **stop tracking**; there is nothing to re-read. |
 | `aria_id` | the form; carried so one client can multiplex several |
 | `version` | the durable version **after** this patch |
 | `patch` | §5 — the same type a client SENDS, deliberately |
 | `at` | unix millis, server clock |
+| `origin`, `seq` | a hash of the writer's principal and `client`, and the `seq` it sent; absent when the write named no client |
 
 **Note in the capture above:** one `figaro.set` produced **one** delta
 containing both a `Set` (new keys) and an `Update` (an existing key). The
@@ -159,10 +166,10 @@ carrying a `scalar` with `Before`. That distinction is free undo.
 
 ### The client's version rule
 
-Exactly three outcomes (`internal/cli/form_mirror.go:52`):
+Exactly three outcomes (`internal/cli/form_mirror.go`):
 
 ```
-d.Schema != 1          → incompatible. Stop. No resync will help.
+d.Schema != 2          → incompatible. Stop. No resync will help.
 d.Version <= mine      → already held. Drop it. (A replay after a resync is
                          not a gap.)
 d.Version != mine+1    → GAP. Re-read figaro.form and reset the mirror.
@@ -229,7 +236,8 @@ not have and cannot get. A form socket is a single-channel stream.
 
 That is precisely why it is the right specimen for this exercise — and why the
 same machinery is worth pointing at things that *do* move (see
-`history:plans/reactive-queue-and-state-forms.md`).
+`plans/reactive-queue-and-state-forms.md` in main's history; see
+`plans/README.md`).
 
 ---
 
