@@ -269,6 +269,9 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 		if err := h.refuseCallerPatch(ctx, method, id, dressed); err != nil {
 			return nil, err
 		}
+		if dressed, err = h.endKeepaliveWithAnotherFigarosTTL(ctx, method, id, dressed); err != nil {
+			return nil, err
+		}
 		if dressed, err = pinSetToJudgedVersion(ctx, method, dressed, *judged); err != nil {
 			return nil, err
 		}

@@ -317,6 +317,11 @@ its branches) has a live agent, a bound shell, a role pointing at it, a prompt
 spooled across a restart and not yet delivered, or a use within its own
 keepalive. A retired figaro (`figaro retire`) is held only by a
 keepalive it states itself, so `retire --ttl 1h` really ends it in an hour.
+Likewise, when one figaro (or a shell bound to it) sets a finite `system.ttl`
+on another, such as a parent on its finished lane, the daemon writes
+`system.keepalive=0` beside it unless the patch or the form already states a
+keepalive: the lane is reaped at its deadline, not a day after its last use.
+A figaro setting its own ttl, and the owner's unbound CLI, keep the default.
 
 `system.retirement = { context_threshold = 700000, ttl = "72h" }` (owner-held)
 retires a figaro by itself: when a turn ends and that turn's last request
