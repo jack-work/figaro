@@ -13,8 +13,6 @@ import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/cmdkit"
-
-	"github.com/jack-work/figaro/internal/config"
 )
 
 func tokenize(line string) []string {
@@ -540,10 +538,6 @@ func (in *interactiveInput) complete(line string) []string {
 		return answered
 	}
 	return cands
-}
-
-func commandVerbs(loaded *config.Loaded) []string {
-	return buildRouter("figaro", loaded).CommandNames()
 }
 
 func matchPrefix(cands []string, prefix string) []string {
