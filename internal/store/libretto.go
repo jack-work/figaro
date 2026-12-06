@@ -195,21 +195,24 @@ func (l *Libretto) Follow(src *Form) error {
 }
 
 func (l *Libretto) seed(snap form.Snapshot, at uint64) error {
-	entries := snap.AsPatch().Entries()
-	set := make(map[string]json.RawMessage, len(entries)+1)
-	for _, ent := range entries {
-		k, v := ent.Key, ent.New
-		if isLibrettoKey(k) {
-			continue // never mirror another libretto's bookkeeping
-		}
-		set[k] = v
-	}
 	raw, err := json.Marshal(at)
 	if err != nil {
 		return err
 	}
-	set[KeyLibrettoAt] = raw
-	_, _, err = l.form.ApplyEffectPrivileged(form.Build(form.Snapshot{}, set, nil), 0)
+	base, _ := l.form.Snapshot()
+	next := base
+	for k := range base.All() {
+		if !isLibrettoKey(k) && !snap.Has(k) {
+			next = next.DeletePath(k)
+		}
+	}
+	for k, v := range snap.All() {
+		if !isLibrettoKey(k) {
+			next = next.SetPath(k, v)
+		}
+	}
+	next = next.SetPath(KeyLibrettoAt, raw)
+	_, _, err = l.form.ApplyEffectPrivileged(next.Diff(base), 0)
 	return err
 }
 
