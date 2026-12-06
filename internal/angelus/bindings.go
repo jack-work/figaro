@@ -31,7 +31,7 @@ const bindingsVersion = 2
 
 var bindingsWrite sync.Mutex
 
-var errDraining = errors.New("draining: the pid index is being emptied")
+var errBindingsSealed = errors.New("the stop is emptying the pid index; the bindings it held are saved")
 
 // SaveBindings writes atomically, sorted so identical state writes identical bytes.
 func SaveBindings(r *Registry, path string) error {
@@ -43,8 +43,24 @@ func SaveBindings(r *Registry, path string) error {
 	defer bindingsWrite.Unlock()
 	byFigaro, ok := r.PersistableBindings()
 	if !ok {
-		return errDraining
+		return errBindingsSealed
 	}
+	return writeBindings(byFigaro, path)
+}
+
+func (a *Angelus) sealBindings() {
+	bindingsWrite.Lock()
+	defer bindingsWrite.Unlock()
+	held := a.Registry.SealBindings()
+	if a.RuntimeDir == "" {
+		return
+	}
+	if err := writeBindings(held, a.BindingsPath()); err != nil {
+		slog.Warn("bindings save at the stop", "path", a.BindingsPath(), "err", err)
+	}
+}
+
+func writeBindings(byFigaro map[string][]int, path string) error {
 	ids := make([]string, 0, len(byFigaro))
 	for id := range byFigaro {
 		ids = append(ids, id)
@@ -142,13 +158,13 @@ func RestoreBindings(r *Registry, path string, restore AriaRestorer) {
 
 func PersistBindings(r *Registry, path string) {
 	write := func() {
-		if err := SaveBindings(r, path); err != nil && !errors.Is(err, errDraining) {
+		if err := SaveBindings(r, path); err != nil && !errors.Is(err, errBindingsSealed) {
 			slog.Warn("bindings save", "path", path, "err", err)
 		}
 	}
 	write()
 	for range r.BindingsChanged() {
-		if r.IsDraining() {
+		if r.BindingsSealed() {
 			return
 		}
 		write()

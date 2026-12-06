@@ -143,11 +143,16 @@ func (a *Angelus) enterDoor(name string, ln net.Listener) (leave func(), ok bool
 
 func (a *Angelus) draining() bool { return a.Registry != nil && a.Registry.IsDraining() }
 
-func (a *Angelus) stopping() bool { return a.inflight.sealed.Load() }
+func (a *Angelus) stopping() bool { return a.draining() || a.inflight.sealed.Load() }
 
-func (a *Angelus) refusingWhenStopping(next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
+func startsWorkTheStopWaitsOn(method string) bool {
+	return method == rpc.MethodGCApply || method == rpc.MethodMove
+}
+
+func (a *Angelus) refusingWhenStopping(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
+	gated := startsWorkTheStopWaitsOn(method)
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
-		if a.inflight.sealed.Load() {
+		if a.inflight.sealed.Load() || (gated && a.draining()) {
 			return nil, errStopping
 		}
 		return next(ctx, params)

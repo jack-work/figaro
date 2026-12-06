@@ -114,10 +114,14 @@ type Angelus struct {
 	// lastLibrettoSweep is what the boot reconciliation found, for `doctor mem`.
 	lastLibrettoSweep atomic.Pointer[store.LibrettoAudit]
 
-	cancel   context.CancelFunc
-	pprof    pprofState
-	inflight inflight
-	joinFor  time.Duration
+	cancel      context.CancelFunc
+	stopServing context.CancelFunc
+	pprof       pprofState
+	inflight    inflight
+	joinFor     time.Duration
+
+	cutOnce sync.Once
+	cut     chan struct{}
 
 	boxDoorsMu sync.Mutex
 	boxDoors   *boxDoors
@@ -474,6 +478,9 @@ func idleSince(info figaro.FigaroInfo) time.Time {
 }
 
 func (a *Angelus) hibernateIdleArias() {
+	if a.draining() {
+		return
+	}
 	idle := a.dormantAfter()
 	if idle <= 0 {
 		return // reclamation disabled
@@ -521,6 +528,9 @@ func (a *Angelus) noteTurnlessReclaim(info figaro.FigaroInfo) {
 }
 
 func (a *Angelus) capLiveArias() {
+	if a.draining() {
+		return
+	}
 	max := a.maxLiveArias()
 	if max <= 0 {
 		return
@@ -635,33 +645,71 @@ func (a *Angelus) Stop() {
 	if a.cancel != nil {
 		a.cancel()
 	}
+	if a.stopServing != nil {
+		a.stopServing()
+	}
 }
 
-// Shutdown drains the registry and stops every figaro. Idempotent.
-func (a *Angelus) Shutdown(perAgentGrace time.Duration) {
+func (a *Angelus) ServingContext(parent context.Context) context.Context {
+	ctx, cancel := context.WithCancel(parent)
+	a.stopServing = cancel
+	return ctx
+}
+
+const (
+	DrainBudget    = 60 * time.Second
+	cutGrace       = 5 * time.Second
+	killSlack      = time.Second
+	closeAllowance = 4 * time.Second
+)
+
+func StopBound(budget time.Duration) time.Duration {
+	return budget + cutGrace + killSlack + shutdownJoinBound + closeAllowance
+}
+
+func (a *Angelus) cutSignal() chan struct{} {
+	a.cutOnce.Do(func() { a.cut = make(chan struct{}) })
+	return a.cut
+}
+
+func (a *Angelus) CutDrain() {
+	c := a.cutSignal()
+	select {
+	case <-c:
+	default:
+		close(c)
+	}
+}
+
+func (a *Angelus) Shutdown(budget time.Duration) {
 	if a.Registry == nil {
 		a.Stop()
 		return
 	}
-	if a.Registry.IsDraining() {
+	if !a.Registry.SetDraining() {
 		return
 	}
-	a.Registry.SetDraining()
-	a.inflight.seal()
-
 	figaros := a.Registry.All()
-	slog.Info("angelus graceful shutdown beginning", "figaros", len(figaros))
+	slog.Info("angelus draining", "figaros", len(figaros), "budget", budget.String())
+	for _, f := range figaros {
+		f.Drain()
+	}
+	if busy := awaitIdle(figaros, time.Now().Add(budget), a.cutSignal()); len(busy) > 0 {
+		slog.Warn("angelus drain ended with turns still running; cutting them", "busy", busy)
+	}
 
+	a.sealBindings()
 	for _, f := range figaros {
 		f.Cut()
 	}
-
+	cutAt := time.Now()
+	awaitIdle(figaros, cutAt.Add(cutGrace), nil)
+	killBy := cutAt.Add(cutGrace + killSlack)
 	var wg sync.WaitGroup
 	for _, f := range figaros {
 		wg.Add(1)
 		go func(f figaro.Figaro) {
 			defer wg.Done()
-			waitForIdle(f, perAgentGrace)
 			killed := make(chan struct{})
 			go func() {
 				if err := a.Registry.Kill(f.ID()); err != nil {
@@ -671,17 +719,44 @@ func (a *Angelus) Shutdown(perAgentGrace time.Duration) {
 			}()
 			select {
 			case <-killed:
-			case <-time.After(perAgentGrace + time.Second):
+			case <-time.After(time.Until(killBy)):
 				slog.Error("angelus kill timed out, abandoning figaro", "id", f.ID())
 			}
 		}(f)
 	}
 	wg.Wait()
 
+	a.inflight.seal()
 	slog.Info("angelus graceful shutdown complete")
 
 	a.Stop()
 	a.closeBackend()
+}
+
+func awaitIdle(figaros []figaro.Figaro, deadline time.Time, cut <-chan struct{}) []string {
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var busy []string
+		for _, f := range figaros {
+			if !idle(f) {
+				busy = append(busy, f.ID())
+			}
+		}
+		if len(busy) == 0 || !time.Now().Before(deadline) {
+			return busy
+		}
+		select {
+		case <-cut:
+			return busy
+		case <-tick.C:
+		}
+	}
+}
+
+func idle(f figaro.Figaro) bool {
+	s := f.Info().State
+	return s == "idle" || s == figaro.StateSuspended
 }
 
 type abandoner interface {
@@ -749,11 +824,5 @@ func (a *Angelus) HaltTurns(grace time.Duration) int {
 type spoolFlusher interface{ FlushSpool() }
 
 func waitForIdle(f figaro.Figaro, grace time.Duration) {
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		if s := f.Info().State; s == "idle" || s == figaro.StateSuspended {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	awaitIdle([]figaro.Figaro{f}, time.Now().Add(grace), nil)
 }

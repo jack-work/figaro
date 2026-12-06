@@ -27,7 +27,8 @@ type Registry struct {
 	killing  map[string]bool
 	retiring map[string]bool
 
-	draining atomic.Bool
+	draining       atomic.Bool
+	bindingsSealed bool
 
 	bindingsChanged chan struct{}
 }
@@ -59,10 +60,24 @@ func (r *Registry) markBindingsChanged() {
 func (r *Registry) PersistableBindings() (map[string][]int, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.draining.Load() {
+	if r.bindingsSealed {
 		return nil, false
 	}
 	return r.boundPIDsByFigaroLocked(), true
+}
+
+func (r *Registry) SealBindings() map[string][]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bindingsSealed = true
+	r.markBindingsChanged()
+	return r.boundPIDsByFigaroLocked()
+}
+
+func (r *Registry) BindingsSealed() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.bindingsSealed
 }
 
 // Register must not touch figaroPIDs: Bind is that map's only writer.
@@ -278,8 +293,8 @@ func (r *Registry) FigaroCount() int {
 	return len(r.figaros)
 }
 
-func (r *Registry) SetDraining() {
-	r.draining.Store(true)
+func (r *Registry) SetDraining() bool {
+	return r.draining.CompareAndSwap(false, true)
 }
 
 func (r *Registry) IsDraining() bool {

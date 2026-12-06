@@ -186,9 +186,9 @@ func TestPersistBindings_EveryChangeReachesDiskWithoutAShutdown(t *testing.T) {
 	assert.Equal(t, "kept", id, "the next daemon did not find the binding the dead one held")
 }
 
-// The drain kills every resident aria, and Kill drops its pids: the file must
-// keep what the shells held before the drain began.
-func TestPersistBindings_TheDrainDoesNotEmptyTheFile(t *testing.T) {
+// The stop kills every resident aria, and Kill drops its pids: the file must
+// keep what the shells held before the kills began.
+func TestPersistBindings_TheStopsKillsDoNotEmptyTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bindings.json")
 	r := angelus.NewRegistry()
 	require.NoError(t, r.Register(newMock("resident")))
@@ -199,18 +199,47 @@ func TestPersistBindings_TheDrainDoesNotEmptyTheFile(t *testing.T) {
 	waitPersisted(t, path, map[int]string{self: "resident"})
 
 	r.SetDraining()
+	r.SealBindings()
 	require.NoError(t, r.Kill("resident"))
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, map[int]string{self: "resident"}, persistedIDs(t, path),
-		"the drain's kills reached the bindings file")
+		"the stop's kills reached the bindings file")
 }
 
-func TestSaveBindings_RefusedWhileDraining(t *testing.T) {
+// A shell that binds while the daemon drains, up to a minute, is still bound
+// after the restart.
+func TestPersistBindings_ABindingMadeDuringTheDrainIsSaved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bindings.json")
+	r := angelus.NewRegistry()
+	require.NoError(t, r.Register(newMock("resident")))
+	go angelus.PersistBindings(r, path)
+
+	r.SetDraining()
+	self := os.Getpid()
+	require.NoError(t, r.Bind(self, "resident", 0))
+	waitPersisted(t, path, map[int]string{self: "resident"})
+	require.NoError(t, angelus.SaveBindings(r, path), "a save during the drain was refused")
+}
+
+func TestSaveBindings_RefusedOnceTheStopsKillsBegin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bindings.json")
 	r := angelus.NewRegistry()
 	require.NoError(t, r.Bind(os.Getpid(), "aria", 0))
-	r.SetDraining()
+	r.SealBindings()
 	assert.Error(t, angelus.SaveBindings(r, path))
 	_, err := os.Stat(path)
-	assert.True(t, os.IsNotExist(err), "a save during the drain wrote a file")
+	assert.True(t, os.IsNotExist(err), "a save during the kills wrote a file")
+}
+
+// The stop writes what the shells held as its kills begin, whether or not the
+// persister saw the last change.
+func TestTheStopSavesTheBindingsHeldBeforeItsKills(t *testing.T) {
+	a, _ := newTestAngelus(t)
+	require.NoError(t, a.Registry.Register(newMock("resident")))
+	self := os.Getpid()
+	require.NoError(t, a.Registry.Bind(self, "resident", 0))
+
+	a.Shutdown(0)
+
+	assert.Equal(t, map[int]string{self: "resident"}, persistedIDs(t, a.BindingsPath()))
 }

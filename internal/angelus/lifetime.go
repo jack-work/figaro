@@ -38,6 +38,9 @@ type toucher interface {
 func (a *Angelus) keepalive() time.Duration { return a.Settings.Keepalive() }
 
 func (a *Angelus) expireTTL() {
+	if a.draining() {
+		return
+	}
 	keeper, ok := a.Backend.(ttlKeeper)
 	if !ok || a.RemoveAria == nil {
 		return
