@@ -39,9 +39,13 @@ type Refusal struct {
 	Reason string
 	Clear  string
 	Err    error
+	future bool
 }
 
 func (r *Refusal) Error() string {
+	if r.future {
+		return "the store is not this build's to open: " + r.Reason
+	}
 	msg := "the store was not migrated: " + r.Reason
 	if r.Clear != "" {
 		msg += "; " + r.Clear

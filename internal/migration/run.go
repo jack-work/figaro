@@ -85,14 +85,14 @@ func Prepare(ctx context.Context, opt Options) (Result, error) {
 	opt.Progress("recovering", 1)
 	if err := recoverAttempt(d, opt.Now, opt.Hooks.At, opt.bump("recovering")); err != nil {
 		if errors.Is(err, ErrFutureRecord) {
-			return res, &Refusal{Kind: KindStep, Reason: err.Error(), Err: err}
+			return res, &Refusal{Kind: KindStep, Reason: err.Error(), Err: err, future: true}
 		}
 		return res, err
 	}
 	plan, err := store.PlanSteps(d.live())
 	res.Plan = plan
 	if errors.Is(err, store.ErrFutureStore) {
-		return res, &Refusal{Kind: KindStep, Reason: err.Error() + " (upgrade figaro)", Err: err}
+		return res, &Refusal{Kind: KindStep, Reason: err.Error() + "; upgrade figaro", Err: err, future: true}
 	}
 	if err != nil {
 		return res, err

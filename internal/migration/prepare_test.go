@@ -252,8 +252,8 @@ func TestAStoreFromTheFutureIsRefusedUntouched(t *testing.T) {
 	before := storetest.Print(t, live)
 	_, err := Prepare(context.Background(), options(state))
 	var ref *Refusal
-	if !errors.As(err, &ref) || !errors.Is(err, store.ErrFutureStore) {
-		t.Fatalf("Prepare = %v", err)
+	if !errors.As(err, &ref) || !errors.Is(err, store.ErrFutureStore) || strings.Contains(err.Error(), "previous figaro") {
+		t.Fatalf("Prepare = %v, want a refusal that sends the store forward, not back", err)
 	}
 	requireOld(t, state, before)
 }
