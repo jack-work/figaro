@@ -91,3 +91,18 @@ func TestAFreshDirectoryGetsNoRepairRecord(t *testing.T) {
 		t.Fatalf("a fresh directory got a sidecar (err %v)", err)
 	}
 }
+
+// The fingerprint a build publishes (and the store golden its release
+// records) must name exactly the repairs its start runs and records.
+func TestTheFingerprintNamesTheRepairsAStartRecords(t *testing.T) {
+	root := t.TempDir()
+	storetest.StampedOwnLog(t, root)
+	storetest.DropSidecarFields(t, root, "repairs")
+	if _, err := store.RunRepairs(root, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := slices.Sorted(slices.Values(recordedRepairs(t, root)))
+	if want := store.Fingerprint().Repairs; !slices.Equal(got, want) {
+		t.Fatalf("a start records repairs %v, the fingerprint names %v", got, want)
+	}
+}

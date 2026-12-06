@@ -12,13 +12,10 @@ import (
 	"github.com/jack-work/figaro/figwal/xwal"
 )
 
-type repair struct {
-	name string
-	run  func(root string) (fixed int, err error)
-}
+var storeRepairs = []string{"stamped-own-logs"}
 
-var repairs = []repair{
-	{name: "stamped-own-logs", run: unstampOwnLogs},
+var repairRuns = map[string]func(root string) (fixed int, err error){
+	"stamped-own-logs": unstampOwnLogs,
 }
 
 func unstampOwnLogs(root string) (int, error) {
@@ -50,14 +47,18 @@ func RunRepairs(root string, progress func(int64)) ([]RepairReport, error) {
 		return nil, err
 	}
 	var out []RepairReport
-	for _, r := range repairs {
-		if slices.Contains(f.Repairs, r.name) {
+	for _, name := range storeRepairs {
+		if slices.Contains(f.Repairs, name) {
 			continue
 		}
+		run := repairRuns[name]
+		if run == nil {
+			return out, fmt.Errorf("store %s: repair %s is registered with nothing to run", root, name)
+		}
 		start := time.Now()
-		fixed, err := r.run(root)
+		fixed, err := run(root)
 		if err != nil {
-			return out, fmt.Errorf("store %s: repair %s: %w", root, r.name, err)
+			return out, fmt.Errorf("store %s: repair %s: %w", root, name, err)
 		}
 		if progress != nil {
 			progress(int64(max(fixed, 1)))
@@ -65,12 +66,12 @@ func RunRepairs(root string, progress func(int64)) ([]RepairReport, error) {
 		if f, err = readSchema(root); err != nil {
 			return out, err
 		}
-		f.Repairs = append(f.Repairs, r.name)
+		f.Repairs = append(f.Repairs, name)
 		if err := writeSchema(root, f); err != nil {
 			return out, err
 		}
-		rep := RepairReport{Name: r.name, Fixed: fixed, Millis: time.Since(start).Milliseconds()}
-		slog.Info("store repaired", "root", root, "repair", r.name, "fixed", fixed, "ms", rep.Millis)
+		rep := RepairReport{Name: name, Fixed: fixed, Millis: time.Since(start).Milliseconds()}
+		slog.Info("store repaired", "root", root, "repair", name, "fixed", fixed, "ms", rep.Millis)
 		out = append(out, rep)
 	}
 	return out, nil

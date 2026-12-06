@@ -6,8 +6,6 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-var storeRepairs = []string{"grants-moved", "quota-mirror"}
-
 func Fingerprint() rpc.StoreFingerprint {
 	channels := make(map[string]int, len(channelSchemas))
 	for key, s := range channelSchemas {
