@@ -515,19 +515,11 @@ the binary under the running angelus that is hosting you:
 figaro stop -k && nix profile upgrade --all
 ```
 
-A home-manager install can do this on every switch instead: the flake's
-`homeManagerModules.default` takes `programs.figaro.restartOnSwitch = true`.
-After a switch that changes the figaro build, the activation step waits up
-to `restartWait` seconds for running turns, restarts the angelus on the new
-build with its bindings kept, and restarts each figaro in a tmux pane that
-cannot follow it alone (the pane's own process with respawn-pane, a shell's
-command typed again once the shell holds the terminal). A client from 0.54.3
-on reconnects by itself and is kept running. A client that sent a prompt is
-never typed again: it comes back as `figaro listen <figaro>` on the figaro it
-sent to. It names what it leaves (piped input, `--stdin`, control characters
-in the command line, a prompt with no figaro to listen to, a busy shell,
-telefono) and never fails the switch. The NixOS `services.figaro` module needs none of
-this: systemd restarts the unit when the package changes.
+With the home-manager module's `daemon.enable`, a switch that changes the
+figaro build restarts `figaro.service` (`X-SwitchMethod=restart`) while
+`figaro.socket` stays up, so callers queue across the restart and clients
+from 0.54.3 on reconnect by themselves. The NixOS `services.figaro` module
+needs no step either: systemd restarts the unit when the package changes.
 
 ## Versions on disk: which one to bump
 

@@ -23,7 +23,6 @@ let
   );
   toml = pkgs.formats.toml { };
   figaro = "${cfg.package}/bin/figaro";
-  restart = "${figaro} upgrade --to ${figaro} --if-changed --wait ${toString cfg.restartWait}";
   applicationType = types.submodule {
     options = {
       roleId = mkOption {
@@ -56,6 +55,11 @@ let
   };
 in
 {
+  imports = map (name: lib.mkRemovedOptionModule [ "programs" "figaro" name ] ''
+    A switch that changes the figaro build restarts figaro.service itself
+    (X-SwitchMethod=restart), and its clients reconnect by themselves.
+  '') [ "restartOnSwitch" "restartWait" ];
+
   options.programs.figaro = {
     enable = lib.mkEnableOption "figaro";
 
@@ -83,24 +87,6 @@ in
     };
 
     applyRolesOnSwitch = lib.mkEnableOption "applying or checking declared role fields after outfit installation";
-
-    restartOnSwitch = mkOption {
-      type = types.bool;
-      default = false;
-      description = ''
-        After a switch that changes the figaro build, restart the running
-        angelus on the new build, keeping its pid bindings, and restart each
-        figaro in a tmux pane that cannot reconnect by itself (builds before
-        0.54.3): the pane's own process with respawn-pane, a shell's command
-        typed again once that shell holds the terminal. A client that sent a
-        prompt comes back as figaro listen on its aria, never sending the
-        prompt again. With daemon.enable the unit is what restarts, and this
-        step runs after the switch has loaded the new unit file. Panes without figaro, piped or --stdin clients and
-        anything outside tmux are named and left alone. When turns are still running
-        after restartWait seconds nothing restarts; the switch never fails
-        because of this step.
-      '';
-    };
 
     daemon = {
       enable = lib.mkEnableOption ''
@@ -169,12 +155,6 @@ in
         description = "Units figaro.service pulls in (Wants=) and starts after (After=).";
       };
     };
-
-    restartWait = mkOption {
-      type = types.ints.unsigned;
-      default = 30;
-      description = "Seconds to wait for running turns before leaving the old angelus in place.";
-    };
   };
 
   config = lib.mkIf cfg.enable (
@@ -205,7 +185,7 @@ in
         ) cfg.outfits;
       }
       (lib.mkIf cfg.applyRolesOnSwitch {
-        home.activation.figaroApplyRoles = lib.hm.dag.entryAfter [ "linkGeneration" "figaroRestartOnSwitch" ] ''
+        home.activation.figaroApplyRoles = lib.hm.dag.entryAfter [ "linkGeneration" "reloadSystemd" ] ''
           figaro_role_check_args=()
           if [ -n "''${DRY_RUN:-}" ]; then
             figaro_role_check_args=(--check)
@@ -242,7 +222,7 @@ in
             After = lib.optional d.socketActivation "figaro.socket" ++ d.wants;
             Wants = d.wants;
             Requires = lib.optional d.socketActivation "figaro.socket";
-            X-SwitchMethod = "keep-old";
+            X-SwitchMethod = "restart";
           }
           // lib.optionalAttrs d.socketActivation { StartLimitIntervalSec = 0; };
           Service = {
@@ -270,17 +250,6 @@ in
           // lib.optionalAttrs (d.memoryMax != null) { MemoryMax = d.memoryMax; };
           Install.WantedBy = [ "default.target" ];
         };
-      })
-      (lib.mkIf cfg.restartOnSwitch {
-        home.activation.figaroRestartOnSwitch = lib.hm.dag.entryAfter (
-          [ "linkGeneration" ] ++ lib.optional d.enable "reloadSystemd"
-        ) ''
-          if [ -n "''${DRY_RUN:-}" ]; then
-            ${restart} -n || true
-          else
-            ${restart} || echo "figaro: the angelus stays on its old build; to move it: ${figaro} upgrade --to ${figaro}" >&2
-          fi
-        '';
       })
     ]
   );

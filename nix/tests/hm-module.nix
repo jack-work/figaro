@@ -47,12 +47,12 @@ let
       ];
     }).config;
   off = eval { };
-  on = eval {
-    programs.figaro.restartOnSwitch = true;
-    programs.figaro.restartWait = 7;
-  };
-  step = on.home.activation.figaroRestartOnSwitch;
-  data = builtins.unsafeDiscardStringContext step.data;
+  removed =
+    option:
+    let
+      e = eval { programs.figaro.${option} = false; };
+    in
+    builtins.any (a: !a.assertion && lib.hasInfix "X-SwitchMethod=restart" a.message) e.assertions;
   exe = builtins.unsafeDiscardStringContext "${
     self.packages.${pkgs.stdenv.hostPlatform.system}.figaro
   }/bin/figaro";
@@ -100,10 +100,6 @@ let
     };
   };
   roles = eval rolesModule;
-  rolesAndRestart = eval {
-    imports = [ rolesModule ];
-    programs.figaro.restartOnSwitch = true;
-  };
   shortId = builtins.tryEval (
     builtins.deepSeq
       (eval {
@@ -120,7 +116,6 @@ let
     programs.figaro.outfits.fixture.charter.purpose = "Fixture purpose";
   };
   unit = eval {
-    programs.figaro.restartOnSwitch = true;
     programs.figaro.daemon = {
       enable = true;
       path = [ pkgs.git ];
@@ -196,8 +191,8 @@ let
       why = "declared dependencies are wanted and ordered before the daemon, behind its socket";
     }
     {
-      ok = svc.Unit.X-SwitchMethod == "keep-old" && unit.systemd.user.sockets.figaro.Unit.X-SwitchMethod == "keep-old";
-      why = "a switch loads the new units but never restarts the daemon under running turns";
+      ok = svc.Unit.X-SwitchMethod == "restart" && unit.systemd.user.sockets.figaro.Unit.X-SwitchMethod == "keep-old";
+      why = "a switch that changes the build restarts the daemon and keeps its socket, so callers queue across it";
     }
     {
       ok =
@@ -214,17 +209,16 @@ let
       why = "without socket activation the daemon binds its own door";
     }
     {
-      ok = unit.home.activation.figaroRestartOnSwitch.after == [
-        "linkGeneration"
-        "reloadSystemd"
-      ];
-      why = "the restart step runs after the switch has loaded the new unit file";
+      ok = !(unit.home.activation ? figaroRestartOnSwitch);
+      why = "no activation step restarts the daemon; the unit's switch method does";
     }
     {
-      ok =
-        dressed.xdg.configFile ? "figaro/outfits/fixture.toml"
-        && !(dressed.home.activation ? figaroRestartOnSwitch);
-      why = "a declared outfit is installed without starting a restart owner";
+      ok = dressed.xdg.configFile ? "figaro/outfits/fixture.toml";
+      why = "a declared outfit is installed";
+    }
+    {
+      ok = removed "restartOnSwitch" && removed "restartWait";
+      why = "setting a removed restart option fails evaluation and names what replaced it";
     }
     {
       ok = off.programs.figaro.roleApplications == { } && !(off.home.activation ? figaroApplyRoles);
@@ -242,16 +236,9 @@ let
       ok =
         roles.home.activation.figaroApplyRoles.after == [
           "linkGeneration"
-          "figaroRestartOnSwitch"
-        ]
-        && !(roles.home.activation ? figaroRestartOnSwitch);
-      why = "role application follows file installation without starting a restart owner";
-    }
-    {
-      ok =
-        rolesAndRestart.home.activation ? figaroRestartOnSwitch
-        && builtins.elem "figaroRestartOnSwitch" rolesAndRestart.home.activation.figaroApplyRoles.after;
-      why = "with both enabled, roles are applied after the restart so the new daemon answers";
+          "reloadSystemd"
+        ];
+      why = "roles are applied after the switch has restarted the daemon, so the new build answers";
     }
     {
       ok = !shortId.success;
@@ -262,30 +249,6 @@ let
       why = "the declared role application satisfies the module's assertions";
     }
     {
-      ok = !(off.home.activation ? figaroRestartOnSwitch);
-      why = "restartOnSwitch is off by default and then renders no activation step";
-    }
-    {
-      ok = on.home.activation ? figaroRestartOnSwitch;
-      why = "restartOnSwitch = true renders the activation step";
-    }
-    {
-      ok = step.after == [ "linkGeneration" ];
-      why = "the step runs after linkGeneration";
-    }
-    {
-      ok = lib.hasInfix "${exe} upgrade --to ${exe} --if-changed --wait 7" data;
-      why = "the step runs the NEW package by store path, only if the build changed, with restartWait";
-    }
-    {
-      ok = !(lib.hasInfix "nix profile" data);
-      why = "the step never looks a profile up";
-    }
-    {
-      ok = lib.hasInfix "|| echo" data && lib.hasInfix "-n || true" data;
-      why = "neither a real nor a dry activation can fail the switch";
-    }
-    {
       ok = builtins.elem self.packages.${pkgs.stdenv.hostPlatform.system}.figaro off.home.packages;
       why = "enable installs the package";
     }
@@ -293,10 +256,7 @@ let
   failed = builtins.filter (c: !c.ok) checks;
 in
 pkgs.runCommand "figaro-hm-module"
-  {
-    passAsFile = [ "script" ];
-    script = data;
-  }
+  { }
   (
     if failed == [ ] then
       ''
@@ -319,7 +279,7 @@ pkgs.runCommand "figaro-hm-module"
           echo 'unexpected application arguments were accepted' >&2
           exit 1
         fi
-        cp $scriptPath $out
+        touch $out
       ''
     else
       ''

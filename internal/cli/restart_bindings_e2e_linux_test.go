@@ -242,7 +242,7 @@ func TestEveryRestartKeepsBindings(t *testing.T) {
 		{"upgrade", func(r *restartRig) {
 			r.run("upgrade", "--to", r.newBuild(), "--tmux-socket", r.noTmux())
 		}},
-		{"home-manager restartOnSwitch", func(r *restartRig) {
+		{"upgrade --if-changed", func(r *restartRig) {
 			to := r.newBuild()
 			r.run("upgrade", "--to", to, "--if-changed", "--wait", "10", "--tmux-socket", r.noTmux(), "-n")
 			r.run("upgrade", "--to", to, "--if-changed", "--wait", "10", "--tmux-socket", r.noTmux())

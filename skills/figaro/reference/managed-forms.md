@@ -123,8 +123,8 @@ deadline covers the whole invocation. No declaration creates an occupant or adop
 The destination daemon must advertise `form.apply`.
 
 `applyRolesOnSwitch` is off by default. If enabled, its activation step follows
-outfit installation and, when `restartOnSwitch` is also enabled, the restart, forces check mode for a dry activation, and reports failures
-without retrying or starting a daemon. It does not enable `restartOnSwitch`.
+outfit installation and the switch's unit restarts, forces check mode for a dry activation, and reports failures
+without retrying or starting a daemon.
 The generated command addresses the explicitly selected local runtime without
 borrowing a configured remote endpoint, with `FIGARO_ARIA` and `FIGARO_TROUPE`
 unset so the outcome does not depend on whose shell ran the switch.
