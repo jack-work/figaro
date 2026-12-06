@@ -12,8 +12,8 @@ type Link struct {
 }
 
 func (s *XwalStore) LineageLinks(id string) []Link {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	var links []Link
 	for _, ref := range s.trunks.Ancestry(id) {
 		t, ok := s.trunks.InfoLight(ref.Node)

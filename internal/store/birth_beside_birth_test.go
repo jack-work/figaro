@@ -26,47 +26,35 @@ func within(t *testing.T, what string, d time.Duration, fn func() error) {
 	}
 }
 
-// A birth holds the store's lock shared: another birth, and any open of a
-// figaro's head, runs beside it instead of queueing behind its fsyncs.
-func TestABirthDoesNotHoldBackAnotherBirthOrAnOpen(t *testing.T) {
-	be, id := realAria(t, 6, 64)
-	other := mustNewAriaTB(t, be)
-
-	be.store.mu.RLock()
+// A birth takes no store lock: a removal or a stump change holding it
+// exclusively does not hold back a fork, and the xwal birth protocol (births
+// in flight, validated publish) is what coordinates them.
+func TestABirthTakesNoStoreLock(t *testing.T) {
+	be, _ := realAria(t, 2, 16)
+	parent := mustNewAriaTB(t, be)
+	be.store.mu.Lock()
+	defer be.store.mu.Unlock()
 	within(t, "a fork", 5*time.Second, func() error {
-		_, _, _, err := be.store.ForkWith(other, 0, birthPatch("beside"))
+		_, _, _, err := be.store.ForkWith(parent, 0, birthPatch("beside"))
 		return err
 	})
-	within(t, "an open", 5*time.Second, func() error {
-		x, err := be.store.openNode(id)
-		if err == nil {
-			x.Close()
-		}
+	within(t, "a birth under the root", 5*time.Second, func() error {
+		_, _, _, err := be.store.ForkWith("", 0, birthPatch("root"))
 		return err
 	})
-	be.store.mu.RUnlock()
 }
 
-// A removal still reshapes alone: it waits for the birth in progress.
-func TestARemovalWaitsForABirthInProgress(t *testing.T) {
-	be, _ := realAria(t, 2, 16)
-	victim := mustNewAriaTB(t, be)
-
+// Reads of the tree share the store lock with each other and with opens.
+func TestReadsOfTheTreeShareTheStoreLock(t *testing.T) {
+	be, id := realAria(t, 2, 16)
 	be.store.mu.RLock()
-	removed := make(chan error, 1)
-	go func() { removed <- be.store.removeLocked(victim, false) }()
-	select {
-	case err := <-removed:
-		be.store.mu.RUnlock()
-		t.Fatalf("the removal ran beside a birth in progress (err %v)", err)
-	case <-time.After(150 * time.Millisecond):
-	}
-	be.store.mu.RUnlock()
-	select {
-	case err := <-removed:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("the removal never ran after the birth ended")
+	defer be.store.mu.RUnlock()
+	for what, read := range map[string]func(){
+		"LastTS":       func() { be.store.LastTS(id) },
+		"LineageLinks": func() { be.store.LineageLinks(id) },
+		"OwnerOf":      func() { _, _ = be.store.OwnerOf(id, 1) },
+	} {
+		within(t, what, 5*time.Second, func() error { read(); return nil })
 	}
 }
 

@@ -503,7 +503,7 @@ func (s *XwalStore) CreateForm(parent string, patch message.Patch, opts ...Birth
 	if parent != "" {
 		s.mu.RLock()
 		kind, known := s.trunks.Kind(parent)
-		legacyStump := s.isStumpLocked(parent)
+		legacyStump := s.isStump(parent)
 		s.mu.RUnlock()
 		if !legacyStump && (!known || kind != string(kindForm)) {
 			return "", 0, message.Patch{}, fmt.Errorf("xwal store: create form: parent %s is not an unbound form", parent)
@@ -559,28 +559,23 @@ func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, ki
 	markAwait := mark.Span("fork.part", "part", "await")
 	s.awaitParentSyncs(parent)
 	markAwait()
-	markLock := mark.Span("fork.part", "part", "lock")
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	markLock()
-
 	markSpawn := mark.Span("fork.part", "part", "spawn")
 	commit := xwal.CommitWithFirstSegment()
 	switch {
 	case parent == "":
 		child, err = s.trunks.SpawnUnderRootKind(kind, commit)
-	case s.isStumpLocked(parent):
+	case s.isStump(parent):
 		// A stump has no tail to fork: spawning beneath it is what "fork the
 		// outfit" means, and the child inherits the birth record every sibling reads.
 		child, err = s.trunks.SpawnUnderStumpKind(parent, kind, commit)
-	case s.isFormLocked(parent):
+	case s.isForm(parent):
 		// A live, patchable forking point: a new trunk beneath it. The form is
 		// not written or frozen; later patches belong to the form alone.
 		child, err = s.trunks.SpawnChildKind(parent, kind, commit)
 	case atMainLT == 0:
 		child, err = s.trunks.ForkTail(parent, commit)
 	default:
-		child, err = s.forkAtLocked(parent, atMainLT, commit)
+		child, err = s.forkAt(parent, atMainLT, commit)
 	}
 	if err != nil {
 		return "", 0, message.Patch{}, 0, err
@@ -596,14 +591,13 @@ func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, ki
 	return child, version, stamped, mainLT, nil
 }
 
-// Caller holds s.mu.
-func (s *XwalStore) isFormLocked(id string) bool {
+func (s *XwalStore) isForm(id string) bool {
 	kind, ok := s.trunks.Kind(id)
 	return ok && kind == string(kindForm)
 }
 
 // writeBirth appends a node's birth patch and the renderable record that carries
-// its cursor stamp. Caller holds s.mu.
+// its cursor stamp.
 func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (uint64, message.Patch, uint64, error) {
 	x, err := s.trunks.Head(node)
 	if err != nil {
@@ -677,8 +671,7 @@ func beyondBirth(birth, stamp message.Patch) message.Patch {
 	return form.Build(form.Snapshot{}, set, drop)
 }
 
-// isStumpLocked reports whether an id names a stump. Caller holds s.mu.
-func (s *XwalStore) isStumpLocked(id string) bool {
+func (s *XwalStore) isStump(id string) bool {
 	return s.trunks.IsStump(id)
 }
 
@@ -693,8 +686,6 @@ func (s *XwalStore) stumpBorn(stump string) bool {
 }
 
 func (s *XwalStore) CreateConversation(outfitID string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	id, err := s.trunks.SpawnUnderStump(outfitID)
 	if err != nil {
 		return "", fmt.Errorf("xwal store: spawn conversation: %w", err)
@@ -707,8 +698,6 @@ func (s *XwalStore) CreateConversation(outfitID string) (string, error) {
 // Fork: the aria id is stable (cont == id); only the alternative is new.
 func (s *XwalStore) Fork(id string) (cont, alt string, err error) {
 	s.awaitParentSyncs(id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	alt, err = s.trunks.ForkTail(id)
 	if err != nil {
 		return "", "", err
@@ -720,17 +709,14 @@ func (s *XwalStore) Fork(id string) (cont, alt string, err error) {
 // atMainLT+1; cont == id. At or past the tail it degenerates to a tail fork.
 func (s *XwalStore) ForkAt(id string, atMainLT uint64) (cont, alt string, err error) {
 	s.awaitParentSyncs(id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	alt, err = s.forkAtLocked(id, atMainLT)
+	alt, err = s.forkAt(id, atMainLT)
 	if err != nil {
 		return "", "", err
 	}
 	return id, alt, nil
 }
 
-// Caller holds s.mu.
-func (s *XwalStore) forkAtLocked(id string, atMainLT uint64, opts ...xwal.SpawnOption) (string, error) {
+func (s *XwalStore) forkAt(id string, atMainLT uint64, opts ...xwal.SpawnOption) (string, error) {
 	var alt string
 	var err error
 	owner, oerr := s.trunks.Owner(id, atMainLT)
@@ -757,8 +743,8 @@ var (
 )
 
 func (s *XwalStore) OwnerOf(id string, atMainLT uint64) (xwal.Owner, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.trunks.Owner(id, atMainLT)
 }
 
@@ -1247,9 +1233,9 @@ func (s *XwalStore) deleteOrphans(id string) []string {
 // LastTS never wakes an agent: it opens a store handle, not a figaro. Zero
 // for pre-timestamp history.
 func (s *XwalStore) LastTS(id string) int64 {
-	s.mu.Lock()
+	s.mu.RLock()
 	key, ok := s.lastTSKeyLocked(id)
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if !ok {
 		return 0
 	}
