@@ -72,17 +72,6 @@ type awaitedInput struct {
 	paste string
 }
 
-func (t *transcript) statusPanelLines() []string {
-	rows := t.status.panelLines()
-	if max := t.h - 4; len(rows) > max && max > 0 {
-		rows = rows[:max]
-	}
-	for i, r := range rows {
-		rows[i] = "\x1b[2m" + clipToWidth(r, t.w) + "\x1b[0m"
-	}
-	return rows
-}
-
 func firstLineTrim(s string) string {
 	for _, line := range strings.Split(s, "\n") {
 		line = strings.TrimSpace(line)
