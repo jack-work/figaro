@@ -27,11 +27,10 @@ the pager or the input loop dispatches one. Using and remapping keys is
 3. `go test ./internal/cli/ -run Keymap -update-keymap`, then read the diff of
    `testdata/keymap/`. It is the review.
 
-## The three goldens
+## The two goldens
 
 | Golden | Says | Moves when |
 |---|---|---|
-| `compiled.golden` | mode x chord -> Go function, plus the decoder tables and every prefix table | any binding is added, moved or removed |
 | `pager.golden` | starting state x key -> everything the pager can show, and which action the key reached | a binding moves (same signature, new key) or a behaviour changes (new signature, same action) |
 | `input.golden` | the same, through the real read loop, with the CSI-u and Meta encodings | anything the input level owns moves |
 
