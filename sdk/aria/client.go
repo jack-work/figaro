@@ -364,17 +364,22 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 		if part.Live != nil && staged {
 			c.store.ClaimOpen(id)
 			c.store.SetLiveFrom(part.Live.From)
-			for _, nd := range part.Live.Nodes {
-				c.store.FoldAt(nd)
+			covered := len(part.Live.Nodes) > 0 && part.Live.V != 0 && part.Live.V <= c.store.OpenV()
+			if !covered {
+				for _, nd := range part.Live.Nodes {
+					c.store.FoldAt(nd)
+				}
 			}
 			// Everything below Live.From is closed for good; release it now.
 			if lo, n := c.openStart(id), int(c.store.LiveFrom()); n > lo && n <= c.store.OpenLen() {
 				finalized = c.appendUnits(finalized, id, lo, c.store.OpenSlice(lo, n))
 				c.emitted[id] = n
 			}
-			if len(part.Live.Nodes) > 0 {
+			switch {
+			case covered:
+			case len(part.Live.Nodes) > 0 || len(part.Nodes) > 0:
 				c.store.SetOpenV(part.Live.V)
-			} else if c.store.OpenV() != part.Live.V && len(part.Nodes) == 0 {
+			case c.store.OpenV() != part.Live.V:
 				// A close marker for a version never reached: frames were missed.
 				desync = c.lastCommittedLT
 			}
