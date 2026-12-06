@@ -85,6 +85,7 @@ type schemaFile struct {
 	Downgrade    string         `json:"downgrade,omitempty"`
 	QuotaMirror  bool           `json:"quota-mirror,omitempty"`
 	GrantsMoved  bool           `json:"grants-moved,omitempty"`
+	Repairs      []string       `json:"repairs,omitempty"`
 }
 
 func readSchema(root string) (schemaFile, error) {
