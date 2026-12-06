@@ -21,6 +21,9 @@ let
     // lib.optionalAttrs (d.sshAuthSock != null) { SSH_AUTH_SOCK = d.sshAuthSock; }
     // d.environment
   );
+  sockets = lib.optionals d.socketActivation (
+    [ "figaro.socket" ] ++ lib.optional (d.webSocket != null) "figaro-web.socket"
+  );
   toml = pkgs.formats.toml { };
   figaro = "${cfg.package}/bin/figaro";
   applicationType = types.submodule {
@@ -142,6 +145,18 @@ in
         '';
       };
 
+      webSocket = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "%t/figaro/web.sock";
+        description = ''
+          The web door's path, as door.web.path in config.toml names it. Set,
+          figaro-web.socket holds it (mode 0660) and hands it to the daemon,
+          so the web door queues across a restart as the CLI door does.
+          Needs socketActivation.
+        '';
+      };
+
       memoryMax = mkOption {
         type = types.nullOr types.str;
         default = null;
@@ -196,6 +211,13 @@ in
         '';
       })
       (lib.mkIf d.enable {
+        assertions = [
+          {
+            assertion = d.webSocket == null || d.socketActivation;
+            message = "programs.figaro.daemon.webSocket needs daemon.socketActivation: the daemon binds its own doors without it.";
+          }
+        ];
+
         home.sessionVariables.FIGARO_NO_SELF_SPAWN = "1";
 
         systemd.user.sockets.figaro = lib.mkIf d.socketActivation {
@@ -216,12 +238,31 @@ in
           Install.WantedBy = [ "sockets.target" ];
         };
 
+        systemd.user.sockets.figaro-web = lib.mkIf (d.socketActivation && d.webSocket != null) {
+          Unit = {
+            Description = "figaro angelus web door";
+            X-SwitchMethod = "keep-old";
+          };
+          Socket = {
+            ListenStream = d.webSocket;
+            FileDescriptorName = "web";
+            Service = "figaro.service";
+            SocketMode = "0660";
+            DirectoryMode = "0700";
+            RemoveOnStop = true;
+            TriggerLimitIntervalSec = 0;
+            PollLimitIntervalSec = "10s";
+            PollLimitBurst = 3;
+          };
+          Install.WantedBy = [ "sockets.target" ];
+        };
+
         systemd.user.services.figaro = {
           Unit = {
             Description = "figaro angelus";
-            After = lib.optional d.socketActivation "figaro.socket" ++ d.wants;
+            After = sockets ++ d.wants;
             Wants = d.wants;
-            Requires = lib.optional d.socketActivation "figaro.socket";
+            Requires = sockets;
             X-SwitchMethod = "restart";
           }
           // lib.optionalAttrs d.socketActivation { StartLimitIntervalSec = 0; };
@@ -245,7 +286,7 @@ in
             RuntimeDirectoryPreserve = true;
             Environment = daemonEnvironment;
           }
-          // lib.optionalAttrs d.socketActivation { Sockets = "figaro.socket"; }
+          // lib.optionalAttrs d.socketActivation { Sockets = lib.concatStringsSep " " sockets; }
           // lib.optionalAttrs (d.environmentFile != null) { EnvironmentFile = "-${d.environmentFile}"; }
           // lib.optionalAttrs (d.memoryMax != null) { MemoryMax = d.memoryMax; };
           Install.WantedBy = [ "default.target" ];

@@ -129,6 +129,21 @@ let
   };
   svc = unit.systemd.user.services.figaro;
   env = svc.Service.Environment;
+  web = eval {
+    programs.figaro.daemon = {
+      enable = true;
+      webSocket = "%t/figaro/web.sock";
+    };
+  };
+  webSvc = web.systemd.user.services.figaro;
+  webSock = web.systemd.user.sockets.figaro-web;
+  webWithoutSockets = eval {
+    programs.figaro.daemon = {
+      enable = true;
+      socketActivation = false;
+      webSocket = "%t/figaro/web.sock";
+    };
+  };
   bare = eval {
     programs.figaro.daemon = {
       enable = true;
@@ -207,6 +222,27 @@ let
         && !(bare.systemd.user.services.figaro.Service ? Sockets)
         && bare.systemd.user.services.figaro.Unit.Requires == [ ];
       why = "without socket activation the daemon binds its own door";
+    }
+    {
+      ok =
+        !(unit.systemd.user.sockets ? figaro-web)
+        && webSock.Socket.ListenStream == "%t/figaro/web.sock"
+        && webSock.Socket.FileDescriptorName == "web"
+        && webSock.Socket.Service == "figaro.service"
+        && webSock.Unit.X-SwitchMethod == "keep-old"
+        && webSock.Install.WantedBy == [ "sockets.target" ];
+      why = "webSocket puts the web door in figaro-web.socket, which activates figaro.service under the name the daemon takes, and a switch keeps it";
+    }
+    {
+      ok =
+        webSvc.Service.Sockets == "figaro.socket figaro-web.socket"
+        && webSvc.Unit.Requires == [ "figaro.socket" "figaro-web.socket" ]
+        && webSvc.Unit.After == [ "figaro.socket" "figaro-web.socket" ];
+      why = "the daemon is handed both doors and starts behind both sockets";
+    }
+    {
+      ok = builtins.any (a: !a.assertion) webWithoutSockets.assertions;
+      why = "a web socket without socket activation is refused";
     }
     {
       ok = !(unit.home.activation ? figaroRestartOnSwitch);
