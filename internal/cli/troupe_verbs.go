@@ -226,6 +226,12 @@ func runTroupeLogin(loaded *config.Loaded, name string) {
 func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpts, iss keyOpts, k apiKeyOpts) error {
 	verb, rest := args[0], args[1:]
 	switch verb {
+	case "login", "join", "leave":
+		if err := refuseConfigWrite(loaded, "troupe "+verb); err != nil {
+			die("%s", err)
+		}
+	}
+	switch verb {
 	case "ls":
 		if len(rest) > 0 {
 			dieUsage("troupe ls takes no arguments")

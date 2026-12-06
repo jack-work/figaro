@@ -368,6 +368,9 @@ func runProviderVerb(loaded *config.Loaded, args []string, jsonOut bool) error {
 		if len(rest) != 1 {
 			dieUsage("provider %s takes one provider (figaro provider ls)", verb)
 		}
+		if err := refuseConfigWrite(loaded, "provider "+verb); err != nil {
+			die("%s", err)
+		}
 		if verb == "login" {
 			runProviderLogin(loaded, rest[0])
 		} else {

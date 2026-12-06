@@ -73,6 +73,9 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 
 	var resp rpc.ConfigureResponse
 	resp.Refreshed = req.Refresh
+	if loaded.ReadOnly && (req.Outfit != "" || req.Body != "" || req.DefaultOutfit != "") {
+		return nil, fmt.Errorf("configure: this daemon runs on its config base alone (%s), with no overlay to write; change it in the Nix source", strings.Join(loaded.Bases, ", "))
+	}
 	if req.Outfit != "" || req.Body != "" {
 		if req.Outfit == "" || req.Body == "" {
 			return nil, fmt.Errorf("configure: outfit and body must be set together")

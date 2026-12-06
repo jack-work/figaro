@@ -27,6 +27,9 @@ type azureFile struct {
 }
 
 func runAzureLogin(ctx context.Context, loaded *config.Loaded, c auth.Console) error {
+	if err := refuseConfigWrite(loaded, "azure login"); err != nil {
+		return err
+	}
 	var f azureFile
 	if err := loaded.LoadProviderAuth(azureProvider, &f); err != nil {
 		return err
