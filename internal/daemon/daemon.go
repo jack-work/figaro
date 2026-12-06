@@ -10,10 +10,8 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime/debug"
-	"syscall"
 	"text/template"
 	"time"
 
@@ -376,6 +374,7 @@ func registerOnAppend(backend store.Backend, p providerPkg.Provider) {
 }
 
 func Run() {
+	stops := catchStops()
 	mark.Init("angelus")
 	mark.Mark("boot.begin")
 	progress.Enter("loading config")
@@ -536,9 +535,22 @@ func Run() {
 
 	formTmpls := boot.BuildFormTemplates()
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	a.StopSelf = cancel
+	ctx := a.ServingContext(context.Background())
+	stopRequested := make(chan struct{})
+	a.StopSelf = stops.ask
+	stops.arm(armedStop{
+		drain: func() {
+			sd.stopping()
+			close(stopRequested)
+		},
+		cut:   a.CutDrain,
+		bound: angelus.StopBound(angelus.DrainBudget),
+		overdue: func() {
+			slog.Error("angelus stop overran its bound, exiting with turns unsealed", "bound", angelus.StopBound(angelus.DrainBudget).String())
+			removeOwnSocket(a)
+			os.Exit(0)
+		},
+	})
 	boot.OnHush(func(h *managed.Hush) { go keepHushAlive(ctx, h) })
 
 	decider, err := buildDecider(loaded)
@@ -617,29 +629,28 @@ func Run() {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-		<-ctx.Done()
-		sd.stopping()
-		slog.Info("angelus signal received, draining figaros")
-		a.Shutdown(5 * time.Second)
+		<-stopRequested
+		slog.Info("angelus asked to stop, draining figaros", "budget", angelus.DrainBudget.String())
+		a.Shutdown(angelus.DrainBudget)
 	}()
 
 	err = a.Run(ctx)
-	if ctx.Err() != nil {
-		// Run returns when the listener closes; the drain seals in-flight
-		// turns behind it, and the socket goes only after.
-		select {
-		case <-drained:
-		case <-time.After(60 * time.Second):
-			slog.Error("angelus drain deadline exceeded, exiting with turns unsealed")
-		}
+	select {
+	case <-stopRequested:
+		<-drained
+	default:
 	}
-	if !a.InheritedSocket() {
-		os.Remove(a.SocketPath)
-	}
+	removeOwnSocket(a)
 	if err != nil {
 		slog.Error("angelus run", "err", err)
 		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
 		os.Exit(1)
+	}
+}
+
+func removeOwnSocket(a *angelus.Angelus) {
+	if !a.InheritedSocket() {
+		os.Remove(a.SocketPath)
 	}
 }
 
