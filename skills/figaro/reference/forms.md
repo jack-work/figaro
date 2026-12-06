@@ -29,7 +29,7 @@ sense.
 | **libretto** | `@libretto::<id>`, the durable copy of a studied form's state: one per source, shared by every observer, refcounted, never listed or forked. |
 | **outfit** | A named patch in `outfits/<name>.toml`, folded into a form at birth or onto a live figaro, and stored once per content version (`<name>@<hash>`). |
 | **intrinsic** | A form a host publishes as part of itself (`<id>/runtime`, `<id>/queue`): derived, never persisted, gone with its host. |
-| **catalog** | A live, daemon-scoped, read-only form: `@models`, `@reaped` and `@successions`. |
+| **catalog** | A live, daemon-scoped, read-only form: `@models`, `@plan-usage`, `@reaped`, `@troupe` and `@successions`. |
 | **stump** | A form that cannot be forked or branched. Three today, as special cases: the null (ur) form, `@topology`, and the store behind `@models`. |
 
 ---

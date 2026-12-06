@@ -157,8 +157,7 @@ On the prompt verbs the dressing travels **on the prompt itself**
 (`figaro.qua`'s `form.outfits` and `form.patch`). A name is not resolved by the
 client and it is not resolved by the writer either: it is resolved ONCE, at the
 daemon's API boundary, by the single dressing call every method routes through
-(`angelus.dress`, and `dressParams` for the methods that reach a figaro through
-its hub). So:
+(`handlers.dress` and its siblings in `internal/angelus/dressing.go`). So:
 
 - a spec that does not resolve fails the call, with the layer closure attached,
   before anything is queued;
@@ -358,7 +357,7 @@ wanting that outfit re-mints the same id.
 |---|---|
 | the grammar: `ParseNames`, `ParseSet`, `ParseDelete` | `internal/outfit/assemble.go` |
 | the one dressing call | `outfit.Outfitter.Dress` |
-| the API boundary that makes it | `angelus.handlers.dress` / `dressParams` |
+| the API boundary that makes it | `angelus.handlers.dress` (`internal/angelus/dressing.go`) |
 | epochs, snapshots, eviction, taints | `internal/outfit/resolver.go` |
 | closures, layers, `fileName`/`dirName` | `internal/outfit/outfit.go` |
 | the additive diff | `form.Additive` |
