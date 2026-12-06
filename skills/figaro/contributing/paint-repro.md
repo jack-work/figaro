@@ -401,8 +401,8 @@ pp_pager 8566c903         # listen + ^T, waits for chrome, ~4 s
 pp_key g; pp_key g        # gg -> top of the held window (deterministic start)
 pp_key d                  # half-page down   (u = up, j/k = one row, G = bottom)
 pp_key C-n                # select next node (C-p previous)
-pp_key Enter              # expand the selected tool
-pp_key C-o                # toggle verbose tool inputs
+pp_key Enter              # activate: open the selected tool body
+pp_key e                  # open every tool body in the selection
 pp_stable                 # poll until the pane stops changing (NEVER sleep a guess)
 
 pp_resize 100 24          # the resize under test (window resize, like a user's)
@@ -412,9 +412,11 @@ pp_hist > a.hist          # full scrollback (== pp_cap inside the pager; see §3
 pp_down                   # both halves
 ```
 
-Keys the pager takes (from `transcript.dispatch`): `j/k` row, `u/d` half page,
-`gg/G` ends, `C-n/C-p` node selection, `Enter` expand, `C-o` verbose, `/` search
-with `n/N`, `!` status panel, `?` help, `q`/`Esc` leave, wheel scrolls natively.
+Keys the pager takes (`figaro keys effective transcript` lists them all): `j/k`
+row, `u/d` half page, `gg/G` ends, `C-n/C-p` node selection, `Enter` activate,
+`e` tool bodies, `/` and `?` search with `n/N`, `!` status panel, `h` help,
+`q` leave, `Esc` cancel, wheel scrolls natively. `C-o` hops back to the
+previously attended figaro, so it leaves the aria under test.
 
 **Type input one character at a time** (trap #5) with `pp_type`. `send-keys -l
 "whole string"` arrives as a single read; a human does not. That distinction hid
