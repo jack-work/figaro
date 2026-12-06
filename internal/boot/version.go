@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/jack-work/figaro/api/rpc"
 )
 
 // Set with -ldflags -X; strings because -X cannot set a bool.
@@ -72,6 +74,8 @@ type VersionInfo struct {
 	Exe      string `json:"exe"`
 	VCSTime  string `json:"vcs_time,omitempty"`
 	Node     string `json:"node,omitempty"`
+
+	Store *rpc.StoreFingerprint `json:"store,omitempty"`
 }
 
 func Version() (VersionInfo, bool) {

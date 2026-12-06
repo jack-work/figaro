@@ -104,8 +104,16 @@ type StatusResponse struct {
 	Node         string       `json:"node,omitempty"`
 	Cwd          string       `json:"cwd,omitempty"`
 
+	Store *StoreFingerprint `json:"store,omitempty"`
+
 	// Mem is a pointer so an older daemon's silence reads as unknown, not zero.
 	Mem *MemStatus `json:"mem,omitempty"`
+}
+
+type StoreFingerprint struct {
+	Generation int            `json:"generation"`
+	Channels   map[string]int `json:"channels"`
+	Repairs    []string       `json:"repairs,omitempty"`
 }
 
 type MemStatus struct {

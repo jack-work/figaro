@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/internal/boot"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk"
 )
 
@@ -17,6 +18,8 @@ func runVersion(asJSON bool) {
 		return
 	}
 	v.Node = reachableNode()
+	fp := store.Fingerprint()
+	v.Store = &fp
 	if asJSON {
 		json.NewEncoder(stdout).Encode(v)
 		return

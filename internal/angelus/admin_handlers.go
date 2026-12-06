@@ -14,6 +14,7 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/logring"
 	figOtel "github.com/jack-work/figaro/internal/otel"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/upstream"
 	"github.com/jack-work/figaro/internal/wirelog"
 )
@@ -37,6 +38,7 @@ func (h *handlers) status(ctx context.Context, params json.RawMessage) (interfac
 		Capabilities: daemonCapabilities,
 		Node:         h.nodeID(),
 		Cwd:          daemonDir(),
+		Store:        storeFingerprint(),
 		Mem:          mem,
 	}, nil
 }
@@ -273,4 +275,9 @@ func (h *handlers) saveBindings(ctx context.Context, params json.RawMessage) (in
 func daemonDir() string {
 	dir, _ := os.Getwd()
 	return dir
+}
+
+func storeFingerprint() *rpc.StoreFingerprint {
+	fp := store.Fingerprint()
+	return &fp
 }
