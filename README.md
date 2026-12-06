@@ -31,7 +31,7 @@ Providers keep a KV cache: the attention keys and values for a prompt prefix the
 
 ## Forms
 
-A form is a durable object: key/value state with an append-only patch log, fsync'd before anyone can read it, and an immutable AVL tree in memory that readers never lock. A figaro that studies a form (`figaro study <id> @form`) gets each change as a delta on its next message, without starting a turn or rewriting what came before. Put web data in a form, add a heartbeat (we use figla) or a `figaro send`, and your agents react to your data as it changes:
+A form is a durable object: key/value state with an append-only patch log, fsync'd as it is written, and an immutable AVL tree in memory that readers never lock. A figaro that studies a form (`figaro study <id> @form`) gets each change as a delta on its next message, without starting a turn or rewriting what came before. Put web data in a form, add a heartbeat (we use figla) or a `figaro send`, and your agents react to your data as it changes:
 
 ```bash
 figaro form new -S name=repo
@@ -73,7 +73,7 @@ In practice a hierarchy doubles as an agent management structure: roles, outfits
 ## Scale and durability
 
 - About 1,700 figaros on my machine, and the daemon sits around 320 MB under a 512 MB soft limit (`[memory] soft_limit_mb`).
-- Crash-safe: every log is append-only and synced before it's visible, and a prompt sent during a restart is spooled and delivered after.
+- Crash-safe: every log is append-only and each write waits for its fsync (a quarter second at most, then the sync finishes behind it), and a prompt sent during a restart is spooled and delivered after.
 - `/` in `:ls` fuzzy-finds a figaro by handle or mantra, `:comment` pins a note to a passage, and `M-Enter` opens `file:line` in your editor.
 - I daily-drive it at my big tech employer: hundreds of hours of heavy use, and it cooks.
 
