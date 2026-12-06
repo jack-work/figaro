@@ -103,6 +103,7 @@ func (t *Trunks) beginSegmentCut(nodes ...string) func() {
 }
 
 func (t *Trunks) birthPinsOn(node, channel string) (pins []uint64, reading bool) {
+	t.inspectBirths()
 	state := rootTopologyStateFor(t.registryRoot)
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -122,6 +123,7 @@ func (t *Trunks) birthPinsOn(node, channel string) (pins []uint64, reading bool)
 }
 
 func (t *Trunks) drainBirthsOn(nodes map[string]bool) bool {
+	t.inspectBirths()
 	state := rootTopologyStateFor(t.registryRoot)
 	deadline := time.Now().Add(birthDrainLimit)
 	state.mu.Lock()

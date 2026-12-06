@@ -56,6 +56,7 @@ type Trunks struct {
 	testNodeDirErr    func(dir string) error
 	testBirthStep     func(step string)
 	testCutStep       func()
+	testInspectBirths func()
 	testDetachStep    func(step string)
 	testBatchSync     func(sync func() error) error
 }
@@ -430,15 +431,21 @@ func ownFirstIdx(x *XWAL) uint64 {
 	return 1
 }
 
-func (t *Trunks) cutStep() {
-	if t.testCutStep != nil {
-		t.testCutStep()
-	}
-}
-
 func (t *Trunks) birthStep(step string) {
 	if t.testBirthStep != nil {
 		t.testBirthStep(step)
+	}
+}
+
+func (t *Trunks) inspectBirths() {
+	if t.testInspectBirths != nil {
+		t.testInspectBirths()
+	}
+}
+
+func (t *Trunks) cutStep() {
+	if t.testCutStep != nil {
+		t.testCutStep()
 	}
 }
 

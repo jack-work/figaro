@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -189,15 +190,25 @@ func TestARetainPinsTheBaseOfABirthInFlight(t *testing.T) {
 	}()
 	held.wait(t)
 	fx.patch(30)
-	retained := make(chan error, 1)
+	type retention struct {
+		r   Retention
+		err error
+	}
+	retained := make(chan retention, 1)
 	go func() {
-		_, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
-		retained <- err
+		r, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
+		retained <- retention{r, err}
 	}()
 	select {
-	case err := <-retained:
-		if err != nil {
-			t.Fatal(err)
+	case got := <-retained:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if !slices.Contains(got.r.Pins, at) {
+			t.Fatalf("the retain pinned %v, not the base %d of the birth in flight", got.r.Pins, at+1)
+		}
+		if len(got.r.Dropped) == 0 {
+			t.Fatal("a birth with named bases kept the whole node: its pin should keep only its own segment")
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the retain waited for the birth in progress")
@@ -394,5 +405,50 @@ func TestABirthWaitsForAQuarantineReleaseOfItsLineageInProgress(t *testing.T) {
 	}, reached, gate)
 	if err := <-released; !errors.Is(err, ErrNotQuarantined) {
 		t.Fatalf("release = %v, want ErrNotQuarantined", err)
+	}
+}
+
+func markedWhenInspected(f *Trunks, node string) func() bool {
+	state := rootTopologyStateFor(f.registryRoot)
+	var mu sync.Mutex
+	inspected, marked := false, true
+	f.testInspectBirths = func() {
+		state.mu.Lock()
+		cut := state.cutsInFlight[node] > 0
+		state.mu.Unlock()
+		mu.Lock()
+		inspected = true
+		marked = marked && cut
+		mu.Unlock()
+	}
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return inspected && marked
+	}
+}
+
+func TestARetainMarksItsNodeBeforeItReadsTheBirthsOnIt(t *testing.T) {
+	fx := newRetainFixture(t)
+	fx.patch(40)
+	ok := markedWhenInspected(fx.f, fx.formNode())
+	if _, err := fx.f.Retain(fx.formNode(), "chalkboard", false); err != nil {
+		t.Fatal(err)
+	}
+	if !ok() {
+		t.Fatal("the retain read the births on its node before marking its cut: a birth could register unseen in between")
+	}
+}
+
+func TestAQuarantineReleaseMarksItsLineageBeforeItDrainsBirths(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	leaf, _ := f.idx.Head(string(trunk))
+	ok := markedWhenInspected(f, leaf)
+	_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+	if !errors.Is(err, ErrNotQuarantined) {
+		t.Fatalf("release = %v, want ErrNotQuarantined", err)
+	}
+	if !ok() {
+		t.Fatal("the release drained births before marking its lineage: a birth could register unseen in between")
 	}
 }
