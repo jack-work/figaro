@@ -37,6 +37,7 @@ var _ Backend = (*XwalBackend)(nil)
 var ErrClosed = xwal.ErrClosed
 
 type XwalBackend struct {
+	live         string
 	runtimeNames RuntimeNamesReport
 	closed       atomic.Bool
 	feed         atomic.Pointer[TopologyFeed]
@@ -188,10 +189,15 @@ func (c *metaCache) loadOnce(path string) (*metaState, error) {
 
 // segmentSize <= 0 takes the configured default.
 func NewXwalBackend(root string, segmentSize int) (*XwalBackend, error) {
-	b, err := openXwalBackend(root, segmentSize)
+	return runOpenSteps(root, segmentSize, "")
+}
+
+func runOpenSteps(root string, segmentSize int, live string) (*XwalBackend, error) {
+	b, err := openXwalBackend(root, segmentSize, live != "")
 	if err != nil {
 		return nil, err
 	}
+	b.live = live
 	if err := b.migrateRuntimeNamesAtOpen(); err != nil {
 		b.Close()
 		return nil, err
@@ -207,8 +213,8 @@ func NewXwalBackend(root string, segmentSize int) (*XwalBackend, error) {
 	return b, nil
 }
 
-func openXwalBackend(root string, segmentSize int) (*XwalBackend, error) {
-	st, err := OpenXwalStore(root, segmentSize)
+func openXwalBackend(root string, segmentSize int, runnersCopy bool) (*XwalBackend, error) {
+	st, err := openXwalStore(root, segmentSize, runnersCopy)
 	if err != nil {
 		return nil, err
 	}

@@ -543,3 +543,7 @@ func (b *backwardLines) lastNewlineBefore(limit int64) (int64, error) {
 		b.bufOff -= n
 	}
 }
+
+// MarkUnclean leaves root as a crash would: the next open repairs and
+// reports OpenedUnclean.
+func MarkUnclean(root string) error { return markUnclean(root) }

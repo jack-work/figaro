@@ -31,7 +31,7 @@ func (b *XwalBackend) migrateRuntimeNamesAtOpen() error {
 	if err != nil {
 		return fmt.Errorf("store %s: runtime key migration: %w", b.root, err)
 	}
-	if err := stampGeneration(b.root, runtimeNamesGeneration); err != nil {
+	if err := stampGenerationAt(b.root, runtimeNamesGeneration, b.liveRoot()); err != nil {
 		return err
 	}
 	b.runtimeNames = rep
@@ -123,6 +123,12 @@ func (b *XwalBackend) renameOne(id string, rename func(form.Snapshot) form.Patch
 }
 
 func stampGeneration(root string, gen int) error {
+	return stampGenerationAt(root, gen, root)
+}
+
+// stampGenerationAt names live in the downgrade command: a copy is stamped
+// under the path it will have once it is swapped in.
+func stampGenerationAt(root string, gen int, live string) error {
 	f, err := readSchema(root)
 	if err != nil {
 		return err
@@ -130,11 +136,18 @@ func stampGeneration(root string, gen int) error {
 	f.StoreVersion = gen
 	f.Downgrade = ""
 	if gen >= runtimeNamesGeneration {
-		f.Downgrade = DowngradeCommand(root)
+		f.Downgrade = DowngradeCommand(live)
 	}
 	return writeSchema(root, f)
 }
 
 func DowngradeCommand(root string) string {
 	return "figaro doctor normalize --from " + root + " --revert"
+}
+
+func (b *XwalBackend) liveRoot() string {
+	if b.live != "" {
+		return b.live
+	}
+	return b.root
 }

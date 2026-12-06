@@ -373,11 +373,17 @@ func (s *XwalStore) presentRev() uint64 {
 }
 
 func OpenXwalStore(root string, segmentSize int) (*XwalStore, error) {
+	return openXwalStore(root, segmentSize, false)
+}
+
+func openXwalStore(root string, segmentSize int, runnersCopy bool) (*XwalStore, error) {
 	if root == "" {
 		return nil, fmt.Errorf("xwal store: empty root")
 	}
-	if err := refuseMidMigration(root); err != nil {
-		return nil, err
+	if !runnersCopy {
+		if err := refuseMidMigration(root); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, err
