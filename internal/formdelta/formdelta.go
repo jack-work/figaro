@@ -3,6 +3,8 @@
 package formdelta
 
 import (
+	"encoding/json"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -126,7 +128,8 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 	studied := map[string]*studiedForm{}
 	observer := observerState{b: b, id: ariaID}
 
-	for _, entry := range entries {
+	rows := openStudyRows(b, ariaID)
+	for i, entry := range entries {
 		if entry.Payload.Role == message.RoleGenesis {
 			lastForm = maxU64(lastForm, entry.FormChannelVersion)
 			for fid, upTo := range entry.StudyVersions {
@@ -154,6 +157,22 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 			lastForm = entry.FormChannelVersion
 		}
 
+		if advances(entry, lastStudy) {
+			if cached, ok := rows.get(entry.LT); ok {
+				for fid, upTo := range entry.StudyVersions {
+					lastStudy[fid] = maxU64(lastStudy[fid], upTo)
+				}
+				if len(cached) > 0 {
+					deltas = merge(deltas, cached)
+				}
+				if len(deltas) > 0 {
+					out[entry.LT] = deltas
+				}
+				continue
+			}
+		}
+		advanced, readable := advances(entry, lastStudy), true
+		var sd map[string]livedoc.FormDelta
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
@@ -166,6 +185,7 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 				studied[fid] = sf
 			}
 			if sf.src == nil {
+				readable = false
 				continue
 			}
 			keys := observer.keysAt(entry.FormChannelVersion, fid)
@@ -175,12 +195,19 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 			} else {
 				ps = studiedBetween(sf.src, prev, upTo)
 			}
-			if len(ps) > 0 && deltas == nil {
-				deltas = map[string]livedoc.FormDelta{}
+			if len(ps) > 0 && sd == nil {
+				sd = map[string]livedoc.FormDelta{}
 			}
 			for _, vp := range ps {
-				foldStudied(deltas, fid, sf, keys, vp.Patch)
+				foldStudied(sd, fid, sf, keys, vp.Patch)
 			}
+		}
+
+		if advanced && readable && (i > 0 || !seed.zero()) {
+			rows.put(entry.LT, sd)
+		}
+		if len(sd) > 0 {
+			deltas = merge(deltas, sd)
 		}
 
 		if len(deltas) > 0 {
@@ -191,6 +218,17 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 		return nil
 	}
 	return out
+}
+
+func (s Seed) zero() bool { return s.Form == 0 && len(s.Studies) == 0 }
+
+func advances(entry arialog.Entry[message.Message], last map[string]uint64) bool {
+	for fid, upTo := range entry.StudyVersions {
+		if upTo > last[fid] {
+			return true
+		}
+	}
+	return false
 }
 
 func boundBetween(b Backend, ariaID string, after, upTo uint64) []store.VersionedPatch {
@@ -464,4 +502,52 @@ func (o *observerState) keysAt(version uint64, fid string) []string {
 		o.snap, o.loaded = snap, true
 	}
 	return form.StudyKeys(o.snap, fid)
+}
+
+type studyRows struct {
+	log arialog.Log[[]json.RawMessage]
+}
+
+type studyRowsBackend interface {
+	OpenStudyDeltas(ariaID string) (arialog.Log[[]json.RawMessage], error)
+}
+
+func openStudyRows(b Backend, ariaID string) studyRows {
+	sb, ok := b.(studyRowsBackend)
+	if !ok {
+		return studyRows{}
+	}
+	log, err := sb.OpenStudyDeltas(ariaID)
+	if err != nil {
+		return studyRows{}
+	}
+	return studyRows{log: log}
+}
+
+func (r studyRows) get(lt uint64) (map[string]livedoc.FormDelta, bool) {
+	if r.log == nil {
+		return nil, false
+	}
+	e, ok := r.log.Lookup(lt)
+	if !ok || len(e.Payload) != 1 {
+		return nil, false
+	}
+	var d map[string]livedoc.FormDelta
+	if json.Unmarshal(e.Payload[0], &d) != nil {
+		return nil, false
+	}
+	return d, true
+}
+
+func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta) {
+	if r.log == nil {
+		return
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return
+	}
+	if _, err := r.log.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: []json.RawMessage{raw}}); err != nil {
+		slog.Debug("study rows: not written", "lt", lt, "err", err)
+	}
 }

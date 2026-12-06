@@ -409,19 +409,28 @@ const translationPrefix = "translations-v2/"
 func transChannel(provider string) string { return translationPrefix + provider }
 
 func (b *XwalBackend) OpenTranslator(ariaID, providerName string) (arialog.Log[[]json.RawMessage], error) {
+	return b.openRowLog(ariaID, providerName, transChannel(providerName))
+}
+
+const studyRowsKey = "/" + chanUI
+
+func (b *XwalBackend) OpenStudyDeltas(ariaID string) (arialog.Log[[]json.RawMessage], error) {
+	return b.openRowLog(ariaID, studyRowsKey, chanUI)
+}
+
+func (b *XwalBackend) openRowLog(ariaID, key, ch string) (arialog.Log[[]json.RawMessage], error) {
 	h, err := b.handle(ariaID)
 	if err != nil {
 		return nil, err
 	}
 
 	b.mu.Lock()
-	if c := h.trans[providerName]; c != nil {
+	if c := h.trans[key]; c != nil {
 		b.mu.Unlock()
 		return c, nil
 	}
-	cache := b.transCacheFor(providerName)
+	cache := b.rowCacheFor(key, ch)
 	b.mu.Unlock()
-	ch := transChannel(providerName)
 	if err := b.refuseUnreadableChannel(ariaID, ch); err != nil {
 		return nil, err
 	}
@@ -436,11 +445,11 @@ func (b *XwalBackend) OpenTranslator(ariaID, providerName string) (arialog.Log[[
 			return newXwalLog[[]json.RawMessage](b.store, node, ch, false)
 		})
 	b.mu.Lock()
-	if existing := h.trans[providerName]; existing != nil {
+	if existing := h.trans[key]; existing != nil {
 		b.mu.Unlock()
 		return existing, nil
 	}
-	h.trans[providerName] = c
+	h.trans[key] = c
 	b.mu.Unlock()
 	return c, nil
 }
@@ -1647,18 +1656,14 @@ func (b *XwalBackend) SetObservedForms(ariaID string, formIDs []string) {
 	b.store.SetObservedForms(ariaID, formIDs)
 }
 
-// transCacheFor: one cache per provider with a node per aria, so a fork reads
-// its ancestor's translations as it reads its ancestor's IR; two providers
-// hold different records for the same aria. Caller holds b.mu.
-func (b *XwalBackend) transCacheFor(providerName string) *fwtree.Cache[arialog.Entry[[]json.RawMessage]] {
-	if c := b.transCaches[providerName]; c != nil {
+func (b *XwalBackend) rowCacheFor(key, ch string) *fwtree.Cache[arialog.Entry[[]json.RawMessage]] {
+	if c := b.transCaches[key]; c != nil {
 		return c
 	}
-	ch := transChannel(providerName)
 	c := NewIRCache[[]json.RawMessage](b.transTree, func(node string) arialog.Log[[]json.RawMessage] {
 		return newXwalLog[[]json.RawMessage](b.store, node, ch, false)
 	}, transEntrySize, transKey[[]json.RawMessage])
-	b.transCaches[providerName] = c
+	b.transCaches[key] = c
 	return c
 }
 
