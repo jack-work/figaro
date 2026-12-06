@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jack-work/figaro/internal/boot"
+	"github.com/jack-work/figaro/internal/migration"
 	"github.com/jack-work/figaro/sdk"
 	"os"
 	"os/exec"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/api/transport"
-	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/config"
 )
 
@@ -193,9 +193,9 @@ func ensureAngelus() {
 
 // startupActivity says only what it can check; NeedsFlatten is one file read.
 func startupActivity(spawned int) string {
-	if need, err := xwal.NeedsFlatten(boot.AriaRoot()); err == nil && need {
-		return "migrating the store layout: let it finish; interrupting a migration " +
-			"is the one thing that can cost you arias"
+	if started, ok := migration.InProgress(boot.StateDir()); ok {
+		return fmt.Sprintf("migrating the store on a copy since %s: let it finish; an interrupted migration is undone at the next start",
+			started.Format(time.Kitchen))
 	}
 	if who, pid, held := boot.StoreLockHolder(); held && pid != spawned {
 		return "waiting for the store lock, held by " + who

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -35,5 +36,18 @@ func TestStartupActivityNamesAForeignStoreLockHolder(t *testing.T) {
 	got := startupActivity(spawned)
 	if !strings.Contains(got, "store lock") || !strings.Contains(got, fmt.Sprintf("pid %d", os.Getpid())) {
 		t.Fatalf("lock held by another process: %q, want the lock and pid %d named", got, os.Getpid())
+	}
+}
+
+// A start copying the store says so, instead of "still starting", and no
+// longer warns that an interruption costs arias: it is undone.
+func TestStartupActivityNamesAMigrationInProgress(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("FIGARO_STATE_DIR", state)
+	if err := os.WriteFile(filepath.Join(state, "migration.json"), []byte(`{"v":1,"id":"x","started":1765000000000,"committed":0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := startupActivity(os.Getpid()); !strings.Contains(got, "migrating the store") || strings.Contains(got, "cost you") {
+		t.Fatalf("during a migration: %q", got)
 	}
 }

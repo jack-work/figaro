@@ -311,8 +311,6 @@ func migrateChannels(root string, stored map[string]int) error {
 				return fmt.Errorf("store %s: channel %q migration to v%d failed: %w",
 					root, strings.TrimSuffix(key, "/"), m.to, err)
 			}
-			// Stamped per step, not per chain: a crash then resumes at the
-			// step it died on rather than redoing the ones that landed.
 			if err := stampChannel(root, key, m.to); err != nil {
 				return err
 			}

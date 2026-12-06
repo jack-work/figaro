@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"time"
 
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -76,4 +77,13 @@ func writeRecord(path string, r Record) error {
 		return err
 	}
 	return writeDurable(path, append(raw, '\n'))
+}
+
+// InProgress reads the intent record only, for a client waiting on a start.
+func InProgress(state string) (started time.Time, ok bool) {
+	r, err := readRecord(dirs{state}.record())
+	if r == nil || (err != nil && !errors.Is(err, ErrFutureRecord)) {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(r.Started), true
 }
