@@ -48,10 +48,12 @@ func (t *Trunks) RetainBelow(node, channel string, floor uint64, dryRun bool) (R
 	if t.node(node) == nil {
 		return r, fmt.Errorf("%w %q", ErrUnknownTrunk, node)
 	}
+	births := t.birthPinsOn(node, channel)
+	t.cutStep()
 	if r.Pins, err = t.pinsOn(node, channel); err != nil {
 		return r, err
 	}
-	for _, p := range t.birthPinsOn(node, channel) {
+	for _, p := range births {
 		if !slices.Contains(r.Pins, p) {
 			r.Pins = append(r.Pins, p)
 		}

@@ -305,3 +305,43 @@ func TestAChildExportsFromACompactedForm(t *testing.T) {
 		t.Fatalf("the moved child reads %.60q, %v", got, err)
 	}
 }
+
+// A birth that registered before the cut and publishes between the cut's
+// two reads of pins must be in one of them: births in flight are read
+// first, and a birth publishes before it leaves the registry.
+func TestARetainSeesABirthThatPublishesBetweenItsTwoPinReads(t *testing.T) {
+	fx := newRetainFixture(t)
+	fx.patch(10)
+	at := fx.last(fx.form)
+	want, err := fx.stateOf(fx.form, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := holdFirstBirthAt(fx.f, "settled")
+	defer held.release()
+	born := make(chan TrunkID, 1)
+	go func() {
+		child, err := fx.f.SpawnChildKind(fx.form, "conversation")
+		if err != nil {
+			t.Error(err)
+		}
+		born <- child
+	}()
+	held.wait(t)
+	fx.patch(30)
+	var child TrunkID
+	fx.f.testCutStep = func() {
+		held.release()
+		child = <-born
+	}
+	r, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
+	fx.f.testCutStep = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Dropped) == 0 {
+		t.Fatal("the retain dropped nothing; the test proves nothing")
+	}
+	fx.pins[child], fx.state[child] = at, want
+	fx.childrenRead("after a retain beside a birth that published mid-read")
+}
