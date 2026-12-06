@@ -198,11 +198,6 @@ func ConfidentialOAuthRemove(name string) (bool, error) {
 	return err == nil, err
 }
 
-func ConfidentialOAuthDelete(name string) error {
-	_, err := ConfidentialOAuthRemove(name)
-	return err
-}
-
 func saveConfidential(h *hush.Client, path string, st *confidentialCache) error {
 	plain := map[string]string{"access": st.access, "refresh": st.refresh}
 	if st.prevRefresh != "" {
