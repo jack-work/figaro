@@ -74,22 +74,7 @@ func callerBox(ctx context.Context) (string, bool) {
 }
 
 func changedPaths(before, after form.Snapshot) []string {
-	was := map[string]json.RawMessage{}
-	for k, v := range before.All() {
-		was[k] = v
-	}
-	var out []string
-	for k, v := range after.All() {
-		if old, ok := was[k]; !ok || !bytes.Equal(old, v) {
-			out = append(out, k)
-		}
-		delete(was, k)
-	}
-	for k := range was {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
+	return form.ChangedPaths(before, after)
 }
 
 func writtenPaths(before form.Snapshot, patch form.Patch, after form.Snapshot) []string {
