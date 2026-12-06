@@ -105,6 +105,9 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		resp.OutfitPath = path
 	}
 	if req.DefaultOutfit != "" {
+		if err := loaded.RefuseLocked("key:default_outfit"); err != nil {
+			return nil, err
+		}
 		if err := config.SetDefaultOutfit(loaded.ConfigPath, req.DefaultOutfit); err != nil {
 			return nil, fmt.Errorf("configure: %w", err)
 		}
@@ -112,7 +115,7 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 	}
 	h.reloadMu.Lock()
 	defer h.reloadMu.Unlock()
-	if req.Refresh {
+	if req.Refresh || (req.Outfit == "" && req.DefaultOutfit == "") {
 		return h.refresh(resp)
 	}
 	return h.applyOutfitChange(req.DefaultOutfit, resp)

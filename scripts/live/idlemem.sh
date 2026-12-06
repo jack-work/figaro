@@ -21,7 +21,7 @@ cat >> "$ROOT/config/config.toml" <<CFG
 sweep_interval_seconds = 3
 dormant_after_minutes  = 1
 CFG
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 "$BIN" ls -j >/dev/null 2>&1
 sleep 2

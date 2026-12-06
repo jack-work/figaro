@@ -10,6 +10,11 @@ import (
 )
 
 func refuseConfigWrite(loaded *config.Loaded, what string) error {
+	if strings.HasPrefix(what, "provider ") || what == "azure login" {
+		if err := loaded.RefuseLocked("table:providers"); err != nil {
+			return err
+		}
+	}
 	if loaded != nil && loaded.ReadOnly {
 		return fmt.Errorf("%s: this figaro reads its config from %s alone (%s is set and FIGARO_CONFIG_DIR is not); change it in the Nix source", what, strings.Join(loaded.Bases, ", "), config.BaseEnv)
 	}

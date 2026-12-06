@@ -53,7 +53,7 @@ NO_TOKENS=${NO_TOKENS:-0}
 WAKE=${WAKE:-0}
 KEEP=${KEEP:-0}
 
-fig() { FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg "$BIN" "$@"; }
+fig() { FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE= "$BIN" "$@"; }
 mem() { fig doctor mem 2>/dev/null | head -3 | tr -s ' '; }
 counters() { fig doctor mem 2>/dev/null | grep -oE 'live=[0-9]+|attached-clients=[0-9]+|resident-rows=[0-9]+' | tr '\n' ' '; }
 # Message count straight off the store, so it is true whether or not an agent
@@ -139,7 +139,7 @@ credo = { fileName = "credo.md" }
 EOF
 
 echo "== starting an isolated angelus"
-FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg \
+FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE= \
   FIGARO_PPROF=1 _FIGARO_DAEMON=1 setsid "$BIN" --angelus >"$BOX/daemon.out" 2>&1 &
 for _ in $(seq 1 40); do [[ -S $RT/angelus.sock ]] && break; sleep 0.25; done
 [[ -S $RT/angelus.sock ]] || { echo "daemon did not start; see $BOX/daemon.out"; exit 1; }
@@ -203,7 +203,7 @@ while read -r id; do
   # Absolute path, never PATH: `tmux new-session -e PATH=...` is silently
   # ignored, which has made A/B runs execute the same binary twice.
   tmux send-keys -t $SESSION.$n \
-    "export FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg; $BIN listen $id" Enter
+    "export FIGARO_RUNTIME_DIR=$RT FIGARO_STATE_DIR=$BOX/state FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE=; $BIN listen $id" Enter
   n=$((n+1))
 done < "$BOX/ids"
 sleep 5

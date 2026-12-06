@@ -41,7 +41,7 @@ mkdir -p "$ROOT/config/outfits"
   awk '/^\[/{skip=($0 ~ /^\[(door|troupe)/)} !skip' "${HOME}/.config/figaro/config.toml" | grep -v '^default_outfit'
 } >"$ROOT/config/config.toml"
 printf 'You are a terse test agent. Never call a tool. Answer in one line.\n' >"$ROOT/config/credo.md"
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT FIGARO_CALLER
 trap '"$BIN" stop >/dev/null 2>&1' EXIT
 

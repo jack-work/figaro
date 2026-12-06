@@ -285,6 +285,13 @@ func readOutfitLock(path string, visit func(path string)) ([]string, error) {
 	for _, line := range strings.Split(string(b), "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		for _, name := range strings.Fields(line) {
+			if strings.Contains(name, ":") {
+				kind, rest, _ := strings.Cut(name, ":")
+				if kind != "outfit" {
+					continue
+				}
+				name = rest
+			}
 			if strings.HasSuffix(name, ".toml") {
 				return nil, fmt.Errorf("%s: %q: a lock lists outfit names, not files; drop .toml", path, name)
 			}

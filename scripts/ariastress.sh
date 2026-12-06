@@ -117,7 +117,7 @@ fi
 
 export FIGARO_STATE_DIR="$ROOT/state"
 export FIGARO_RUNTIME_DIR="$ROOT/rt"
-export FIGARO_CONFIG_DIR="$ROOT/config"
+export FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
 export FIGARO_PPROF=1
 
 cleanup() {

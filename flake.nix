@@ -224,11 +224,21 @@
                 done
               done
             '';
+            baseless = [ "clean" "share-hush" ];
+            probeBase = n: ''
+              got=$(env -i PATH="$PATH" HOME="$TMPDIR/home" FIGARO_DEV_ROOT="$TMPDIR/base-${n}" \
+                FIGARO_CONFIG_BASE=/real/base \
+                bash --norc -c 'source ${hook n} >/dev/null 2>&1; printf "%s" "''${FIGARO_CONFIG_BASE:-}"')
+              if [ -n "$got" ]; then
+                echo "${n}: FIGARO_CONFIG_BASE = $got, the caller's base reached a shell with its own config dir" >&2; exit 1
+              fi
+            '';
           in pkgs.runCommand "figaro-devshell-isolation" {
             nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ];
           } ''
             mkdir -p $TMPDIR/home
             ${nixpkgs.lib.concatStringsSep "\n" (nixpkgs.lib.mapAttrsToList probe isolated)}
+            ${nixpkgs.lib.concatMapStringsSep "\n" probeBase baseless}
             touch $out
           '';
 
@@ -472,6 +482,11 @@
 
             ${mkKnob "FIGARO_RUNTIME_DIR" "run"    runtime}
             ${mkKnob "FIGARO_CONFIG_DIR"  "config" config}
+            ${if config != null && !seedConfig then ''
+            if [ -z "''${FIGARO_DEV_INHERIT:-}" ]; then
+              unset FIGARO_CONFIG_BASE
+            fi
+            '' else ""}
             ${mkKnob "FIGARO_STATE_DIR"   "state"  state}
             ${mkKnob "FIGARO_CACHE_DIR"   "cache"  state}
             ${mkHushKnob hush}
