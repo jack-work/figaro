@@ -20,7 +20,7 @@ import (
 func prepareStore(stops *stopper, sockets *activation.Sockets, loaded *config.Loaded) {
 	ctx, stop := stops.interruptible()
 	defer stop()
-	res, err := migration.Prepare(ctx, migration.Options{
+	res, err := prepareMigration(ctx, migration.Options{
 		State:       boot.StateDir(),
 		Revision:    boot.BuildRevision(),
 		Release:     boot.BuildRelease(),
@@ -41,6 +41,8 @@ func prepareStore(stops *stopper, sockets *activation.Sockets, loaded *config.Lo
 			"copy_ms", res.Copy.Milliseconds(), "steps_ms", res.Steps.Milliseconds())
 	}
 }
+
+var prepareMigration = migration.Prepare
 
 func startProgress() func(string, int64) {
 	var mu sync.Mutex

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +13,9 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/api/transport"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/figaro/sdk"
 )
 
 func awaitFile(t *testing.T, path string, within time.Duration, what string) {
@@ -28,10 +32,25 @@ func awaitFile(t *testing.T, path string, within time.Duration, what string) {
 	}
 }
 
-// r3 section 2: SIGTERM drains with the doors open. While a tool call runs,
-// status and set reach the daemon over its socket; once the tool returns the
-// daemon exits 0 at once, with the tool's own result and the set in the store.
-func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
+func sseLongBash(id, command string) string {
+	raw, _ := json.Marshal(map[string]any{"command": command, "yieldMs": 600000})
+	partial, _ := json.Marshal(string(raw))
+	empty, _ := json.Marshal(map[string]string{"command": ""})
+	plain, _ := json.Marshal(string(empty))
+	return strings.Replace(sseBash(id, ""), `"partial_json":`+string(plain), `"partial_json":`+string(partial), 1)
+}
+
+type stopRig struct {
+	*sendRig
+	daemon  *exec.Cmd
+	exited  chan error
+	started string
+	release string
+	logs    func() string
+}
+
+func newStopRig(t *testing.T) *stopRig {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("spawns a daemon and stops it; skipped under -short")
 	}
@@ -40,7 +59,7 @@ func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
 	job := fmt.Sprintf("touch %s; while [ ! -e %s ]; do sleep 0.05; done; echo done", started, release)
 	prov := newScriptedProvider(t, func(last string) (bool, string) {
 		if strings.Contains(last, "long job") {
-			return false, sseBash("toolu_drain", job)
+			return false, sseLongBash("toolu_drain", job)
 		}
 		return false, sseText("ack")
 	})
@@ -52,7 +71,7 @@ func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer logFile.Close()
+	t.Cleanup(func() { logFile.Close() })
 	logs := func() string {
 		b, _ := os.ReadFile(logPath)
 		j, _ := os.ReadFile(filepath.Join(rig.envValue("FIGARO_STATE_DIR"), "logs.jsonl"))
@@ -82,49 +101,54 @@ func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	return &stopRig{sendRig: rig, daemon: daemon, exited: exited, started: started, release: release, logs: logs}
+}
 
-	aria := rig.mint(t, "long job")
-	awaitFile(t, started, 30*time.Second, "the tool call")
+func (r *stopRig) runLongJob(t *testing.T) string {
+	t.Helper()
+	aria := r.mint(t, "long job")
+	awaitFile(t, r.started, 30*time.Second, "the tool call")
 	time.Sleep(500 * time.Millisecond)
+	return aria
+}
 
-	if err := daemon.Process.Signal(syscall.SIGTERM); err != nil {
+func (r *stopRig) sigterm(t *testing.T) {
+	t.Helper()
+	if err := r.daemon.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	rig.must(t, "status", "--id", aria)
-	rig.must(t, "set", "--id", aria, "mantra", "drained, not dropped")
+}
+
+func (r *stopRig) stillRunning(t *testing.T, what string) {
+	t.Helper()
 	select {
-	case err := <-exited:
-		t.Fatalf("the daemon exited with the tool call still running: %v", err)
+	case err := <-r.exited:
+		t.Fatalf("the daemon exited %s: %v", what, err)
 	default:
 	}
+}
 
-	if err := os.WriteFile(release, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	released := time.Now()
+func (r *stopRig) exitsWithin(t *testing.T, d time.Duration, what string) {
+	t.Helper()
+	from := time.Now()
 	select {
-	case err := <-exited:
-		t.Logf("exited %v after the tool call was released", time.Since(released))
+	case err := <-r.exited:
+		t.Logf("exited %v after %s", time.Since(from), what)
 		if err != nil {
-			t.Fatalf("the drained daemon exited with %v, want 0", err)
+			t.Fatalf("the daemon exited with %v, want 0", err)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the daemon did not exit within 2s of its last tool call returning")
+	case <-time.After(d):
+		t.Fatalf("the daemon did not exit within %s of %s", d, what)
 	}
+}
 
-	b, err := store.NewXwalBackend(filepath.Join(rig.envValue("FIGARO_STATE_DIR"), "arias"), 0)
+func (r *stopRig) toolResult(t *testing.T, aria string) *message.Content {
+	t.Helper()
+	b, err := store.NewXwalBackend(filepath.Join(r.envValue("FIGARO_STATE_DIR"), "arias"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	snap, err := b.FormState(aria)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := snap.Lookup("mantra"); v == nil || *v != "drained, not dropped" {
-		t.Fatalf("the set during the drain did not land: %v", v)
-	}
 	ir, err := b.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +162,82 @@ func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
 			}
 		}
 	}
-	if result == nil || result.IsError || !strings.Contains(result.Text, "done") {
+	return result
+}
+
+// r3 section 2: SIGTERM drains with the doors open. While a tool call runs,
+// status and set reach the daemon over its socket, for longer than any
+// stage of the stop is allowed alone; once the tool returns the daemon exits
+// 0 at once, with the tool's own result and the set in the store.
+func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
+	r := newStopRig(t)
+	aria := r.runLongJob(t)
+
+	r.sigterm(t)
+	signalled := time.Now()
+	time.Sleep(300 * time.Millisecond)
+	r.must(t, "status", "--id", aria)
+	r.must(t, "set", "--id", aria, "mantra", "drained, not dropped")
+	time.Sleep(time.Until(signalled.Add(6 * time.Second)))
+	r.stillRunning(t, "with the tool call still running")
+	r.must(t, "status", "--id", aria)
+
+	if err := os.WriteFile(r.release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.exitsWithin(t, 2*time.Second, "its last tool call returning")
+
+	b, err := store.NewXwalBackend(filepath.Join(r.envValue("FIGARO_STATE_DIR"), "arias"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := b.FormState(aria)
+	b.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup("mantra"); v == nil || *v != "drained, not dropped" {
+		t.Fatalf("the set during the drain did not land: %v", v)
+	}
+	if result := r.toolResult(t, aria); result == nil || result.IsError || !strings.Contains(result.Text, "done") {
 		t.Fatalf("the drained tool call's result is %+v, want its own output", result)
+	}
+}
+
+// Carry 1: a second SIGTERM cuts the drain. The tool call that would have
+// held the stop for its whole minute is interrupted and the daemon exits.
+func TestASecondSIGTERMCutsTheDrain(t *testing.T) {
+	r := newStopRig(t)
+	aria := r.runLongJob(t)
+
+	r.sigterm(t)
+	time.Sleep(time.Second)
+	r.stillRunning(t, "on the first SIGTERM with the tool call still running")
+	r.sigterm(t)
+	r.exitsWithin(t, 20*time.Second, "the second SIGTERM")
+	if result := r.toolResult(t, aria); result != nil && !result.IsError && strings.Contains(result.Text, "done") {
+		t.Fatalf("the cut tool call ran to the end: %+v", result)
+	}
+}
+
+// Carry 1: the angelus stopping itself (stop --hup's halt_and_stop) is the
+// same stop as a SIGTERM: it goes through the drain and exits 0, with no
+// signal from anyone.
+func TestHaltAndStopStopsThroughTheDrain(t *testing.T) {
+	r := newStopRig(t)
+	cli, err := sdk.DialAngelus(transport.UnixEndpoint(filepath.Join(r.envValue("FIGARO_RUNTIME_DIR"), "angelus.sock")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	_, err = cli.HaltAndStop(ctx)
+	cancel()
+	cli.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.exitsWithin(t, 15*time.Second, "halt_and_stop")
+	if !strings.Contains(r.logs(), "angelus asked to stop, draining figaros") {
+		t.Fatal("the self-stop did not go through the drain")
 	}
 }
