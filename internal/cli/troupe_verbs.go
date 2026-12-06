@@ -230,6 +230,11 @@ func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpt
 		if err := refuseConfigWrite(loaded, "troupe "+verb); err != nil {
 			die("%s", err)
 		}
+		for _, key := range []string{"troupe", "door.tls", "authz.peercred.uids"} {
+			if err := loaded.RefuseLocked("key:" + key); err != nil {
+				die("%s", err)
+			}
+		}
 	}
 	switch verb {
 	case "ls":

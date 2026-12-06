@@ -32,8 +32,6 @@ func DeleteTable(path ...string) Edit {
 	return Edit{Table: path, Delete: true}
 }
 
-// EditTOMLFile changes only the lines the edits name, so comments and order
-// survive; when the file's shape defeats a line edit it re-encodes instead.
 func EditTOMLFile(path string, mode os.FileMode, edits ...Edit) error {
 	src, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

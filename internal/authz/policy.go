@@ -606,26 +606,39 @@ func TroupePrincipal(name string) jkauthz.Principal {
 	return jkauthz.Principal{Kind: KindTroupe, ID: name}
 }
 
-func (p *Policies) SetTroupe(name string, body []byte) error {
-	defer p.generation.Add(1)
+type PreparedTroupe struct{ layer *troupeLayer }
+
+func (p *Policies) PrepareTroupe(name string, body []byte) (*PreparedTroupe, error) {
 	if name == "" {
-		p.troupe.Store(nil)
-		return nil
+		return &PreparedTroupe{}, nil
 	}
 	layer := &troupeLayer{name: name, as: jkauthz.Subject{Principal: TroupePrincipal(name)}}
-	if body == nil {
-		p.troupe.Store(layer)
-		return nil
+	if body != nil {
+		pol, err := CompileTroupePolicy(body, name, p.schema)
+		if err != nil {
+			return nil, err
+		}
+		layer.policy = pol
 	}
-	pol, err := CompileTroupePolicy(body, name, p.schema)
+	return &PreparedTroupe{layer: layer}, nil
+}
+
+func (p *Policies) CommitTroupe(t *PreparedTroupe) {
+	if t.layer != nil && t.layer.policy != nil {
+		warnRetiredNames("troupe policy", t.layer.name, t.layer.policy.RetiredNames())
+	}
+	p.troupe.Store(t.layer)
+	p.generation.Add(1)
+}
+
+func (p *Policies) SetTroupe(name string, body []byte) error {
+	prepared, err := p.PrepareTroupe(name, body)
 	if err != nil {
-		layer.err = err
-		p.troupe.Store(layer)
+		p.troupe.Store(&troupeLayer{name: name, as: jkauthz.Subject{Principal: TroupePrincipal(name)}, err: err})
+		p.generation.Add(1)
 		return err
 	}
-	warnRetiredNames("troupe policy", name, pol.RetiredNames())
-	layer.policy = pol
-	p.troupe.Store(layer)
+	p.CommitTroupe(prepared)
 	return nil
 }
 

@@ -1130,7 +1130,11 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 			return nil, err
 		}
 		if len(layers.files) == 0 {
-			return stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: map[string]string{}}), nil
+			l := stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: map[string]string{}})
+			if err := l.validateLocks(); err != nil {
+				return nil, err
+			}
+			return l, nil
 		}
 		data, origin = layers.data, layers.origin
 		where = strings.Join(layers.files, " under ")
@@ -1231,6 +1235,18 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	l := stamp(&Loaded{Config: cfg, ConfigDir: configDir, ConfigPath: configPath, origin: origin})
+	if cfg.ConfigProfile != "" {
+		var profileBases []string
+		for _, b := range bases {
+			p := filepath.Join(b, "profiles", cfg.ConfigProfile)
+			if _, err := os.Stat(p); err == nil {
+				profileBases = append(profileBases, p)
+			}
+		}
+		if err := refuseInBase(profileBases); err != nil {
+			return nil, err
+		}
+	}
 	if err := l.validateLocks(); err != nil {
 		return nil, err
 	}
