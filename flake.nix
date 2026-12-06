@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    # figwal is IN THIS TREE, at internal/store/{segment,disk,log,xwal},
+    # figwal is IN THIS TREE, at figwal/{segment,disk,log,xwal,tree},
     # so it is neither a module requirement nor a flake input and no
     # version, pseudo-version or vendorHash bookkeeping attends a change
     # to it. The vendorHash below still covers the remaining external
