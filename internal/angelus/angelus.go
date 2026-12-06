@@ -38,6 +38,7 @@ import (
 
 // Angelus is the figaro supervisor.
 type Angelus struct {
+	ready       readiness
 	reapedSizes reapedBytes
 	budget      reapedBudget
 
@@ -214,6 +215,7 @@ func (a *Angelus) Run(ctx context.Context) error {
 	if a.OnReady != nil {
 		a.OnReady()
 	}
+	close(a.ready.done())
 
 	_ = a.StartPprof(ctx)
 
