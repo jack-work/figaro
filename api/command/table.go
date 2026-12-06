@@ -836,7 +836,7 @@ var table = []Command{
 			{Long: "if-changed", Help: "Do nothing when the running build is already this one"},
 			{Long: "wait", Value: Word, Help: "Seconds to wait for running turns (default 120)"},
 			{Long: "force", Help: "Interrupt turns still running after --wait"},
-			{Long: "drain", Help: "Restart now, without waiting for quiet: the angelus lets running tool calls finish before it stops"},
+			{Long: "drain", Help: "Restart now, without waiting for quiet: the angelus lets running tool calls finish before it stops, so an aria may run this on its own angelus"},
 			{Long: "tmux-socket", Value: Word, Help: "The tmux server's socket name (tmux -L)"},
 		},
 	},

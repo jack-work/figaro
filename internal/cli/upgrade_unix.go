@@ -358,6 +358,10 @@ func runUpgrade(o upgradeOptions) {
 		fmt.Fprintln(stderrw, "figaro: no angelus is running; the next figaro command starts the new build")
 		return
 	}
+	if o.drain && route == drainDetached && !o.dryRun {
+		detachUpgrade(unit, to, o)
+		return
+	}
 	toRelease := releaseOf(to)
 	fmt.Fprintf(stderrw, "angelus %s -> %s (%s)\n", orUnknown(running), orUnknown(toRelease), to)
 

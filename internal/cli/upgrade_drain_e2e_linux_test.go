@@ -5,6 +5,7 @@ package cli
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/testfence"
 	"github.com/jack-work/figaro/internal/testreap"
 )
@@ -288,4 +292,131 @@ func TestUpgradeDrainRestartsTheUnitWithAToolCallRunning(t *testing.T) {
 		t.Fatalf("pid %d (%s) serves, want a new pid on %s", after.MainPID, procExe(after.MainPID), r.newExe)
 	}
 	prov.awaitAsk(t, n, 30*time.Second, "done-draining")
+}
+
+func (r *drainRig) bindNull() string {
+	r.t.Helper()
+	out := r.must("bind", "null", "-O", "default", "-j")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	var born struct {
+		FigaroID string `json:"figaro_id"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &born); err != nil || born.FigaroID == "" {
+		r.t.Fatalf("bind null -j printed no id: %q", out)
+	}
+	return born.FigaroID
+}
+
+func (r *drainRig) awaitSwitched(within time.Duration) string {
+	r.t.Helper()
+	path := filepath.Join(r.root, "state", "switched-to")
+	deadline := time.Now().Add(within)
+	for {
+		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
+			return strings.TrimSpace(string(b))
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("%s was never written", path)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (r *drainRig) toolResult(aria, callID string) string {
+	r.t.Helper()
+	_ = exec.Command("systemctl", "--user", "stop", r.unit+".socket", r.unit+".service").Run()
+	b, err := store.NewXwalBackend(filepath.Join(r.root, "state", "arias"), 0)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer b.Close()
+	ir, err := b.OpenFigIR(aria)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	for _, e := range ir.Read() {
+		for _, c := range e.Payload.Content {
+			if c.Type == message.ContentToolResult && c.ToolCallID == callID {
+				return c.Text
+			}
+		}
+	}
+	return ""
+}
+
+// r1 L5: an aria upgrades its own angelus from a tool call. The call cannot
+// wait for the restart, since the drain waits for the call: it hands the
+// restart to a transient unit and returns "restart queued". The angelus then
+// restarts on the build the link names, and the aria, watched from a tmux
+// pane, resumes there.
+func TestAnAriaUpgradesItsOwnAngelusFromAToolCall(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available")
+	}
+	var r *drainRig
+	tmuxName := "figaro-su-l5-" + strconv.Itoa(os.Getpid())
+	prov := newScriptedProvider(t, func(last string) (bool, string) {
+		switch {
+		case strings.Contains(last, figaro.ResumeNotice):
+			return false, sseText("back on the new build")
+		case strings.Contains(last, "restart queued"):
+			return true, ""
+		case strings.Contains(last, "upgrade yourself"):
+			return false, sseBash("toolu_up", r.link+" upgrade --drain --to "+r.link+" --tmux-socket "+tmuxName)
+		}
+		return false, sseText("ack")
+	})
+	r = newDrainRig(t, prov.srv.URL)
+
+	r.must("ls")
+	before := r.await(30*time.Second, "the first start", func(u daemonUnit) bool { return u.Active == "active" && u.MainPID > 0 })
+	aria := r.bindNull()
+
+	tmux := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("tmux", append([]string{"-L", tmuxName, "-f", "/dev/null"}, args...)...)
+		c.Env = append(append([]string(nil), r.env...), "TERM=xterm-256color", "TMUX=")
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("tmux %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	tmux("new-session", "-d", "-s", "l5", "-x", "160", "-y", "50", r.link, "listen", aria)
+	t.Cleanup(func() {
+		c := exec.Command("tmux", "-L", tmuxName, "kill-server")
+		c.Env = append(append([]string(nil), r.env...), "TMUX=")
+		_ = c.Run()
+	})
+	screen := func() string { return tmux("capture-pane", "-p", "-J", "-t", "l5", "-S", "-200") }
+
+	r.point(r.newExe)
+	sent := time.Now()
+	r.must("send", "-f", "--id", aria, "--", "upgrade yourself")
+
+	after := r.await(30*time.Second, "the restart on the new build", func(u daemonUnit) bool {
+		return u.Active == "active" && u.MainPID > 0 && u.MainPID != before.MainPID
+	})
+	t.Logf("restarted %v after the prompt", time.Since(sent).Round(10*time.Millisecond))
+	if exe := procExe(after.MainPID); !sameExecutable(exe, r.newExe) {
+		t.Fatalf("pid %d runs %s, want %s", after.MainPID, exe, r.newExe)
+	}
+	prov.awaitAsk(t, 0, 30*time.Second, figaro.ResumeNotice)
+
+	deadline := time.Now().Add(30 * time.Second)
+	for !strings.Contains(screen(), "back on the new build") {
+		if time.Now().After(deadline) {
+			t.Fatalf("the pane never showed the resumed turn:\n%s", screen())
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	switched := r.awaitSwitched(30 * time.Second)
+	if switched != r.link {
+		t.Fatalf("the detached upgrade recorded %q, want %q", switched, r.link)
+	}
+
+	result := r.toolResult(aria, "toolu_up")
+	if !strings.Contains(result, "restart queued") {
+		t.Fatalf("the tool call's own result is %q, want restart queued", result)
+	}
 }

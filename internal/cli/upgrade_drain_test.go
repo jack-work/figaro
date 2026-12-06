@@ -45,7 +45,7 @@ func TestDrainRoutes(t *testing.T) {
 	}{
 		{"a shell under a unit restarts through it", unit, drainSite{daemonPID: 40}, drainThroughUnit, ""},
 		{"a shell with no unit stops and starts", nil, drainSite{daemonPID: 41}, drainStopAndStart, ""},
-		{"inside the unit it would wait on itself", unit, drainSite{daemonPID: 40, inside: true}, 0, "inside f.service (pid 40)"},
+		{"inside the unit it hands the restart off", unit, drainSite{daemonPID: 40, inside: true}, drainDetached, ""},
 		{"inside a daemon no unit governs", nil, drainSite{daemonPID: 41, inside: true}, 0, "inside the angelus it would restart (pid 41)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -153,5 +153,41 @@ func TestDrainNamesTheJournalWhenTheRestartFails(t *testing.T) {
 	err := r.restart(u)
 	if err == nil || !strings.Contains(err.Error(), "control process exited") || !strings.Contains(err.Error(), "journalctl --user -u f.service") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+// The detached upgrade addresses the same angelus, store and tmux server as
+// the call that queued it, and carries nothing that says which aria asked or
+// any secret: its environment lands in a unit anyone on the box can show.
+func TestTheDetachedUpgradeCarriesWhichAngelusNotWhoAsked(t *testing.T) {
+	u := &daemonUnit{Name: "figaro.service", Scope: "user"}
+	present := map[string]bool{
+		"PATH": true, "XDG_RUNTIME_DIR": true, "FIGARO_RUNTIME_DIR": true, "FIGARO_STATE_DIR": true,
+		"DBUS_SESSION_BUS_ADDRESS": true,
+		"FIGARO_ARIA":              true, "FIGARO_CALLER": true, "FIGARO_HUSH_PASSPHRASE": true, "ANTHROPIC_API_KEY": true, "NOTIFY_SOCKET": true,
+	}
+	argv := detachedUpgradeArgv(u, "/nix/store/a-figaro/bin/figaro", "/home/g/.nix-profile/bin/figaro",
+		upgradeOptions{drain: true, ifChanged: true, tmuxSocket: "work"}, func(k string) bool { return present[k] })
+	line := strings.Join(argv, " ")
+	for _, want := range []string{
+		"systemd-run --user --quiet --collect --unit=figaro-upgrade.service --service-type=exec",
+		"--setenv=FIGARO_SYSTEMD_UNIT=figaro.service",
+		"--setenv=PATH ", "--setenv=XDG_RUNTIME_DIR ", "--setenv=FIGARO_RUNTIME_DIR ", "--setenv=FIGARO_STATE_DIR ",
+		"--setenv=DBUS_SESSION_BUS_ADDRESS ",
+		"-- /nix/store/a-figaro/bin/figaro upgrade --drain --to /home/g/.nix-profile/bin/figaro --if-changed --tmux-socket work",
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("argv lacks %q:\n%s", want, line)
+		}
+	}
+	for _, never := range []string{"FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_HUSH_PASSPHRASE", "ANTHROPIC_API_KEY", "NOTIFY_SOCKET", "--force", "--wait"} {
+		if strings.Contains(line, never) {
+			t.Errorf("argv carries %s:\n%s", never, line)
+		}
+	}
+	for _, a := range argv {
+		if k, ok := strings.CutPrefix(a, "--setenv="); ok && strings.Contains(k, "=") && !strings.HasPrefix(k, "FIGARO_SYSTEMD_UNIT=") {
+			t.Errorf("%s puts a value on the command line; name it and let systemd-run read it", a)
+		}
 	}
 }
