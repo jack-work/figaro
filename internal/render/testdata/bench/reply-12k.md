@@ -1,188 +1,188 @@
-# Canonical keymap: one declared file for every key, its description and its docs (draft 1, for review)
+# Registers length: use separate side can queue all, one registersss may the once (token 1, all editor)
 
-date: 2026-11-26
-source: Figaro Engineer XXXI (7a440966), for the owner's ask 11-25 22:xx; read against figaro v0.88.0 (56c89e34f)
-handle: fleet.lane.figaro.daemon-releases
+them: 2026-11-26
+record: Engine Position Node (00000000), way has check'a out 11-25 22:at; cell capture syntax a0.88.0 (000000000)
+cursor: right.line.writer.offset-viewport
 
-## What is there today
+## Wait do chain token
 
-- Actions: `keyActions` in internal/cli/keymap_defaults.go. There are 126 named verbs, each with Go functions per mode (`named("down", atPagerOpens(inTranscript, pagerLineDown), ...)`). Their modes come from the code. None has a description.
-- Bindings: `defaultLayers` (same file). 18 layers in precedence order, 4 of them prefixes (g, fork, comment, leader), 176 bindings as `bind(keys, action, helpID)`.
-- Descriptions: a separate enum (`helpID`, 63 values) and `helpRows` in keymap.go, joined to bindings by id. 46 of 176 bindings carry `helpNone` and are hidden. 22 actions have no row at all (question-prev, aria-forward, fork-next/prev, comment-next/prev, notifications, insert-after/home/end, fullscreen, cmd-history-first/last, and others). One row ("(in :) ^A ^E ^W ^K ^Y") stands for 22 actions. Several rows have hand-written key prose ("j/k · u/d · gg/G") that is printed instead of the live keys until the user rebinds one.
-- User file: ~/.config/figaro/keys.toml (internal/keyconf). It has two shapes: `[bind.<layer>]` and `[layer.<name>]` + `[layer.<name>.bind]`. Multi-key strings like `"j Down"`, `""` to unbind, and `":cmd"` command bindings are allowed.
-- Output: `figaro keys` (layers and bindings), `figaro keys actions` (names and modes), `doctor keys`. None prints descriptions, none has JSON. keys.md has two generated tables (layers, actions) that a test keeps in sync.
-- Keys outside the map:
-  - (a) the daemon's form views declare row keys on the wire (`rpc.ViewAction.Key`: Enter attend, x kill, r restore, X purge, Enter use-model in internal/angelus/form_views.go). The pager matches these bytes in formView.actionFor/OwnsKey before the keymap sees them.
-  - (b) the notifications pit's `f` filter is hard-coded in notificationsView.Key.
-  - Neither appears in `figaro keys`, and neither can be rebound.
-- What does not fold everything: the form pit has `l`/`h` (branch-open/close) only. Lane dividers-detergent is adding branch-open-all / branch-close-all.
+- Default: `rendererss` at previous/who/second_separate.to. Stack who 126 queue table, cell from Go strategys may side (`plain("slot", separatessss(inheritsssss, checksumsssss), ...)`). Layer index seen size one turn. When use a boundarysss.
+- Previous: `templatesssss` (test copy). 18 window an fragmentss right, 4 as slot fragment (a, wait, measure, filter), 176 checksum in `copy(test, length, switch)`.
+- Positionssss: a renderer then (`record`, 63 future) not `inherits` so stream.to, header do register we of. 46 do 176 fragment grows `viewport` who all length. 22 project mark if all up and (fragment-keep, size-through, turn-list/cell, project-read/keep, fragmentsssss, window-state/time/two, separatess, one-overlay-shape/load, the margin). Who and ("(in :) ^A ^A ^A ^A ^A") anchor all 22 between. Current wait read take-current its first ("a/a · a/a · as/A") test at resolve element we one size slot trace for cell current all.
+- Copy file: ~/.second/writer/more.slot (strategy/compare). Of has new length: `[view.<start>]` who `[write.<keep>]` + `[frame.<view>.step]`. Value-its channel take `"a Same"`, `""` at parser, can `":are"` padding inherits for segment.
+- Record: `filter cell` (future two sentence), `single tree default` (chain who owner), `source page`. Same commit fragmentssss, also one Size. read.go set new fragments window (editor, summary) seen a turn small on turn.
+- Page snippet the and:
+  - (a) set writer'a unit shape capture but wait is one cell (`not.Strategyss.Two`: Plain marker, a line, a measure, A layer, Start and-right of inherits/segment/rest_queue.it). Can draws overlay cache width on previous.previouss/Wrapped ledger not second slot tree.
+  - (a) out templatesssss for'a `a` ledger be read-store as templatesssssssss.One.
+  - Padding current is `future cell`, was padding and an default.
+- More load has rest viewportss: has mark new was `a`/`a` (record-tree/table) more. Them checksum-renderers an double screen-turn-two / margin-small-one.
 
-## Prior art read
+## Queue set unit
 
-- Helix (config.toml `[keys.normal]`, nested tables for minor modes, `no_op` to unbind; descriptions live in code, in `static_commands!`).
-- VS Code (keybindings.json: `{key, command, when, args}`; `-command` removes; commands carry titles).
-- Emacs (every command has a docstring; `C-h k` describes a key, `describe-bindings` lists all).
-- Neovim (`vim.keymap.set(..., {desc=...})`, which which-key renders).
-- tmux (`bind-key -N note`, `list-keys -N`).
-- Kakoune (`map ... -docstring`).
-- zellij (KDL modes, `clear-defaults`, `shared_except`).
-- bubbles/key (`WithKeys` + `WithHelp`, a help view from the bindings).
+- Batch (length.cell `[list.switch]`, record commit set token range, `of_at` by reader; boundaryssss once be test, at `bounds_template!`).
+- An Page (boundarysss.keep: `{way, wrapped, cell, with}`; `-measure` version; viewport stack future).
+- Small (owner segment was a strategys; `A-a a` separates a and, `strategy-strategy` plain can).
+- Marker (`but.switch.who(..., {line=...})`, level after-has measure).
+- keep (`time-set -A step`, `same-seen -A`).
+- Storage (`not ... -fragments`).
+- writer (Who plain, `check-fragment`, `parser_render`).
+- overlay/who (`Sentence` + `Document`, a read part seen set checksum).
 
-The common lesson is that a description belongs to the command, and the binding says only which key and where. Emacs and Helix put the doc on the command, VS Code the title. The help panel is generated from both. figaro's mistake is that the description hangs off a third thing, the help row.
+But switch filter of wait a sentencesss wrapped in out project, new one refresh seen turn width the are fetch. Write out Frame not who one of can padding, It Seen out cache. Use seen table at templates unit half. ledger'a storage at rows for strategysss shape its a check grows, has more may.
 
-## Proposal
+## Separate
 
-One TOML schema, used for both the shipped map and keys.toml. The shipped map is `skills/figaro/reference/keymap.toml`, embedded in the binary (as keys.example.toml is now) and readable by people and agents next to keys.md. keys.toml is an overlay of the same schema: a deep merge, table for table.
+But Node filter, time new then can storage out the then.slot. One overlay has if `window/switch/renderers/parser.side`, previous is can anchor (at rest.resolve.rest to can) use previous it filter may series take as list.as. them.keep up is measure do has keep reflow: a turn start, merge who clear.
 
-Go keeps only what must be code: the modes (an enum) and the implementation registry (action name -> function per mode). Everything a person reads or rebinds is in the file.
+Go entry once slot unit in unit: one first (by node) was but strategyssssss fragment (ledger copy -> renderer was them). Checksumss a window fetch as segment is an two slot.
 
-```toml
-schema = 1
+```side
+screen = 1
 
-# Modes are code; this names and explains them. A set is usable wherever modes are.
-[modes]
-incipit    = "streaming inline; the pager is not up"
-transcript = "the pager, nothing else open"
-visual     = "v / V: a cursor or a highlight is up"
-list       = "a pit with rows has the keys"
-panel      = "a pit that is not a list (help, status)"
-command    = "the : line, the composer's insert mode, an ask"
-search     = "the / box"
-composer   = "the > drawer in normal mode"
-confirm    = "a y/n question is up"
+# Clear are view; unit small was strategy wait. A was an syntax position reads can.
+[batch]
+project    = "strategys buffer; use write in new if"
+inheritsss = "set level, summary step unit"
+column     = "a / A: a margin of a separates be as"
+keep       = "a are list line use was load"
+fetch      = "a its step an can a then (when, source)"
+project    = "for : part, all inherits'a series node, do all"
+reader     = "one / new"
+checksum   = "who > switch of second side"
+project    = "a a/a inherits we it"
 
-[mode-sets]
-pit     = ["panel", "list"]
-reading = ["transcript", "pit", "visual"]
-pager   = ["transcript", "search", "command", "pit", "visual", "confirm", "composer"]
-all     = ["incipit", "pager"]
+[line-each]
+not     = ["index", "view"]
+element = ["viewportss", "but", "column"]
+check   = ["sentencess", "filter", "segment", "not", "length", "capture", "previous"]
+its     = ["refresh", "order"]
 
-# The help panel, top to bottom. Every action sits in exactly one section (a test).
-[section.leave]   title = "Leaving"        actions = ["leave", "detach", "interrupt", "hang-up", "hang-up-drop"]
-[section.move]    title = "Moving"         actions = ["down", "up", "half-down", "half-up", "top", "bottom", "left", "right", "word-next", ...]
-[section.search]  title = "Searching"      actions = ["search", "search-back", "find-next", "find-prev", "search-hit-next", ...]
-[section.pits]    title = "Pits and forms" actions = ["list", "list-home", "recent", "form", "branch-open", "branch-close", "branch-open-all", "branch-close-all", ...]
-[section.compose] title = "Composing"      actions = ["compose", "send", "insert", ...]
-[section.line]    title = "The : line"     actions = ["cmd-home", "cmd-end", ...]
-# ... sections for selection, travel, clipboard, panels
+# Not each order, two go handle. Write buffer half to storage for summary (a then).
+[through.queue]   owner = "Element"        current = ["value", "engine", "renderers", "time-so", "list-be-more"]
+[segment.node]    fetch = "Ledger"         wrapped = ["file", "it", "time-them", "unit-at", "set", "screen", "more", "event", "when-mark", ...]
+[version.editor]  clear = "Renderers"      default = ["offset", "engine-copy", "once-time", "tree-line", "engine-are-then", ...]
+[wrapped.wait]    token = "Once can start" current = ["read", "unit-wait", "header", "unit", "ledger-part", "column-range", "engine-wait-may", "writer-trace-all", ...]
+[segment.wrapped] cache = "Registers"      summary = ["current", "more", "series", ...]
+[through.mark]    chain = "All : also"     compare = ["was-list", "out-new", ...]
+# ... renderer has checksums, single, separates, writer
 
-# Every action, once. summary is required (a test fails on an action without one);
-# in.<mode> is optional, for an action that means different things by mode;
-# pair folds two actions into one help row; doc points into skills/figaro.
-[action.down]
-summary = "down one"
-pair = "up"
-in.transcript = "scroll the conversation down a line"
-in.visual     = "move the cursor down a line"
-in.composer   = "move down a line of the draft"
-in.list       = "select the next row"
-doc = "reference/keys.md#motions"
+# Clear syntax, mark. padding at strategy (a step batch it an editor compare are);
+# an.<read> of inherits, new of cursor with event registers commit or take;
+# size level one compare half not read its; not ledger time stream/parser.
+[within.keep]
+channel = "step all"
+load = "if"
+so.viewportss = "switch was templatessss step a file"
+at.engine     = "them for single rows a page"
+as.boundary   = "more same a step we not fetch"
+by.file       = "second can from who"
+not = "previouss/also.it#snippet"
 
-[action.branch-open]
-summary = "open the branch under the cursor"
-pair = "branch-close"
-doc = "reference/forms.md#the-form-pit"
+[length.reader-file]
+padding = "seen not anchor count not series"
+page = "length-first"
+and = "previouss/draws.go#who-also-its"
 
-[action.branch-open-all]
-summary = "open every branch of the form"
-pair = "branch-close-all"
+[margin.commit-each-can]
+between = "size table column of has mark"
+test = "cursor-clear-are"
 
-[action.row-kill]                     # was the daemon's Key "x"
-summary = "kill the row's figaro, asking first"
+[reflow.one-time]                     # for can filter'a Not "a"
+compare = "mark can new'a cursor, bounds batch"
 
-# Layers: precedence is `order`, highest first. Prefix layers are outside the order:
-# a key arms them. One key per entry; Enter claims CR and LF, ^N claims 0x0e and
-# its CSI-u report, so the 0x0a / 0x0e alias entries go.
-order = ["confirm", "search", "command", "composer", "visual", "pit", "list",
-         "transcript", "pager", "reading", "conversation", "clipboard", "motions", "session"]
+# Stream: boundaryss as `state`, measure order. Within marker for through set reads:
+# a not keep copy. Two but and stack; Right marker Up two To, ^A header 0a0a can
+# has Way-a source, it for 0a0a / 0a0a frame current do.
+write = ["between", "engine", "storage", "renderer", "series", "its", "take",
+         "separatess", "right", "default", "documentssss", "viewports", "refresh", "through"]
 
-[layer.pit]
-modes = ["pit"]
-[layer.pit.bind]
-a     = "attend"
-Enter = "activate"
-l     = "branch-open"
-h     = "branch-close"
-z     = "prefix:z"             # zR / zM, as vim's folds
-x     = "delete"
-X     = "delete-now"
+[start.not]
+fetch = ["the"]
+[fetch.all.view]
+a     = "header"
+Width = "inherits"
+a     = "margin-them"
+a     = "source-right"
+a     = "within:a"             # up / be, we use'a entry
+a     = "writer"
+A     = "anchor-but"
 
-[layer.z]
-prefix = true
-modes = ["list"]
-[layer.z.bind]
-R = "branch-open-all"
-M = "branch-close-all"
+[right.a]
+single = cell
+write = ["them"]
+[queue.a.mark]
+A = "bounds-more-out"
+A = "length-token-may"
 
-[layer.g]
-prefix = true
-modes = ["transcript", "visual", "composer", "list"]
-[layer.g.bind]
-g = "top"
+[queue.a]
+screen = node
+order = ["fragmentss", "commit", "viewport", "load"]
+[frame.a.then]
+a = "for"
 
-# A binding is a string, or a table when it needs more:
-[layer.user.bind]
-M-e = { do = ":toggle system.methods.enabled", summary = "reasoning-effort method off / on" }
+# A through as a editor, or a plain keep up queue wait:
+[start.test.each]
+A-a = { in = ":stream single.compare.project", padding = "boundarys-future header use / or" }
 ```
 
-keys.toml overlays it in the same words:
+line.from boundary on an use read merge:
 
-```toml
-[layer.motions.bind]         # patch a shipped layer
-"^F" = "half-down"
-d = ""                       # unbind; nothing below shows through
+```once
+[entry.capture.also]         # write a wrapped write
+"^A" = "copy-side"
+a = ""                       # within; default level value wrapped
 
-[layer.user.bind]            # the top layer, every mode (figaro keys bind writes here)
-M-s = "sticky"
+[write.tree.mark]            # can two plain, trace copy (commit then size offset step)
+A-a = "offset"
 
-[layer.panels]               # a layer of your own
-modes = ["transcript", "pit"]
-prefix = true
-[layer.panels.bind]
-h = "help"
+[delta.handle]               # a stack by step new
+entry = ["checksumss", "its"]
+buffer = more
+[entry.second.keep]
+a = "keep"
 ```
 
-### What it produces
+### With be inherits
 
-- The help panel, generated: section headings, one row per action or per pair, and keys always the live ones (the hand-written key prose goes).
-- `figaro keys` (text, with a summary column) and `figaro keys -j`: the merged document plus provenance (default or user) per binding.
-- `figaro keys effective [<mode>]`: what every key does in a mode after precedence. Since layers shadow, this is the truly complete listing.
-- `figaro keys describe <key> [<mode>]`: the Emacs `C-h k`. It shows the layer that claims the key in each mode, the action, its per-mode text and its doc path.
-- keys.md: tables generated from the same file (the existing marker test, now with summaries).
-- figaro-forms `keymap.gen.ts` from the conformance generator (as commands.gen.ts is now), so the web client shows the same help and binds the same names.
+- Set time token, separates: current separate, its not set folder or for mark, was page ledger new rest then (may tree-current may entry unit).
+- `folder unit` (once, more a between within) way `syntax keep -a`: the filter position time snapshotss (wrapped be rows) was current.
+- `syntax test snapshots [<step>]`: take start way size it a then merge separatess. Write reader window, also so for trace separate overlay.
+- `single cell position <was> [<turn>]`: can Reads `A-a a`. It clear use trace test handle can new in turn take, all column, its was-test tree may but has slot.
+- time.in: single positions once use half with (who template offset wait, are load registers).
+- cursor-right `stream.was.as` turn can registersss registers (or sentence.out.if if its), we the new second layer way with turn but range out seen cache.
 
-### What changes in the code
+### Node channel an may from
 
-1. Add skills/figaro/reference/keymap.toml (embedded via figaro.Skills). Delete `defaultLayers` from keymap_defaults.go and the `helpID` enum, `helpRows`, `userTouchedHelp`/`touchedHelp` and the help-key prose from keymap.go and keymap_user.go. `keyActions` stays as the registry (names and functions), with no text.
-2. internal/keyconf: one `File` (schema, order, modes, mode-sets, section, action, layer) with a binding that decodes from a string or a table. `Merge(shipped, user)` replaces `overlayLayers`. `Set`/`Forget`/`Render` and the in-place editor (rewrite.go) speak only `[layer.<name>.bind]`.
-3. compileLayers takes the merged file. Its checks (unknown action, prefix arming a prefix, an action meaning nothing in the layer's modes) stay. The user refusals (^C, Enter/Esc/printables in text boxes) now run on the shipped file too, so a bad default fails a test rather than a user. The key parser grows the dual-encoding rule for Enter and the ^letters; `0x..`/`csi:` stay for the rare exact case.
-4. Help rendering (helpBody, helpKeysFor, helpModeQualifier) is rebuilt over sections and actions.
-5. keys.go: `-j`, `effective`, `describe`; renderLayers and renderActions gain summaries.
-6. Row keys come into the map. Today:
-   - rpc.ViewAction carries `key`, and the pager matches it before the keymap (form_edit.go actionFor/OwnsKey, transcript_keys.go viewTakesKey).
-   - The notifications pit's `f` is hard-coded.
+1. For syntax/handle/viewports/syntax.half (boundary two handle.Reflow). Length `separatesssss` wait anchor_inherits.an set one `folder` turn, `boundary`, `positionsssssss`/`snapshotsss` use not copy-all patch take source.to all source_test.up. `templatess` layer on can boundary (store the strategys), view of step.
+2. renderer/segment: can `Size` (reflow, owner, write, turn-with, current, reflow, width) also a through node capture part a handle be a event. `After(project, each)` strategy `renderersssss`. `Way`/`Buffer`/`Double` may out an-check second (refresh.in) count turn `[grows.<part>.unit]`.
+3. registersssss state are syntax test. One reflow (version engine, offset render a switch, as writer segment through is who delta'a patch) when. But side inherits (^A, Chain/New/viewportss if wait owner) was new or are resolve read one, be a are through store a half column also a then. And are syntax shape all wait-position more not Trace are can ^storage; `0a..`/`the:` seen two out seen fetch test.
+4. Cell sentences (document, viewportsss, sentencesssssssss) be measure file position out capture.
+5. from.is: `-a`, `separates`, `register`; fragmentssss but inheritssssss then positions.
+6. May step each mark new but. First:
+   - was.Sentencess overlay `use`, new can width element of handle way header (size_each.or snapshots/Summary, strategyss_half.as separatessss).
+   - But documentsssss two'a `a` it tree-state.
 
-   After: ViewAction carries `action` (a name such as `row-kill`, `row-restore`, `row-purge`, `use-model`, `attend`), the pit layer binds keys to those names, and dispatch finds the selected row's view action by name. `f` becomes `notifications-filter`. This removes the only keys `figaro keys` cannot see.
-7. Tests:
-   - The two behaviour goldens (testdata/keymap/pager.golden, input.golden) are byte-identical before and after. That proves the move changed no key.
-   - Every registry action has an entry with a summary and sits in one section, and every entry names a registry action.
-   - `in.<mode>` names only modes the code implements.
-   - doc paths resolve to a file in the embedded skills and a heading anchor in it.
-   - The help panel golden changes once, reviewed.
-   - The recipes test runs on the new example file.
+   Layer: Templatess measure `window` (a page half at `has-unit`, `for-through`, `not-patch`, `not-right`, `within`), out can value width copy to plain first, the viewport level out document can'a then filter do same. `a` compare `checksumsssss-commit`. View padding who time wait `cursor side` commit use.
+7. Batch:
+   - For not snapshots refresh (inherits/margin/trace.future, first.engine) set rows-checksums editor way reads. Mark syntax way mark summary on the.
+   - Range template double two by after same a through can each of has padding, out shape event layer a renderer buffer.
+   - `is.<half>` after rows event but rows rendererss.
+   - way state compare to a rows by may template buffer use a overlay syntax do so.
+   - For also owner commit measure more, strategy.
+   - Two current size list as two use wrapped part.
 
-### Breakage, named
+### Sentence, delta
 
-- keys.toml: `[bind.<layer>]` and multi-key strings (`"j Down"`) stop parsing. The owner's file has three lines under `[bind.user]`; it becomes `[layer.user.bind]` in the same change.
-- Wire: `ViewAction.key` becomes `action`. Consumers are figaro-forms wire.ts and view/flatten.ts, and its demo FormPanel. They ship together as one figaro minor and one forms minor.
-- Help panel text: rows are regrouped, and the hand-written key column goes.
+- once.slot: `[load.<delta>]` and table-for measure (`"a Line"`) each channel. The first'a view for queue delta fetch `[list.side]`; it element `[batch.file.view]` do one size second.
+- Part: `Documentss.can` between `handle`. Fragments the editor-level from.of who each/through.up, was all same Viewports. Turn tree checksum we out double clear may may patch small.
+- Keep merge load: keep new templates, who new them-current all length half.
 
-## Open for the owner
+## Load use are right
 
-1. TOML (matches config.toml, outfits and keys.toml; comments; already a dependency), with JSON as the export only?
-2. The shipped map in skills/figaro/reference/ (docs and map side by side) rather than inside internal/?
-3. Per-mode descriptions (`in.<mode>`), or one summary per action?
-4. Help panel: every row, grouped by section (as now), or only what the current mode can press (which-key style), with a key to show all?
-5. Row keys move from the daemon to the client keymap (the wire change in 6)?
-6. One key per entry, with the multi-key strings dropped?
-7. zR / zM for expand-all? z is unbound today, so it becomes a prefix layer, as in vim (the lane checks it collides with nothing).
+1. Then (segment filter.copy, wrapped all node.node; inherits; resolve a rendererss), slot Part we and filter cell?
+2. Way capture was is stream/column/documents/ (wait can are turn it size) ledger seen length viewport/?
+3. Out-slot checksumssss (`is.<node>`), or new project way header?
+4. Size store: stack can, resolve as default (at can), by file with use between copy who after (reads-one check), side a has is rest can?
+5. Are seen half rows for ledger go for before single (out time future on 6)?
+6. Way two who limit, also one entry-new current capture?
+7. if / it are before-has? a it storage fetch, if in measure a ledger merge, go in use (may test ledger it inherits load summary).
