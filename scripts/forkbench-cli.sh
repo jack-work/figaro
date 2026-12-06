@@ -124,6 +124,30 @@ short_forks() {
   done
 }
 
+crowd() {
+  local id n=0
+  id="$(dp_daemon_env new -j 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["aria_id"])')" || return
+  dp_daemon_env set --id "$id" system.provider '"gateway"' >/dev/null
+  dp_daemon_env set --id "$id" system.model '"auto"' >/dev/null
+  while [ -e "$OUT/.crowd" ]; do
+    dp_daemon_env send --id "$id" -- "crowd $n" >/dev/null 2>&1
+    n=$((n + 1))
+  done
+}
+lister() {
+  while [ -e "$OUT/.crowd" ]; do
+    dp_daemon_env ls -j >/dev/null 2>&1
+  done
+}
+CROWD_PIDS=()
+if [ "${FORKBENCH_CROWD:-0}" -gt 0 ]; then
+  touch "$OUT/.crowd"
+  for _ in $(seq "$FORKBENCH_CROWD"); do crowd & CROWD_PIDS+=($!); done
+  lister & CROWD_PIDS+=($!)
+  echo "forkbench: crowd of $FORKBENCH_CROWD arias taking turns and one lister" | tee -a "$OUT/parent.txt"
+  sleep 2
+fi
+
 cold_forks
 short_forks
 run_kinds idle
@@ -161,6 +185,11 @@ profile_kind() {
 if [ -n "${FORKBENCH_PROFILE:-}" ]; then
   profile_kind interior fork "$PID_:$(( PTURNS / 2 + 1 ))" --stay -j
   profile_kind tail fork "$PID_" --stay -j
+fi
+
+if [ "${#CROWD_PIDS[@]}" -gt 0 ]; then
+  rm -f "$OUT/.crowd"
+  wait "${CROWD_PIDS[@]}"
 fi
 
 python3 "$(dirname "$0")/forkbench-report.py" "$OUT" | tee "$OUT/report.txt"

@@ -31,6 +31,21 @@ def main():
         turns = [json.loads(l)["ms"] for l in open(ap) if l.strip()]
         if turns:
             print(f"parent turns during busy: n={len(turns)} p50={pct(turns, 50):.0f} ms p95={pct(turns, 95):.0f} ms max={max(turns)} ms")
+    mp = os.path.join(out, "marks.jsonl")
+    if os.path.exists(mp):
+        spans = {}
+        for l in open(mp):
+            try:
+                m = json.loads(l)
+            except ValueError:
+                continue
+            if m.get("proc") != "angelus" or "ms" not in m or not m["m"].startswith(("fork.", "succeed.")):
+                continue
+            key = m["m"] + ("/" + str(m["step"]) if "step" in m else "") + ("/" + str(m["part"]) if "part" in m else "") + ("/interior" if m.get("interior") else "")
+            spans.setdefault(key, []).append(m["ms"])
+        for key in sorted(spans):
+            xs = spans[key]
+            print(f"mark {key:32} n={len(xs):4} p50={pct(xs, 50):6.1f} p95={pct(xs, 95):6.1f} max={max(xs):7.1f}")
     fails = [r for r in rows if r["rc"] != 0]
     for r in fails[:5]:
         print("FAIL", r["kind"], r["phase"], r["out"][-200:])
