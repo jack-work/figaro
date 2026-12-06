@@ -8,8 +8,6 @@ import (
 
 var errNoExchange = errors.New("no atomic exchange here")
 
-// probeSwap tries the platform's exchange on two scratch directories in
-// state; a filesystem without it gets the three renames.
 func probeSwap(state string) (string, error) {
 	if nativeSwap == swapTwoRename {
 		return swapTwoRename, nil
@@ -34,8 +32,6 @@ func probeSwap(state string) (string, error) {
 	}
 }
 
-// swapIn puts next at live and live at next. The two-rename fallback passes
-// through a moment with no live directory; recovery reads that state back.
 func swapIn(d dirs, method string, at func(string)) error {
 	if method != swapTwoRename {
 		if err := exchange(d.next(), d.live()); err != nil {

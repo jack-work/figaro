@@ -128,8 +128,6 @@ func stampGeneration(root string, gen int) error {
 	return stampGenerationAt(root, gen, root)
 }
 
-// stampGenerationAt names live in the downgrade command: a copy is stamped
-// under the path it will have once it is swapped in.
 func stampGenerationAt(root string, gen int, live string) error {
 	f, err := readSchema(root)
 	if err != nil {

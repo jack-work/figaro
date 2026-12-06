@@ -29,9 +29,6 @@ type RepairReport struct {
 	Millis int64
 }
 
-// RunRepairs runs, in place, each registered repair the sidecar does not
-// record. A repair yields a shape every build reads, so it needs no copy; an
-// older build's open drops the record, and the repair then runs again.
 func RunRepairs(root string, progress func(int64)) ([]RepairReport, error) {
 	if _, err := os.Stat(filepath.Join(root, "xwal.json")); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

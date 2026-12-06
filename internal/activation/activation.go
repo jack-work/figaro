@@ -89,8 +89,6 @@ func (s *Sockets) Listener(name string) (net.Listener, bool, error) {
 	return ln, true, nil
 }
 
-// Listening hands back every listener Listener made, so a start that fails
-// after its doors took their sockets can still empty their queues.
 func (s *Sockets) Listening() map[string]net.Listener {
 	if s == nil {
 		return nil

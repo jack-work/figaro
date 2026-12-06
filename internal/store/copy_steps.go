@@ -18,12 +18,9 @@ type Shape struct {
 	Flat         bool           `json:"flat"`
 }
 
-// Plan lists the one-way steps an open of root would run: each writes what
-// an older build cannot read, so they run only on a copy.
 type Plan struct {
 	From, To Shape
 	Steps    []string
-	// Rewrites names the top-level directories a step rewrites whole.
 	Rewrites []string
 }
 
@@ -31,8 +28,6 @@ func (p Plan) Pending() bool { return len(p.Steps) > 0 }
 
 var ErrFutureStore = errors.New("store written by a newer build")
 
-// PlanSteps reads the sidecar and the manifest only; it never opens the
-// store. A directory with no manifest is fresh: its first open stamps it.
 func PlanSteps(root string) (Plan, error) {
 	to := Shape{StoreVersion: storeVersion, Channels: map[string]int{}, Flat: true}
 	for key, s := range channelSchemas {
@@ -114,8 +109,7 @@ func appendOnce(s []string, v string) []string {
 
 type CopyOptions struct {
 	SegmentSize int
-	// AfterSteps runs on the open copy once every step has, before its Close.
-	AfterSteps func(*XwalBackend) error
+	AfterSteps  func(*XwalBackend) error
 }
 
 type CopyReport struct {
@@ -123,10 +117,6 @@ type CopyReport struct {
 	RuntimeNames RuntimeNamesReport
 }
 
-// MigrateCopy runs every pending step on copy, a store that will be swapped
-// in at live, and closes it. An unclean copy is marked unclean again after
-// its Close, so the open of the swapped-in store still runs the post-crash
-// work.
 func MigrateCopy(copy, live string, opt CopyOptions) (rep CopyReport, err error) {
 	b, err := runOpenSteps(copy, opt.SegmentSize, live)
 	if err != nil {

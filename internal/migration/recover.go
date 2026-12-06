@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// recoverAttempt is step 1: it reads the record and leaves either no
-// attempt or, after a commit, the finished cleanup.
 func recoverAttempt(d dirs, now func() time.Time, at func(string), progress func(int64)) error {
 	if now == nil {
 		now = time.Now
@@ -64,8 +62,6 @@ func removeStrays(d dirs, progress func(int64)) error {
 	return syncDir(d.state)
 }
 
-// undo finds the old store by the id it lacks, puts it at arias, and removes
-// whatever carries the id. Every state it passes through is one it reads back.
 func undo(d dirs, rec *Record, progress func(int64)) error {
 	has := func(p string) bool { return idOf(p) == rec.ID }
 	live, err := exists(d.live())
@@ -141,8 +137,6 @@ func putBack(d dirs, rec *Record, old string, live bool) error {
 	return syncDir(d.state)
 }
 
-// finish is F6. Each step checks before it acts, so a crash anywhere in it
-// is finished by the next start.
 func finish(d dirs, rec *Record, now func() time.Time, at func(string)) error {
 	next, err := exists(d.next())
 	if err != nil {
@@ -181,8 +175,6 @@ func finish(d dirs, rec *Record, now func() time.Time, at func(string)) error {
 	return removeDurable(d.record())
 }
 
-// retire moves arias.prev to a drop name; the pruner removes drops after
-// READY, so no removal of a whole store runs before it.
 func retire(d dirs, now time.Time) error {
 	name := dropPrefix + strconv.FormatInt(now.UnixMilli(), 10)
 	for i := 1; ; i++ {

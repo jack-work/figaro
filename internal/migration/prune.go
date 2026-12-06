@@ -9,13 +9,8 @@ import (
 	"time"
 )
 
-// KeepPrev is how long the store a migration replaced stays as arias.prev.
-// Going back through it loses everything written since the commit.
 const KeepPrev = 14 * 24 * time.Hour
 
-// Prune runs after READY: it starts the clock on an unstamped arias.prev,
-// retires one older than KeepPrev, and removes every retired store. A
-// removal of a whole store before READY would read as a stall.
 func Prune(ctx context.Context, state string, now time.Time) error {
 	d := dirs{state}
 	if ok, err := exists(d.prev()); err != nil {

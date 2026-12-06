@@ -34,9 +34,6 @@ func catchStops() *stopper {
 
 func (s *stopper) arm(a armedStop) { s.armed <- a }
 
-// interruptible hands a signal that lands before the drain is armed to the
-// caller as a cancelled context, instead of ending the process at once, so
-// the caller can close what it is writing and exit by the signal itself.
 func (s *stopper) interruptible() (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()

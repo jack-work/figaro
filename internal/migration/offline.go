@@ -11,8 +11,6 @@ import (
 
 var ErrNotSettled = errors.New("the store needs the daemon's start before an offline tool may open it")
 
-// Unfinished reports a migration attempt recorded beside root or in it: an
-// offline tool must not touch either store until a start settles it.
 func Unfinished(root string) error {
 	state := filepath.Dir(root)
 	for _, p := range []string{filepath.Join(state, recordName), filepath.Join(root, idName)} {
@@ -27,9 +25,6 @@ func Unfinished(root string) error {
 	return nil
 }
 
-// Settled reports whether an offline tool may open root in place: no
-// attempt is unfinished and its open would run no one-way step. Those run
-// only on a copy, at a daemon's start.
 func Settled(root string) error {
 	if err := Unfinished(root); err != nil {
 		return err

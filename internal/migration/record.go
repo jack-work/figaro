@@ -26,9 +26,6 @@ const (
 	swapTwoRename = "two-rename"
 )
 
-// Record is $STATE/migration.json. W1 writes it with Committed 0 before
-// arias.next exists; W2 sets Committed after the swap, and that write is the
-// commit point.
 type Record struct {
 	V         int         `json:"v"`
 	ID        string      `json:"id"`
@@ -79,7 +76,6 @@ func writeRecord(path string, r Record) error {
 	return writeDurable(path, append(raw, '\n'))
 }
 
-// InProgress reads the intent record only, for a client waiting on a start.
 func InProgress(state string) (started time.Time, ok bool) {
 	r, err := readRecord(dirs{state}.record())
 	if r == nil || (err != nil && !errors.Is(err, ErrFutureRecord)) {

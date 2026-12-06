@@ -18,9 +18,6 @@ const (
 	KindSpace = "space"
 )
 
-// Refused is $STATE/refused.json, written only by the runner. A step
-// refusal holds while the build and the store's sidecar are unchanged; a
-// space refusal holds while the disk is short of Need.
 type Refused struct {
 	V           int    `json:"v"`
 	Kind        string `json:"kind"`
@@ -32,8 +29,6 @@ type Refused struct {
 	At          int64  `json:"at"`
 }
 
-// Refusal is the error a start that must not serve returns; the daemon
-// answers every queued call with it and exits 78.
 type Refusal struct {
 	Kind   string
 	Reason string
@@ -86,9 +81,6 @@ func clearText(path string) string {
 	return "after fixing the cause, rm " + path + " lets the next start try again"
 }
 
-// classify sorts a failure before the commit. Only an error a step raised
-// with no errno and no cancellation is deterministic; ENOSPC and EDQUOT are
-// space; everything else (EIO, EROFS, EMFILE, ENOMEM, a signal) retries.
 func classify(err error, inSteps bool) string {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return ""

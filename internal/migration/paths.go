@@ -1,6 +1,3 @@
-// Package migration runs a store's one-way steps on a copy and swaps the
-// copy in under an intent record, so a failure at any point leaves the store
-// as the previous build wrote it.
 package migration
 
 import (
@@ -63,7 +60,6 @@ func syncDir(dir string) error {
 	return d.Close()
 }
 
-// writeDurable is tmp, fsync, rename, fsync of the parent.
 func writeDurable(path string, body []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)

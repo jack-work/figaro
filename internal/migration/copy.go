@@ -33,11 +33,6 @@ type copyJob struct {
 	info     fs.FileInfo
 }
 
-// tree copies src's contents into dst, which exists, fsyncing every file and
-// directory before it returns (F2), each fsync a bump of progress. Files are
-// copied and fsynced by a pool: a filesystem batches concurrent fsyncs into
-// one log commit, where one at a time each pays its own. Modes and mtimes are
-// kept, so F3 can tell what the steps wrote.
 func (c *copier) tree(src, dst string) error {
 	ctx, cancel := context.WithCancelCause(c.ctx)
 	defer cancel(nil)
@@ -118,8 +113,6 @@ func (c *copier) walk(ctx context.Context, src, dst string, jobs chan<- copyJob,
 	return nil
 }
 
-// syncDirs stamps each directory's mtime once nothing more is created in
-// it, then fsyncs it, deepest first.
 func (c *copier) syncDirs(dirs []copyJob) error {
 	for i := len(dirs) - 1; i >= 0; i-- {
 		d := dirs[i]
@@ -256,7 +249,6 @@ func cutPath(rel string) (string, string, bool) {
 	return rel, "", false
 }
 
-// syncWritten is F3: fsync what changed after since, files and directories.
 func syncWritten(root string, since time.Time, progress func(int64)) error {
 	var dirs []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -300,8 +292,6 @@ func syncWritten(root string, since time.Time, progress func(int64)) error {
 	return syncDir(root)
 }
 
-// removeTree empties and removes dir, bumping progress per entry, so a long
-// removal before READY is never mistaken for a stall.
 func removeTree(ctx context.Context, dir string, progress func(int64)) error {
 	if ok, err := exists(dir); err != nil || !ok {
 		return err

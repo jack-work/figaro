@@ -18,24 +18,18 @@ const (
 )
 
 type Options struct {
-	// State is boot.StateDir(): the parent of arias, and the home of the
-	// intent and refusal records.
 	State       string
 	Revision    string
 	Release     string
 	SegmentSize int
-	// Progress is told the stage and is bumped as work lands; a start whose
-	// counter stops is a stall.
-	Progress func(stage string, n int64)
-	// Method and Swap force a copy method or swap primitive; empty probes.
-	Method string
-	Swap   string
-	Free   func(dir string) (int64, error)
-	Now    func() time.Time
-	Hooks  Hooks
+	Progress    func(stage string, n int64)
+	Method      string
+	Swap        string
+	Free        func(dir string) (int64, error)
+	Now         func() time.Time
+	Hooks       Hooks
 }
 
-// Hooks are the failpoints the crash tests stop the process at.
 type Hooks struct {
 	At         func(point string)
 	AfterSteps func(*store.XwalBackend) error
@@ -71,10 +65,6 @@ func (o *Options) bump(stage string) func(int64) {
 	return func(n int64) { o.Progress(stage, n) }
 }
 
-// Prepare runs under .daemon.lock, before anything opens the store: recover
-// an earlier attempt, repair in place, and run any pending one-way step on a
-// copy that is swapped in and committed. On return without error arias is a
-// store this build opens as it is.
 func Prepare(ctx context.Context, opt Options) (Result, error) {
 	opt.fill()
 	d := dirs{state: opt.State}
@@ -351,8 +341,6 @@ func writeID(d dirs, id string) error {
 	return syncDir(d.state)
 }
 
-// runSteps opens the copy in a goroutine so a SIGTERM is answered within
-// shutBound; the copy is discarded either way.
 func runSteps(ctx context.Context, d dirs, opt Options) (store.CopyReport, error) {
 	opt.Progress("migrating", 1)
 	type out struct {
@@ -385,8 +373,6 @@ func runSteps(ctx context.Context, d dirs, opt Options) (store.CopyReport, error
 	}
 }
 
-// refuse undoes an uncommitted attempt and records the failure if it will
-// recur.
 func refuse(d dirs, opt Options, rec *Record, cause error, need int64) error {
 	if rec != nil && !errors.Is(cause, context.Canceled) {
 		if err := undo(d, rec, opt.bump("discarding")); err != nil {

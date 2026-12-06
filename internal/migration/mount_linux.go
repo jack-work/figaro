@@ -6,8 +6,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// mountRoot asks statx, not st_dev: every btrfs subvolume has a device of
-// its own and renames across it fine.
 func mountRoot(dir string) (bool, error) {
 	var st unix.Statx_t
 	err := unix.Statx(unix.AT_FDCWD, dir, unix.AT_SYMLINK_NOFOLLOW, 0, &st)

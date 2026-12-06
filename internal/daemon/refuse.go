@@ -14,9 +14,6 @@ import (
 	"github.com/jack-work/jkrpc"
 )
 
-// exitRefusedStart is EX_CONFIG. The units carry RestartPreventExitStatus=78,
-// so a refused start is not retried in the background; the next call starts
-// it again and is refused at once.
 const exitRefusedStart = 78
 
 const (
@@ -24,9 +21,6 @@ const (
 	firstRequest = 2 * time.Second
 )
 
-// failStart answers every call systemd queued for this start, on every
-// inherited socket, then exits. Closing an inherited fd does not empty its
-// queue; only accept does, and a queue left behind starts the daemon again.
 func failStart(sockets *activation.Sockets, code int, err error) {
 	reason := err.Error()
 	fmt.Fprintf(os.Stderr, "angelus: %s\n", reason)

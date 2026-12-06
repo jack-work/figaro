@@ -1,4 +1,3 @@
-// Package storetest builds on-disk store shapes for tests outside the store.
 package storetest
 
 import (
@@ -38,8 +37,6 @@ func Close(t testing.TB, b *store.XwalBackend) {
 	}
 }
 
-// Conversation writes one conversation with IR and form history and returns
-// its id; the store is closed after.
 func Conversation(t testing.TB, root string, turns int) string {
 	t.Helper()
 	b := Open(t, root)
@@ -75,9 +72,6 @@ func conversation(t testing.TB, b *store.XwalBackend, turns int) string {
 	return conv
 }
 
-// StampedOwnLog leaves the shape every open refuses with ErrAbsorbConflict:
-// a fork whose form channel owns a log from 1 under a .fork that names the
-// inherited base. It returns the fork's id.
 func StampedOwnLog(t testing.TB, root string) string {
 	t.Helper()
 	b := Open(t, root)
@@ -128,7 +122,6 @@ func nodeDir(t testing.TB, root, aria string) string {
 	return ""
 }
 
-// Generation rewrites the sidecar's store-version, as an older build left it.
 func Generation(t testing.TB, root string, gen int) {
 	t.Helper()
 	path := filepath.Join(root, "schema.json")
@@ -148,8 +141,6 @@ func Generation(t testing.TB, root string, gen int) {
 	}
 }
 
-// DropSidecarFields removes fields as an older build's fixed-struct rewrite
-// of the sidecar does.
 func DropSidecarFields(t testing.TB, root string, fields ...string) {
 	t.Helper()
 	path := filepath.Join(root, "schema.json")
@@ -170,7 +161,6 @@ func DropSidecarFields(t testing.TB, root string, fields ...string) {
 	}
 }
 
-// Print maps every path under root to its type, mode and content hash.
 func Print(t testing.TB, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
