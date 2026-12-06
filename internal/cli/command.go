@@ -614,19 +614,28 @@ func (in *interactiveInput) arrived(id string) {
 // angelus dials the daemon lazily, on first use.
 func (in *interactiveInput) angelus() (*sdk.Angelus, error) {
 	in.mu.Lock()
-	defer in.mu.Unlock()
-	if in.acli != nil {
-		return in.acli, nil
-	}
-	if in.replaying {
+	switch {
+	case in.acli != nil:
+		cli := in.acli
+		in.mu.Unlock()
+		return cli, nil
+	case in.replaying:
+		in.mu.Unlock()
 		return nil, errOffTape
-	}
-	if in.loaded == nil {
+	case in.loaded == nil:
+		in.mu.Unlock()
 		return nil, fmt.Errorf("this session has no daemon connection")
 	}
+	in.mu.Unlock()
 	cli, err := sdk.DialAngelus(doorEndpoint())
 	if err != nil {
 		return nil, fmt.Errorf("connect angelus: %w", err)
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.acli != nil {
+		cli.Close()
+		return in.acli, nil
 	}
 	in.acli = cli
 	return cli, nil
