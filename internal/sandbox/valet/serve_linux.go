@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/internal/sandbox/box"
+	"github.com/jack-work/figaro/internal/sdnotify"
 	"golang.org/x/sys/unix"
 )
 
@@ -274,31 +275,12 @@ func RunFenced(ctx context.Context) error {
 }
 
 func Notify(state string) (bool, error) {
-	sock := os.Getenv("NOTIFY_SOCKET")
-	if sock == "" {
+	n := sdnotify.Take(os.Getenv, func(string) error { return nil }, os.Getpid())
+	if !n.Active() {
 		return false, nil
 	}
-	if sock[0] == '@' {
-		sock = "\x00" + sock[1:]
-	}
-	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: sock, Net: "unixgram"})
-	if err != nil {
+	if err := n.SendAndWait(state); err != nil {
 		return false, err
-	}
-	defer c.Close()
-	if _, err := c.Write([]byte(state)); err != nil {
-		return false, err
-	}
-	r, w, err := os.Pipe()
-	if err == nil {
-		oob := unix.UnixRights(int(w.Fd()))
-		_, _, berr := c.WriteMsgUnix([]byte("BARRIER=1"), oob, nil)
-		w.Close()
-		if berr == nil {
-			_ = r.SetReadDeadline(time.Now().Add(5 * time.Second))
-			_, _ = io.Copy(io.Discard, r)
-		}
-		r.Close()
 	}
 	return true, nil
 }
