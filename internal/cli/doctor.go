@@ -29,11 +29,12 @@ func deadChannel(name string) bool {
 }
 
 func runDoctorGC(dryRun bool) error {
-	if cli, err := sdk.DialAngelus(doorEndpoint()); err == nil {
-		cli.Close()
-		return fmt.Errorf("angelus is running; stop it first (figaro stop)")
-	}
 	root := boot.AriaRoot()
+	release, err := claimOfflineStore(root, "doctor gc")
+	if err != nil {
+		return err
+	}
+	defer release()
 	manPath := filepath.Join(root, "xwal.json")
 	raw, err := os.ReadFile(manPath)
 	if err != nil {
@@ -371,15 +372,11 @@ func runDoctorSkills(loaded *config.Loaded, asJSON bool) error {
 }
 
 func runDoctorLibrettos(dryRun bool) error {
-	if cli, err := sdk.DialAngelus(doorEndpoint()); err == nil {
-		cli.Close()
-		return fmt.Errorf("angelus is running; stop it first (figaro stop)")
-	}
-	be, err := store.NewXwalBackend(boot.AriaRoot(), 0)
+	be, closeStore, err := openOfflineBackend(boot.AriaRoot(), "doctor librettos")
 	if err != nil {
 		return err
 	}
-	defer be.Close()
+	defer closeStore()
 
 	audit, err := be.AuditLibrettos()
 	if err != nil {
@@ -412,15 +409,11 @@ func runDoctorLibrettos(dryRun bool) error {
 // runDoctorToolCalls closes tool invokes no result answered: history from
 // before the door; providers refuse an aria carrying one.
 func runDoctorToolCalls(dryRun bool) error {
-	if cli, err := sdk.DialAngelus(doorEndpoint()); err == nil {
-		cli.Close()
-		return fmt.Errorf("angelus is running; stop it first (figaro stop)")
-	}
-	be, err := store.NewXwalBackend(boot.AriaRoot(), 0)
+	be, closeStore, err := openOfflineBackend(boot.AriaRoot(), "doctor toolcalls")
 	if err != nil {
 		return err
 	}
-	defer be.Close()
+	defer closeStore()
 
 	arias, repaired := 0, 0
 	for _, cv := range be.Conversations() {

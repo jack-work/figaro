@@ -6,20 +6,14 @@ import (
 	"text/tabwriter"
 
 	"github.com/jack-work/figaro/internal/boot"
-	"github.com/jack-work/figaro/internal/store"
-	"github.com/jack-work/figaro/sdk"
 )
 
 func runDoctorPruneChannelDirs(dryRun, jsonOut bool) error {
-	if cli, err := sdk.DialAngelus(doorEndpoint()); err == nil {
-		cli.Close()
-		return fmt.Errorf("angelus is running; stop it first (figaro stop)")
-	}
-	be, err := store.NewXwalBackend(boot.AriaRoot(), 0)
+	be, closeStore, err := openOfflineBackend(boot.AriaRoot(), "doctor prune-channel-dirs")
 	if err != nil {
 		return err
 	}
-	defer be.Close()
+	defer closeStore()
 	rep, err := be.PruneEmptyChannelDirs(dryRun)
 	if err != nil {
 		return err

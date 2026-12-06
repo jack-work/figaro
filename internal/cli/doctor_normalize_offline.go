@@ -3,23 +3,21 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-
-	"github.com/jack-work/figaro/internal/store"
 )
 
 func runDoctorNormalizeOffline(from string, revert, jsonOut bool) error {
-	b, err := store.NewXwalBackend(from, 0)
+	b, closeStore, err := openOfflineBackend(from, "doctor normalize")
 	if err != nil {
 		return fmt.Errorf("doctor normalize --from %s: %w", from, err)
 	}
 	rep := b.RuntimeNamesAtOpen()
 	if revert {
 		if rep, err = b.RevertRuntimeNames(); err != nil {
-			b.Close()
+			closeStore()
 			return fmt.Errorf("doctor normalize --revert: %w", err)
 		}
 	}
-	if err := b.Close(); err != nil {
+	if err := closeStore(); err != nil {
 		return err
 	}
 	if jsonOut {

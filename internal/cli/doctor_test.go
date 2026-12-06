@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// gcFixture: FIGARO_STATE_DIR points GC at the root, FIGARO_RUNTIME_DIR at a
-// socket-less dir so the running-daemon guard falls through.
+// gcFixture: FIGARO_STATE_DIR points GC at the root and its store lock,
+// FIGARO_RUNTIME_DIR away from any live daemon.
 func gcFixture(t *testing.T, channels, dirs []string) string {
 	t.Helper()
 	root := t.TempDir()
