@@ -1,6 +1,9 @@
 package boot
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +15,8 @@ import (
 
 // A daemon killed outright leaves its record; a later holder that writes
 // none (flock(1) by hand) leaves that record in place, and the pid in it can
-// be reused by any process. A process that started after the record is not
-// the holder.
+// be reused by any process. Maintenance signals the holder on record, so a
+// process that started after the record is not it.
 func TestAPidStartedAfterTheRecordIsNotTheHolder(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "arias")
 	f, err := OpenStoreLock(StoreLockPathOf(root))
@@ -44,5 +47,19 @@ func TestAPidStartedAfterTheRecordIsNotTheHolder(t *testing.T) {
 	h := DescribeStoreLockHolder(f)
 	if h.Pid != 0 || h.Angelus() || !strings.Contains(h.Who, "started after") {
 		t.Fatalf("a reused pid reads as the holder: %+v", h)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var notice bytes.Buffer
+	if held, err := HoldStoreForMaintenance(ctx, root, "stamped-forks", &notice); !errors.Is(err, context.DeadlineExceeded) {
+		if held != nil {
+			held.Close()
+		}
+		t.Fatalf("want a wait that runs out, got %v", err)
+	}
+	select {
+	case err := <-exited:
+		t.Fatalf("the stranger was signalled: %v", err)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

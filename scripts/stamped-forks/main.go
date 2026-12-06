@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"text/tabwriter"
 
 	"github.com/jack-work/figaro/figwal/xwal"
@@ -13,7 +16,7 @@ import (
 func main() {
 	apply := flag.Bool("apply", false, "write .fork base=1 in every channel listed")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: stamped-forks [--apply] [store]\n\nLists the channels whose .fork carries an inherited base above 1 over an\nown log starting at 1: the shape every open refuses with ErrAbsorbConflict.\nWrites nothing without --apply. Refuses while a daemon holds the store.\nThe store defaults to this figaro's.")
+		fmt.Fprintln(os.Stderr, "usage: stamped-forks [--apply] [store]\n\nLists the channels whose .fork carries an inherited base above 1 over an\nown log starting at 1: the shape every open refuses with ErrAbsorbConflict.\nWrites nothing without --apply. A daemon holding the store is stopped first\nand left down; the next call starts it. The store defaults to this figaro's.")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -25,7 +28,15 @@ func main() {
 	if flag.NArg() == 1 {
 		root = flag.Arg(0)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	held, err := boot.HoldStoreForMaintenance(ctx, root, "stamped-forks", os.Stderr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stamped-forks: %v\n", err)
+		os.Exit(1)
+	}
 	found, err := xwal.StampedOwnLogs(root, *apply)
+	held.Close()
 	if len(found) > 0 {
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "NODE\tCHANNEL\t.FORK BASE\t.NODE BASE\tSEGMENTS\tWRITTEN")
@@ -39,7 +50,7 @@ func main() {
 		w.Flush()
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "stamped-forks: %v (stop the daemon first: figaro stop)\n", err)
+		fmt.Fprintf(os.Stderr, "stamped-forks: %v\n", err)
 		os.Exit(1)
 	}
 	switch {

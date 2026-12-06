@@ -1,12 +1,15 @@
 package boot
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -165,4 +168,67 @@ func ClaimStore(root, role string) (*os.File, error) {
 	h := DescribeStoreLockHolder(f)
 	f.Close()
 	return nil, &StoreHeldError{Path: path, Holding: h}
+}
+
+const maintenanceStops = 5
+
+func HoldStoreForMaintenance(ctx context.Context, root, role string, notice io.Writer) (*os.File, error) {
+	path := StoreLockPathOf(root)
+	f, err := OpenStoreLock(path)
+	if err != nil {
+		return nil, err
+	}
+	if TryStoreLock(f, role) {
+		return f, nil
+	}
+	probe, err := os.Open(path)
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("store lock: %w", err)
+	}
+	defer probe.Close()
+	got := make(chan error, 1)
+	go func() { got <- LockFileBlocking(f) }()
+	abandon := func() {
+		go func() {
+			<-got
+			f.Close()
+		}()
+	}
+	stopped := map[int]bool{}
+	waitedOn := ""
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-got:
+			if err != nil {
+				f.Close()
+				return nil, fmt.Errorf("store lock: %w", err)
+			}
+			RecordStoreLockOwner(f, role)
+			return f, nil
+		case <-ctx.Done():
+			abandon()
+			return nil, ctx.Err()
+		case <-tick.C:
+		}
+		h := DescribeStoreLockHolder(probe)
+		switch {
+		case h.Angelus() && !stopped[h.Pid]:
+			if len(stopped) == maintenanceStops {
+				abandon()
+				return nil, fmt.Errorf("stopped %d angelus starts and another took the store each time (now %s); something restarts it as fast as it stops", len(stopped), h.Who)
+			}
+			if err := StopProcess(h.Pid); err != nil {
+				abandon()
+				return nil, fmt.Errorf("stop the angelus that holds the store (%s): %w", h.Who, err)
+			}
+			stopped[h.Pid] = true
+			fmt.Fprintf(notice, "stopping the angelus that holds the store, %s; waiting for it to let go\n", h.Who)
+		case !h.Angelus() && h.Who != waitedOn:
+			waitedOn = h.Who
+			fmt.Fprintf(notice, "the store is held by %s; waiting for it to let go\n", h.Who)
+		}
+	}
 }
