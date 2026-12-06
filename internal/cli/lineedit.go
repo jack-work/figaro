@@ -190,15 +190,6 @@ func (e *lineEditor) right() {
 func (e *lineEditor) home() { e.lastOp = opOther; e.cursor = e.lineStart(e.cursor) }
 func (e *lineEditor) end()  { e.lastOp = opOther; e.cursor = e.lineEnd(e.cursor) }
 
-func (e *lineEditor) multiline() bool {
-	for _, r := range e.runes {
-		if r == '\n' {
-			return true
-		}
-	}
-	return false
-}
-
 func (e *lineEditor) lineStart(at int) int {
 	for i := min(at, len(e.runes)) - 1; i >= 0; i-- {
 		if e.runes[i] == '\n' {
@@ -928,9 +919,4 @@ func (e *lineEditor) selectionText(lo, hi int) string {
 		return ""
 	}
 	return string(e.runes[lo:hi])
-}
-
-func (e *lineEditor) rowCount(avail int) int {
-	rows, _ := e.layout(max(avail, 1))
-	return len(rows)
 }
