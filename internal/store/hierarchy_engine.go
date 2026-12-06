@@ -137,6 +137,10 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
+	if e.b.keepsAsHusk(id) {
+		e.b.buryAsHusk(id)
+		return nil
+	}
 	return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
 }
 

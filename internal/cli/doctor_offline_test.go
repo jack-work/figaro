@@ -26,7 +26,6 @@ type offlineDoctor struct {
 func offlineDoctors(snapshot string) []offlineDoctor {
 	return []offlineDoctor{
 		{"gc", func() error { return runDoctorGC(true) }},
-		{"librettos", func() error { return runDoctorLibrettos(true) }},
 		{"toolcalls", func() error { return runDoctorToolCalls(true) }},
 		{"prune-channel-dirs", func() error { return runDoctorPruneChannelDirs(true, false) }},
 		{"normalize --from", func() error { return runDoctorNormalizeOffline(snapshot, false, false) }},

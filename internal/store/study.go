@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
-	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 type StudyDecl struct {
@@ -19,27 +18,28 @@ type StudyDecl struct {
 	Changed bool     // whether this call wrote
 }
 
-// StudyForm mints, seeds, retains and follows the libretto, then the bound form
-// declares it. Idempotent: the bound form is a set and the refcount is derived
-// from the bound forms.
 func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) (StudyDecl, error) {
 	keys = form.NormalizeStudyKeys(keys)
-	lib, err := b.libretto(sourceFormID)
+	if b.Buried(sourceFormID) {
+		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
+	}
+	from := uint64(0)
+	if at, err := b.FormAt(sourceFormID); err == nil {
+		from = at.Version
+	}
+	added, err := b.retainStudy(sourceFormID, observerID, from)
 	if err != nil {
 		return StudyDecl{}, err
 	}
-	// A ref move is idempotent: a retry costs no durable write and a release
-	// that never retained is a no-op.
-	declared := false
+	declared := !added
 	defer func() {
 		if !declared {
-			if _, err := lib.Release(observerID); err != nil {
+			if err := b.releaseStudy(sourceFormID, observerID); err != nil {
 				slog.Warn("study: could not release after a failed attempt",
 					"aria", observerID, "form", sourceFormID, "err", err)
 			}
 		}
 	}()
-
 	for attempt := 0; attempt < studyAttempts; attempt++ {
 		at, err := b.FormAt(observerID)
 		if err != nil {
@@ -50,16 +50,8 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 			if held := form.StudyKeys(at.Snapshot, sourceFormID); !slices.Equal(held, keys) {
 				return StudyDecl{}, fmt.Errorf("already studying %s with keys %s: drop it first to change them", sourceFormID, describeKeys(held))
 			}
-			// The bound form already declares it: make the backref agree.
-			if _, err := lib.Retain(observerID); err != nil {
-				return StudyDecl{}, err
-			}
 			declared = true
 			return StudyDecl{Studies: studies}, nil
-		}
-		// Libretto first: the reverse leaves a bound form naming a libretto nothing counted.
-		if _, err := lib.Retain(observerID); err != nil {
-			return StudyDecl{}, err
 		}
 		next := append(append([]string(nil), studies...), sourceFormID)
 		landed, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, keys: keys}, version)
@@ -88,54 +80,28 @@ func backoff(attempt int) {
 	time.Sleep(d)
 }
 
-// DropForm is the inverse, in the inverse order. Dropping a form since deleted
-// is legal: the subscription goes, the bound form stops naming it, the copy stays.
 func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, error) {
-	var studies []string
-	var landed uint64
-	// The declaration must be gone before the count comes down: releasing
-	// after exhausted retries would under-count a libretto a bound form still
-	// names, which the sweep cannot tell from a legitimate observer.
-	undeclared := false
 	for attempt := 0; attempt < studyAttempts; attempt++ {
 		at, err := b.FormAt(observerID)
 		if err != nil {
 			return StudyDecl{}, err
 		}
-		studies = studiesOf(at.Snapshot)
-		version := at.Version
+		studies := studiesOf(at.Snapshot)
 		idx := slices.Index(studies, sourceFormID)
 		if idx < 0 {
-			return StudyDecl{Studies: studies}, nil
+			return StudyDecl{Studies: studies}, b.releaseStudy(sourceFormID, observerID)
 		}
-		// Bound form first, so a crash between the two over-counts rather than under-counts.
 		next := slices.Delete(append([]string(nil), studies...), idx, idx+1)
-		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, version)
-		if err != nil {
-			if errors.Is(err, ErrFormMoved) {
-				backoff(attempt)
-				continue
-			}
+		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, at.Version)
+		if err == nil {
+			return StudyDecl{Studies: next, Version: v, Changed: true}, b.releaseStudy(sourceFormID, observerID)
+		}
+		if !errors.Is(err, ErrFormMoved) {
 			return StudyDecl{}, err
 		}
-		studies, landed = next, v
-		undeclared = true
-		break
+		backoff(attempt)
 	}
-	if !undeclared {
-		return StudyDecl{Studies: studies}, fmt.Errorf(
-			"drop: the bound form would not hold still after %d attempts (the study stands, and so does its reference)",
-			studyAttempts)
-	}
-	decl := StudyDecl{Studies: studies, Version: landed, Changed: true}
-	lib, err := b.libretto(sourceFormID)
-	if err != nil {
-		return decl, err
-	}
-	if _, err := lib.Release(observerID); err != nil {
-		return decl, err
-	}
-	return decl, nil
+	return StudyDecl{}, fmt.Errorf("drop: the bound form would not hold still after %d attempts", studyAttempts)
 }
 
 // KindWord: both halves of study, the agent's and the hub's, must agree about
@@ -184,6 +150,9 @@ func studyTargetNode(b Backend, id string) (NodeView, error) {
 		return NodeView{}, fmt.Errorf("study: ephemeral aria has no store")
 	}
 	n, ok := b.Node(id)
+	if buried, can := b.(interface{ Buried(string) bool }); can && buried.Buried(id) {
+		ok = false
+	}
 	if !ok {
 		return NodeView{}, fmt.Errorf("%s: no such form", id)
 	}
@@ -193,133 +162,6 @@ func studyTargetNode(b Backend, id string) (NodeView, error) {
 // StudiedBy reads the durable bound form, not an in-memory mirror of it.
 func (b *XwalBackend) StudiedBy(observerID string) ([]string, error) {
 	return b.studiesOfBoundForm(observerID)
-}
-
-func (b *XwalBackend) Libretto(sourceFormID string) (*Libretto, error) {
-	return b.libretto(sourceFormID)
-}
-
-// libretto keeps one instance per source: the fold is a goroutine per
-// libretto, not per observer.
-func (b *XwalBackend) libretto(sourceFormID string) (*Libretto, error) {
-	lib, err := b.librettoInstance(sourceFormID)
-	if err != nil {
-		return nil, err
-	}
-	if !lib.Following() && !lib.SourceGone() {
-		if err := b.attach(lib, sourceFormID); err != nil {
-			slog.Info("libretto: not following its source",
-				"libretto", lib.ID(), "source", sourceFormID, "err", err)
-		}
-	}
-	return lib, nil
-}
-
-// librettoInstance: one Libretto per source, therefore one store.Form,
-// therefore one writer on that stump's channel.
-func (b *XwalBackend) librettoInstance(sourceFormID string) (*Libretto, error) {
-	key := strings.TrimPrefix(sourceFormID, "@")
-	for {
-		b.mu.Lock()
-		delete(b.idleLibrettos, key)
-		if l := b.librettos[key]; l != nil {
-			b.mu.Unlock()
-			return l, nil
-		}
-		if o := b.opening[key]; o != nil {
-			b.mu.Unlock()
-			<-o.done
-			if o.lib == nil && o.err == nil {
-				continue
-			}
-			return o.lib, o.err
-		}
-		o := &librettoOpening{done: make(chan struct{})}
-		if b.opening == nil {
-			b.opening = map[string]*librettoOpening{}
-		}
-		b.opening[key] = o
-		b.mu.Unlock()
-		o.err = errLibrettoOpenPanicked
-		defer b.settleOpening(key, o)
-
-		o.lib, o.err = openLibretto(b.store, sourceFormID)
-		return o.lib, o.err
-	}
-}
-
-var errLibrettoOpenPanicked = errors.New("libretto: opening it panicked")
-
-func (b *XwalBackend) settleOpening(key string, o *librettoOpening) {
-	b.mu.Lock()
-	delete(b.opening, key)
-	if o.err == nil {
-		if b.librettos == nil {
-			b.librettos = map[string]*Libretto{}
-		}
-		b.librettos[key] = o.lib
-	}
-	b.mu.Unlock()
-	close(o.done)
-}
-
-var openLibretto = OpenLibretto
-
-type librettoOpening struct {
-	done chan struct{}
-	lib  *Libretto
-	err  error
-}
-
-// LibrettoStats: a fold is a goroutine and a subscription, so this is the one
-// number that says whether studying is costing anything.
-func (b *XwalBackend) LibrettoStats() (open, observers int) {
-	b.mu.Lock()
-	all := make([]*Libretto, 0, len(b.librettos))
-	for _, l := range b.librettos {
-		all = append(all, l)
-	}
-	b.mu.Unlock()
-	for _, l := range all {
-		open++
-		observers += l.Refs()
-	}
-	return open, observers
-}
-
-func (b *XwalBackend) attach(lib *Libretto, sourceFormID string) error {
-	src, err := b.form(sourceFormID)
-	if errors.Is(err, xwal.ErrUnknownTrunk) {
-		return lib.markSourceGone()
-	}
-	if err != nil {
-		return err
-	}
-	return lib.Follow(src)
-}
-
-// A verb never tears a libretto down when its count reaches zero: SweepLibrettos
-// collects it a full sweep later, and closeLibrettos runs when the backend closes.
-func (b *XwalBackend) closeLibrettos() {
-	b.mu.Lock()
-	all := b.librettos
-	b.librettos = nil
-	b.mu.Unlock()
-	for _, lib := range all {
-		lib.Close()
-	}
-}
-
-// closeLibretto: shutdown and test teardown only; the verbs must not do this.
-func (b *XwalBackend) closeLibretto(source string) {
-	source = strings.TrimPrefix(source, "@")
-	b.mu.Lock()
-	lib := b.librettos[source]
-	delete(b.librettos, source)
-	b.mu.Unlock()
-	if lib != nil {
-		lib.Close()
-	}
 }
 
 func (b *XwalBackend) studiesOfBoundForm(observerID string) ([]string, error) {

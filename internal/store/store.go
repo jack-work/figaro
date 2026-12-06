@@ -69,6 +69,7 @@ type AriaMeta struct {
 	MintedBy       string `json:"minted_by,omitempty"`
 	MintedAtRoot   bool   `json:"minted_at_root,omitempty"`
 	TombstonedAtMS int64  `json:"tombstoned_at_ms,omitempty"`
+	Husk           bool   `json:"husk,omitempty"`
 
 	FanoutQuota *int `json:"fanout_quota,omitempty"`
 	OwnerMade   bool `json:"owner_made,omitempty"`

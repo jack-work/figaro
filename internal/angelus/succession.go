@@ -286,9 +286,6 @@ func (h *handlers) rolesHeldBy(id string) ([]heldRole, error) {
 	b := h.angelus.Backend
 	var out []heldRole
 	for _, f := range b.Forms() {
-		if _, ok := store.SourceOfLibretto(f.ID); ok {
-			continue
-		}
 		snap, err := b.FormState(f.ID)
 		if err != nil {
 			return nil, fmt.Errorf("role scan: form %s: %w", f.ID, err)

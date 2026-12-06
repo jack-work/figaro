@@ -207,18 +207,10 @@ func (a *Angelus) MemStatus() *rpc.MemStatus {
 		st.SegmentCacheBudget = sc.SegmentCacheBudget()
 		st.SegmentCacheLoads = sc.SegmentCacheLoads()
 	}
-	if lb, ok := a.Backend.(interface{ LibrettoStats() (int, int) }); ok {
-		st.Librettos, st.LibrettoObservers = lb.LibrettoStats()
-	}
 	if a.UICache != nil {
 		var ev int64
 		st.UIWindowBytes, st.UIWindowBudget, ev = a.UICache.Budget().Stats()
 		st.UIWindowEvictions = int(ev)
-	}
-	if sweep := a.lastLibrettoSweep.Load(); sweep != nil {
-		st.LibrettoSweepMinted = sweep.Minted
-		st.LibrettoSweepCorrected = sweep.Corrected
-		st.LibrettoSweepMissing = sweep.Missing
 	}
 	if tr, ok := a.Backend.(interface {
 		ResidentTranslationRows() int

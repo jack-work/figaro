@@ -16,8 +16,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-// SystemTTLKey is read from an aria's bound form and an unbound form's state alike;
-// b.form refuses only librettos, whose lifetime is a refcount, never a clock.
+// SystemTTLKey is read from an aria's bound form and an unbound form's state alike.
 const SystemTTLKey = "system.ttl"
 
 const SystemKeepaliveKey = "system.keepalive"

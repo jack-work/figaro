@@ -220,17 +220,18 @@ them:
   reason a bounded question was being answered at unbounded cost.
 - What each event SAYS beyond the fact is `system.study_incantation` on the
   observer's own bound form. See §8c.
-- **Every studied form now has a LIBRETTO**, `@libretto::<formid>`: a derived
-  form on a reserved named node holding a COPY of the studied state, shared by
-  every observer, refcounted, never listed and never forked. `study` retains
-  it before the bound form declares the study; `drop` releases it after the bound form
-  stops claiming one; fork retains for the child before the child exists and
-  kill releases for the bound form it destroys. Every crash therefore leaves the
-  count too HIGH, and `figaro doctor librettos` recomputes it from the bound forms
-  (recompute, never adjust, so it repairs both directions). The copy outlives
-  its source: that is what makes a studied form deletable, and it is why a
-  libretto is NOT reclaimed merely because its refcount reached zero.
-  Design: `plans/durable-forms.md` (removed; see `plans/README.md`) §12, corrections in §12.8.
+- **A studier reads the form itself**, in the form's own version numbering;
+  the IR stamps `form:<id>` at each record. Each form keeps a STUDY INDEX
+  beside its log (`_studiers/<id>.json`, never in its history): every studier
+  and the version its study began at. `study` enters the index before the bound
+  form declares the study; `drop` and purge leave it after; a fork enters with
+  its parent's start. Every crash therefore leaves the index too HIGH, and the
+  retention pass recomputes it from the bound forms first (a studier it lacks
+  enters at 0, keep everything). Retention never drops below the oldest start.
+  A form deleted while studied becomes a HUSK: tombstoned, sealed, unlisted,
+  still read by its studiers (the death arrives in band as
+  `system.libretto.alive: false`), and unlinked by the pass after its last
+  studier drops. Librettos, the per-form copies this replaced, are gone.
 
 ## 8c. Incantations
 

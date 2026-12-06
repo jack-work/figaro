@@ -353,9 +353,6 @@ func (a *Angelus) scanRoleForms() (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, f := range a.Backend.Forms() {
-		if _, ok := store.SourceOfLibretto(f.ID); ok {
-			continue
-		}
 		snap, err := a.Backend.FormState(f.ID)
 		if err != nil {
 			return nil, fmt.Errorf("role scan: form %s: %w", f.ID, err)

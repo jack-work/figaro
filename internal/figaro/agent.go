@@ -1122,90 +1122,50 @@ func (a *Agent) formAccessor() provider.Form {
 	return formView{backend: a.backend, id: a.id}
 }
 
-// studyAccessors reads each studied form's libretto, never the source, so a
-// deleted source needs no special case.
 func (a *Agent) studyAccessors() map[string]provider.Form {
-	lb, ok := a.backend.(librettoBackend)
-	if !ok {
-		return nil
-	}
-	ids := StudiesFromSnapshot(a.form.Snapshot())
-	if len(ids) == 0 {
+	return studyAccessors(a.backend, StudiesFromSnapshot(a.form.Snapshot()))
+}
+
+func studyAccessors(backend any, ids []string) map[string]provider.Form {
+	sb, ok := backend.(studiedBackend)
+	if !ok || len(ids) == 0 {
 		return nil
 	}
 	out := make(map[string]provider.Form, len(ids))
 	for _, fid := range ids {
-		lib, err := lb.Libretto(fid)
+		s, err := sb.Studied(fid)
 		if err != nil {
 			continue
 		}
-		out[fid] = librettoView{lib}
+		out[fid] = studiedView{s}
 	}
 	return out
 }
 
-// librettoBackend is optional: an ephemeral backend has none.
-type librettoBackend interface {
-	Libretto(sourceFormID string) (*store.Libretto, error)
+type studiedBackend interface {
+	Studied(sourceFormID string) (*store.Studied, error)
 }
 
-// librettoView strips the libretto's bookkeeping keys.
-type librettoView struct{ lib *store.Libretto }
+type studiedView struct{ s *store.Studied }
 
-func (v librettoView) PatchesBetween(after, upTo uint64) ([]message.Patch, error) {
-	ps, err := v.lib.PatchesBetween(after, upTo)
+func (v studiedView) PatchesBetween(after, upTo uint64) ([]message.Patch, error) {
+	ps, err := v.s.PatchesBetween(after, upTo)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]message.Patch, 0, len(ps))
-	for _, vp := range ps {
-		if p := withoutBookkeeping(vp.Patch); !p.IsIdentity() {
-			out = append(out, p)
-		}
+	out := make([]message.Patch, len(ps))
+	for i := range ps {
+		out[i] = ps[i].Patch
 	}
 	return out, nil
 }
 
-func (v librettoView) StateAt(version uint64) (form.Snapshot, bool) {
-	snap, err := v.lib.StateAt(version)
+func (v studiedView) StateAt(version uint64) (form.Snapshot, bool) {
+	snap, err := v.s.StateAt(version)
 	if err != nil {
 		return form.Snapshot{}, false
 	}
-	return store.WithoutLibrettoBookkeeping(snap), true
-}
-
-// withoutBookkeeping rebuilds the patch rather than editing it: the input is the
-// store's published value, shared by every reader.
-func withoutBookkeeping(p message.Patch) message.Patch {
-	keep := map[string]json.RawMessage{}
-	hidden := false
-	for _, ent := range p.Entries() {
-		k, raw := ent.Key, ent.New
-		if ent.IsRemoval() {
-			continue
-		}
-		if store.HiddenLibrettoKey(k) {
-			hidden = true
-			continue
-		}
-		keep[k] = raw
-	}
-	var drops []string
-	for _, ent := range p.Entries() {
-		if !ent.IsRemoval() {
-			continue
-		}
-		k := ent.Key
-		if store.HiddenLibrettoKey(k) {
-			hidden = true
-			continue
-		}
-		drops = append(drops, k)
-	}
-	if !hidden {
-		return p
-	}
-	return form.Build(form.Snapshot{}, keep, drops)
+	return snap, true
 }
 
 // formView answers absolute patch ranges from the store, holding no position.
@@ -1449,25 +1409,9 @@ func BoundFormAccessorFor(backend store.Backend, ariaID string) provider.Form {
 }
 
 func StudyAccessorsFor(backend store.Backend, ariaID string) map[string]provider.Form {
-	lb, ok := backend.(librettoBackend)
-	if !ok {
-		return nil
-	}
 	snap, err := backend.FormState(ariaID)
 	if err != nil {
 		return nil
 	}
-	ids := StudiesFromSnapshot(snap)
-	if len(ids) == 0 {
-		return nil
-	}
-	out := make(map[string]provider.Form, len(ids))
-	for _, id := range ids {
-		lib, err := lb.Libretto(id)
-		if err != nil || lib == nil {
-			continue
-		}
-		out[id] = librettoView{lib: lib}
-	}
-	return out
+	return studyAccessors(backend, StudiesFromSnapshot(snap))
 }

@@ -3,7 +3,6 @@ package figaro_test
 import (
 	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -34,8 +33,6 @@ func TestLiveAgentPagesCarryFormDeltas(t *testing.T) {
 	studies := studiesDecl.Studies
 	require.NoError(t, err)
 	backend.SetObservedForms(id, studies)
-	lib, err := backend.Libretto(src)
-	require.NoError(t, err)
 
 	log, err := backend.OpenFigIR(id)
 	require.NoError(t, err)
@@ -43,16 +40,9 @@ func TestLiveAgentPagesCarryFormDeltas(t *testing.T) {
 		Role: message.RoleInput, TurnID: 1,
 		Content: []message.Content{message.TextContent("one")}}})
 	require.NoError(t, err)
-	v, err := backend.ApplyForm(src, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+	_, err = backend.ApplyForm(src, form.Build(form.Snapshot{}, map[string]json.RawMessage{
 		"phase": json.RawMessage(`"ga"`)}, nil))
 	require.NoError(t, err)
-	deadline := time.Now().Add(5 * time.Second)
-	for lib.At() < v {
-		if time.Now().After(deadline) {
-			t.Fatalf("fold never caught up (at %d want %d)", lib.At(), v)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: message.Message{
 		Role: message.RoleOutput, TurnID: 1,
 		Content: []message.Content{message.TextContent("ONE.")}}})

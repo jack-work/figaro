@@ -49,18 +49,18 @@ func perEntryReference(t *testing.T, be *store.XwalBackend, ariaID string, seed 
 			if upTo <= prev {
 				continue
 			}
-			lib, err := be.Libretto(fid)
+			src, err := be.Studied(fid)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, role := lib.State().Get("target-aria")
+			_, role := src.State().Get("target-aria")
 			snap, err := be.FormStateAt(ariaID, entry.FormChannelVersion)
 			if err != nil {
 				t.Fatal(err)
 			}
 			keys := form.StudyKeys(snap, fid)
-			sf := &studiedForm{lib: lib, role: role}
-			ps, err := lib.PatchesBetween(prev, upTo)
+			sf := &studiedForm{src: src, role: role}
+			ps, err := src.PatchesBetween(prev, upTo)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,14 +164,6 @@ func TestPerRecordFromEqualsPerEntryPatchReadsOnATrimmedForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			be.SetObservedForms(ariaID, decl.Studies)
-			libA, err := be.Libretto(roleA)
-			if err != nil {
-				t.Fatal(err)
-			}
-			libB, err := be.Libretto(roleB)
-			if err != nil {
-				t.Fatal(err)
-			}
 			log, err := be.OpenFigIR(ariaID)
 			if err != nil {
 				t.Fatal(err)
@@ -182,10 +174,10 @@ func TestPerRecordFromEqualsPerEntryPatchReadsOnATrimmedForm(t *testing.T) {
 					must(be.ApplyForm(ariaID, patchOf(map[string]string{fmt.Sprintf("k%d", i%5): fmt.Sprintf(`"%d"`, i)})))
 				}
 				if i%4 == 0 {
-					waitFold(t, libA, must(be.ApplyForm(roleA, patchOf(map[string]string{"status": fmt.Sprintf(`"%d"`, i)}))))
+					must(be.ApplyForm(roleA, patchOf(map[string]string{"status": fmt.Sprintf(`"%d"`, i)})))
 				}
 				if i%9 == 0 {
-					waitFold(t, libB, must(be.ApplyForm(roleB, patchOf(map[string]string{"x": fmt.Sprintf(`"%d"`, i)}))))
+					must(be.ApplyForm(roleB, patchOf(map[string]string{"x": fmt.Sprintf(`"%d"`, i)})))
 				}
 				if i%5 == 0 || i%7 == 0 {
 					role := message.RoleOutput

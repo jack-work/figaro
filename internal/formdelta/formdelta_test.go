@@ -2,10 +2,10 @@ package formdelta
 
 import (
 	"encoding/json"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -13,7 +13,6 @@ import (
 
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
-	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/livelog/aria"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -43,18 +42,6 @@ func appendRecord(t *testing.T, log arialog.Log[message.Message], role message.R
 		t.Fatal(err)
 	}
 	return e
-}
-
-func waitFold(t *testing.T, lib *store.Libretto, v uint64) {
-	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if lib.At() >= v {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("libretto did not fold source version %d (at %d)", v, lib.At())
 }
 
 func TestBoundBoundFormDeltasBracketTheWindows(t *testing.T) {
@@ -115,21 +102,16 @@ func TestStudiedFormDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, studies)
-	lib, err := be.Libretto(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
 	}
 	appendRecord(t, log, message.RoleInput)
 
-	v, err := be.ApplyForm(src, form.Build(form.Snapshot{}, map[string]json.RawMessage{"status": json.RawMessage(`"merged"`)}, []string{"brief"}))
+	_, err = be.ApplyForm(src, form.Build(form.Snapshot{}, map[string]json.RawMessage{"status": json.RawMessage(`"merged"`)}, []string{"brief"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFold(t, lib, v)
 	e2 := appendRecord(t, log, message.RoleOutput)
 
 	deltas := PerRecord(be, aria, log.Read())
@@ -163,20 +145,15 @@ func TestRoleKindIsDecidedServerSide(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, studies)
-	lib, err := be.Libretto(role)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
 	}
 	appendRecord(t, log, message.RoleInput)
-	v, err := be.ApplyForm(role, patchOf(map[string]string{"target-aria": `"a2"`}))
+	_, err = be.ApplyForm(role, patchOf(map[string]string{"target-aria": `"a2"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFold(t, lib, v)
 	e2 := appendRecord(t, log, message.RoleOutput)
 
 	deltas := PerRecord(be, aria, log.Read())
@@ -186,6 +163,8 @@ func TestRoleKindIsDecidedServerSide(t *testing.T) {
 	}
 }
 
+// A form deleted while studied is a husk: the studier's next record carries
+// the death, on the form id.
 func TestDeletedSourceRendersAsDeleted(t *testing.T) {
 	be := backend(t)
 	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"doomed"`}))
@@ -202,10 +181,6 @@ func TestDeletedSourceRendersAsDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, studies)
-	lib, err := be.Libretto(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
@@ -213,16 +188,6 @@ func TestDeletedSourceRendersAsDeleted(t *testing.T) {
 	appendRecord(t, log, message.RoleInput)
 	if err := hierarchytest.Of(be).Remove(src, false); err != nil {
 		t.Fatal(err)
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		if raw, ok := lib.State().Get(form.KeyLibrettoAlive); ok && string(raw) == "false" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the death never reached the copy")
-		}
-		time.Sleep(2 * time.Millisecond)
 	}
 	e2 := appendRecord(t, log, message.RoleOutput)
 
@@ -251,20 +216,15 @@ func TestAssemblyIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, studies)
-	lib, err := be.Libretto(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
 	}
 	appendRecord(t, log, message.RoleInput)
-	v, err := be.ApplyForm(src, patchOf(map[string]string{"phase": `"ga"`}))
+	_, err = be.ApplyForm(src, patchOf(map[string]string{"phase": `"ga"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFold(t, lib, v)
 	appendRecord(t, log, message.RoleOutput)
 
 	entries := log.Read()
@@ -412,20 +372,15 @@ func studiedParentDeltas(t *testing.T, keys []string) (string, map[string]livedo
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, decl.Studies)
-	lib, err := be.Libretto(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
 	}
 	appendRecord(t, log, message.RoleInput)
-	v, err := be.ApplyForm(parent, patchOf(map[string]string{"mantra": `"busy"`, "system.model": `"m2"`, "comments.c1.body": `"why?"`}))
+	_, err = be.ApplyForm(parent, patchOf(map[string]string{"mantra": `"busy"`, "system.model": `"m2"`, "comments.c1.body": `"why?"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFold(t, lib, v)
 	appendRecord(t, log, message.RoleOutput)
 
 	per := PerRecord(be, aria, log.Read())
@@ -460,7 +415,7 @@ func TestAStudiedBoundFormShowsOnlyItsKeys(t *testing.T) {
 	}
 }
 
-func TestPerRecordFromAcrossTrimmedBoundAndLibrettoWindows(t *testing.T) {
+func TestPerRecordFromAcrossTrimmedBoundAndStudiedWindows(t *testing.T) {
 	store.SetPatchWindow(8)
 	t.Cleanup(func() { store.SetPatchWindow(2048) })
 
@@ -478,10 +433,6 @@ func TestPerRecordFromAcrossTrimmedBoundAndLibrettoWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(ariaID, decl.Studies)
-	lib, err := be.Libretto(role)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(ariaID)
 	if err != nil {
 		t.Fatal(err)
@@ -495,13 +446,12 @@ func TestPerRecordFromAcrossTrimmedBoundAndLibrettoWindows(t *testing.T) {
 		})); err != nil {
 			t.Fatal(err)
 		}
-		rv, err := be.ApplyForm(role, patchOf(map[string]string{
+		_, err := be.ApplyForm(role, patchOf(map[string]string{
 			"status": `"` + string(rune('A'+(i%26))) + `"`,
 		}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitFold(t, lib, rv)
 		if i == 2 {
 			firstRec = appendRecord(t, log, message.RoleInput)
 		}

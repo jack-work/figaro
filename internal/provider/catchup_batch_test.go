@@ -237,11 +237,11 @@ func (v boundFormOf) StateAt(version uint64) (form.Snapshot, bool) {
 type studiedFormOf struct{ f *batchFixture }
 
 func (v studiedFormOf) PatchesBetween(after, upTo uint64) ([]message.Patch, error) {
-	lib, err := v.f.backend.Libretto(v.f.studied)
+	src, err := v.f.backend.Studied(v.f.studied)
 	if err != nil {
 		return nil, err
 	}
-	ps, err := lib.PatchesBetween(after, upTo)
+	ps, err := src.PatchesBetween(after, upTo)
 	if err != nil {
 		return nil, err
 	}
@@ -250,18 +250,6 @@ func (v studiedFormOf) PatchesBetween(after, upTo uint64) ([]message.Patch, erro
 		out[i] = ps[i].Patch
 	}
 	return out, nil
-}
-
-func waitForFold(t *testing.T, lib *store.Libretto, version uint64) {
-	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if lib.At() >= version {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("the libretto did not fold source version %d (at %d)", version, lib.At())
 }
 
 // newAriaWithChangingForms gives the fixture a conversation whose forms move
@@ -281,10 +269,6 @@ func (f *batchFixture) newAriaWithChangingForms(t *testing.T, n int) {
 		t.Fatal(err)
 	}
 	f.backend.SetObservedForms(f.aria, decl.Studies)
-	lib, err := f.backend.Libretto(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < n; i++ {
 		if i%2 == 0 {
 			if _, err := f.backend.ApplyForm(f.aria, setKey("mantra", fmt.Sprintf("before record %d", i))); err != nil {
@@ -292,11 +276,10 @@ func (f *batchFixture) newAriaWithChangingForms(t *testing.T, n int) {
 			}
 		}
 		if i%4 == 0 {
-			v, err := f.backend.ApplyForm(src, setKey("status", fmt.Sprintf("before record %d", i)))
+			_, err := f.backend.ApplyForm(src, setKey("status", fmt.Sprintf("before record %d", i)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			waitForFold(t, lib, v)
 		}
 		f.appendRecord(t, i)
 	}

@@ -70,10 +70,10 @@ func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace 
 	return out, scanned, errs
 }
 
-func (b *XwalBackend) retentionFloor(key string) (uint64, bool) {
+func (b *XwalBackend) retentionFloor(key string) (floor uint64, skip bool) {
 	snap, ok := b.headState(key)
 	if !ok {
-		return 0, false
+		return 0, true
 	}
 	mode := RetentionModeOf(snap)
 	if mode == "" && HistoryOf(snap) == HistoryShort {
@@ -86,20 +86,35 @@ func (b *XwalBackend) retentionFloor(key string) (uint64, bool) {
 	case RetentionNone:
 		return 0, true
 	case RetentionMarks:
-		low := LowestMark(MarksOf(snap))
-		if low == 0 {
+		floor = LowestMark(MarksOf(snap))
+		if floor == 0 {
 			return 0, true
 		}
-		if keep := HistoryKeepOf(snap); keep > 0 {
-			kept, ok := b.firstRecordSince(key, retentionClock().Add(-keep))
-			if !ok {
-				return 0, true
-			}
-			low = min(low, kept)
+	default:
+		head, ok := b.store.formTail(b.trunkOf(key))
+		if !ok {
+			return 0, true
 		}
-		return low, false
+		floor = head
 	}
-	return 0, false
+	if keep := HistoryKeepOf(snap); keep > 0 {
+		kept, ok := b.firstRecordSince(key, retentionClock().Add(-keep))
+		if !ok {
+			return 0, true
+		}
+		floor = min(floor, kept)
+	}
+	if need, studied := b.StudyIndexOf(b.trunkOf(key)).Floor(); studied && need < floor {
+		floor = need
+	}
+	return floor, floor == 0
+}
+
+func (b *XwalBackend) trunkOf(key string) string {
+	if n, ok := b.store.trunks.Nodes()[key]; ok && n.Trunk != "" {
+		return n.Trunk
+	}
+	return key
 }
 
 var retentionClock = time.Now
@@ -134,10 +149,7 @@ func (b *XwalBackend) firstRecordSince(key string, cutoff time.Time) (uint64, bo
 }
 
 func (b *XwalBackend) headState(key string) (form.Snapshot, bool) {
-	id := key
-	if n, ok := b.store.trunks.Nodes()[key]; ok && n.Trunk != "" {
-		id = n.Trunk
-	}
+	id := b.trunkOf(key)
 	b.mu.Lock()
 	f := b.forms[id]
 	b.mu.Unlock()

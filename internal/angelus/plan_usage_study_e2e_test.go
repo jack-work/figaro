@@ -83,19 +83,19 @@ func TestAFigaroStudyingPlanUsageOnItsRouteHearsOnlyItsRoute(t *testing.T) {
 
 	listing.set("other-model", 55)
 	require.NoError(t, a.Models.Refresh(callCtx, "mock"))
-	lib, err := a.Backend.(*store.XwalBackend).Libretto(models.PlanUsageFormID)
+	src, err := a.Backend.(*store.XwalBackend).Studied(models.PlanUsageFormID)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		u := models.PlanUsageIn(lib.State(), "mock", "other-model")
+		u := models.PlanUsageIn(src.State(), "mock", "other-model")
 		return u != nil && *u.Windows[0].UsedPercent == 55
-	}, 5*time.Second, 5*time.Millisecond, "the libretto folds the other route")
+	}, 5*time.Second, 5*time.Millisecond, "the form carries the other route")
 	cc.turn(t, callCtx, "anything?")
 	require.Empty(t, r.blocks(child, "study:"+models.PlanUsageFormID), "another route's refresh reached a figaro studying its own")
 
 	listing.set("mock-model", 80)
 	require.NoError(t, a.Models.Refresh(callCtx, "mock"))
 	require.Eventually(t, func() bool {
-		u := models.PlanUsageIn(lib.State(), "mock", "mock-model")
+		u := models.PlanUsageIn(src.State(), "mock", "mock-model")
 		return u != nil && *u.Windows[0].UsedPercent == 80
 	}, 5*time.Second, 5*time.Millisecond)
 	cc.turn(t, callCtx, "and now?")

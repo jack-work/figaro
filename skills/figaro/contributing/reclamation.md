@@ -305,8 +305,9 @@ child of the form (a figaro or form born from it), its `.fork` base minus one,
 the last version it reads from the form. A segment holding no pin goes; the
 newest sealed segment and the active one never do. Pins are read and the
 drop made under one tracked read lock (`xwal.Trunks.Retain`), so no birth can
-land between them. Conversations, librettos and outfit stumps are not
-collected: translation and study windows still fold their patch ranges.
+land between them. Conversations and outfit stumps are not collected: translation windows still
+fold their patch ranges. A form below the oldest study start in its study
+index keeps those records whatever its policy.
 
 A dropped middle segment leaves a `.hole` stub; reads inside it fail with
 `disk.ErrCompacted`, `Form.PatchFloor` reports the top of the highest hole,
@@ -343,7 +344,7 @@ everything: the sweep is skipped, or that directory is kept, with a warning.
 
 ## Disk: short history on queue forms
 
-A form carrying `system.history = "short"` (written by the owner or an ancestor, refused on a conversation-bound form) checkpoints every 64 records, keeps two marks, and counts as `system.retention.mode = "marks"` unless that key says otherwise, so the hourly retention pass (`[store] gc = "on"`) drops the records below the older mark. Its own `system.checkpoint.*` keys still win. A studier keeps what it saw in its libretto.
+A form carrying `system.history = "short"` (written by the owner or an ancestor, refused on a conversation-bound form) checkpoints every 64 records, keeps two marks, and counts as `system.retention.mode = "marks"` unless that key says otherwise, so the hourly retention pass (`[store] gc = "on"`) drops the records below the older mark. Its own `system.checkpoint.*` keys still win. Whatever the mode, a form keeps everything from the oldest study start in its study index, and a deleted form still studied (a husk) keeps only that.
 
 The same pass deletes `queue.<id>` entries in state `done` or `cancelled` whose `state_at` is older than the grace, on those forms only. It runs whatever `gc` says.
 

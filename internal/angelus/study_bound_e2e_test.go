@@ -111,12 +111,10 @@ func commentAndMantra(t *testing.T, ctx context.Context, a *angelus.Angelus, pc 
 		"mantra":           `"parent busy"`,
 	}), 0)
 	require.NoError(t, err)
-	lib, err := a.Backend.(*store.XwalBackend).Libretto(parent)
+	src, err := a.Backend.(*store.XwalBackend).Studied(parent)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		_, ok := lib.State().Get("comments.c1.body")
-		return ok
-	}, 5*time.Second, 5*time.Millisecond, "the libretto never folded the parent's comment")
+	_, ok := src.State().Get("comments.c1.body")
+	require.True(t, ok, "the parent's comment is not on its form")
 }
 
 // A figaro's bound form is followed and rendered like an unbound form's:
@@ -229,7 +227,7 @@ func TestAChangeBeforeALateBeganMarkReachesTheNextTurn(t *testing.T) {
 	<-cc.done
 	cc.turn(t, callCtx, "anything for me?")
 
-	lib, err := a.Backend.(*store.XwalBackend).Libretto(parent)
+	src, err := a.Backend.(*store.XwalBackend).Studied(parent)
 	require.NoError(t, err)
 	lg, err := a.Backend.OpenFigIR(child)
 	require.NoError(t, err)
@@ -239,7 +237,7 @@ func TestAChangeBeforeALateBeganMarkReachesTheNextTurn(t *testing.T) {
 			prompt = e
 		}
 	}
-	require.Equal(t, lib.Version(), prompt.StudyVersions[parent], "the turn stamped a stale study")
+	require.Equal(t, src.Version(), prompt.StudyVersions[parent], "the turn stamped a stale study")
 
 	require.Empty(t, base.blocks(child, "study:"+parent), "the change was reported twice")
 	began := base.blocks(child, "study")

@@ -18,7 +18,7 @@ import (
 
 type Backend interface {
 	FormPatchesBetween(ariaID string, after, upTo uint64) ([]store.VersionedPatch, error)
-	Libretto(sourceFormID string) (*store.Libretto, error)
+	Studied(sourceFormID string) (*store.Studied, error)
 }
 
 // Seed is the stamps of the record preceding a window. A backward page that
@@ -154,8 +154,6 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 			lastForm = entry.FormChannelVersion
 		}
 
-		// Read through the libretto: the copy outlives its source and is the
-		// only place a dead form's transitions exist.
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
@@ -167,7 +165,7 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 				sf = openStudied(b, fid, studySpans[fid])
 				studied[fid] = sf
 			}
-			if sf.lib == nil {
+			if sf.src == nil {
 				continue
 			}
 			keys := observer.keysAt(entry.FormChannelVersion, fid)
@@ -175,7 +173,7 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 			if sf.complete {
 				ps = store.SlicePatches(sf.patches, prev, upTo)
 			} else {
-				ps = studiedBetween(sf.lib, prev, upTo)
+				ps = studiedBetween(sf.src, prev, upTo)
 			}
 			if len(ps) > 0 && deltas == nil {
 				deltas = map[string]livedoc.FormDelta{}
@@ -207,12 +205,12 @@ func boundBetween(b Backend, ariaID string, after, upTo uint64) []store.Versione
 	return diffBetween(func(v uint64) (form.Snapshot, error) { return at.FormStateAt(ariaID, v) }, after, upTo)
 }
 
-func studiedBetween(lib *store.Libretto, after, upTo uint64) []store.VersionedPatch {
-	ps, err := lib.PatchesBetween(after, upTo)
+func studiedBetween(src *store.Studied, after, upTo uint64) []store.VersionedPatch {
+	ps, err := src.PatchesBetween(after, upTo)
 	if err == nil {
 		return ps
 	}
-	return diffBetween(lib.StateAt, after, upTo)
+	return diffBetween(src.StateAt, after, upTo)
 }
 
 func diffBetween(stateAt func(uint64) (form.Snapshot, error), after, upTo uint64) []store.VersionedPatch {
@@ -236,26 +234,24 @@ func diffBetween(stateAt func(uint64) (form.Snapshot, error), after, upTo uint64
 // history at once; a longer span is read window by window.
 var studiedPreloadPatches uint64 = 2048
 
-// role is decided once per assembly from the copy's current state: a form
-// that became a role mid-history renders as a role throughout.
 type studiedForm struct {
-	lib      *store.Libretto
+	src      *store.Studied
 	role     bool
 	patches  []store.VersionedPatch
 	complete bool
 }
 
 func openStudied(b Backend, fid string, sp versionSpan) *studiedForm {
-	lib, err := b.Libretto(fid)
-	if err != nil || lib == nil {
+	src, err := b.Studied(fid)
+	if err != nil || src == nil {
 		return &studiedForm{}
 	}
-	sf := &studiedForm{lib: lib, complete: true}
-	if _, ok := lib.State().Get("target-aria"); ok {
+	sf := &studiedForm{src: src, complete: true}
+	if _, ok := src.State().Get("target-aria"); ok {
 		sf.role = true
 	}
 	if sp.seen && sp.maxUpTo-sp.minAfter <= studiedPreloadPatches {
-		ps, err := lib.PatchesBetween(sp.minAfter, sp.maxUpTo)
+		ps, err := src.PatchesBetween(sp.minAfter, sp.maxUpTo)
 		sf.patches, sf.complete = ps, err == nil
 	} else if sp.seen {
 		sf.complete = false
@@ -284,8 +280,6 @@ func foldPatch(deltas map[string]livedoc.FormDelta, formID string, kind livedoc.
 	}
 }
 
-// foldStudied strips libretto machinery; the death arrives as FormDeleted on
-// the form itself rather than as a key.
 func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedForm, keys []string, p message.Patch) {
 	kind := livedoc.FormStudied
 	if sf.role {
@@ -302,7 +296,7 @@ func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedFor
 			}
 			continue
 		}
-		if store.HiddenLibrettoKey(k) || !form.StudyKeyShown(k, keys) {
+		if !form.StudyKeyShown(k, keys) {
 			continue
 		}
 		put(deltas, fid+"."+k, livedoc.FormDelta{Value: v, Prev: ent.Old, Kind: kind, Event: livedoc.FormSet, Form: fid})
@@ -312,7 +306,7 @@ func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedFor
 			continue
 		}
 		k := ent.Key
-		if store.HiddenLibrettoKey(k) || k == form.KeyLibrettoAlive || !form.StudyKeyShown(k, keys) {
+		if k == form.KeyLibrettoAlive || !form.StudyKeyShown(k, keys) {
 			continue
 		}
 		put(deltas, fid+"."+k, livedoc.FormDelta{Prev: ent.Old, Kind: kind, Event: livedoc.FormRemoved, Form: fid})

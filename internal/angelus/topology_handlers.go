@@ -986,8 +986,6 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 		h.discardBirth(id)
 		return nil, fmt.Errorf("import: %w", err)
 	}
-	// A study naming a form this store lacks is not an error: the libretto
-	// holds an empty copy and follows if that form ever arrives.
 	for _, formID := range studies {
 		if _, err := studyThroughStore(h.angelus.Backend, id, formID, studyKeys[formID], false); err != nil {
 			slog.Warn("import: could not restore a study",

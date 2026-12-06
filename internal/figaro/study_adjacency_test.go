@@ -65,9 +65,9 @@ func TestStudyMarkCannotLandInsideARound(t *testing.T) {
 		"the mark never arrived after the round boundary")
 }
 
-// The bound form is authoritative and the libretto count derives from it; they
+// The bound form is authoritative and the study index derives from it; they
 // agree the moment the verb returns.
-func TestStudyMintsAndRetainsItsLibretto(t *testing.T) {
+func TestStudyEntersTheStudyIndex(t *testing.T) {
 	entered, gate := newGate()
 	prov := &gateProvider{name: "gate", entered: entered, gate: gate}
 	a, backend, _ := fuzzAgent(t, prov, nil)
@@ -75,38 +75,28 @@ func TestStudyMintsAndRetainsItsLibretto(t *testing.T) {
 	formID, _, err := backend.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"brief": json.RawMessage(`"observed"`)}, nil))
 	require.NoError(t, err)
 
-	lb, ok := backend.(interface {
-		Libretto(string) (*store.Libretto, error)
-		ReconcileLibrettos() (store.LibrettoAudit, error)
+	ix, ok := backend.(interface {
+		StudyIndexOf(string) store.StudyIndex
+		ReconcileStudyIndex() store.StudyIndexAudit
 	})
-	require.True(t, ok, "the xwal backend should carry the libretto half")
+	require.True(t, ok, "the xwal backend should carry the study index")
+	studiers := func() int { return len(ix.StudyIndexOf(formID).Studiers) }
 
 	if _, err := a.Study(formID, nil); err != nil {
 		t.Fatal(err)
 	}
-	lib, err := lb.Libretto(formID)
-	require.NoError(t, err)
-	require.Equal(t, 1, lib.Refs(), "study did not retain the libretto")
-	require.Eventually(t, func() bool {
-		raw, ok := lib.State().Get("brief")
-		return ok && string(raw) == `"observed"`
-	}, 3*time.Second, 5*time.Millisecond, "the libretto is not following the source")
-
-	// Studying again is not a second reference: the bound form is a set.
+	require.Equal(t, 1, studiers(), "study did not enter the index")
 	if _, err := a.Study(formID, nil); err != nil {
 		t.Fatal(err)
 	}
-	require.Equal(t, 1, lib.Refs(), "a repeated study double-counted")
-
-	audit, err := lb.ReconcileLibrettos()
-	require.NoError(t, err)
-	require.Zero(t, audit.Corrected, "the sweep disagreed with the verb: %+v", audit)
+	require.Equal(t, 1, studiers(), "a repeated study entered twice")
+	audit := ix.ReconcileStudyIndex()
+	require.Zero(t, audit.Added+audit.Removed, "the sweep disagreed with the verb: %+v", audit)
 
 	if _, err := a.Drop(formID); err != nil {
 		t.Fatal(err)
 	}
-	require.Equal(t, 0, lib.Refs(), "drop did not release the libretto")
-	audit, err = lb.ReconcileLibrettos()
-	require.NoError(t, err)
-	require.Zero(t, audit.Corrected, "after a drop the sweep disagreed: %+v", audit)
+	require.Equal(t, 0, studiers(), "drop did not leave the index")
+	audit = ix.ReconcileStudyIndex()
+	require.Zero(t, audit.Added+audit.Removed, "after a drop the sweep disagreed: %+v", audit)
 }

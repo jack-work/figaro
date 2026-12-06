@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -32,9 +33,8 @@ func TestImportRestoresAStudysKeys(t *testing.T) {
 	snap, err := be.FormState(id)
 	require.NoError(t, err)
 	require.True(t, slices.Equal(form.StudyKeys(snap, formID), []string{"comments"}), "keys after import: %v", form.StudyKeys(snap, formID))
-	lib, err := be.Libretto(formID)
-	require.NoError(t, err)
-	require.Equal(t, 1, lib.Refs())
+	_, studied := be.StudyIndexOf(formID).Studiers[strings.TrimPrefix(id, "@")]
+	require.True(t, studied, "the import did not enter the study index")
 }
 
 // An export carries the source store's runtime keys; the daemon here writes

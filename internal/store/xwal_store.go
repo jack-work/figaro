@@ -1286,14 +1286,12 @@ const KindConversation = string(kindConversation)
 
 const KindNull = string(kindNull)
 
-// librettoCursorPrefix namespaces observed-form positions in the main
-// record's cursor map; the value is the libretto's version, never the source's.
-const librettoCursorPrefix = "libretto:"
+const studyCursorPrefix = "form:"
 
 func studyCursors(cursors map[string]uint64) map[string]uint64 {
 	var out map[string]uint64
 	for k, v := range cursors {
-		if rest, ok := strings.CutPrefix(k, librettoCursorPrefix); ok {
+		if rest, ok := strings.CutPrefix(k, studyCursorPrefix); ok {
 			if out == nil {
 				out = map[string]uint64{}
 			}
@@ -1322,8 +1320,6 @@ func (s *XwalStore) SetObservedForms(ariaID string, formIDs []string) {
 	s.observedMu.Unlock()
 }
 
-// observedCursors reads the libretto's version, never the source's: the
-// libretto is the copy the translator renders from, and it outlives its source.
 func (s *XwalStore) observedCursors(ariaID string) map[string]uint64 {
 	ids := (*s.observed.Load())[ariaID]
 	if len(ids) == 0 {
@@ -1331,8 +1327,8 @@ func (s *XwalStore) observedCursors(ariaID string) map[string]uint64 {
 	}
 	out := make(map[string]uint64, len(ids))
 	for _, fid := range ids {
-		if v, ok := s.formTail(LibrettoID(fid)); ok {
-			out[librettoCursorPrefix+fid] = v
+		if v, ok := s.formTail(fid); ok {
+			out[studyCursorPrefix+fid] = v
 		}
 	}
 	return out

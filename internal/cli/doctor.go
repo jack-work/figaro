@@ -215,21 +215,13 @@ func runDoctorMem(asJSON, collect bool) error {
 		fmt.Fprintf(stdout, "ui window  resident=%s of %s  evictions=%d\n",
 			humanBytes(m.UIWindowBytes), humanBytes(m.UIWindowBudget), m.UIWindowEvictions)
 	}
-	if m.Librettos > 0 || m.LibrettoObservers > 0 {
-		fmt.Fprintf(stdout, "librettos  open=%d  observers=%d  (one fold goroutine each)\n",
-			m.Librettos, m.LibrettoObservers)
-	}
-	if m.LibrettoSweepMinted > 0 || m.LibrettoSweepCorrected > 0 || m.LibrettoSweepMissing > 0 {
-		fmt.Fprintf(stdout, "           boot sweep: minted=%d corrected=%d still-missing=%d\n",
-			m.LibrettoSweepMinted, m.LibrettoSweepCorrected, m.LibrettoSweepMissing)
-	}
 	fmt.Fprintf(stdout, "runtime    goroutines=%d  sessions=%d  gc=%d\n",
 		m.Goroutines, m.Sessions, m.NumGC)
-	if m.ResidentForms > 0 || m.LibrettoForms > 0 {
-		fmt.Fprintf(stdout, "forms      resident=%d  subscribed=%d  libretto=%d  window-patches=%d\n",
-			m.ResidentForms, m.SubscribedForms, m.LibrettoForms, m.FormWindowPatches)
-		fmt.Fprintf(stdout, "           state~=%s  patches~=%s  (librettos %s)  memo=%s  canonical=%s\n",
-			humanBytes(m.FormStateBytes), humanBytes(m.FormPatchBytes), humanBytes(m.LibrettoFormBytes),
+	if m.ResidentForms > 0 {
+		fmt.Fprintf(stdout, "forms      resident=%d  subscribed=%d  window-patches=%d\n",
+			m.ResidentForms, m.SubscribedForms, m.FormWindowPatches)
+		fmt.Fprintf(stdout, "           state~=%s  patches~=%s  memo=%s  canonical=%s\n",
+			humanBytes(m.FormStateBytes), humanBytes(m.FormPatchBytes),
 			humanBytes(m.ValueMemoBytes), humanBytes(m.ValueCanonBytes))
 	}
 	if c := m.Collected; c != nil {
@@ -368,41 +360,6 @@ func runDoctorSkills(loaded *config.Loaded, asJSON bool) error {
 	for _, f := range files {
 		fmt.Fprintln(stdout, "  "+f)
 	}
-	return nil
-}
-
-func runDoctorLibrettos(dryRun bool) error {
-	be, closeStore, err := openOfflineBackend(boot.AriaRoot(), "doctor librettos")
-	if err != nil {
-		return err
-	}
-	defer closeStore()
-
-	audit, err := be.AuditLibrettos()
-	if err != nil {
-		return err
-	}
-	if !dryRun && (audit.Corrected > 0 || audit.Missing > 0) {
-		if audit, err = be.ReconcileLibrettos(); err != nil {
-			return err
-		}
-	}
-	verb := "corrected"
-	if dryRun {
-		verb = "would correct"
-	}
-	fmt.Fprintf(stdout, "bound forms read      %d\n", audit.BoundForms)
-	fmt.Fprintf(stdout, "librettos        %d\n", audit.Librettos)
-	fmt.Fprintf(stdout, "%-16s %d\n", verb, audit.Corrected)
-	if audit.Minted > 0 {
-		fmt.Fprintf(stdout, "minted           %d  (pre-existing studies migrated)\n", audit.Minted)
-	}
-	fmt.Fprintf(stdout, "orphaned         %d  (no bound form names them: reclaimable when nothing renders them)\n",
-		audit.Orphaned)
-	fmt.Fprintf(stdout, "%-16s %d  (studied forms still without one%s)\n",
-		map[bool]string{true: "would mint", false: "missing"}[dryRun],
-		audit.Missing,
-		map[bool]string{true: "; run without --dry-run", false: ""}[dryRun])
 	return nil
 }
 

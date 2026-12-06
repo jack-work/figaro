@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/arialog"
@@ -208,7 +207,7 @@ func TestObservedFormsStampIRAppends(t *testing.T) {
 	}
 	defer be.Close()
 
-	role, v0, err := be.CreateForm("", patchOf(t, map[string]string{"name": `"role"`}))
+	role, _, err := be.CreateForm("", patchOf(t, map[string]string{"name": `"role"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +221,7 @@ func TestObservedFormsStampIRAppends(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, studies)
-	lib, err := be.libretto(role)
+	src, err := be.Studied(role)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,21 +234,15 @@ func TestObservedFormsStampIRAppends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := e1.StudyVersions[role], lib.Version(); got != want || got == 0 {
-		t.Fatalf("first stamp = %v, want the libretto at %d", e1.StudyVersions, want)
-	}
-	// The libretto's log is its own; a source version stamped here would read
-	// a wrong range out of it.
-	if e1.StudyVersions[role] == v0 && lib.Version() != v0 {
-		t.Fatalf("stamp looks like the source version %d", v0)
+	if got, want := e1.StudyVersions[role], src.Version(); got != want || got == 0 {
+		t.Fatalf("first stamp = %v, want the form at %d", e1.StudyVersions, want)
 	}
 
-	// The role moves; the fold carries it into the copy; the NEXT record says so.
-	v1, err := be.ApplyForm(role, patchOf(t, map[string]string{"phase": `"canary"`}))
+	// The role moves; the NEXT record says so.
+	_, err = be.ApplyForm(role, patchOf(t, map[string]string{"phase": `"canary"`}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForFold(t, lib, v1)
 	e2, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleOutput}})
 	if err != nil {
 		t.Fatal(err)
@@ -268,10 +261,9 @@ func TestObservedFormsStampIRAppends(t *testing.T) {
 		t.Fatalf("dropped form still stamped: %v", e3.StudyVersions)
 	}
 
-	// And the patches between the two stamps, READ FROM THE LIBRETTO, are
-	// exactly the fold: the canary patch, plus whatever bookkeeping the fold
-	// wrote beside it (which the render strips, not the store).
-	ps := heldPatches(lib.PatchesBetween(e1.StudyVersions[role], e2.StudyVersions[role]))
+	// And the patches between the two stamps, read from the form itself, carry
+	// the canary patch.
+	ps := heldPatches(src.PatchesBetween(e1.StudyVersions[role], e2.StudyVersions[role]))
 	found := false
 	for _, p := range ps {
 		if _, ok := p.Patch.Entry("phase"); ok {
@@ -281,19 +273,4 @@ func TestObservedFormsStampIRAppends(t *testing.T) {
 	if !found {
 		t.Fatalf("the canary patch is not between the stamps: %+v", ps)
 	}
-}
-
-// waitForFold blocks until the libretto has folded the source through version
-// v. The copy is durable and asynchronous: a stamp taken the instant after a
-// source write names where the COPY stood, which may be one fold behind.
-func waitForFold(t *testing.T, lib *Libretto, v uint64) {
-	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if lib.At() >= v {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("libretto did not fold source version %d (at %d)", v, lib.At())
 }

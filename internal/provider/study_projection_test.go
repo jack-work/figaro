@@ -254,7 +254,6 @@ func TestADeadSourceIsRenderedAsAFact(t *testing.T) {
 	msg := message.Message{StudyPatches: map[string][]message.Patch{
 		"@r": {form.Build(form.Snapshot{}, map[string]json.RawMessage{
 			form.KeyLibrettoAlive: json.RawMessage(`false`),
-			store.KeyLibrettoAt:   json.RawMessage(`9`),
 		}, nil)},
 	}}
 	joined := strings.Join(StudyReminderTexts(msg, form.Snapshot{}), "\n")
@@ -265,11 +264,4 @@ func TestADeadSourceIsRenderedAsAFact(t *testing.T) {
 		t.Errorf("the machinery leaked with it: %q", joined)
 	}
 
-	// Bookkeeping alone renders nothing.
-	quiet := message.Message{StudyPatches: map[string][]message.Patch{
-		"@r": {form.Build(form.Snapshot{}, map[string]json.RawMessage{store.KeyLibrettoAt: json.RawMessage(`10`)}, nil)},
-	}}
-	if got := StudyReminderTexts(quiet, form.Snapshot{}); len(got) != 0 {
-		t.Errorf("bookkeeping rendered a block: %v", got)
-	}
 }

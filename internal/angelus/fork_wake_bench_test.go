@@ -149,20 +149,13 @@ func newForkWakeFixture(b *testing.B, trimmed bool) *forkWakeFixture {
 	}
 	backend.SetObservedForms(parentID, []string{roleA, roleB})
 
-	libA, err := backend.Libretto(roleA)
-	if err != nil {
-		b.Fatal(err)
-	}
 	syncRoleA := func(val string) {
 		raw, _ := json.Marshal(val)
-		v, err := backend.ApplyForm(roleA, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		_, err := backend.ApplyForm(roleA, form.Build(form.Snapshot{}, map[string]json.RawMessage{
 			"status": raw,
 		}, nil))
 		if err != nil {
 			b.Fatal(err)
-		}
-		for libA.At() < v {
-			// Wait on tmpfs fold so the libretto records distinct patches.
 		}
 	}
 
@@ -259,9 +252,6 @@ func newForkWakeFixture(b *testing.B, trimmed bool) *forkWakeFixture {
 		}
 		if bVer <= 2500 {
 			b.Fatalf("bound form version = %d, want > 2500", bVer)
-		}
-		if libA.Version() <= 2500 {
-			b.Fatalf("libretto version = %d, want > 2500", libA.Version())
 		}
 	}
 

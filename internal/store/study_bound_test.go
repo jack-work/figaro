@@ -10,7 +10,7 @@ import (
 
 func twoFigaros(t *testing.T) (*XwalBackend, string, string) {
 	t.Helper()
-	be, _, _ := librettoFixture(t)
+	be, _, _ := studyFixture(t)
 	outfit, err := be.CreateOutfit("pair", setPatch(map[string]string{"system.model": "m"}))
 	if err != nil {
 		t.Fatal(err)
@@ -26,8 +26,8 @@ func twoFigaros(t *testing.T) (*XwalBackend, string, string) {
 	return be, parent, child
 }
 
-// The libretto opens a bound form the way it opens an unbound one, so a
-// figaro's form is followed without a second mechanism.
+// A bound form is read the way an unbound one is, so a figaro's form is
+// studied without a second mechanism.
 func TestAFigaroStudiesAnotherFigarosBoundForm(t *testing.T) {
 	be, parent, child := twoFigaros(t)
 	if err := RequireStudyTarget(be, child, parent); err != nil {
@@ -36,27 +36,20 @@ func TestAFigaroStudiesAnotherFigarosBoundForm(t *testing.T) {
 	if _, err := be.StudyForm(child, parent, []string{"comments"}); err != nil {
 		t.Fatal(err)
 	}
-	lib, err := be.Libretto(parent)
+	src, err := be.Studied(parent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := be.ApplyForm(parent, setPatch(map[string]string{"comments.c1.body": "why?"})); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the libretto to follow the parent's bound form", func() bool {
-		raw, ok := lib.State().Get("comments.c1.body")
-		return ok && string(raw) == `"why?"`
-	})
-	if got := lib.Refs(); got != 1 {
-		t.Fatalf("refs = %d, want 1", got)
+	if raw, ok := src.State().Get("comments.c1.body"); !ok || string(raw) != `"why?"` {
+		t.Fatalf("the studier reads %s, want the parent's write", raw)
 	}
-	audit, err := be.ReconcileLibrettos()
-	if err != nil {
-		t.Fatal(err)
+	if got := len(studiers(be, parent)); got != 1 {
+		t.Fatalf("studiers = %d, want 1", got)
 	}
-	if audit.Corrected != 0 {
-		t.Fatalf("the sweep disagreed with a bound-form study: %+v", audit)
-	}
+	requireIndexAgrees(t, be)
 }
 
 func TestAFigaroCannotStudyItself(t *testing.T) {

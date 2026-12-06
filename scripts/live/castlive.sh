@@ -22,5 +22,4 @@ echo "--- the role points back, and the aria studies it"
 "$BIN" study "$ARIA" 2>&1 | head -3
 "$BIN" doctor mem 2>&1 | grep librettos
 "$BIN" stop >/dev/null 2>&1; sleep 1
-"$BIN" doctor librettos --dry-run 2>&1 | head -6
 echo "ROOT=$ROOT"

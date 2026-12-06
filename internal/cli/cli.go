@@ -1764,8 +1764,6 @@ the daemon neither reads nor writes it.`,
 				return runDoctorMem(ctx.BoolFlag("json"), ctx.BoolFlag("gc"))
 			case "provider":
 				return runDoctorProvider(ctx.Flag("id"), ctx.Flag("count"), ctx.BoolFlag("json"))
-			case "librettos":
-				return runDoctorLibrettos(ctx.BoolFlag("dry-run"))
 			case "normalize":
 				if from := ctx.Flag("from"); from != "" {
 					return runDoctorNormalizeOffline(from, ctx.BoolFlag("revert"), ctx.BoolFlag("json"))

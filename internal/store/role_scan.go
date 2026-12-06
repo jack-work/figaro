@@ -23,7 +23,7 @@ func (b *XwalBackend) ScanRoleForms() (map[string]string, error) {
 }
 
 func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
-	if _, ok := SourceOfLibretto(formID); ok {
+	if _, ok := legacyLibrettoSource(formID); ok {
 		return "", nil
 	}
 	b.mu.Lock()

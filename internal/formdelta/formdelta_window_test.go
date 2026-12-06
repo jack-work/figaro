@@ -28,27 +28,21 @@ func TestALongStudiedSpanIsReadWindowByWindowWithTheSameDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	be.SetObservedForms(aria, decl.Studies)
-	lib, err := be.Libretto(src)
-	if err != nil {
-		t.Fatal(err)
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
 	}
 	appendRecord(t, log, message.RoleInput)
 	for turn := 0; turn < 12; turn++ {
-		var v uint64
 		for p := 0; p < 5; p++ {
 			set := map[string]json.RawMessage{fmt.Sprintf("k%d", (turn*5+p)%7): json.RawMessage(fmt.Sprintf(`"t%d p%d"`, turn, p))}
 			var drop []string
 			if p == 4 {
 				drop = []string{fmt.Sprintf("k%d", turn%7)}
 			}
-			if v, err = be.ApplyForm(src, form.Build(form.Snapshot{}, set, drop)); err != nil {
+			if _, err = be.ApplyForm(src, form.Build(form.Snapshot{}, set, drop)); err != nil {
 				t.Fatal(err)
 			}
-			waitFold(t, lib, v)
 		}
 		appendRecord(t, log, message.RoleOutput)
 	}
@@ -60,9 +54,13 @@ func TestALongStudiedSpanIsReadWindowByWindowWithTheSameDeltas(t *testing.T) {
 	}
 	defer func(was uint64) { studiedPreloadPatches = was }(studiedPreloadPatches)
 	studiedPreloadPatches = 4
-	sf := openStudied(be, src, versionSpan{minAfter: 0, maxUpTo: lib.At(), seen: true})
+	head, err := be.FormVersion(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sf := openStudied(be, src, versionSpan{minAfter: 0, maxUpTo: head, seen: true})
 	if sf.complete || sf.patches != nil {
-		t.Fatalf("a span of %d patches over a preload bound of 4 was preloaded (%d patches held)", lib.At(), len(sf.patches))
+		t.Fatalf("a span of %d patches over a preload bound of 4 was preloaded (%d patches held)", head, len(sf.patches))
 	}
 	windowed := PerRecord(be, aria, entries)
 	if !reflect.DeepEqual(preloaded, windowed) {

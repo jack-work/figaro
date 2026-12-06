@@ -228,22 +228,6 @@ func TestARepairRunsBeforeTheCopyOpens(t *testing.T) {
 	}
 }
 
-func TestAnUncleanStoreStillReconcilesAfterAMigration(t *testing.T) {
-	state := t.TempDir()
-	live := filepath.Join(state, liveName)
-	pendingStore(t, state)
-	writeFile(t, filepath.Join(live, ".unclean"), "open\n")
-	res := prepare(t, options(state))
-	if !res.Unclean {
-		t.Fatal("the copy's open did not see the crash")
-	}
-	b := storetest.Open(t, live)
-	defer storetest.Close(t, b)
-	if !b.RefsNeedMigration() {
-		t.Fatal("after a migration from an unclean store the backref rebuild does not run")
-	}
-}
-
 func TestAStoreFromTheFutureIsRefusedUntouched(t *testing.T) {
 	state := t.TempDir()
 	live := filepath.Join(state, liveName)

@@ -45,6 +45,7 @@ func (a *Angelus) retention(ctx context.Context) {
 
 func (a *Angelus) runRetentionPass(ctx context.Context) {
 	start := time.Now()
+	a.reconcileStudyIndex()
 	pass := a.retainForms(ctx, false)
 	entries := a.sweepQueueEntries()
 	logRetentionPass(pass, entries, time.Since(start))
@@ -114,4 +115,22 @@ func (a *Angelus) sweepQueueEntries() int {
 		slog.Info("finished queue entries deleted", "entries", n)
 	}
 	return n
+}
+
+type studyIndexReconciler interface {
+	ReconcileStudyIndex() store.StudyIndexAudit
+	CollectHusks() int
+}
+
+func (a *Angelus) reconcileStudyIndex() {
+	r, ok := a.Backend.(studyIndexReconciler)
+	if !ok {
+		return
+	}
+	if audit := r.ReconcileStudyIndex(); audit.Added > 0 || audit.Removed > 0 {
+		slog.Info("study index reconciled", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed)
+	}
+	if n := r.CollectHusks(); n > 0 {
+		slog.Info("collected husks of deleted forms", "collected", n)
+	}
 }

@@ -26,7 +26,7 @@ sense.
 | **unbound form** | A form with no figaro, addressed by an `@` id: patchable, forkable, bindable, studiable. |
 | **role** | An unbound form carrying `target-aria`; turn-shaped verbs reach whichever figaro it names at the moment of the call. |
 | **default form** | The template `fig new` forks for every new figaro, minted from the default outfit and named in `default_form.json`. |
-| **libretto** | `@libretto::<id>`, the durable copy of a studied form's state: one per source, shared by every observer, refcounted, never listed or forked. |
+| **husk** | A form deleted while studied: tombstoned, sealed and unlisted, still read by its studiers until the last one drops it, then unlinked. |
 | **outfit** | A named patch in `outfits/<name>.toml`, folded into a form at birth or onto a live figaro, and stored once per content version (`<name>@<hash>`). |
 | **intrinsic** | A form a host publishes as part of itself (`<id>/runtime`, `<id>/queue`): derived, never persisted, gone with its host. |
 | **catalog** | A live, daemon-scoped, read-only form: `@models`, `@plan-usage`, `@reaped`, `@troupe` and `@successions`. |
@@ -363,11 +363,9 @@ host.
 are properties *of* one. Nothing mints them, nothing forks them, and no
 `figaro set` reaches them.
 
-The nearest neighbour is the **libretto** — also a derived form with exactly
-one source, refcounted and durable. The difference is the whole
-distinction:
-
-> A libretto is written down. An intrinsic form is only ever live.
+The nearest neighbour is a **studied form**: it too is read from outside its
+owner, but its history is written down, and a studier can be shown any window
+of it from its study start. An intrinsic form is only ever live.
 
 ### The address grammar
 

@@ -43,8 +43,8 @@ func (f flooredBackend) FormStateAt(_ string, version uint64) (form.Snapshot, er
 	return s, nil
 }
 
-func (flooredBackend) Libretto(string) (*store.Libretto, error) {
-	return nil, fmt.Errorf("no libretto")
+func (flooredBackend) Studied(string) (*store.Studied, error) {
+	return nil, fmt.Errorf("no studied form")
 }
 
 // A window under the floor is refused, not empty: the record still shows what

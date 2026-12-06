@@ -56,11 +56,9 @@ type XwalBackend struct {
 
 	modelsMu sync.Mutex
 	reserved map[string]*Form
-	// librettos: one fold goroutine per libretto, not per observer.
-	librettos      map[string]*Libretto
-	opening        map[string]*librettoOpening
-	idleLibrettos  map[string]uint64
-	librettoSweeps uint64
+
+	studyIdxMu sync.Mutex
+	studyIdx   map[string]StudyIndex
 	// lastTS is aria id -> newest record timestamp, memoized.
 	lastTS map[string]int64
 
@@ -471,12 +469,8 @@ func (b *XwalBackend) FormSince(ariaID string, since uint64) (FormSince, error) 
 }
 
 func (b *XwalBackend) form(ariaID string) (*Form, error) {
-	// A libretto is not a node: its Form lives in the libretto registry and is
-	// the writer the fold appends through; a second Form over the same stump
-	// would freeze at the version it opened at.
-	if source, ok := SourceOfLibretto(ariaID); ok {
-		return nil, fmt.Errorf(
-			"form %s: a libretto must be read through Libretto(%q), not as a node", ariaID, source)
+	if _, ok := legacyLibrettoSource(ariaID); ok {
+		return nil, fmt.Errorf("form %s: a libretto left by an older store is not a form", ariaID)
 	}
 	if isReservedForm(ariaID) {
 		return b.reservedForm(ariaID)
@@ -812,7 +806,7 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if atMainLT == 0 && version >= own {
 		b.openForkedForm(child, parent, warm, version-own)
 	}
-	b.inheritStudies(child)
+	b.inheritStudies(parent, child)
 	b.stampCommitted(child, stamped)
 	b.lifetimeAtBirth(child)
 	b.recordForkTurn(child)
@@ -903,42 +897,20 @@ func (b *XwalBackend) CreateConversation(outfitID string, opts ...BirthOption) (
 func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
 	cont, alt, err = b.store.Fork(ariaID)
 	if err == nil {
-		b.inheritStudies(alt)
 		b.born(cont)
 		b.born(alt)
+		b.inheritStudies(ariaID, alt)
 	}
 	return cont, alt, err
 }
 func (b *XwalBackend) ForkAt(ariaID string, atMainLT uint64) (cont, alt string, err error) {
 	cont, alt, err = b.store.ForkAt(ariaID, atMainLT)
 	if err == nil {
-		b.inheritStudies(alt)
 		b.born(cont)
 		b.born(alt)
+		b.inheritStudies(ariaID, alt)
 	}
 	return cont, alt, err
-}
-
-// inheritStudies is fork's half of the backref set: the id whose bound form
-// declares the study is what the libretto records, so it runs on the child
-// after the child exists.
-func (b *XwalBackend) RetainDeclaredStudies(ariaID string) { b.inheritStudies(ariaID) }
-
-func (b *XwalBackend) inheritStudies(ariaID string) {
-	snap, err := b.FormState(ariaID)
-	if err != nil {
-		return // no bound form to inherit; nothing to count
-	}
-	for _, formID := range studiesOf(snap) {
-		lib, err := b.Libretto(formID)
-		if err != nil {
-			slog.Warn("fork: libretto unreachable", "aria", ariaID, "form", formID, "err", err)
-			continue
-		}
-		if _, err := lib.Retain(ariaID); err != nil {
-			slog.Warn("fork: retain failed", "aria", ariaID, "form", formID, "err", err)
-		}
-	}
 }
 
 func (b *XwalBackend) OwnerResolution(ariaID string, atMainLT uint64) (OwnerInfo, error) {
@@ -1521,10 +1493,15 @@ func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteS
 // pointed at files that no longer exist.
 func (b *XwalBackend) bury(doomed []string) { b.buryAs("deleted", doomed) }
 
+func (b *XwalBackend) buryAsHusk(id string) {
+	b.buryAs("deleted", []string{id})
+	if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: true, MetaVersion: CurrentMetaVersion}); err != nil {
+		slog.Warn("husk: meta marker not written", "form", id, "err", err)
+	}
+}
+
 func (b *XwalBackend) buryAs(reason string, doomed []string) {
 	for _, id := range doomed {
-		// Kill's half of the refcount, before the tombstone: a sealed form
-		// cannot be read back for its study set.
 		b.releaseStudies(id)
 		if f, err := b.form(id); err != nil {
 			slog.Warn("tombstone: form unreadable", "aria", id, "err", err)
@@ -1561,26 +1538,6 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 	b.store.changes.mark(doomed...)
 }
 
-// releaseStudies is best-effort: a delete is the recovery path for a broken
-// aria and must not be refused because a count could not be moved. The sweep
-// recomputes anyway.
-func (b *XwalBackend) releaseStudies(ariaID string) {
-	snap, err := b.FormState(ariaID)
-	if err != nil {
-		return
-	}
-	for _, formID := range studiesOf(snap) {
-		lib, err := b.Libretto(formID)
-		if err != nil {
-			slog.Warn("kill: libretto unreachable", "aria", ariaID, "form", formID, "err", err)
-			continue
-		}
-		if _, err := lib.Release(ariaID); err != nil {
-			slog.Warn("kill: release failed", "aria", ariaID, "form", formID, "err", err)
-		}
-	}
-}
-
 func (b *XwalBackend) CollectStump(stumpID string) error {
 	return b.store.CollectStump(stumpID)
 }
@@ -1603,7 +1560,6 @@ func (b *XwalBackend) Abandon() error {
 }
 
 func (b *XwalBackend) fence() []*Form {
-	b.closeLibrettos()
 	b.closed.Store(true)
 	b.mu.Lock()
 	forms := make([]*Form, 0, len(b.forms)+1)

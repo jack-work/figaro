@@ -40,15 +40,6 @@ func (a *Agent) resumeStudies() {
 	ids := StudiesFromSnapshot(a.form.Snapshot())
 	a.backend.SetObservedForms(a.id, ids)
 
-	// Open the librettos before any prompt can be stamped: a libretto only catches
-	// up to its source once opened, and a stamp read before that misses a turn.
-	if lb, ok := a.backend.(librettoBackend); ok {
-		for _, fid := range ids {
-			if _, err := lb.Libretto(fid); err != nil {
-				slog.Warn("resume study: open libretto", "aria", a.id, "form", fid, "err", err)
-			}
-		}
-	}
 }
 
 // requireStudyTarget shares one rule and wording with the hub's half.
@@ -62,8 +53,6 @@ func (a *Agent) Study(formID string, keys []string) ([]string, error) {
 	if err := a.requireStudyTarget(formID); err != nil {
 		return nil, err
 	}
-	// Libretto retained first, bound form declared second: a crash leaves the count
-	// too high (the sweep repairs it), never too low.
 	decl, err := a.declareStudy(formID, keys, false)
 	if err != nil {
 		return nil, err
@@ -74,7 +63,6 @@ func (a *Agent) Study(formID string, keys []string) ([]string, error) {
 	return decl.Studies, nil
 }
 
-// Drop unsubscribes: bound form first, then the store's mirror, then the mark.
 func (a *Agent) Drop(formID string) ([]string, error) {
 	decl, err := a.declareStudy(formID, nil, true)
 	if err != nil {
@@ -127,7 +115,6 @@ func (a *Agent) publishStudies(decl store.StudyDecl) {
 	}
 }
 
-// studyBackend is optional: an ephemeral backend has no librettos.
 type studyBackend interface {
 	StudyForm(observerID, sourceFormID string, keys []string) (store.StudyDecl, error)
 	DropForm(observerID, sourceFormID string) (store.StudyDecl, error)

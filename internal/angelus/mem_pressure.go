@@ -58,11 +58,9 @@ func (a *Angelus) fillFormMem(st *rpc.MemStatus) {
 		r := fr.FormResidency()
 		st.ResidentForms = r.Forms
 		st.SubscribedForms = r.SubscribedForms
-		st.LibrettoForms = r.LibrettoForms
 		st.FormWindowPatches = r.WindowPatches
 		st.FormStateBytes = r.StateBytes
 		st.FormPatchBytes = r.PatchBytes
-		st.LibrettoFormBytes = r.LibrettoBytes
 	}
 	st.ValueMemoBytes, st.ValueCanonBytes = form.MemoBytes()
 	st.OpenSegments, st.SegmentHeaderBytes = store.OpenSegments()

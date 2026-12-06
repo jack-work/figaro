@@ -92,12 +92,11 @@ func TestConcurrentCastsOfOneFigaro(t *testing.T) {
 	}
 	require.Len(t, studies, casts, "the study set gained or lost entries: %v", studies)
 
-	// The refcounts must agree with the bound form.
+	// The study index must agree with the bound form.
 	if rec, ok := backend.(interface {
-		ReconcileLibrettos() (store.LibrettoAudit, error)
+		ReconcileStudyIndex() store.StudyIndexAudit
 	}); ok {
-		audit, err := rec.ReconcileLibrettos()
-		require.NoError(t, err)
-		require.Zero(t, audit.Corrected, "the sweep disagreed after concurrent casts: %+v", audit)
+		audit := rec.ReconcileStudyIndex()
+		require.Zero(t, audit.Added+audit.Removed, "the sweep disagreed after concurrent casts: %+v", audit)
 	}
 }

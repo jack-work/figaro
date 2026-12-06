@@ -60,7 +60,7 @@ internal/partialjson/      string field from a truncated JSON prefix
 internal/provider/         Provider interface; anthropic (direct HTTP+SSE), anthropicmodels,
                            copilot, gemini, meta, openaichat, responses, routed
 internal/render/           markdown -> ANSI rows (glamour)
-internal/store/            generic Log[T]; XWAL backend, forms, libretto, fork tree
+internal/store/            generic Log[T]; XWAL backend, forms, study index, fork tree
 figwal/                    the WAL under it: disk/ log/ segment/ tree/ xwal/ layers, crashtest/
 internal/tape/             record/replay of the figaro wire
 internal/term/             terminal color, width, TTY detection

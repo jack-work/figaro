@@ -1,0 +1,157 @@
+package store
+
+import (
+	"testing"
+
+	"github.com/jack-work/figaro/api/form"
+)
+
+func studiedUnboundForm(t *testing.T) (*XwalBackend, string, string, uint64) {
+	t.Helper()
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	at, err := be.FormAt(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return be, src, w, at.Version
+}
+
+func requireOwed(t *testing.T, be *XwalBackend, src string, after uint64) {
+	t.Helper()
+	s, err := be.Studied(src)
+	if err != nil {
+		t.Fatalf("a studied form's husk is unreadable: %v", err)
+	}
+	ps, err := s.PatchesBetween(after, s.Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail, dead := false, false
+	for _, vp := range ps {
+		if raw, ok := vp.Patch.Entry("tail"); ok && string(raw.New) == `"owed"` {
+			tail = true
+		}
+		if raw, ok := vp.Patch.Entry(form.KeyLibrettoAlive); ok && string(raw.New) == "false" {
+			dead = true
+		}
+		if _, ok := vp.Patch.Entry(TombstoneKey); ok {
+			t.Fatal("the tombstone reached a studier as a key")
+		}
+	}
+	if !tail || !dead {
+		t.Fatalf("after %d the studier is owed the tail (%v) and the death (%v): %+v", after, tail, dead, ps)
+	}
+}
+
+func TestADeleteMidStudyKeepsTheUndeliveredTailAndTheDeath(t *testing.T) {
+	be, src, _, delivered := studiedUnboundForm(t)
+	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	requireOwed(t, be, src, delivered)
+	for _, n := range be.Nodes() {
+		if n.ID == src {
+			t.Fatal("a husk is listed")
+		}
+	}
+	other := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(other, src, nil); err == nil {
+		t.Fatal("a new study of a deleted form was accepted")
+	}
+}
+
+func TestAHuskOutlivesARestartWhileItsStudierSleeps(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	at, _ := be.FormAt(src)
+	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	be.Close()
+	again, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if n := again.CollectHusks(); n != 0 {
+		t.Fatalf("a husk with a sleeping studier was collected (%d)", n)
+	}
+	requireOwed(t, again, src, at.Version)
+}
+
+func TestAForkAfterTheDeleteInheritsTheHusk(t *testing.T) {
+	be, src, w, delivered := studiedUnboundForm(t)
+	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	_, child, err := be.Fork(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.DropForm(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := be.CollectHusks(); n != 0 {
+		t.Fatal("the husk went while the fork still studies it")
+	}
+	requireOwed(t, be, src, delivered)
+	if _, err := be.DropForm(child, src); err != nil {
+		t.Fatal(err)
+	}
+	if n := be.CollectHusks(); n != 1 {
+		t.Fatalf("collected %d husks after the last drop, want 1", n)
+	}
+	if _, err := be.Studied(src); err == nil {
+		t.Fatal("a collected husk is still readable")
+	}
+}
+
+func TestAnUnstudiedFormIsUnlinkedAtOnce(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.Studied(src); err == nil {
+		t.Fatal("a form nobody studied was kept after its delete")
+	}
+}
