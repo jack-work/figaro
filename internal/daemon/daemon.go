@@ -399,7 +399,7 @@ func Run() {
 
 	// Lock before the backend opens or the socket binds, so a losing daemon
 	// never opens the store or steals the socket.
-	lockF, err := lockStore(context.Background(), incumbentAnswersOn(sockets), lockWaitStatus())
+	lockF, err := lockStore(context.Background(), incumbentAnswersOn(sockets), sd.lockWaitStatus())
 	if errors.Is(err, errStoreHeld) {
 		slog.Info("another angelus already owns this store; exiting")
 		os.Exit(0)

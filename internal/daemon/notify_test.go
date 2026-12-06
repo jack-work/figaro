@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/jack-work/figaro/internal/progress"
 	"github.com/jack-work/figaro/internal/sdnotify"
 )
 
@@ -91,5 +92,28 @@ func TestASignalBeforeReadyStillLeavesTheWatchdogBlind(t *testing.T) {
 	m.serving(func(context.Context) error { return errors.New("sealed") })
 	if !heard(msgs, "WATCHDOG=1", time.Second) {
 		t.Fatal("a daemon stopping since before READY got no keep-alive")
+	}
+}
+
+// Take unsets NOTIFY_SOCKET at Run's first line, so the lock wait must reach
+// the manager through the notifier: a wait decided by the environment would
+// never wait under a unit, and the start beat would overwrite its STATUS.
+func TestALockWaitUnderAUnitIsToldThroughTheNotifierTheStartTook(t *testing.T) {
+	n, msgs := fakeManager(t, "")
+	m := tellManager(n, time.Hour, time.Minute)
+	defer m.serving(nil)
+	status := m.lockWaitStatus()
+	if status == nil {
+		t.Fatal("a start under a service manager does not wait out a tool holding the store")
+	}
+	status("waiting for the store lock held by doctor gc (pid 7)")
+	if !heard(msgs, "STATUS=waiting for the store lock held by doctor gc (pid 7)", 2*time.Second) {
+		t.Fatal("the manager was not told what the start waits on")
+	}
+	if stage, _ := progress.Sample(); stage != "waiting for the store lock held by doctor gc (pid 7)" {
+		t.Fatalf("the start beat would report %q", stage)
+	}
+	if (&manager{n: nil}).lockWaitStatus() != nil {
+		t.Fatal("a start with no service manager waits on a tool instead of failing fast")
 	}
 }

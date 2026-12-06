@@ -67,3 +67,15 @@ func (m *manager) stopping() {
 	m.mu.Unlock()
 	_ = m.n.Send("STOPPING=1", "STATUS=draining")
 }
+
+func (m *manager) lockWaitStatus() func(string) {
+	if !m.n.Active() {
+		return nil
+	}
+	return func(s string) {
+		progress.Enter(s)
+		if err := m.n.Send("STATUS=" + s); err != nil {
+			slog.Warn("service manager status", "err", err)
+		}
+	}
+}
