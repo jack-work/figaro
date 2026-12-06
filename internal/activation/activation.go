@@ -20,7 +20,8 @@ const (
 )
 
 type Sockets struct {
-	files map[string]*os.File
+	files     map[string]*os.File
+	listening map[string]net.Listener
 }
 
 func (s *Sockets) Active() bool { return s != nil && s.files != nil }
@@ -81,7 +82,22 @@ func (s *Sockets) Listener(name string) (net.Listener, bool, error) {
 	if ul, ok := ln.(*net.UnixListener); ok {
 		ul.SetUnlinkOnClose(false)
 	}
+	if s.listening == nil {
+		s.listening = map[string]net.Listener{}
+	}
+	s.listening[name] = ln
 	return ln, true, nil
+}
+
+// Listening hands back every listener Listener made, so a start that fails
+// after its doors took their sockets can still empty their queues.
+func (s *Sockets) Listening() map[string]net.Listener {
+	if s == nil {
+		return nil
+	}
+	all := s.listening
+	s.listening = nil
+	return all
 }
 
 const Accepted = "connection"

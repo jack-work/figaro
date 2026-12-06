@@ -88,7 +88,7 @@ func TestRefusalDrainsEveryInheritedFd(t *testing.T) {
 		others[n] = dialQueued(t, socks[n].path)
 	}
 
-	answerQueued(files, reason)
+	answerQueued(files, nil, reason)
 
 	_ = cli.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_ = web.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -135,7 +135,7 @@ func TestRefusalAnswersQueuedCallersConcurrently(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		answerQueued(map[string]*os.File{cliSocketName: cli.file, webSocketName: web.file}, "no")
+		answerQueued(map[string]*os.File{cliSocketName: cli.file, webSocketName: web.file}, nil, "no")
 	}()
 	start := time.Now()
 	_ = talker.SetReadDeadline(time.Now().Add(5 * time.Second))

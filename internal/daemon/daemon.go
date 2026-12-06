@@ -438,8 +438,7 @@ func Run() {
 
 	cliDoor, err := cliListener(sockets)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 
 	a := angelus.New(angelus.Config{
@@ -458,16 +457,14 @@ func Run() {
 		slog.Error("spool: queued prompts from before this start may not be redelivered", "err", err)
 	}
 	if err := admitLocal(a, loaded.Config.Authz); err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if loaded.Config.Authz.ChecksPeers() {
 		tc := loaded.Config.Tools.Cgroup
 		lim := toolcgroup.Limits{ParentCPUMax: tc.ParentCPUMax, ParentMemoryHigh: tc.ParentMemoryHigh,
 			ToolCPUMax: tc.ToolCPUMax, ToolCPUWeight: tc.ToolCPUWeight, DaemonCPUWeight: tc.DaemonCPUWeight}
 		if err := lim.Check(); err != nil {
-			fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-			os.Exit(1)
+			failStart(sockets, 1, err)
 		}
 		reg := toolcgroup.NewRegistry()
 		a.Peercred.AttributeTools(reg)
@@ -485,29 +482,24 @@ func Run() {
 	a.Policies.SetEnforcement(authz.EnforcementOf(loaded.Config.Authz))
 	a.Policies.SetIssuerScopes(authz.IssuerScopes(loaded.Config.Authz))
 	if a.Issuers, err = newIssuers(loaded.Config.Authz, boot.StateDir()); err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if a.APIKeys, err = newAPIKeys(loaded, backend.NodeID()); err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if a.Delegations, err = authz.NewDelegations(loaded.Config.Authz.Delegation); err != nil {
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if err := a.Policies.Reload(loaded.PolicyPath()); err != nil {
 		if loaded.PoolDaemon() {
-			fmt.Fprintf(os.Stderr, "angelus: %v; a daemon that leases workers does not start without its policy\n", err)
-			os.Exit(1)
+			failStart(sockets, 1, fmt.Errorf("%w; a daemon that leases workers does not start without its policy", err))
 		}
 		slog.Error("authz: no policy in force; every call that needs one is refused", "err", err)
 		fmt.Fprintf(os.Stderr, "angelus: %v; every call that needs a policy is refused until it loads\n", err)
 	}
 	if loaded.PoolDaemon() {
 		if a.Workers, err = angelus.OpenWorkerPools(filepath.Join(boot.StateDir(), "worker-pool"), loaded); err != nil {
-			fmt.Fprintf(os.Stderr, "angelus: %v; a daemon that leases workers does not start without its ledger\n", err)
-			os.Exit(1)
+			failStart(sockets, 1, fmt.Errorf("%w; a daemon that leases workers does not start without its ledger", err))
 		}
 		a.Policies.SetLeases(a.Workers)
 		a.Workers.Caller = func(pool config.PoolConfig) (workerpool.Caller, error) {
@@ -569,8 +561,7 @@ func Run() {
 
 	if err := federate(ctx, a, loaded); err != nil {
 		slog.Error("angelus peers", "err", err)
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	handlers := angelus.NewHandlers(angelus.ServerConfig{
 		Angelus:            a,
@@ -593,23 +584,19 @@ func Run() {
 	progress.Enter("opening the doors")
 	if !hushGate.Await() {
 		slog.Error("angelus exiting", "err", boot.ErrHushGateShut)
-		fmt.Fprintf(os.Stderr, "angelus: %v; exiting\n", boot.ErrHushGateShut)
-		os.Exit(1)
+		failStart(sockets, 1, fmt.Errorf("%w; exiting", boot.ErrHushGateShut))
 	}
 	if err := serveWebDoor(ctx, a, loaded, sockets); err != nil {
 		slog.Error("angelus web door", "err", err)
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if err := a.OpenBoxDoors(ctx, loaded); err != nil {
 		slog.Error("angelus box door", "err", err)
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	if err := serveNodeDoor(ctx, a, loaded, sockets); err != nil {
 		slog.Error("angelus node door", "err", err)
-		fmt.Fprintf(os.Stderr, "angelus: %v\n", err)
-		os.Exit(1)
+		failStart(sockets, 1, err)
 	}
 	for _, name := range sockets.Names() {
 		slog.Warn("socket activation passed a socket no door here serves", "name", name)

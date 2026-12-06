@@ -31,17 +31,24 @@ func failStart(sockets *activation.Sockets, code int, err error) {
 	reason := err.Error()
 	fmt.Fprintf(os.Stderr, "angelus: %s\n", reason)
 	slog.Error("angelus start failed", "err", reason, "exit", code)
-	answerQueued(sockets.TakeAll(), reason)
+	answerQueued(sockets.TakeAll(), sockets.Listening(), reason)
 	os.Exit(code)
 }
 
-func answerQueued(files map[string]*os.File, reason string) {
+func answerQueued(files map[string]*os.File, listening map[string]net.Listener, reason string) {
 	var wg sync.WaitGroup
 	for name, f := range files {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			drainSocket(name, f, reason)
+		}()
+	}
+	for name, ln := range listening {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			drainListener(name, ln, reason)
 		}()
 	}
 	wg.Wait()
@@ -53,10 +60,14 @@ func drainSocket(name string, f *os.File, reason string) {
 	if err != nil {
 		return
 	}
-	defer ln.Close()
 	if ul, ok := ln.(*net.UnixListener); ok {
 		ul.SetUnlinkOnClose(false)
 	}
+	drainListener(name, ln, reason)
+}
+
+func drainListener(name string, ln net.Listener, reason string) {
+	defer ln.Close()
 	answer := closeConn
 	switch name {
 	case cliSocketName:
