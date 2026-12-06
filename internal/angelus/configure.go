@@ -12,6 +12,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/outfit"
@@ -108,24 +109,75 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 	}
 	h.reloadMu.Lock()
 	defer h.reloadMu.Unlock()
-	fresh, err := loaded.Reload()
+	if req.Refresh {
+		return h.refresh(resp)
+	}
+	return h.applyOutfitChange(req.DefaultOutfit, resp)
+}
+
+func (h *handlers) applyOutfitChange(defaultOutfit string, resp rpc.ConfigureResponse) (interface{}, error) {
+	running, _ := h.settings()
+	next := running.WithDefaultOutfit(defaultOutfit)
+	h.configMu.Lock()
+	h.config = next
+	if h.outfitter != nil {
+		h.outfitter.Reload()
+	} else {
+		h.outfitter = newOutfitter(h.angelus, next)
+	}
+	ofit := h.outfitter
+	h.configMu.Unlock()
+	ofit.Warm(next.Config.DefaultOutfit)
+	idx, err := next.OutfitIndex()
 	if err != nil {
+		return nil, fmt.Errorf("configure: the outfit is written, but the outfits do not index: %w", err)
+	}
+	resp.Refused = outfitRefusalsWire(idx)
+	return resp, nil
+}
+
+func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
+	refuse := func(err error) (interface{}, error) {
 		slog.Error("config reload refused; the running config stays", "err", err)
 		return nil, fmt.Errorf("configure: %w", err)
 	}
-	if err := keepsItsKind(loaded, fresh); err != nil {
-		slog.Error("config reload refused; the running config stays", "err", err)
-		return nil, fmt.Errorf("configure: %w", err)
+	running, _ := h.settings()
+	fresh, err := running.Reload()
+	if err != nil {
+		return refuse(err)
 	}
-	if err := h.angelus.ReloadBoxDoors(fresh); err != nil {
-		slog.Error("config reload refused at a box door; the running config stays", "err", err)
-		return nil, fmt.Errorf("configure: %w", err)
+	if err := keepsItsKind(running, fresh); err != nil {
+		return refuse(err)
 	}
+	if keys := config.StartOnlyChanges(running, fresh); len(keys) > 0 {
+		return refuse(&config.StartOnlyError{Keys: keys})
+	}
+	if err := h.angelus.CheckBoxDoors(fresh); err != nil {
+		return refuse(err)
+	}
+	var delegations *authz.PreparedDelegations
 	if h.angelus.Delegations != nil {
-		if err := h.angelus.Delegations.Reload(fresh.Config.Authz.Delegation); err != nil {
-			slog.Error("config reload refused at [[authz.delegation]]; the running config stays", "err", err)
-			return nil, fmt.Errorf("configure: %w", err)
+		if delegations, err = authz.PrepareDelegations(fresh.Config.Authz.Delegation); err != nil {
+			return refuse(err)
 		}
+	}
+	policies := h.angelus.Policies
+	var policy *authz.PreparedPolicy
+	if policies != nil {
+		if policy, err = policies.Prepare(fresh.PolicyPath(), fresh.DooredBoxes()); err != nil {
+			return refuse(err)
+		}
+	}
+	idx, err := fresh.OutfitIndex()
+	if err != nil {
+		return refuse(fmt.Errorf("its outfits do not index: %w", err))
+	}
+
+	if err := h.angelus.ReloadBoxDoors(fresh); err != nil {
+		return refuse(err)
+	}
+	if delegations != nil {
+		h.angelus.Delegations.Commit(delegations)
 	}
 	routed.RegisterDeclared(fresh)
 	h.configMu.Lock()
@@ -140,13 +192,15 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 	h.pools = pinPoolOutfits(fresh, ofit)
 	h.mintPoolNodes(fresh)
 	h.configMu.Unlock()
-	ofit.Warm(fresh.Config.DefaultOutfit)
-	if err := h.reloadPolicy(); err != nil {
-		return nil, fmt.Errorf("configure: the new config and its box doors are in force, but the policy did not reload: %w", err)
+	if policies != nil {
+		policies.SetBoxesRequiringClaim(fresh.BoxesRequiringClaim())
+		policies.SetEnforcement(authz.EnforcementOf(fresh.Config.Authz))
+		policies.Commit(policy)
+		slog.Info("authz: policy reloaded", "path", fresh.PolicyPath())
 	}
-	idx, err := fresh.OutfitIndex()
-	if err != nil {
-		return nil, fmt.Errorf("configure: the new config is in force, but its outfits do not index: %w", err)
+	ofit.Warm(fresh.Config.DefaultOutfit)
+	if err := h.reloadStaticTroupePolicy(fresh); err != nil {
+		return nil, fmt.Errorf("configure: the new config is in force, but the troupe policy did not load: %w", err)
 	}
 	resp.Refused = outfitRefusalsWire(idx)
 	return resp, nil

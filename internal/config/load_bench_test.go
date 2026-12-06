@@ -10,7 +10,7 @@ import (
 func writeBenchConfig(b *testing.B, dir string) {
 	b.Helper()
 	files := map[string]string{
-		"config.toml":           "default_outfit = \"bench\"\n\n[cli]\necho_prompt = true\nstatus_line = true\n\n[store]\nsegment_size = 2097152\n\n[telemetry]\nlevel = \"warn\"\n",
+		"config.toml":            "default_outfit = \"bench\"\n\n[cli]\necho_prompt = true\nstatus_line = true\n\n[store]\nsegment_size = 2097152\n\n[telemetry]\nlevel = \"warn\"\n",
 		"providers/gateway.toml": "base_url = \"http://127.0.0.1:9/v1\"\n",
 		"outfits/bench.toml":     "[system]\nmodel = \"auto\"\n",
 	}
