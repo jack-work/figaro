@@ -88,6 +88,19 @@ func (l *Libretto) Following() bool {
 	return l.sub != nil
 }
 
+func (l *Libretto) SourceGone() bool {
+	raw, ok := l.formState().Get(form.KeyLibrettoAlive)
+	return ok && string(raw) == "false"
+}
+
+func (l *Libretto) markSourceGone() error {
+	if l.SourceGone() {
+		return nil
+	}
+	_, _, err := l.form.ApplyEffectPrivileged(librettoPatch(map[string]any{form.KeyLibrettoAlive: false}), 0)
+	return err
+}
+
 func (l *Libretto) State() form.Snapshot { return l.formState() }
 
 // Version is the cursor an IR record stamps.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 type StudyDecl struct {
@@ -205,8 +206,7 @@ func (b *XwalBackend) libretto(sourceFormID string) (*Libretto, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !lib.Following() {
-		// Not following: the first open, or a source that could not be opened before.
+	if !lib.Following() && !lib.SourceGone() {
 		if err := b.attach(lib, sourceFormID); err != nil {
 			slog.Info("libretto: not following its source",
 				"libretto", lib.ID(), "source", sourceFormID, "err", err)
@@ -289,6 +289,9 @@ func (b *XwalBackend) LibrettoStats() (open, observers int) {
 
 func (b *XwalBackend) attach(lib *Libretto, sourceFormID string) error {
 	src, err := b.form(sourceFormID)
+	if errors.Is(err, xwal.ErrUnknownTrunk) {
+		return lib.markSourceGone()
+	}
 	if err != nil {
 		return err
 	}
