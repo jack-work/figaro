@@ -24,4 +24,4 @@ invented.
 
 Scopes only narrow down the lineage (an ancestor may grant at most what it
 holds), so no fork of an ordinary figaro gets `mint` back by surprise.
-Gluck at a terminal carries no figaro label and is unaffected either way.
+The owner at a terminal carries no figaro label and is unaffected either way.

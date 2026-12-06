@@ -234,7 +234,7 @@ not asserting it does.**
 ## Why this is a missing rule and not a mistake
 
 BERTA established it is not an accident of one night. **Four independent agents** -
-aria `00ed0a7f`, whoever created `/tmp/32e7aa0c`, this harness, and SUSANNA's
+one aria, whoever created a scratch dir under `/tmp`, this harness, and SUSANNA's
 scripts: each **independently invented the copy-the-config step**, and each lost
 the master's Anthropic credential the same way. One of them for **thirteen hours**.
 

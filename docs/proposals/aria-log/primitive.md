@@ -198,7 +198,7 @@ already refuse caller patches to `runtime.*`.
 2. On a log, the first entry seeds `mantra` when it is unset, as on any aria;
    and a log forked from a figaro mid-tool gets that tool closed at its first
    append, as any turn start does.
-3. The tail of Gluck's 11-19 comment: open, as in the work order.
+3. The tail of the owner's 11-19 comment: open, as in the work order.
 
 ## Release note
 

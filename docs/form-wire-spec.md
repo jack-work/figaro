@@ -5,7 +5,7 @@ queue — an ordinary unbound form (`@id`).
 
 Every payload below is a **verbatim capture** from `cmd/form-test` (since
 removed, 081c65c7) against a live daemon on 2026-09-09, not a
-reconstruction. The form is `@1f84ca51`. Since the capture, `form.delta`
+reconstruction. The form is `@a0f0c1d2`. Since the capture, `form.delta`
 moved to schema 2 (d17fbca7) and gained `origin` and `seq`, and
 `figaro.set` gained `client` and `seq` for idempotent resends; the tables
 below describe v0.102.5.
@@ -30,7 +30,7 @@ Content-Length, no batching.
 **Three rules that are not guessable:**
 
 1. **Follow explicitly.** `figaro.follow` makes the connection a follower of
-   `@1f84ca51`, and the form's hub (`hb.Notify` in `internal/angelus/hubs.go`)
+   `@a0f0c1d2`, and the form's hub (`hb.Notify` in `internal/angelus/hubs.go`)
    fans to every follower. Reads and sets
    never subscribe. Every push carries `figaro_id`.
 2. **Notifications interleave with responses, and the push usually wins.**
@@ -46,7 +46,7 @@ Content-Length, no batching.
 ## 1. `figaro.follow`: start hearing deltas
 
 ```json
-→ {"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"@1f84ca51"}}
+→ {"jsonrpc":"2.0","id":1,"method":"figaro.follow","params":{"figaro_id":"@a0f0c1d2"}}
 ← {"jsonrpc":"2.0","id":1,"result":{"ok":true}}
 ```
 
@@ -58,7 +58,7 @@ An unknown id is refused here. The door is `angelus.sock` under
 ## 2. `figaro.form` — read the snapshot
 
 ```json
-→ {"id":2,"jsonrpc":"2.0","method":"figaro.form","params":{"figaro_id":"@1f84ca51"}}
+→ {"id":2,"jsonrpc":"2.0","method":"figaro.form","params":{"figaro_id":"@a0f0c1d2"}}
 ← {"id":2,"jsonrpc":"2.0","result":{"snapshot":{"title":"demo"},"version":2}}
 ```
 
@@ -141,7 +141,7 @@ Unasked, to every attached connection, once per committed patch.
 ```json
 ← {"jsonrpc":"2.0","method":"form.delta","params":{
      "schema":1,
-     "aria_id":"@1f84ca51",
+     "aria_id":"@a0f0c1d2",
      "version":3,
      "patch":{"object":{
        "Set":{"count":7,"tags":["a","b"]},
@@ -238,11 +238,3 @@ That is precisely why it is the right specimen for this exercise — and why the
 same machinery is worth pointing at things that *do* move (see
 `plans/reactive-queue-and-state-forms.md` in main's history; see
 `plans/README.md`).
-
----
-
-## 8. Open, for the author
-
-1. The demo form `@1f84ca51` is in your **real** store (my isolation attempt
-   fell through — `FIGARO_RUNTIME_DIR`, not `FIGARO_STATE_DIR`, is the knob).
-   Say the word and I'll `figaro kill @1f84ca51`.

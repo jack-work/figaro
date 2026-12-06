@@ -69,4 +69,4 @@ Registered in `internal/otel/otel.go`. Daemon health: `figaro.mem.*`,
 (`method`, `status`), `figaro.wal.sync.*`.
 
 The collector that reads all of this is figscope
-(`git@spain:jack/figscope.git`).
+(a separate repo).
