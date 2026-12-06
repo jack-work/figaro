@@ -106,8 +106,10 @@ Out of the box, with no sandbox configured, a figaro has your user's permissions
 curl -fsSL https://figar.org/install.sh | sh
 irm https://figar.org/install.ps1 | iex          # Windows
 nix profile install github:jack-work/figaro
-go install github.com/jack-work/figaro/cmd/figaro@latest
+git clone https://github.com/jack-work/figaro && cd figaro && go build -o ~/.local/bin/figaro ./cmd/figaro
 ```
+
+`go install github.com/jack-work/figaro/cmd/figaro@latest` does not work: go.mod replaces glamour, lipgloss and x/ansi with patched forks and points `api/sandbox` at its directory, and `go install` refuses a module with `replace` directives. A build inside the clone honours them.
 
 ## First run
 
