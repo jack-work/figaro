@@ -423,6 +423,7 @@ in
       after = [ "network-online.target" ] ++ sockets;
       wants = [ "network-online.target" ];
       requires = sockets;
+      stopIfChanged = false;
       startLimitIntervalSec = lib.mkIf cfg.socketActivation 0;
       restartTriggers = map (s: config.systemd.units.${s}.unit) sockets;
       path = cfg.toolPackages;
