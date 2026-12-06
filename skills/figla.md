@@ -21,13 +21,57 @@ daemons and tripped a memory-pressure alert doing exactly that.
 ## The whole surface
 
 ```bash
-figla arm --aria <id> --in <dur> --about <text> [--watch <cmd>] [--name <n>]
+figla arm --aria <id> (--in <dur> | --at <time>) --about <text> [--watch <cmd>] [--name <n>]
+figla run --aria <id> [--about <text>] [--watch <cmd>] [--name <n>] -- <command...>
 figla list [--aria <id>] [--json]
 figla cancel <name> | --aria <id> --all
-figla sweep
+figla move --from <id> --to <id>
+figla catchup
 ```
 
 `--in` takes a Go duration: `90s`, `25m`, `1h30m`.
+`--at` takes local wall-clock time, `"2026-10-18 08:55"`, or RFC 3339. Use it
+for anything tied to the calendar (a kickoff, a deadline, a nightly job):
+computing `--in` by hand from the current time is arithmetic you can get wrong.
+
+Re-arming an existing `--name` replaces it, unless that name is a `figla run` still running: an explicit `--name` is refused, and a name taken from `--about` gets the next free suffix (`-2`, `-3`).
+
+## When you hand over a seat: `figla move`
+
+A successor takes over its predecessor's waiting in one command:
+
+```bash
+figla move --from <old figaro> --to <new figaro>
+```
+
+Every reminder is re-armed under the new figaro, and a running `figla run`
+reports to the new figaro when it exits. If the successor already uses a
+name, the moved reminder gets the old figaro's short id appended.
+
+## When you started the command yourself: `figla run`
+
+If the thing you wait on is a command you would otherwise background (a build,
+a test suite, a deploy script), hand it to figla instead of guessing a time:
+
+```bash
+figla run --aria $MY_ARIA --about "full test suite" -- go test ./...
+```
+
+It returns at once. The command runs detached, through `sh -c`, in your
+current directory and environment. The moment it exits, the figaro gets a
+message with the exit status, how long it took, and the last 2KB of
+stdout+stderr; the full log stays at `$XDG_STATE_HOME/figla/<figaro>/<name>.log`.
+No duration to calibrate, nothing to cancel on success.
+
+- `--about` defaults to the command; `--name` defaults to a slug of `--about`.
+- `--watch` still works and runs after the command exits.
+- `figla cancel <name>` kills the command's process group and sends nothing.
+- `list` shows it with `VIA run` while it runs.
+- A run does not survive a reboot. Catchup notices the dead carrier and sends
+  `RUN LOST` with whatever output was logged.
+
+Use `arm` for work you do not own (a worker figaro, a CI job): there is no
+process to watch, only a time to check back.
 
 ## The pattern
 
@@ -74,19 +118,41 @@ No daemon. The state directory **is** the registry:
 `$XDG_STATE_HOME/figla/<figaro>/<name>.json` (`%LOCALAPPDATA%\figla` on Windows),
 overridable with `FIGLA_STATE`.
 
-Two carriers, chosen automatically:
+Two carriers, chosen automatically (`FIGLA_BACKEND=systemd|detach` forces one):
 
-- **systemd**, a transient `--user` timer with `--collect`, when a user bus is
-  genuinely reachable. Costs nothing while pending and self-collects.
-- **detach**, a detached child process, everywhere else: Windows, macOS,
-  containers, and Linux hosts whose user bus is missing. *This is the common
-  path, not an exotic fallback*: the machine figla was written on has
-  `systemd --user` running with **no reachable bus**, so `systemctl --user`
-  fails outright.
+- **systemd**, when a user manager is reachable. Each reminder is a pair of
+  unit files in `~/.config/systemd/user`, `figla-<figaro>-<name>-<unix>.timer`
+  and `.service`, with `OnCalendar=` set to the absolute deadline and the timer
+  enabled under `timers.target`. Wall-clock anchoring is the point: it survives
+  reboots, `daemon-reload` (which every home-manager switch runs) and suspend.
+  The unit files delete themselves after delivery.
+- **detach**, a detached child process, everywhere else. It re-checks the wall
+  clock every minute, so suspend cannot stretch it, but it does not survive a
+  reboot. On those hosts run `figla catchup` from a login hook.
 
-`list` sweeps as it reads: if the carrier is gone, the record goes with it, so
-the registry cannot claim something is pending when it is not.
+**Catchup.** `figla-catchup.timer` runs one minute after boot and every ten
+minutes. It delivers every reminder more than 30s overdue, whatever happened to
+its carrier, and the message says it was delivered **LATE** and by how much.
+
+**Delivery is claimed, not deleted.** The record is renamed to `.json.firing`
+while it sends, so a timer and a catchup cannot both deliver it. Five attempts
+with backoff; if all fail, the record goes back and the next catchup retries.
+A reminder still undeliverable a day past due (its figaro is gone) is dropped,
+and catchup says so in its journal.
+A reminder is only removed once it has actually been sent.
+
+`list` shows overdue reminders as `overdue`, and marks a reminder whose carrier
+is gone with `!` after the carrier name. Both will be delivered by the next
+catchup; neither is silently dropped.
 
 `figaro` is resolved to an absolute path when the reminder is **armed**, because
-a detached child inherits a minimal environment. Looking it up an hour later is
-how a reminder silently fails to remind.
+a systemd unit or a detached child inherits a minimal environment. Looking it up
+later is how a reminder silently fails to remind.
+
+### Why 0.1.0 lost reminders
+
+0.1.0 used transient `systemd-run --on-active` timers. Those count from when the
+timer was (re)loaded, so each `daemon-reload` pushed every pending reminder back
+by however long it had already waited, and a reboot erased them all. On
+2026-10-12..14 that silently dropped five scheduled jobs. 0.1.0 also deleted the
+record before sending, so a failed send left no trace.
