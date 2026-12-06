@@ -122,3 +122,23 @@ func TestASignalBeforeTheDrainIsArmedEndsTheProcess(t *testing.T) {
 		t.Fatal("a SIGTERM before the drain was armed left the process running")
 	}
 }
+
+// A SIGTERM during the copy migration must reach the runner, which closes
+// the copy's backend and then dies by the signal, instead of the process
+// dying mid-write before the runner hears of it.
+func TestASignalDuringTheMigrationCancelsItInsteadOfKilling(t *testing.T) {
+	s := &stopper{sigs: make(chan os.Signal, 4), asks: make(chan struct{}, 4), armed: make(chan armedStop)}
+	ctx, release := s.interruptible()
+	go s.run()
+	s.sigs <- syscall.SIGTERM
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the migration never heard the signal")
+	}
+	release()
+	drains := make(chan struct{}, 1)
+	s.arm(armedStop{drain: func() { drains <- struct{}{} }, cut: func() {}, bound: time.Hour, overdue: func() {}})
+	s.ask()
+	expect(t, drains, "a drain after the migration")
+}

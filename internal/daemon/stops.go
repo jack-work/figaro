@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -11,6 +13,9 @@ type stopper struct {
 	sigs  chan os.Signal
 	asks  chan struct{}
 	armed chan armedStop
+
+	mu        sync.Mutex
+	interrupt context.CancelFunc
 }
 
 type armedStop struct {
@@ -29,6 +34,32 @@ func catchStops() *stopper {
 
 func (s *stopper) arm(a armedStop) { s.armed <- a }
 
+// interruptible hands a signal that lands before the drain is armed to the
+// caller as a cancelled context, instead of ending the process at once, so
+// the caller can close what it is writing and exit by the signal itself.
+func (s *stopper) interruptible() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	s.interrupt = cancel
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		s.interrupt = nil
+		s.mu.Unlock()
+		cancel()
+	}
+}
+
+func (s *stopper) interrupted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.interrupt == nil {
+		return false
+	}
+	s.interrupt()
+	return true
+}
+
 func (s *stopper) ask() {
 	select {
 	case s.asks <- struct{}{}:
@@ -38,11 +69,16 @@ func (s *stopper) ask() {
 
 func (s *stopper) run() {
 	var a armedStop
-	select {
-	case sig := <-s.sigs:
-		dieBy(sig)
-		return
-	case a = <-s.armed:
+	for armed := false; !armed; {
+		select {
+		case sig := <-s.sigs:
+			if !s.interrupted() {
+				dieBy(sig)
+				return
+			}
+		case a = <-s.armed:
+			armed = true
+		}
 	}
 	var overdue <-chan time.Time
 	stops := 0

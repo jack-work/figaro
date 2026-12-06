@@ -425,7 +425,7 @@ func Run() {
 	applyDaemonPath(loaded.AngelusPath())
 
 	applyStoreSettings(loaded)
-	prepareStore(sockets, loaded)
+	prepareStore(stops, sockets, loaded)
 
 	progress.Enter("opening the store")
 	backend, err := ariaBackend(loaded)

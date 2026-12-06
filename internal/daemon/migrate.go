@@ -3,8 +3,6 @@ package daemon
 import (
 	"context"
 	"log/slog"
-	"os"
-	"os/signal"
 	"sync"
 	"syscall"
 	"time"
@@ -19,8 +17,8 @@ import (
 // prepareStore runs before the backend opens. A SIGTERM here discards the
 // copy and the process dies by the signal: a stop needs nothing more, and a
 // start timeout is retried by Restart=on-failure.
-func prepareStore(sockets *activation.Sockets, loaded *config.Loaded) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+func prepareStore(stops *stopper, sockets *activation.Sockets, loaded *config.Loaded) {
+	ctx, stop := stops.interruptible()
 	defer stop()
 	res, err := migration.Prepare(ctx, migration.Options{
 		State:       boot.StateDir(),
