@@ -32,7 +32,7 @@ func holdStoreLock(t *testing.T) *os.File {
 	if err := boot.TryLockFile(f); err != nil {
 		t.Fatal(err)
 	}
-	boot.RecordStoreLockOwner(f)
+	boot.RecordStoreLockOwner(f, boot.StoreLockAngelus)
 	return f
 }
 

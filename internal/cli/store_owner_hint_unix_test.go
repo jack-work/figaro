@@ -32,7 +32,7 @@ func TestStoreOwnerHintDoesNotNameAPidThatIsGone(t *testing.T) {
 	if err := boot.TryLockFile(f); err != nil {
 		t.Fatal(err)
 	}
-	boot.RecordStoreLockOwner(f)
+	boot.RecordStoreLockOwner(f, boot.StoreLockAngelus)
 	if got, want := storeOwnerHint(), fmt.Sprintf("pid %d holds the store", os.Getpid()); !strings.Contains(got, want) {
 		t.Fatalf("lock held by a live process: %q, want %q in it", got, want)
 	}

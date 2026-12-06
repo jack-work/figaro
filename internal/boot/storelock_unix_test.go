@@ -33,7 +33,7 @@ func TestStoreLockHolderNamesALiveOwnerAndDisownsADeadOne(t *testing.T) {
 		t.Fatalf("held with nothing on record: %q, %d, %v", who, pid, held)
 	}
 
-	RecordStoreLockOwner(f)
+	RecordStoreLockOwner(f, StoreLockAngelus)
 	who, pid, held = StoreLockHolder()
 	self := fmt.Sprintf("pid %d", os.Getpid())
 	if !held || pid != os.Getpid() || !strings.HasPrefix(who, self) {

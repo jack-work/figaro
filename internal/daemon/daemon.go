@@ -69,7 +69,7 @@ func lockStoreWithin(handoff time.Duration, notice io.Writer, answers func() boo
 	said := false
 	for {
 		if err := boot.TryLockFile(f); err == nil {
-			boot.RecordStoreLockOwner(f)
+			boot.RecordStoreLockOwner(f, boot.StoreLockAngelus)
 			return f, nil
 		}
 		if answers() || time.Now().After(deadline) {
