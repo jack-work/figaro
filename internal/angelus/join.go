@@ -141,6 +141,8 @@ func (a *Angelus) enterDoor(name string, ln net.Listener) (leave func(), ok bool
 	return func() { a.inflight.leave(id) }, true
 }
 
+func (a *Angelus) draining() bool { return a.Registry != nil && a.Registry.IsDraining() }
+
 func (a *Angelus) stopping() bool { return a.inflight.sealed.Load() }
 
 func (a *Angelus) refusingWhenStopping(next jkrpc.HandlerFunc) jkrpc.HandlerFunc {

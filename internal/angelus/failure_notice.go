@@ -26,7 +26,7 @@ func (h *handlers) tellFailure(n figaro.FailureNotice) {
 			slog.Warn("turn failure notice refused", "from", n.From, "to", n.To, "principal", n.Principal, "err", err)
 			return
 		}
-		f, err := h.restoreByID(ctx, n.To, "failure.notice")
+		f, err := h.restoreOrSeat(ctx, n.To, "failure.notice")
 		if err != nil {
 			slog.Warn("turn failure notice not delivered", "from", n.From, "to", n.To, "err", err)
 			return

@@ -117,6 +117,8 @@ func (h *handlers) writeForHub(ctx context.Context, id, method string, params js
 		return nil, true, fmt.Errorf("%s is a catalog: it is read-only", id)
 	}
 	switch method {
+	case rpc.MethodQua:
+		return h.holdQuaWhileDraining(ctx, id, params)
 	case rpc.MethodSet:
 	case rpc.MethodStudy, rpc.MethodDrop:
 		var req rpc.StudyRequest

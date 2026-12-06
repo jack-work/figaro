@@ -83,7 +83,7 @@ func (h *handlers) workerDeliver(ctx context.Context, params json.RawMessage) (a
 	if aria == "" {
 		return nil, fmt.Errorf("%s: the lease's role names no figaro", rpc.MethodWorkerDeliver)
 	}
-	f, err := h.restoreByID(ctx, aria, rpc.MethodWorkerDeliver)
+	f, err := h.restoreOrSeat(ctx, aria, rpc.MethodWorkerDeliver)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rpc.MethodWorkerDeliver, err)
 	}

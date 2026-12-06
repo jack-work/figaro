@@ -33,6 +33,9 @@ func (h *handlers) restoreByID(ctx context.Context, ariaID, wokeBy string) (figa
 	if b, ok := h.angelus.Backend.(interface{ Buried(string) bool }); ok && b.Buried(ariaID) {
 		return nil, fmt.Errorf("%s was deleted: its form carries a tombstone", ariaID)
 	}
+	if h.angelus.draining() {
+		return nil, errWakeWhileDraining
+	}
 	done, err := h.angelus.guard.enter(ariaID)
 	if err != nil {
 		return nil, err

@@ -202,9 +202,12 @@ func (h *handlers) ownerContext() context.Context {
 }
 
 func (h *handlers) successionParty(ctx context.Context, id string) (successionParty, error) {
-	f, err := h.restoreByID(ctx, id, "succession")
+	f, err := h.restoreOrSeat(ctx, id, "succession")
 	if err != nil {
 		return nil, err
+	}
+	if seat, ok := f.(figaro.HeldSeat); ok {
+		return heldParty{HeldSeat: seat, backend: h.angelus.Backend}, nil
 	}
 	p, ok := f.(successionParty)
 	if !ok {
