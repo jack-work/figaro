@@ -1,18 +1,18 @@
 # Does a studied form's change reach the model on the NEXT send?
 #
-# Gluck, 2026-08-20, from a dev shell: "I set form values, cast it to a role,
+# The owner, 2026-08-20, from a dev shell: "I set form values, cast it to a role,
 # then set a role-purpose on the form. figaro did not see the role purpose."
 #
 # scripts/live/restartlive.sh already carries this defect as EXPECTED -- "the
 # first one after a restart is known to be one behind" -- but it only ever
 # observed it ACROSS A RESTART. This asks the question with no restart at all,
-# which is Gluck's case.
+# which is the owner's case.
 #
 # The provider is a LOCAL SINK, so the run is free and repeatable, and the
 # assertion is on the REQUEST BODY: the only thing that decides whether the
 # model saw it.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/layered
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figstudylag.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt" "$ROOT/wire"

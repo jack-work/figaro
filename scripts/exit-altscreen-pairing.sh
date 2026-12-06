@@ -4,7 +4,7 @@
 # Decisive and tmux-independent: record what figaro WRITES (script -f) and ask
 # whether the alt screen was ever entered before the exit sequence erases.
 set -uo pipefail
-FIG=${FIG:-/var/tmp/xs/figaro}; ARIA=${ARIA:-06c22c16}
+FIG=${FIG:-/var/tmp/xs/figaro}; ARIA=${ARIA:?set ARIA to an aria in the store under test}
 T="tmux -L fig-2747"; S="xs-bytes-$$"
 ENVV="FIGARO_RUNTIME_DIR=/var/tmp/xs/run FIGARO_STATE_DIR=/var/tmp/xs/state FIGARO_CACHE_DIR=/var/tmp/xs/cache FIGARO_NO_SELF_SPAWN=1"
 ROWS=${ROWS:-3}; RAW=/var/tmp/xs/raw-$ROWS.bin

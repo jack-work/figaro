@@ -4,7 +4,7 @@
 # 500-aria store stay inside the budget, does `doctor mem` report it, and
 # does a turn still work when payloads are not resident.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figlazy.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

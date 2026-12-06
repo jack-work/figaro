@@ -11,7 +11,7 @@
 # provider, so a translation naming that LT can only have been written as the
 # entry landed -- no catch-up can have run, because nothing sent.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/layered
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figonappend.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt"

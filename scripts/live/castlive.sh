@@ -3,7 +3,7 @@
 # this hung when issued from inside a turn, and the study mark it wrote could
 # land between a tool_use and its result.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figcast.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

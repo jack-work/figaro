@@ -13,7 +13,7 @@
 # tmux is SHARED: private socket only, and never kill-server without -L.
 set -uo pipefail
 FIG=${FIG:-/var/tmp/xs/figaro-fixed}
-ARIA=${ARIA:-06c22c16}
+ARIA=${ARIA:?set ARIA to an aria in the store under test}
 T="tmux -L fig-2747"
 OUT=${OUT:-/var/tmp/xs/matrix}; mkdir -p -m 700 "$OUT"; rm -f "$OUT"/*.txt
 N=${N:-3}

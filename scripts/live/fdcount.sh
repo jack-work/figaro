@@ -2,7 +2,7 @@
 # How many file descriptors does a listing cost the daemon? I claimed lazy
 # segment opening pays here; this is the check.
 set -uo pipefail
-TREE=${1:-/home/gluck/dev/figaro-qua/incant}
+TREE=${1:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 cd "$TREE" || exit 1
 ROOT=$(mktemp -d /var/tmp/figfd.XXXX)
 BIN=$ROOT/figaro

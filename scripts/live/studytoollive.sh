@@ -1,7 +1,7 @@
 # Does a studied form's change reach the model when it is set WHILE A TOOL IS
 # IN FLIGHT?
 #
-# Gluck, 2026-08-20: "I think it happens when a tool is in flight? ... a change
+# The owner, 2026-08-20: "I think it happens when a tool is in flight? ... a change
 # fired during my tool-call window and was dropped rather than queued for the
 # next boundary."
 #
@@ -14,7 +14,7 @@
 # Free and repeatable: a local sink plays the provider and hands out one
 # tool_use, so the tool-call window is ours to patch inside of.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/layered
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figtoolstudy.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt" "$ROOT/wire"

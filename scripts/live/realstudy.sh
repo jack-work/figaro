@@ -4,7 +4,7 @@
 # read every bound form. A fresh store proves the mechanism; this proves it meets
 # the data that exists.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figreal.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

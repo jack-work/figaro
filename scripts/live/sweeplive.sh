@@ -3,7 +3,7 @@
 # this project have shipped configured-but-unwired; this is the end-to-end
 # proof for the third.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figsweep.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

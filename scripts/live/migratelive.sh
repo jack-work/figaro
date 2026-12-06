@@ -3,7 +3,7 @@
 # studies from before phase 9 boots, the sweep repairs in the background, and
 # doctor mem says what it did.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figmig.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

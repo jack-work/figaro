@@ -2,7 +2,7 @@
 # Does an idle daemon give its arena back? PSS is the number that matters,
 # because it is what the fifteen idle daemons on this box are each holding.
 set -uo pipefail
-TREE=${1:-/home/gluck/dev/figaro-qua/incant}
+TREE=${1:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 cd "$TREE" || exit 1
 ROOT=$(mktemp -d /var/tmp/figidle.XXXX)
 BIN=$ROOT/figaro

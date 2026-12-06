@@ -9,7 +9,7 @@
 #
 # It costs two real API calls.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/layered
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figstream.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt" "$ROOT/wire-off" "$ROOT/wire-on"

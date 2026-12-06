@@ -12,7 +12,7 @@
 #
 # The budget is deliberately tiny, so eviction is the ordinary case.
 set -uo pipefail
-TREE=${1:-/home/gluck/dev/figaro-qua/main}
+TREE=${1:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
 UIMB=${UIMB:-1}
 cd "$TREE" || exit 1
 ROOT=$(mktemp -d /var/tmp/figui.XXXX)

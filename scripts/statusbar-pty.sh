@@ -2,7 +2,7 @@
 # The status row's state token, in a real pty on a PRIVATE tmux server.
 #
 # The server is private (-S on its own socket) for the reason the smoke harness
-# gives: a shared server leaks sessions between runs, and killing Gluck's tmux
+# gives: a shared server leaks sessions between runs, and killing the owner's tmux
 # would be unforgivable.
 #
 # What it looks at: the succinct glyph is what the bar draws by default, and
@@ -258,7 +258,7 @@ else
   echo "FAIL: gg did not return to the top"; fail=1
 fi
 
-# 6. NO CLOSING RULE, NO HINT ROW. Gluck's design fences the drawer ABOVE only:
+# 6. NO CLOSING RULE, NO HINT ROW. The owner's design fences the drawer ABOVE only:
 #    rule, rows, blank, bar. The lower fence used to carry "^N/^P select · y
 #    yank · Esc close" -- a caption under every list.
 tmux -S "$SOCK" send-keys -t bar:0 Escape; sleep 0.4
@@ -484,7 +484,7 @@ fi
 
 # 10. LEAVING IS SILENT. Hang up, then disconnect: the pager used to keep a
 #     "pending report" of everything it had said and REPRINT it to the shell on
-#     the way out, so one hangup became two lines and a disconnect four. Gluck:
+#     the way out, so one hangup became two lines and a disconnect four. The owner:
 #     "there should not be duplicates, there should also not be ANYTHING."
 # THREE PHRASES, AND NO MORE. With no turn in flight there is nothing to stop,
 # and that is all it says.

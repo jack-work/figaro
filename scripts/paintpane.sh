@@ -11,7 +11,7 @@
 #   source scripts/paintpane.sh
 #   pp_init basilio            # stamped build + scratch store, seeded
 #   pp_up 100 40               # a pane of EXACTLY 40 usable rows
-#   pp_pager 8566c903          # figaro listen <aria> + ^T, wait for chrome
+#   pp_pager <aria>            # figaro listen <aria> + ^T, wait for chrome
 #   pp_key C-n; pp_stable
 #   pp_resize 100 24
 #   pp_cap  > /tmp/a.txt       # visible pane, ANSI stripped
@@ -26,7 +26,7 @@ set -o pipefail
 # Naming contract, agreed with BERTA the watchdog. Do not invent your own.
 #   tmux socket : /var/tmp/paint-<hunter>/tmux.sock  (PRIVATE server, never the
 #                 default socket: so kill-server can never touch the user's
-#                 sessions 0/dev/figaro-qua/fx/gw4/iq/iq2)
+#                 sessions)
 #   session     : paint-<hunter>-<tag>
 #   binary      : /var/tmp/paint-<hunter>/figaro
 #   scratch store: /var/tmp/paint-<hunter>/{state,run,config}

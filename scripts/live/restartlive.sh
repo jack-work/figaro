@@ -2,7 +2,7 @@
 # Nothing re-attaches on boot except the study verb itself, so if the answer
 # is no, every studied form goes stale the moment figaro restarts.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figrestart.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 
@@ -24,7 +24,7 @@ ARIA=$("$BIN" new -j 2>/dev/null | jq -r .aria_id)
 "$BIN" study "$ARIA" "$FORM" >/dev/null
 SEND_OUT=$("$BIN" send --id "$ARIA" -- "say: one" 2>&1); assert_send "say: one" "$SEND_OUT"
 
-echo "--- STOP the daemon (as Gluck will)"
+echo "--- STOP the daemon (as the owner will)"
 "$BIN" stop >/dev/null 2>&1; sleep 2
 echo "--- patch the studied form; the daemon restarts to serve this"
 "$BIN" set --id "$FORM" afterrestart yes
@@ -33,7 +33,7 @@ sleep 3
 SEND_OUT=$("$BIN" send --id "$ARIA" -- "say: two" 2>&1); assert_send "say: two" "$SEND_OUT"
 # The lag this script was written for: the first turn after a restart carried
 # the OLD libretto version, so a patch made while the daemon was down showed
-# up one turn late. MEASURED 2026-08-21 (ede92072): 8/8 runs put the change in
+# up one turn late. MEASURED 2026-08-21: 8/8 runs put the change in
 # the FIRST post-restart request -- 4 on main, 4 on the channel-granular
 # branch. It does not reproduce on either. Do not treat its absence as a fix
 # by anything on this branch; treat the number below as the assertion, and if

@@ -3,7 +3,7 @@
 # libretto, fork inherits the reference, drop and kill give them back, and the
 # reconciliation sweep agrees with the verbs at every step.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figstudy.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1

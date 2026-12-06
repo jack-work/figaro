@@ -8,6 +8,9 @@
 #                                     models: every successor must answer
 #   ONLY=pager scripts/succeed-e2e.sh run the scenarios whose name matches
 #
+#   RETIRE_ROLE, KILL_ROLE, LINGER_ROLE and MIDTURN_ROLE name roles on the
+#   copy (role form names); each scenario picks its holder from them.
+#
 # Exits non-zero when any check fails. The unit dir is kept (DP_KEEP) so the
 # copy is taken once; rm -rf /var/tmp/devpane-succeed* to discard it.
 set -u
@@ -176,7 +179,7 @@ scenario_refusals() {
   for r in $(jq -r '.[] | select((.target_aria // "") != "") | .id' "$ROWS"); do
     exists "$(target "$r")" || { dangling="$r"; break; }
   done
-  live="$(role_by_name "barone-lead")"
+  live="$(role_by_name "${MIDTURN_ROLE:?name a role for the mid-turn succession}")"
   tgt="$(target "$live")"
   check "a role whose target is gone" refuses succeed "$dangling" -- go
   check "the current target as its own successor" refuses succeed "$live" --successor "$tgt" -- go
@@ -254,10 +257,10 @@ scenario_pager() {
 
 run() { [ -z "${ONLY:-}" ] || [[ "$1" == *"$ONLY"* ]] && "$@"; }
 run scenario_refusals
-run scenario_fork_and_retire "Schoolmaster"
-run scenario_kill "King of Spain"
-run scenario_linger "$(rows; jq -r '[.[] | select(.name == "paperd-jack-cs7641-notes" and (.target_aria // "") != "")] | map(.id) | .[]' "$ROWS" | while read -r r; do t="$(target "$r")"; [ "$(field "$t" kind)" = conversation ] && [ "$(field "$t" message_count)" -gt 20 ] && { echo "$r"; break; }; done)"
-run scenario_named_successor_mid_turn "$(rows; role_by_name "barone-lead")"
+run scenario_fork_and_retire "${RETIRE_ROLE:?name a role on the copy to fork and retire}"
+run scenario_kill "${KILL_ROLE:?name a role on the copy whose holder --ttl 0 kills}"
+run scenario_linger "$(rows; jq -r --arg n "${LINGER_ROLE:?name a role whose holder is a long conversation}" '[.[] | select(.name == $n and (.target_aria // "") != "")] | map(.id) | .[]' "$ROWS" | while read -r r; do t="$(target "$r")"; [ "$(field "$t" kind)" = conversation ] && [ "$(field "$t" message_count)" -gt 20 ] && { echo "$r"; break; }; done)"
+run scenario_named_successor_mid_turn "$(rows; role_by_name "${MIDTURN_ROLE:?name a role for the mid-turn succession}")"
 run scenario_shared_predecessor "il-maestro"
 run scenario_pager "capture-stack keeper" "" pager
 run scenario_pager "form-work-lead" "--stay" stay

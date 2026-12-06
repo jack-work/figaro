@@ -7,7 +7,7 @@
 # writes the exact provider request, so this asserts on bytes rather than on
 # what a model chose to say about them.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/incant
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figrender.XXXX)
 BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
@@ -48,7 +48,7 @@ SEND_OUT=$("$BIN" send --id "$ARIA" -- "Reply with the single word: ok" 2>&1); a
 sleep 1
 SEND_OUT=$("$BIN" send --id "$ARIA" -- "Reply with the single word: done" 2>&1); assert_send "Reply with the single word: done" "$SEND_OUT"
 
-# THE SOURCE DIES. Gluck's ruling (durable-forms §12.7b): a deleted source is
+# THE SOURCE DIES. The owner's ruling (durable-forms §12.7b): a deleted source is
 # reported IN BAND, as a key -- system.libretto.alive goes false on a copy
 # that outlives its source, and that transition renders like any other key
 # change. The projection never learns about liveness. This is the half of the

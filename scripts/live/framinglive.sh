@@ -10,7 +10,7 @@
 # call, no cost, and the same aria is used for both arms so nothing but the
 # setting differs.
 set -uo pipefail
-cd /home/gluck/dev/figaro-qua/layered
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 ROOT=$(mktemp -d /var/tmp/figframing.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt"
