@@ -47,9 +47,9 @@ cleared, account action — we switch credentials, not disguises.
 
 The exit is already built and deliberately boring:
 
-- **A plain API key**: `api_key` in the provider config today, and
-  `api_key_file` (`auth.FileValue`, in flight on the `figaro` branch) for
-  servers — no impersonation anywhere on the path. Metered
+- **A plain API key**: `api_key` in the provider config, or `api_key_file`
+  (relative paths resolve under `$CREDENTIALS_DIRECTORY`) for servers. No
+  impersonation anywhere on the path. Metered
   pricing instead of subscription; that is the cost of the exit, and it is
   a price question rather than an architecture question.
 - **Copilot**, already a first-class provider, carrying most of the same
