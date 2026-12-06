@@ -2,7 +2,7 @@
 
 Rubber-duck brainstorms: captured thinking from design conversations,
 preserved before the ideas are reduced to a plan or code. Lower commitment
-than `plans/` (archived on the `history` branch), higher commitment than
+than `plans/` (removed from main, read from its history: see plans/README.md), higher commitment than
 scratch notes.
 
 ## Convention

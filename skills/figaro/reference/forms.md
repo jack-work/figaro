@@ -350,7 +350,7 @@ fig set --id <figaro> system.fork_incantation 'you are a branch; the trunk went 
 *Design depth: [../contributing/forms-design.md](../contributing/forms-design.md)
 and [../contributing/roles-design.md](../contributing/roles-design.md)
 (storage, hub routing, lifecycle internals). Spec of record:
-`history:plans/forms-and-roles-v2.md`, in the repository, not in the binary.*
+`plans/forms-and-roles-v2.md`, in the repository, not in the binary.*
 
 ## Intrinsic forms
 
