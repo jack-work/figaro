@@ -9,37 +9,45 @@ import (
 )
 
 type Studied struct {
-	b  *XwalBackend
-	id string
+	id   string
+	form func() (*Form, error)
 }
 
 func (b *XwalBackend) Studied(sourceFormID string) (*Studied, error) {
-	if _, err := b.form(sourceFormID); err != nil {
+	if _, err := b.form(sourceFormID); err == nil {
+		return &Studied{id: sourceFormID, form: func() (*Form, error) { return b.form(sourceFormID) }}, nil
+	} else if f, ok := b.legacyHusk(sourceFormID); ok {
+		return &Studied{id: sourceFormID, form: func() (*Form, error) { return f, nil }}, nil
+	} else {
 		return nil, err
 	}
-	return &Studied{b: b, id: sourceFormID}, nil
 }
 
 func (s *Studied) ID() string { return s.id }
 
 func (s *Studied) State() form.Snapshot {
-	snap, err := s.b.FormState(s.id)
+	f, err := s.form()
 	if err != nil {
 		return form.Snapshot{}
 	}
+	snap, _ := f.Snapshot()
 	return studyState(snap)
 }
 
 func (s *Studied) Version() uint64 {
-	at, err := s.b.FormAt(s.id)
+	f, err := s.form()
 	if err != nil {
 		return 0
 	}
-	return at.Version
+	return f.Read().Version
 }
 
 func (s *Studied) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
-	ps, err := s.b.FormPatchesBetween(s.id, after, upTo)
+	f, err := s.form()
+	if err != nil {
+		return nil, err
+	}
+	ps, err := f.PatchesBetween(after, upTo)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +61,11 @@ func (s *Studied) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
 }
 
 func (s *Studied) StateAt(version uint64) (form.Snapshot, error) {
-	snap, err := s.b.FormStateAt(s.id, version)
+	f, err := s.form()
+	if err != nil {
+		return form.Snapshot{}, err
+	}
+	snap, err := f.StateAt(version)
 	if err != nil {
 		return form.Snapshot{}, err
 	}
@@ -62,7 +74,7 @@ func (s *Studied) StateAt(version uint64) (form.Snapshot, error) {
 
 func studyBookkeeping(k string) bool {
 	return k == KeyCheckpointMarks || strings.HasPrefix(k, KeyCheckpointMarks+".") ||
-		k == TombstoneKey
+		k == TombstoneKey || k == legacyLibrettoAtKey || k == legacyLibrettoRefsKey
 }
 
 func studyState(snap form.Snapshot) form.Snapshot {

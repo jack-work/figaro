@@ -56,6 +56,7 @@ type XwalBackend struct {
 
 	modelsMu sync.Mutex
 	reserved map[string]*Form
+	legacy   map[string]*Form
 
 	studyIdxMu sync.Mutex
 	studyIdx   map[string]StudyIndex
@@ -218,6 +219,10 @@ func runOpenSteps(root string, segmentSize int, live string) (*XwalBackend, erro
 		return nil, err
 	}
 	if err := b.moveListedGrantsAtOpen(); err != nil {
+		b.Close()
+		return nil, err
+	}
+	if err := b.foldLibrettosAtOpen(); err != nil {
 		b.Close()
 		return nil, err
 	}
@@ -1583,7 +1588,10 @@ func (b *XwalBackend) fence() []*Form {
 	for _, f := range b.reserved {
 		forms = append(forms, f)
 	}
-	b.reserved = nil
+	for _, f := range b.legacy {
+		forms = append(forms, f)
+	}
+	b.reserved, b.legacy = nil, nil
 	b.modelsMu.Unlock()
 	return forms
 }

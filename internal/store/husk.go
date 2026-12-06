@@ -38,7 +38,7 @@ func (b *XwalBackend) CollectHusks() int {
 		}
 		collected++
 	}
-	return collected
+	return collected + b.collectLegacyHusks()
 }
 
 func huskKind(kind string, ok bool) bool {

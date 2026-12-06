@@ -1,0 +1,307 @@
+//go:build !windows
+
+package store
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
+)
+
+type legacyStamp struct {
+	version uint64
+	state   string
+}
+
+type legacyFixture struct {
+	dir     string
+	aria    string
+	live    []string
+	dead    string
+	stamped map[string][]legacyStamp
+}
+
+func writeLegacyLibretto(t *testing.T, b *XwalBackend, source string) {
+	t.Helper()
+	stump := legacyLibrettoPrefix + trimSigil(source)
+	if err := b.store.ensureStump(stump); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := OpenForm(&stumpFormLog{store: b.store, stump: stump})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+	src, err := b.form(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, head := src.Snapshot()
+	seed := map[string]json.RawMessage{form.KeyLibrettoAlive: json.RawMessage("true"), legacyLibrettoRefsKey: json.RawMessage("[]")}
+	for k, v := range snap.All() {
+		if !form.HarnessKey(k) {
+			seed[k] = v
+		}
+	}
+	seed[legacyLibrettoAtKey] = json.RawMessage(strconv.FormatUint(head, 10))
+	if _, _, err := lib.ApplyEffectPrivileged(form.Build(form.Snapshot{}, seed, nil), 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func userKeys(s form.Snapshot) string {
+	out := map[string]json.RawMessage{}
+	for k, v := range s.All() {
+		if !form.HarnessKey(k) && k != legacyLibrettoAtKey && k != legacyLibrettoRefsKey && k != form.KeyLibrettoAlive {
+			out[k] = v
+		}
+	}
+	raw, _ := json.Marshal(out)
+	return string(raw)
+}
+
+func librettoState(t *testing.T, b *XwalBackend, source string) (uint64, string) {
+	t.Helper()
+	f, err := OpenForm(&stumpFormLog{store: b.store, stump: legacyLibrettoPrefix + trimSigil(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	snap, v := f.Snapshot()
+	return v, userKeys(snap)
+}
+
+func trimSigil(id string) string {
+	if len(id) > 0 && id[0] == '@' {
+		return id[1:]
+	}
+	return id
+}
+
+func stampLegacy(t *testing.T, b *XwalBackend, aria string, cursors map[string]uint64) {
+	t.Helper()
+	payload, _ := json.Marshal(message.Message{Role: message.RoleOutput})
+	if _, _, _, err := b.store.trunks.AppendCursors(aria, payload, nil, cursors); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func buildLegacyStore(t *testing.T, dir string) legacyFixture {
+	t.Helper()
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx := legacyFixture{dir: dir, stamped: map[string][]legacyStamp{}}
+	fx.aria = newWatchers(t, b, 1)[0]
+	for i := 0; i < 3; i++ {
+		src, _, err := b.CreateForm("", setPatch(map[string]string{"brief": fmt.Sprintf("live %d", i)}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fx.live = append(fx.live, src)
+	}
+	dead, _, err := b.CreateForm("", setPatch(map[string]string{"brief": "dead"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.dead = dead
+	for round := 0; round < 4; round++ {
+		cursors := map[string]uint64{}
+		for _, src := range append(append([]string(nil), fx.live...), dead) {
+			if round == 0 {
+				writeLegacyLibretto(t, b, src)
+			} else {
+				writeLegacyLibrettoTail(t, b, src, 40)
+			}
+			v, state := librettoState(t, b, src)
+			cursors[legacyCursorPrefix+src] = v
+			fx.stamped[src] = append(fx.stamped[src], legacyStamp{v, state})
+		}
+		stampLegacy(t, b, fx.aria, cursors)
+	}
+	if err := b.Remove(dead, false); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readSchema(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.LibrettosOut = false
+	if err := writeSchema(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return fx
+}
+
+func writeLegacyLibrettoTail(t *testing.T, b *XwalBackend, source string, records int) {
+	t.Helper()
+	lib, err := OpenForm(&stumpFormLog{store: b.store, stump: legacyLibrettoPrefix + trimSigil(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+	for i := 0; i < records; i++ {
+		key := fmt.Sprintf("k%d", i%7)
+		v, err := b.ApplyForm(source, setPatch(map[string]string{key: fmt.Sprintf("r%d", i)}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i%3 != 2 {
+			continue
+		}
+		src, _ := b.form(source)
+		got, _ := src.Snapshot()
+		set := map[string]json.RawMessage{legacyLibrettoAtKey: json.RawMessage(strconv.FormatUint(v, 10))}
+		for k, raw := range got.All() {
+			if !form.HarnessKey(k) {
+				set[k] = raw
+			}
+		}
+		if _, _, err := lib.ApplyEffectPrivileged(form.Build(form.Snapshot{}, set, nil), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func requireFolded(t *testing.T, fx legacyFixture, b *XwalBackend) {
+	t.Helper()
+	for _, src := range fx.live {
+		if b.store.trunks.IsStump(legacyLibrettoPrefix + trimSigil(src)) {
+			t.Fatalf("the libretto of live form %s is still on disk", src)
+		}
+	}
+	if !b.store.trunks.IsStump(legacyLibrettoPrefix + trimSigil(fx.dead)) {
+		t.Fatal("the libretto of a deleted form went before its studier was delivered the death")
+	}
+	log, err := b.OpenFigIR(fx.aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, e := range log.Read() {
+		for src, v := range e.StudyVersions {
+			want := fx.stamped[src][seen[src]]
+			seen[src]++
+			if src == fx.dead && v != want.version {
+				t.Fatalf("a deleted form's stamp moved: %d, want the libretto's %d", v, want.version)
+			}
+			s, err := b.Studied(src)
+			if err != nil {
+				t.Fatalf("%s unreadable after the fold: %v", src, err)
+			}
+			got, err := s.StateAt(v)
+			if err != nil {
+				t.Fatalf("%s at %d: %v", src, v, err)
+			}
+			if userKeys(got) != want.state {
+				t.Fatalf("%s: the stamp %d reads %s, the libretto showed %s", src, v, userKeys(got), want.state)
+			}
+		}
+	}
+	for _, src := range append(append([]string(nil), fx.live...), fx.dead) {
+		if seen[src] != len(fx.stamped[src]) {
+			t.Fatalf("%s stamped %d records, read back %d", src, len(fx.stamped[src]), seen[src])
+		}
+	}
+}
+
+func TestLibrettosFoldIntoTheirForms(t *testing.T) {
+	dir := t.TempDir()
+	fx := buildLegacyStore(t, dir)
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	requireFolded(t, fx, b)
+	f, _ := readSchema(dir)
+	if !f.LibrettosOut {
+		t.Fatal("the fold did not record itself")
+	}
+}
+
+func TestLibrettoFoldChild(t *testing.T) {
+	dir := os.Getenv("LIBRETTO_FOLD_STORE")
+	if dir == "" {
+		t.Skip("child half of TestLibrettoFoldSurvivesAKillAnywhere")
+	}
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+}
+
+func runFoldChild(t *testing.T, dir string, killAfter time.Duration) time.Duration {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run", "^TestLibrettoFoldChild$")
+	cmd.Env = append(os.Environ(), "LIBRETTO_FOLD_STORE="+dir)
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	if killAfter > 0 {
+		select {
+		case <-done:
+			return time.Since(start)
+		case <-time.After(killAfter):
+			_ = cmd.Process.Signal(syscall.SIGKILL)
+			<-done
+			return time.Since(start)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the fold child failed: %v", err)
+	}
+	return time.Since(start)
+}
+
+func TestLibrettoFoldSurvivesAKillAnywhere(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spawns the test binary")
+	}
+	base := t.TempDir()
+	fx := buildLegacyStore(t, base)
+	calib := filepath.Join(t.TempDir(), "calib")
+	copyTree(t, base, calib)
+	whole := runFoldChild(t, calib, 0)
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	for trial := 0; trial < 12; trial++ {
+		dir := filepath.Join(t.TempDir(), "s")
+		copyTree(t, base, dir)
+		for kills := 0; kills <= trial%3; kills++ {
+			runFoldChild(t, dir, time.Duration(rng.Int63n(int64(whole)))+time.Millisecond)
+		}
+		b, err := NewXwalBackend(dir, 0)
+		if err != nil {
+			t.Fatalf("trial %d: the store does not open after the kills: %v", trial, err)
+		}
+		f := fx
+		f.dir = dir
+		requireFolded(t, f, b)
+		b.Close()
+	}
+}
+
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	if out, err := exec.Command("cp", "-a", from, to).CombinedOutput(); err != nil {
+		t.Fatalf("copy: %v: %s", err, out)
+	}
+}

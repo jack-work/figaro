@@ -1288,6 +1288,8 @@ const KindNull = string(kindNull)
 
 const studyCursorPrefix = "form:"
 
+const legacyCursorPrefix = "libretto:"
+
 func studyCursors(cursors map[string]uint64) map[string]uint64 {
 	var out map[string]uint64
 	for k, v := range cursors {
@@ -1297,6 +1299,19 @@ func studyCursors(cursors map[string]uint64) map[string]uint64 {
 			}
 			out[rest] = v
 		}
+	}
+	for k, v := range cursors {
+		rest, ok := strings.CutPrefix(k, legacyCursorPrefix)
+		if !ok {
+			continue
+		}
+		if _, current := out[rest]; current {
+			continue
+		}
+		if out == nil {
+			out = map[string]uint64{}
+		}
+		out[rest] = legacySource(rest, v)
 	}
 	return out
 }

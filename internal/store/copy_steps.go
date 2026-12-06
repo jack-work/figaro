@@ -97,6 +97,9 @@ func PlanSteps(root string) (Plan, error) {
 	if !f.GrantsMoved {
 		p.Steps = append(p.Steps, "grants-moved")
 	}
+	if !f.LibrettosOut {
+		p.Steps = append(p.Steps, "librettos-out")
+	}
 	return p, nil
 }
 
