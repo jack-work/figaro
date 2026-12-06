@@ -4,8 +4,10 @@ Two hierarchies, one optional. Everything here exercises both.
 
     TOPOLOGY     .from + per-channel .fork base, on disk. Where history
                  comes from. figwal owns it. Always present.
-    PRESENTATION internal/topo.Tree. What `figaro ls` draws and what a
-                 delete takes. Optional: `trunks = false` removes it.
+    PRESENTATION internal/topo.Tree, held in a form on the reserved
+                 @topology stump (internal/store/topology_form.go). What
+                 `figaro ls` draws and what a delete takes. Optional:
+                 `trunks = false` removes it.
 
 ## The matrix
 
@@ -15,11 +17,12 @@ dependency is genuinely optional.
 
     go test ./internal/figaro/wire/ -count=1 -v
 
-`internal/trunk/isolation_test.go` fails and NAMES any package that starts
-importing `internal/trunk` outside the wiring. If you must add one, add it
-to `allowed[]` knowing a trunkless figaro can no longer build it.
+`internal/figaro/wire` is the only package that knows the capability
+exists: `wire.Install` opens the topology form only when it is on. The
+form's own claims (promote is one record, overrides survive reopen, the
+legacy `trunks.json` folds in once) are in `internal/store`:
 
-    go test ./internal/trunk/ -run TestTrunkCapabilityStaysALeaf
+    go test ./internal/store/ -run TestTopologyForm -count=1
 
 ## Dev shells
 
@@ -43,13 +46,13 @@ rebuilding.
 
 Then the hierarchy IS the fork topology: `figaro promote` reports that the
 build cannot serve it, `figaro ls` still draws parent relationships (from
-`.from` instead of the pstate), and a delete can never orphan a survivor
+`.from` instead of the topology form), and a delete can never orphan a survivor
 because the two trees agree by construction.
 
-Verify a trunkless daemon really never constructs a pstate:
+Verify a trunkless daemon really never constructs the hierarchy:
 
     trunks=false; start daemon; create + fork some arias
-    test ! -e "$FIGARO_STATE_DIR/arias/trunks.json"
+    figaro promote <fork>     # refused: this store keeps no presentation hierarchy
 
 ## CLI under mutation
 
@@ -78,8 +81,8 @@ driving a model.
 figwal's crash harness is the race engine: it kills a child at randomised
 offsets and replays by seed:
 
-    cd $FIGWAL && go test ./crashtest/ -count=1          # both modes
-    cd $FIGWAL && go test ./crashtest/ -count=1 -long    # 600 kill cycles
+    go test ./figwal/crashtest/ -count=1          # both modes
+    go test ./figwal/crashtest/ -count=1 -long    # 600 kill cycles
 
 Rules learned the hard way, all of them from real defects:
 
