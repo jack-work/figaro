@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,7 +51,7 @@ func noticeLines(b *bytes.Buffer) []string {
 func TestARefusedStoreLockNamesItsHolderOnce(t *testing.T) {
 	holdStoreLock(t)
 	var notice bytes.Buffer
-	if f, err := lockStoreWithin(400*time.Millisecond, &notice, incumbentAnswers); err == nil {
+	if f, err := lockStoreWithin(context.Background(), 400*time.Millisecond, &notice, incumbentAnswers, nil); err == nil {
 		f.Close()
 		t.Fatal("took a store lock another handle holds")
 	}
@@ -73,7 +75,7 @@ func TestAStoreLockReleasedDuringTheWaitIsTaken(t *testing.T) {
 		outgoing.Close()
 	}()
 	var notice bytes.Buffer
-	f, err := lockStoreWithin(30*time.Second, &notice, incumbentAnswers)
+	f, err := lockStoreWithin(context.Background(), 30*time.Second, &notice, incumbentAnswers, nil)
 	if err != nil {
 		t.Fatalf("the lock was released and never taken:\n%s", notice.String())
 	}
@@ -107,7 +109,7 @@ func TestAnAnsweringIncumbentIsStoodDownForInSilence(t *testing.T) {
 
 	var notice bytes.Buffer
 	start := time.Now()
-	if f, err := lockStoreWithin(30*time.Second, &notice, incumbentAnswers); err == nil {
+	if f, err := lockStoreWithin(context.Background(), 30*time.Second, &notice, incumbentAnswers, nil); err == nil {
 		f.Close()
 		t.Fatal("took a store lock another handle holds")
 	}
@@ -122,7 +124,7 @@ func TestAnAnsweringIncumbentIsStoodDownForInSilence(t *testing.T) {
 func TestAFreeStoreLockIsTakenInSilence(t *testing.T) {
 	holdStoreLock(t).Close()
 	var notice bytes.Buffer
-	f, err := lockStoreWithin(time.Second, &notice, incumbentAnswers)
+	f, err := lockStoreWithin(context.Background(), time.Second, &notice, incumbentAnswers, nil)
 	if err != nil {
 		t.Fatal("a free store lock was refused")
 	}
@@ -145,12 +147,93 @@ func TestAStoreLockThatCannotBeOpenedIsAnErrorNotAnOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
-	f, err := lockStoreWithin(time.Second, io.Discard, incumbentAnswers)
+	f, err := lockStoreWithin(context.Background(), time.Second, io.Discard, incumbentAnswers, nil)
 	if err == nil {
 		f.Close()
 		t.Fatal("took a store lock in a directory it may not open")
 	}
 	if errors.Is(err, errStoreHeld) || !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("want a permission error, not %v", err)
+	}
+}
+
+type statusLog struct {
+	mu   sync.Mutex
+	sent []string
+}
+
+func (s *statusLog) send(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sent = append(s.sent, msg)
+}
+
+func (s *statusLog) all() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string{}, s.sent...)
+}
+
+func neverAnswers() bool { return false }
+
+// Under a service manager a tool holding the store (a maintenance step, or
+// flock(1) by hand, which records nothing) is finishing a job. The daemon
+// clients started meanwhile waits for it, says so, and takes the store when
+// it lets go, instead of exiting after the handoff and being started again
+// by the next call.
+func TestUnderAServiceManagerADaemonWaitsOutAToolHoldingTheStore(t *testing.T) {
+	for _, role := range []string{"stamped-forks", ""} {
+		t.Run("role="+role, func(t *testing.T) {
+			holder := holdStoreLock(t)
+			if role != "" {
+				boot.RecordStoreLockOwner(holder, role)
+			} else if err := holder.Truncate(0); err != nil {
+				t.Fatal(err)
+			}
+			const handoff = 200 * time.Millisecond
+			go func() {
+				time.Sleep(5 * handoff)
+				holder.Close()
+			}()
+			var status statusLog
+			var notice bytes.Buffer
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			f, err := lockStoreWithin(ctx, handoff, &notice, neverAnswers, status.send)
+			if err != nil {
+				t.Fatalf("gave up on a store a tool held for five handoffs: %v\n%s", err, notice.String())
+			}
+			defer f.Close()
+			sent := status.all()
+			if len(sent) != 1 || !strings.HasPrefix(sent[0], "waiting for the store lock held by ") {
+				t.Fatalf("status sent %q, want one line naming the wait", sent)
+			}
+			if role != "" && !strings.Contains(sent[0], fmt.Sprintf("pid %d", os.Getpid())) {
+				t.Fatalf("status does not name the holder: %q", sent[0])
+			}
+			if h := boot.StoreLockHeldAt(boot.StoreLockPath()); !h.Angelus() || h.Pid != os.Getpid() {
+				t.Fatalf("the taken lock records %+v", h)
+			}
+		})
+	}
+}
+
+// An angelus holding the store is another daemon, not a job that ends: the
+// handoff stands under a service manager too.
+func TestUnderAServiceManagerAnAngelusHolderIsStillHandedOff(t *testing.T) {
+	holdStoreLock(t)
+	var status statusLog
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	f, err := lockStoreWithin(ctx, 200*time.Millisecond, io.Discard, neverAnswers, status.send)
+	if err == nil {
+		f.Close()
+		t.Fatal("took a store lock an angelus holds")
+	}
+	if !errors.Is(err, errStoreHeld) {
+		t.Fatalf("want the handoff, got %v", err)
+	}
+	if sent := status.all(); len(sent) != 0 {
+		t.Fatalf("an angelus holder drew status %q", sent)
 	}
 }

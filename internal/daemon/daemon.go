@@ -50,40 +50,55 @@ const lockHandoff = 10 * time.Second
 
 // lockStore returns the flock handle that admits one angelus per store; closing it
 // releases the lock.
-func lockStore(answers func() bool) (*os.File, error) {
-	return lockStoreWithin(lockHandoff, os.Stderr, answers)
+func lockStore(ctx context.Context, answers func() bool, status func(string)) (*os.File, error) {
+	return lockStoreWithin(ctx, lockHandoff, os.Stderr, answers, status)
 }
 
 var errStoreHeld = errors.New("another angelus already owns this store")
 
-func lockStoreWithin(handoff time.Duration, notice io.Writer, answers func() bool) (*os.File, error) {
-	dir := boot.StateDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("store lock: %w", err)
-	}
-	f, err := os.OpenFile(boot.StoreLockPath(), os.O_CREATE|os.O_RDWR, 0o600)
+func lockStoreWithin(ctx context.Context, handoff time.Duration, notice io.Writer, answers func() bool, status func(string)) (*os.File, error) {
+	f, err := boot.OpenStoreLock(boot.StoreLockPath())
 	if err != nil {
-		return nil, fmt.Errorf("store lock: %w", err)
+		return nil, err
 	}
-	deadline := time.Now().Add(handoff)
-	said := false
+	var deadline time.Time
+	saidHandoff, waitingOn := false, ""
 	for {
-		if err := boot.TryLockFile(f); err == nil {
-			boot.RecordStoreLockOwner(f, boot.StoreLockAngelus)
+		if boot.TryStoreLock(f, boot.StoreLockAngelus) {
 			return f, nil
 		}
-		if answers() || time.Now().After(deadline) {
+		if answers() {
 			f.Close()
 			return nil, errStoreHeld
 		}
-		if !said {
-			if who, _, held := boot.StoreLockHolder(); held {
-				said = true
+		h := boot.DescribeStoreLockHolder(f)
+		if status != nil && !h.Angelus() {
+			deadline = time.Time{}
+			if h.Who != waitingOn {
+				waitingOn = h.Who
+				fmt.Fprintf(notice, "angelus: the store lock is held by %s, which is not an angelus; waiting until it is released\n", h.Who)
+				status("waiting for the store lock held by " + h.Who)
+			}
+		} else {
+			if deadline.IsZero() {
+				deadline = time.Now().Add(handoff)
+			}
+			if time.Now().After(deadline) {
+				f.Close()
+				return nil, errStoreHeld
+			}
+			if !saidHandoff {
+				saidHandoff = true
 				fmt.Fprintf(notice, "angelus: nothing answers on %s and the store lock is held by %s; waiting up to %s for it to be released\n",
-					boot.AngelusSocketPath(), who, handoff)
+					boot.AngelusSocketPath(), h.Who, handoff)
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			f.Close()
+			return nil, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
@@ -387,7 +402,7 @@ func Run() {
 
 	// Lock before the backend opens or the socket binds, so a losing daemon
 	// never opens the store or steals the socket.
-	lockF, err := lockStore(incumbentAnswersOn(sockets))
+	lockF, err := lockStore(context.Background(), incumbentAnswersOn(sockets), lockWaitStatus())
 	if errors.Is(err, errStoreHeld) {
 		slog.Info("another angelus already owns this store; exiting")
 		os.Exit(0)
