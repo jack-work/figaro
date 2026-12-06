@@ -270,7 +270,7 @@ outright, so no delete can owe anything at its boundary, then drops every
 override the history now agrees with. It is the one operation here that is
 not instant (it copies the prefix each promoted figaro borrows), so it suits
 an off-hours job. `-n` reports what each half would do and touches nothing.
-`figaro normalize` is a hidden alias for it until 0.57.
+`figaro normalize` is still a hidden alias for it, and says it moved.
 
 An override is **redundant** when dropping it changes no delete set: its
 figaro is gone, or it names exactly the figaro's history parent. Normalize
