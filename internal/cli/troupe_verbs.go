@@ -231,6 +231,9 @@ func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpt
 			die("%s", err)
 		}
 		for _, key := range []string{"troupe", "door.tls", "authz.peercred.uids"} {
+			if err := loaded.RefuseBaseOwned(key); err != nil {
+				die("%s", err)
+			}
 			if err := loaded.RefuseLocked("key:" + key); err != nil {
 				die("%s", err)
 			}

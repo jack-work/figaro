@@ -382,3 +382,28 @@ func TestABaseWithNoConfigDirSetIsReadAlone(t *testing.T) {
 		t.Fatalf("both set: read-only %v, %v", l.ReadOnly, err)
 	}
 }
+
+func TestBaseFileAndProviderKeyRefusalsUseTheirEffectiveOrigins(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "keys.toml"), "# base\n")
+	put(t, filepath.Join(r.b1, "providers/gw.toml"), "base_url=\"http://base\"\n")
+	l := r.load(t)
+	if err := l.RefuseBaseFile("keys.toml"); err == nil {
+		t.Fatal("base keys writable")
+	}
+	if err := l.RefuseProviderKeys("gw", "base_url"); err == nil {
+		t.Fatal("base provider key writable")
+	}
+	if err := l.RefuseProviderKeys("gw", "headers"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(r.overlay, "keys.toml"), "# overlay\n")
+	put(t, filepath.Join(r.overlay, "providers/gw.toml"), "base_url=\"http://overlay\"\n")
+	l = r.load(t)
+	if err := l.RefuseBaseFile("keys.toml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.RefuseProviderKeys("gw", "base_url"); err != nil {
+		t.Fatal(err)
+	}
+}

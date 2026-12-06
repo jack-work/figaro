@@ -77,6 +77,9 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		return nil, fmt.Errorf("configure: this daemon runs on its config base alone (%s), with no overlay to write; change it in the Nix source", strings.Join(loaded.Bases, ", "))
 	}
 	if req.DefaultOutfit != "" {
+		if err := loaded.RefuseBaseOwned("default_outfit"); err != nil {
+			return nil, err
+		}
 		if err := loaded.RefuseLocked("key:default_outfit"); err != nil {
 			return nil, err
 		}

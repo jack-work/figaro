@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	hush "github.com/jack-work/hush/client"
 
 	"github.com/jack-work/figaro/internal/auth"
@@ -122,29 +120,16 @@ func writeAzureSettings(loaded *config.Loaded, base string, s auth.AzureSettings
 }
 
 func mergeProviderFile(loaded *config.Loaded, provider string, kv map[string]string) error {
-	if err := loaded.RefuseLocked("provider:" + provider); err != nil {
-		return err
-	}
-	path := loaded.ProviderAuthPath(provider)
-	doc := map[string]any{}
-	if _, err := toml.DecodeFile(path, &doc); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("%s: %w", path, err)
-	}
+	var keys []string
+	var edits []config.Edit
 	for k, v := range kv {
 		if v = strings.TrimSpace(v); v != "" {
-			doc[k] = v
+			keys = append(keys, k)
+			edits = append(edits, config.SetKey(v, k))
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := loaded.RefuseProviderKeys(provider, keys...); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	if err := toml.NewEncoder(out).Encode(doc); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
+	return config.EditTOMLFile(loaded.ProviderAuthPath(provider), 0o600, edits...)
 }

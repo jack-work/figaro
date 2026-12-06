@@ -45,20 +45,13 @@ func TestTroupeLeaveTakesWhatTheOverlayHoldsWhenTheBaseHoldsNone(t *testing.T) {
 	require.NotContains(t, string(data), "[troupe]")
 }
 
-func TestADelegationCopiesABasePolicyUpBeforeItAppends(t *testing.T) {
+func TestADelegationRefusesToChangeABasePolicyPath(t *testing.T) {
 	r, base := newLayeredJoinRig(t, "[authz]\npolicy = \"policy.toml\"\n", "")
 	basePolicy := "[roles.reader]\npermissions = [\"read:*\"]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(base, "policy.toml"), []byte(basePolicy), 0o644))
-	require.NoError(t, writeDelegation(r.out, r.site.loaded, "estate", delegateAll, "user:1000"))
-
-	after, err := os.ReadFile(filepath.Join(base, "policy.toml"))
+	err := writeDelegation(r.out, r.site.loaded, "estate", delegateAll, "user:1000")
+	require.ErrorContains(t, err, filepath.Join(base, "config.toml"))
+	data, err := os.ReadFile(filepath.Join(base, "policy.toml"))
 	require.NoError(t, err)
-	require.Equal(t, basePolicy, string(after), "the delegation wrote into the base")
-	up, err := os.ReadFile(filepath.Join(r.site.loaded.ConfigDir, "policy.toml"))
-	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(string(up), basePolicy), "the overlay policy lost the base's grants:\n%s", up)
-	require.Contains(t, string(up), "lent-to-troupe")
-	reloaded, err := r.site.loaded.Reload()
-	require.NoError(t, err)
-	require.Equal(t, filepath.Join(r.site.loaded.ConfigDir, "policy.toml"), reloaded.PolicyPath())
+	require.Equal(t, basePolicy, string(data))
 }
