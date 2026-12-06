@@ -137,8 +137,16 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
-	if e.b.keepsAsHusk(id) {
-		e.b.buryAsHusk(id)
+	if set := e.b.huskSet(id); set != nil {
+		if !recursive && len(set) > 1 {
+			return hierarchy.HasChildren(id, len(set)-1)
+		}
+		if expect != nil && !sameIDs(set, expect) {
+			return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
+		}
+		for _, t := range set {
+			e.b.buryAsHusk(t)
+		}
 		return nil
 	}
 	return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)

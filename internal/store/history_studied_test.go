@@ -49,7 +49,7 @@ func TestEveryHistoryPolicyKeepsWhatAStudierStillNeeds(t *testing.T) {
 			if _, err := b.StudyForm(w, id, nil); err != nil {
 				t.Fatal(err)
 			}
-			start := b.StudyIndexOf(id).Studiers[bare(w)]
+			start, _ := startOf(b, id, w)
 			patchBoard(t, b, id, 50, 400)
 			settleCheckpoints(t, b, id)
 			f := retainAndReopen(t, b, id)
@@ -61,6 +61,9 @@ func TestEveryHistoryPolicyKeepsWhatAStudierStillNeeds(t *testing.T) {
 				t.Fatalf("the studier's windows after %d no longer read: %v", start, err)
 			}
 			if _, err := b.DropForm(w, id); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.SettleDroppedStudy(w, id); err != nil {
 				t.Fatal(err)
 			}
 			prev := retentionClock

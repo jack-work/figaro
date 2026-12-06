@@ -56,7 +56,7 @@ var channelSchemas = map[string]channelSchema{
 	// v4: a record that translates to nothing owns an empty row, so coverage
 	// below the watermark is a count; v3 channels have holes by construction.
 	"translations-v2/": {version: 5, class: classDerived},
-	chanUI:             {version: 1, class: classDerived},
+	chanUI:             {version: 2, class: classCanonical},
 }
 
 // schemaFor returns the registry key that matched: the key, not the name, is

@@ -11,13 +11,21 @@ import (
 // These hold both verbs' postconditions and the idempotence a retry relies on.
 
 func studiers(be *XwalBackend, source string) []string {
-	ix := be.StudyIndexOf(source)
+	ix, _ := be.StudyIndexOf(source)
 	out := make([]string, 0, len(ix.Studiers))
-	for id := range ix.Studiers {
-		out = append(out, id)
+	for id, e := range ix.Studiers {
+		if !e.Dropped {
+			out = append(out, id)
+		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+func startOf(be *XwalBackend, source, studier string) (uint64, bool) {
+	ix, _ := be.StudyIndexOf(source)
+	e, ok := ix.Studiers[bare(studier)]
+	return e.From, ok
 }
 
 func bare(id string) string {
@@ -59,7 +67,7 @@ func TestAStudyEntersTheIndexAtTheFormsVersion(t *testing.T) {
 	if _, err := be.StudyForm(w[0], sourceID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := be.StudyIndexOf(sourceID).Studiers[bare(w[0])]; got != v {
+	if got, _ := startOf(be, sourceID, w[0]); got != v {
 		t.Fatalf("study start = %d, want the form's version %d", got, v)
 	}
 	if _, err := be.StudyForm(w[0], sourceID, nil); err != nil {
@@ -71,7 +79,7 @@ func TestAStudyEntersTheIndexAtTheFormsVersion(t *testing.T) {
 	if _, err := be.StudyForm(w[0], sourceID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := be.StudyIndexOf(sourceID).Studiers[bare(w[0])]; got != v {
+	if got, _ := startOf(be, sourceID, w[0]); got != v {
 		t.Fatalf("a repeated study moved the start to %d: windows from %d would be lost", got, v)
 	}
 	if _, err := be.StudyForm(w[1], sourceID, nil); err != nil {
@@ -95,10 +103,19 @@ func TestADropLeavesTheIndex(t *testing.T) {
 	if got := studiers(be, sourceID); len(got) != 0 {
 		t.Fatalf("studiers after the only drop = %v", got)
 	}
+	if _, kept := startOf(be, sourceID, w[0]); !kept {
+		t.Fatal("a drop released the entry before the records it showed were kept")
+	}
 	if _, err := be.DropForm(w[0], sourceID); err != nil {
 		t.Fatalf("a repeated drop was refused: %v", err)
 	}
 	requireIndexAgrees(t, be)
+	if err := be.SettleDroppedStudy(w[0], sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := startOf(be, sourceID, w[0]); kept {
+		t.Fatal("a settled drop kept its entry")
+	}
 }
 
 func TestAStudyThatFailsLeavesNoEntryButKeepsAnEarlierOne(t *testing.T) {
@@ -147,7 +164,7 @@ func TestEveryForkEntryPointInheritsTheStudyStart(t *testing.T) {
 			if _, err := be.StudyForm(parent, sourceID, nil); err != nil {
 				t.Fatal(err)
 			}
-			start := be.StudyIndexOf(sourceID).Studiers[bare(parent)]
+			start, _ := startOf(be, sourceID, parent)
 			if _, err := be.ApplyForm(sourceID, setPatch(map[string]string{"later": "1"})); err != nil {
 				t.Fatal(err)
 			}
@@ -155,14 +172,14 @@ func TestEveryForkEntryPointInheritsTheStudyStart(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, ok := be.StudyIndexOf(sourceID).Studiers[bare(child)]
+			got, ok := startOf(be, sourceID, child)
 			if !ok || got != start {
 				t.Fatalf("child entry = %d (present %v), want the parent's start %d", got, ok, start)
 			}
 			if _, err := be.DropForm(parent, sourceID); err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := be.StudyIndexOf(sourceID).Studiers[bare(child)]; !ok {
+			if _, ok := startOf(be, sourceID, child); !ok {
 				t.Fatal("the parent's drop took the child's entry")
 			}
 			requireIndexAgrees(t, be)
@@ -184,7 +201,7 @@ func TestAPurgeLeavesTheIndex(t *testing.T) {
 	}
 }
 
-func TestTheSweepAddsAMissingStudierFromZeroAndDropsAStrayOne(t *testing.T) {
+func TestTheSweepAddsAMissingStudierAtItsStudyStartAndDropsAStrayOne(t *testing.T) {
 	dir := t.TempDir()
 	be, err := NewXwalBackend(dir, 0)
 	if err != nil {
@@ -214,11 +231,10 @@ func TestTheSweepAddsAMissingStudierFromZeroAndDropsAStrayOne(t *testing.T) {
 	if audit.Added != 1 || audit.Removed != 1 {
 		t.Fatalf("audit = %+v, want one added and one removed", audit)
 	}
-	ix := again.StudyIndexOf(src)
-	if got, ok := ix.Studiers[bare(w[0])]; !ok || got != 0 {
-		t.Fatalf("the restored entry = %d (present %v), want 0: its start is unknown, so keep everything", got, ok)
+	if got, ok := startOf(again, src, w[0]); !ok || got != 1 {
+		t.Fatalf("the restored entry = %d (present %v), want the first surviving version: no record stamped the study start", got, ok)
 	}
-	if _, ok := ix.Studiers[bare(w[1])]; ok {
+	if _, ok := startOf(again, src, w[1]); ok {
 		t.Fatal("an entry no bound form backs survived the sweep")
 	}
 }

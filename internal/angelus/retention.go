@@ -2,12 +2,15 @@ package angelus
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/formdelta"
 	figOtel "github.com/jack-work/figaro/internal/otel"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -45,7 +48,6 @@ func (a *Angelus) retention(ctx context.Context) {
 
 func (a *Angelus) runRetentionPass(ctx context.Context) {
 	start := time.Now()
-	a.reconcileStudyIndex()
 	pass := a.retainForms(ctx, false)
 	entries := a.sweepQueueEntries()
 	logRetentionPass(pass, entries, time.Since(start))
@@ -68,6 +70,9 @@ func logRetentionPass(pass retentionPass, entries int, took time.Duration) {
 }
 
 func (a *Angelus) retainForms(ctx context.Context, planOnly bool) retentionPass {
+	if !planOnly {
+		a.settleStudyIndex()
+	}
 	mode, err := a.Settings.Retention()
 	if err != nil {
 		slog.Warn("form retention off", "err", err)
@@ -118,19 +123,45 @@ func (a *Angelus) sweepQueueEntries() int {
 }
 
 type studyIndexReconciler interface {
-	ReconcileStudyIndex() store.StudyIndexAudit
+	DroppedStudies() map[string][]string
+	SettleDroppedStudy(studier, source string) error
 	CollectHusks() int
 }
 
-func (a *Angelus) reconcileStudyIndex() {
+func (a *Angelus) settleStudyIndex() {
 	r, ok := a.Backend.(studyIndexReconciler)
 	if !ok {
 		return
 	}
-	if audit := r.ReconcileStudyIndex(); audit.Added > 0 || audit.Removed > 0 {
-		slog.Info("study index reconciled", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed)
-	}
+	a.settleDroppedStudies(r)
 	if n := r.CollectHusks(); n > 0 {
 		slog.Info("collected husks of deleted forms", "collected", n)
+	}
+}
+
+func (a *Angelus) settleDroppedStudies(r studyIndexReconciler) {
+	fb, ok := a.Backend.(formdelta.Backend)
+	if !ok {
+		return
+	}
+	for studier, sources := range r.DroppedStudies() {
+		log, err := a.Backend.OpenFigIR(studier)
+		if err != nil {
+			if errors.Is(err, xwal.ErrUnknownTrunk) {
+				for _, source := range sources {
+					_ = r.SettleDroppedStudy(studier, source)
+				}
+			}
+			continue
+		}
+		if err := formdelta.Materialize(fb, studier, log.Read()); err != nil {
+			slog.Warn("study index: unread records still owed", "aria", studier, "err", err)
+			continue
+		}
+		for _, source := range sources {
+			if err := r.SettleDroppedStudy(studier, source); err != nil {
+				slog.Warn("study index: a dropped study not settled", "aria", studier, "form", source, "err", err)
+			}
+		}
 	}
 }

@@ -58,8 +58,11 @@ type XwalBackend struct {
 	reserved map[string]*Form
 	legacy   map[string]*Form
 
-	studyIdxMu sync.Mutex
-	studyIdx   map[string]StudyIndex
+	studyFolder atomic.Pointer[StudyFolder]
+	historyMu   sync.Mutex
+	studyRowsMu sync.Mutex
+	studyIdxMu  sync.Mutex
+	studyIdx    map[string]StudyIndex
 	// lastTS is aria id -> newest record timestamp, memoized.
 	lastTS map[string]int64
 
@@ -421,6 +424,20 @@ const studyRowsKey = "/" + chanUI
 
 func (b *XwalBackend) OpenStudyDeltas(ariaID string) (arialog.Log[[]json.RawMessage], error) {
 	return b.openRowLog(ariaID, studyRowsKey, chanUI)
+}
+
+func (b *XwalBackend) PutStudyRow(ariaID string, lt uint64, row json.RawMessage) error {
+	b.studyRowsMu.Lock()
+	defer b.studyRowsMu.Unlock()
+	log, err := b.OpenStudyDeltas(ariaID)
+	if err != nil {
+		return err
+	}
+	if _, ok := log.Lookup(lt); ok {
+		return nil
+	}
+	_, err = log.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: []json.RawMessage{row}})
+	return err
 }
 
 func (b *XwalBackend) openRowLog(ariaID, key, ch string) (arialog.Log[[]json.RawMessage], error) {

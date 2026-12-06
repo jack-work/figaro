@@ -19,6 +19,8 @@ type StudyDecl struct {
 }
 
 func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) (StudyDecl, error) {
+	b.historyMu.Lock()
+	defer b.historyMu.Unlock()
 	keys = form.NormalizeStudyKeys(keys)
 	if b.Buried(sourceFormID) {
 		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
@@ -89,12 +91,12 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 		studies := studiesOf(at.Snapshot)
 		idx := slices.Index(studies, sourceFormID)
 		if idx < 0 {
-			return StudyDecl{Studies: studies}, b.releaseStudy(sourceFormID, observerID)
+			return StudyDecl{Studies: studies}, b.dropStudy(sourceFormID, observerID)
 		}
 		next := slices.Delete(append([]string(nil), studies...), idx, idx+1)
 		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, at.Version)
 		if err == nil {
-			return StudyDecl{Studies: next, Version: v, Changed: true}, b.releaseStudy(sourceFormID, observerID)
+			return StudyDecl{Studies: next, Version: v, Changed: true}, b.dropStudy(sourceFormID, observerID)
 		}
 		if !errors.Is(err, ErrFormMoved) {
 			return StudyDecl{}, err

@@ -76,11 +76,21 @@ func TestStudyEntersTheStudyIndex(t *testing.T) {
 	require.NoError(t, err)
 
 	ix, ok := backend.(interface {
-		StudyIndexOf(string) store.StudyIndex
+		StudyIndexOf(string) (store.StudyIndex, error)
 		ReconcileStudyIndex() store.StudyIndexAudit
 	})
 	require.True(t, ok, "the xwal backend should carry the study index")
-	studiers := func() int { return len(ix.StudyIndexOf(formID).Studiers) }
+	studiers := func() int {
+		got, err := ix.StudyIndexOf(formID)
+		require.NoError(t, err)
+		n := 0
+		for _, e := range got.Studiers {
+			if !e.Dropped {
+				n++
+			}
+		}
+		return n
+	}
 
 	if _, err := a.Study(formID, nil); err != nil {
 		t.Fatal(err)

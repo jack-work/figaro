@@ -1,6 +1,7 @@
 package formdelta
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -167,5 +169,28 @@ func TestABigStudyWindowIsBoundedToTheDeltaLimitWithOneElidedRow(t *testing.T) {
 	}
 	if want := form.ElisionHint(src, el.Count); string(el.Value) != fmt.Sprintf("%q", want) {
 		t.Fatalf("hint %s, want %q", el.Value, want)
+	}
+}
+
+func TestStudyRowsAreWrittenWhenTheRecordIsDeliveredBeforeAnyRead(t *testing.T) {
+	be, aria, src := studiedLog(t, 0)
+	be.SetStudyFolder(func(id string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
+		return RecordDelivered(be, id, log, e)
+	})
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, patchOf(map[string]string{"step": `"delivered"`})); err != nil {
+		t.Fatal(err)
+	}
+	e := appendRecord(t, log, message.RoleInput)
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, ok := rows.Lookup(e.LT)
+	if !ok || len(row.Payload) != 1 || !bytes.Contains(row.Payload[0], []byte("delivered")) {
+		t.Fatalf("record %d has no study row at delivery: %+v", e.LT, row)
 	}
 }

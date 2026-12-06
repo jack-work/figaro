@@ -104,8 +104,7 @@ const (
 	// chanForm was "chalkboard" through store generation 1; the version gate
 	// refuses a generation-1 store rather than reading it as a form with no keys.
 	chanForm = "form"
-	// chanUI is declared so the schema registry can version it before it carries data.
-	chanUI = "ui"
+	chanUI   = "ui"
 
 	keyOutfitName = "system.outfit_name"
 	keyOutfitVer  = "system.outfit_version"
@@ -182,12 +181,13 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 }
 
 type XwalStore struct {
-	root     string
-	nodeID   string
-	mu       sync.RWMutex
-	trunks   *xwal.Store
-	topology atomic.Pointer[topologySnapshot]
-	idIndex  atomic.Pointer[idIndex]
+	root          string
+	nodeID        string
+	mu            sync.RWMutex
+	trunks        *xwal.Store
+	topology      atomic.Pointer[topologySnapshot]
+	idIndex       atomic.Pointer[idIndex]
+	legacyCursors map[string][]legacyCursor
 
 	// observed is in-memory; the aria's bound form is the durable truth.
 	observedMu sync.Mutex // writers only
@@ -1290,7 +1290,7 @@ const studyCursorPrefix = "form:"
 
 const legacyCursorPrefix = "libretto:"
 
-func studyCursors(cursors map[string]uint64) map[string]uint64 {
+func (s *XwalStore) studyCursors(cursors map[string]uint64) map[string]uint64 {
 	var out map[string]uint64
 	for k, v := range cursors {
 		if rest, ok := strings.CutPrefix(k, studyCursorPrefix); ok {
@@ -1311,7 +1311,7 @@ func studyCursors(cursors map[string]uint64) map[string]uint64 {
 		if out == nil {
 			out = map[string]uint64{}
 		}
-		out[rest] = legacySource(rest, v)
+		out[rest] = s.legacySource(rest, v)
 	}
 	return out
 }
@@ -1342,7 +1342,11 @@ func (s *XwalStore) observedCursors(ariaID string) map[string]uint64 {
 	}
 	out := make(map[string]uint64, len(ids))
 	for _, fid := range ids {
-		if v, ok := s.formTail(fid); ok {
+		v, ok := s.formTail(fid)
+		if !ok {
+			v, ok = s.formTail(legacyLibrettoPrefix + strings.TrimPrefix(fid, "@"))
+		}
+		if ok {
 			out[studyCursorPrefix+fid] = v
 		}
 	}
@@ -1407,4 +1411,8 @@ func orSelf(ids []string, id string) []string {
 		return []string{id}
 	}
 	return ids
+}
+
+func studyCursors(cursors map[string]uint64) map[string]uint64 {
+	return (&XwalStore{}).studyCursors(cursors)
 }

@@ -130,6 +130,14 @@ func TestAForkAfterTheDeleteInheritsTheHusk(t *testing.T) {
 	if _, err := be.DropForm(child, src); err != nil {
 		t.Fatal(err)
 	}
+	if n := be.CollectHusks(); n != 0 {
+		t.Fatal("the husk went before the dropped studies' rows were kept")
+	}
+	for _, id := range []string{w, child} {
+		if err := be.SettleDroppedStudy(id, src); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if n := be.CollectHusks(); n != 1 {
 		t.Fatalf("collected %d husks after the last drop, want 1", n)
 	}

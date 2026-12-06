@@ -129,3 +129,9 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 		}
 	}
 }
+
+type StudyFolder = func(string, arialog.Log[message.Message], arialog.Entry[message.Message]) error
+
+func (b *XwalBackend) SetStudyFolder(fold StudyFolder) {
+	b.studyFolder.Store(&fold)
+}

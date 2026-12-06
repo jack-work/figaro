@@ -3,13 +3,15 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/jack-work/figaro/api/form"
 )
 
 type legacyCursor struct {
@@ -17,18 +19,15 @@ type legacyCursor struct {
 	Source   uint64 `json:"source"`
 }
 
-var legacyCursors sync.Map
-
 func legacyCursorsPath(root, source string) string {
 	return filepath.Join(root, "_studiers", strings.TrimPrefix(source, "@")+".cursors.json")
 }
 
-func legacySource(fid string, v uint64) uint64 {
-	got, ok := legacyCursors.Load(strings.TrimPrefix(fid, "@"))
+func (s *XwalStore) legacySource(fid string, v uint64) uint64 {
+	pairs, ok := s.legacyCursors[strings.TrimPrefix(fid, "@")]
 	if !ok {
 		return v
 	}
-	pairs := got.([]legacyCursor)
 	i, found := slices.BinarySearchFunc(pairs, v, func(p legacyCursor, v uint64) int {
 		switch {
 		case p.Libretto < v:
@@ -59,9 +58,18 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 	}
 	if !f.LibrettosOut {
 		start := time.Now()
-		rep, err := b.foldLibrettos()
-		if err != nil {
-			return err
+		var rep LibrettosOut
+		if b.holdsLibrettos() {
+			if rep, err = b.foldLibrettos(); err != nil {
+				return err
+			}
+			if err := b.loadLegacyCursors(); err != nil {
+				return err
+			}
+			b.ReconcileStudyIndex()
+			if err := b.retainLegacyWindows(); err != nil {
+				return err
+			}
 		}
 		if f, err = readSchema(b.root); err != nil {
 			return err
@@ -84,6 +92,9 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 			continue
 		}
 		if _, live := b.liveSource(source); !live {
+			if err := b.markLegacyDead(st.Name); err != nil {
+				return rep, err
+			}
 			rep.Husks++
 			continue
 		}
@@ -93,7 +104,7 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 			if err != nil {
 				return rep, err
 			}
-			if err := writeJSON(path, pairs); err != nil {
+			if err := writeJSONSynced(path, pairs); err != nil {
 				return rep, err
 			}
 		} else if err != nil {
@@ -171,7 +182,7 @@ func (b *XwalBackend) collectLegacyHusks() int {
 		if !ok {
 			continue
 		}
-		if _, studied := b.StudyIndexOf(source).Floor(); studied {
+		if b.studied(source) {
 			continue
 		}
 		b.modelsMu.Lock()
@@ -203,10 +214,69 @@ func (b *XwalBackend) loadLegacyCursors() error {
 			continue
 		}
 		pairs, err := readJSON[[]legacyCursor](filepath.Join(b.root, "_studiers", e.Name()))
-		if err != nil || pairs == nil {
-			continue
+		if err != nil {
+			return err
 		}
-		legacyCursors.Store(source, *pairs)
+		if pairs == nil {
+			return fmt.Errorf("legacy cursors for %s are missing", source)
+		}
+		if b.store.legacyCursors == nil {
+			b.store.legacyCursors = map[string][]legacyCursor{}
+		}
+		b.store.legacyCursors[source] = *pairs
 	}
 	return nil
+}
+
+func (b *XwalBackend) markLegacyDead(stump string) error {
+	f, err := OpenForm(&stumpFormLog{store: b.store, stump: stump})
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if raw, ok := f.Read().Snapshot.Get(form.KeyLibrettoAlive); ok && string(raw) == "false" {
+		return nil
+	}
+	_, _, err = f.ApplyEffectPrivileged(form.Build(form.Snapshot{}, map[string]json.RawMessage{form.KeyLibrettoAlive: json.RawMessage("false")}, nil), 0)
+	return err
+}
+
+func (b *XwalBackend) retainLegacyWindows() error {
+	for _, n := range b.store.Conversations() {
+		log, err := b.OpenFigIR(n.ID)
+		if err != nil {
+			return err
+		}
+		declared, err := b.studiesOfBoundForm(n.ID)
+		if err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, e := range log.Read() {
+			for source, at := range e.StudyVersions {
+				if seen[source] {
+					continue
+				}
+				seen[source] = true
+				if _, err := b.retainStudy(source, n.ID, at); err != nil {
+					return err
+				}
+				if !slices.Contains(declared, source) {
+					if err := b.dropStudy(source, n.ID); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (b *XwalBackend) holdsLibrettos() bool {
+	for _, st := range b.store.trunks.Stumps() {
+		if _, ok := legacyLibrettoSource(st.Name); ok {
+			return true
+		}
+	}
+	return false
 }

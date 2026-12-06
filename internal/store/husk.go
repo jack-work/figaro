@@ -2,14 +2,28 @@ package store
 
 import "log/slog"
 
-func (b *XwalBackend) keepsAsHusk(id string) bool {
-	if !huskKind(b.store.trunks.Kind(id)) {
-		return false
+func (b *XwalBackend) huskSet(id string) []string {
+	taken := b.store.tree.DeleteSet(id)
+	if len(taken) == 0 {
+		taken = []string{id}
 	}
-	if taken := b.store.tree.DeleteSet(id); len(taken) > 1 {
-		return false
+	for _, t := range taken {
+		if !huskKind(b.store.trunks.Kind(t)) {
+			continue
+		}
+		if b.studied(t) {
+			return taken
+		}
 	}
-	_, studied := b.StudyIndexOf(id).Floor()
+	return nil
+}
+
+func (b *XwalBackend) studied(id string) bool {
+	ix, err := b.StudyIndexOf(id)
+	if err != nil {
+		return true
+	}
+	_, studied := ix.Floor()
 	return studied
 }
 
@@ -22,23 +36,33 @@ func (b *XwalBackend) CollectHusks() int {
 	}
 	b.ttlMu.Unlock()
 	collected := 0
-	for _, id := range ids {
-		if meta, err := readJSON[AriaMeta](b.metaPath(id)); err != nil || meta == nil || !meta.Husk {
-			continue
+	for progress := true; progress; {
+		progress = false
+		for _, id := range ids {
+			if b.collectHusk(id) {
+				collected++
+				progress = true
+			}
 		}
-		if _, studied := b.StudyIndexOf(id).Floor(); studied {
-			continue
-		}
-		b.dropHandle(id)
-		b.forgetReadable(id)
-		b.dropForm(id)
-		if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
-			slog.Warn("husk: not collected", "form", id, "err", err)
-			continue
-		}
-		collected++
 	}
 	return collected + b.collectLegacyHusks()
+}
+
+func (b *XwalBackend) collectHusk(id string) bool {
+	if meta, err := readJSON[AriaMeta](b.metaPath(id)); err != nil || meta == nil || !meta.Husk {
+		return false
+	}
+	if b.studied(id) || len(b.store.tree.DeleteSet(id)) > 1 {
+		return false
+	}
+	b.dropHandle(id)
+	b.forgetReadable(id)
+	b.dropForm(id)
+	if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+		slog.Warn("husk: not collected", "form", id, "err", err)
+		return false
+	}
+	return true
 }
 
 func huskKind(kind string, ok bool) bool {

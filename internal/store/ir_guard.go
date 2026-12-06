@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -137,6 +138,11 @@ func (l *figIRLog) write(e arialog.Entry[message.Message]) (arialog.Entry[messag
 	// The IR entry is canonical and has landed; translations are derived and
 	// follow. A torn translator frame is truncated at open, so a translation is
 	// whole or absent, and an absent one is rebuilt by the next catch-up.
+	if fold := l.backend.studyFolder.Load(); fold != nil {
+		if err := (*fold)(l.ariaID, l.Log, stamped); err != nil {
+			slog.Warn("study rows: not delivered", "aria", l.ariaID, "lt", stamped.LT, "err", err)
+		}
+	}
 	l.backend.translateOnAppend(l.ariaID, l.Log, stamped)
 	return stamped, nil
 }

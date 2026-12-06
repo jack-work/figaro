@@ -26,6 +26,7 @@ import (
 	"github.com/jack-work/figaro/internal/workerpool"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/transport"
 	"github.com/jack-work/figaro/internal/activation"
 	"github.com/jack-work/figaro/internal/angelus"
@@ -34,6 +35,7 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/figaro/wire"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/mark"
 	figOtel "github.com/jack-work/figaro/internal/otel"
 	"github.com/jack-work/figaro/internal/progress"
@@ -361,6 +363,15 @@ func buildProvider(loaded *config.Loaded, formTmpls *template.Template, backend 
 // registerOnAppend translates an entry when it lands; a provider without
 // EntryEncoder is left to catch-up.
 func registerOnAppend(backend store.Backend, p providerPkg.Provider) {
+	if setter, ok := backend.(interface {
+		SetStudyFolder(func(string, arialog.Log[message.Message], arialog.Entry[message.Message]) error)
+	}); ok {
+		if fb, ok := backend.(formdelta.Backend); ok {
+			setter.SetStudyFolder(func(aria string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
+				return formdelta.RecordDelivered(fb, aria, log, e)
+			})
+		}
+	}
 	setter, ok := backend.(interface {
 		AddTranslatorEncoders(...store.TranslatorEncoder)
 	})

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -24,6 +25,11 @@ func (b *XwalBackend) RetainForms(ctx context.Context, dryRun bool, pace time.Du
 }
 
 func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace time.Duration) ([]FormRetention, int, error) {
+	b.historyMu.Lock()
+	defer b.historyMu.Unlock()
+	if audit := b.ReconcileStudyIndex(); audit.Added > 0 || audit.Removed > 0 || audit.Rebuilt > 0 {
+		slog.Info("study index reconciled", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed, "rebuilt", audit.Rebuilt)
+	}
 	t := b.store.trunks
 	nodes := t.Nodes()
 	keys := make([]string, 0, len(nodes))
@@ -86,7 +92,11 @@ func (b *XwalBackend) retentionFloor(key string) (floor uint64, skip bool) {
 		}
 		floor = min(floor, kept)
 	}
-	if need, studied := b.StudyIndexOf(b.trunkOf(key)).Floor(); studied && need < floor {
+	ix, err := b.StudyIndexOf(b.trunkOf(key))
+	if err != nil {
+		return 0, true
+	}
+	if need, studied := ix.Floor(); studied && need < floor {
 		floor = need
 	}
 	return floor, floor == 0

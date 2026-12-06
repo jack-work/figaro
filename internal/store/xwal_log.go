@@ -110,7 +110,7 @@ func (l *xwalLog[T]) Read() []arialog.Entry[T] {
 			if err != nil {
 				continue
 			}
-			if e, ok := decodeRecord[T](r); ok {
+			if e, ok := l.decodeRecord(r, false); ok {
 				out = append(out, e)
 			}
 		}
@@ -139,7 +139,7 @@ func (l *xwalLog[T]) TailAfter(lt uint64) ([]arialog.Entry[T], int) {
 			if err != nil {
 				continue
 			}
-			if e, ok := decodeRecord[T](r); ok {
+			if e, ok := l.decodeRecord(r, false); ok {
 				out = append(out, e)
 			}
 		}
@@ -168,7 +168,7 @@ func (l *xwalLog[T]) ScanRange(from, to uint64, yield func(arialog.Entry[T]) boo
 			if err != nil {
 				continue
 			}
-			e, ok := decodeRecordAliased[T](r)
+			e, ok := l.decodeRecord(r, true)
 			if !ok {
 				continue
 			}
@@ -231,7 +231,7 @@ func (l *xwalLog[T]) TailBudgeted(budget, maxRows, num, denom int) ([]arialog.En
 					break
 				}
 			}
-			e, decoded := decodeRecord[T](r)
+			e, decoded := l.decodeRecord(r, false)
 			if !decoded {
 				if lt == first {
 					break
@@ -291,7 +291,7 @@ func (l *xwalLog[T]) ReadFrom(lt uint64, n int) []arialog.Entry[T] {
 			if err != nil {
 				continue
 			}
-			if e, ok := decodeRecord[T](r); ok {
+			if e, ok := l.decodeRecord(r, false); ok {
 				out = append(out, e)
 			}
 		}
@@ -316,7 +316,7 @@ func (l *xwalLog[T]) ReadPage(from, before uint64, n int) ([]arialog.Entry[T], i
 			if err != nil {
 				return arialog.Entry[T]{}, false
 			}
-			return decodeRecord[T](r)
+			return l.decodeRecord(r, false)
 		}
 		if before > 0 {
 			if n <= 0 {
@@ -451,7 +451,7 @@ func (l *xwalLog[T]) Lookup(figaroLT uint64) (arialog.Entry[T], bool) {
 	if !hit {
 		return arialog.Entry[T]{}, false
 	}
-	return decodeRecord[T](rec)
+	return l.decodeRecord(rec, false)
 }
 
 // ForkBase is the first coordinate this node owns in the channel's own key
@@ -491,7 +491,7 @@ func (l *xwalLog[T]) PeekTail() (arialog.Entry[T], bool) {
 	if !hit {
 		return arialog.Entry[T]{}, false
 	}
-	return decodeRecord[T](rec)
+	return l.decodeRecord(rec, false)
 }
 
 // Append routes through Trunks, which serializes against topology changes inside figwal.
@@ -568,3 +568,11 @@ func (l *xwalLog[T]) TruncateFrom(lt uint64) error {
 func fingerprintOf(meta []byte) string { fp, _ := decodeMeta(meta); return fp }
 
 func recordHashOf(meta []byte) string { _, h := decodeMeta(meta); return h }
+
+func (l *xwalLog[T]) decodeRecord(r xwal.Record, alias bool) (arialog.Entry[T], bool) {
+	e, ok := decodeRecordInto[T](r, alias)
+	if ok {
+		e.StudyVersions = l.store.studyCursors(r.Cursors)
+	}
+	return e, ok
+}

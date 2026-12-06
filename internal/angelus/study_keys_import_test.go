@@ -33,7 +33,9 @@ func TestImportRestoresAStudysKeys(t *testing.T) {
 	snap, err := be.FormState(id)
 	require.NoError(t, err)
 	require.True(t, slices.Equal(form.StudyKeys(snap, formID), []string{"comments"}), "keys after import: %v", form.StudyKeys(snap, formID))
-	_, studied := be.StudyIndexOf(formID).Studiers[strings.TrimPrefix(id, "@")]
+	ix, err := be.StudyIndexOf(formID)
+	require.NoError(t, err)
+	_, studied := ix.Studiers[strings.TrimPrefix(id, "@")]
 	require.True(t, studied, "the import did not enter the study index")
 }
 
