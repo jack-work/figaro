@@ -2,6 +2,7 @@ package xwal
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -471,5 +472,23 @@ func TestAQuarantineReleaseMarksItsLineageBeforeItReadsTheIndex(t *testing.T) {
 	}
 	if !read || !marked {
 		t.Fatal("the release read which figaros share its segments before marking its lineage: a birth could add one unseen")
+	}
+}
+
+// The drain must come before the scan: a birth registered before the mark
+// publishes during the drain, and only a scan after it sees the child as a
+// sharer of the segment being cut.
+func TestAQuarantineReleaseDrainsBirthsBeforeItReadsTheIndex(t *testing.T) {
+	f, trunk := seedTrunk(t, filepath.Join(t.TempDir(), "f"))
+	var order []string
+	f.testInspectBirths = func() { order = append(order, "drain") }
+	f.testReadIndex = func() { order = append(order, "scan") }
+	_, err := f.ReleaseQuarantine(trunk, "", 0, t.TempDir(), true)
+	f.testInspectBirths, f.testReadIndex = nil, nil
+	if !errors.Is(err, ErrNotQuarantined) {
+		t.Fatalf("release = %v, want ErrNotQuarantined", err)
+	}
+	if fmt.Sprint(order) != "[drain scan]" {
+		t.Fatalf("the release ran %v; a birth that publishes during the drain is a sharer only a later scan sees", order)
 	}
 }
