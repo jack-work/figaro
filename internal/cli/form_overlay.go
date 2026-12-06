@@ -173,12 +173,6 @@ func (v *formView) overlayLine(path string, clear bool) (string, bool) {
 	return "form set --id " + id + " " + shellQuote(l.id) + " " + shellQuote(compact.String()), true
 }
 
-func (v *formView) hasOverlay() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.view != nil && v.view.Overlay != nil
-}
-
 func (v *formView) ensureOverlay() {
 	v.mu.Lock()
 	if v.view == nil || v.view.Overlay == nil || v.openOverlay == nil || v.overlayOn || v.closing {
