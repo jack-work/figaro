@@ -38,6 +38,7 @@ pkgs.testers.runNixOSTest {
       memoryMax = "1G";
       nameservers = [ "10.233.1.1" ];
       credentials.stub = "/run/secrets/figaro-stub";
+      ownerSocket.user = "owner";
       figaro = {
         services.figaro.providers.gateway.base_url = "http://10.233.1.1:8099/v1";
         systemd.tmpfiles.rules = [ "d /var/lib/figaro/work 0700 figaro figaro -" ];
@@ -66,6 +67,8 @@ pkgs.testers.runNixOSTest {
       wantedBy = [ "multi-user.target" ];
       serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${./stub_model.py} ${probe}";
     };
+    users.users.owner = { isNormalUser = true; uid = 1500; };
+    users.users.other = { isNormalUser = true; uid = 1501; };
     environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.figaro pkgs.jq pkgs.socat ];
   };
 
@@ -101,6 +104,17 @@ pkgs.testers.runNixOSTest {
         out = host.succeed("${pkgs.util-linux}/bin/setpriv --reuid=526289 --regid=526289 --clear-groups env HOME=/tmp FIGARO_RUNTIME_DIR=/run/figaro-door FIGARO_NO_SELF_SPAWN=1 figaro list -j")
         print(out)
         host.fail("env FIGARO_RUNTIME_DIR=/run/figaro-door FIGARO_NO_SELF_SPAWN=1 HOME=/tmp figaro list -j")
+
+    with subtest("the owner socket admits its owner to the angelus and nobody else"):
+        sock = "/run/figaro-owner/angelus.sock"
+        assert host.succeed(f"stat -c '%a %U' {sock}").strip() == "600 owner"
+        def through_owner_socket(user):
+            return (f"runuser -u {user} -- env HOME=/tmp/{user} FIGARO_RUNTIME_DIR=/tmp/{user}-rt FIGARO_NO_SELF_SPAWN=1 "
+                    f"FIGARO_TROUPE=unix://{sock} figaro list -j")
+        print(host.succeed(through_owner_socket("owner")))
+        host.fail(through_owner_socket("other"))
+        host.fail(f"runuser -u other -- ${pkgs.socat}/bin/socat -u OPEN:/dev/null UNIX-CONNECT:{sock}")
+        assert host.succeed("systemctl show figaro-owner.service -p UID --value").strip() == str(524288 + 2001)
 
     with subtest("nspawn neither waits on the guest's readiness nor links its journal into the host's"):
         argv = host.succeed("tr '\\0' '\\n' < /proc/$(systemctl show container@figaro -p MainPID --value)/cmdline").split("\n")
@@ -152,6 +166,7 @@ pkgs.testers.runNixOSTest {
     with subtest("no host D-Bus or machined socket reaches the container"):
         socks = set(inside("find /run/figaro -type s").split())
         assert socks <= {"/run/figaro/angelus.sock", "/run/figaro/web.sock"}, socks
+        inside("sh -c 'test ! -e /run/figaro-owner'")
         assert host.succeed("find /run/systemd/nspawn/propagate/figaro -mindepth 1").strip() == ""
         bus = inside("findmnt -rn -o MAJ:MIN -T /run/dbus/system_bus_socket").strip()
         assert bus not in host_devs, bus

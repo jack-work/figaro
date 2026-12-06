@@ -124,6 +124,30 @@ in
       '';
     };
 
+    ownerSocket = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            user = mkOption {
+              type = types.str;
+              description = "The host user who owns the socket and so is the angelus' owner through it.";
+            };
+            path = mkOption {
+              type = types.str;
+              default = "/run/figaro-owner/angelus.sock";
+            };
+          };
+        }
+      );
+      default = null;
+      description = ''
+        A host socket, mode 0600 and owned by `user`, proxied to the angelus'
+        CLI socket by systemd-socket-proxyd running as figaro's host uid, so
+        the angelus' peer check sees its own uid. Whoever can open the socket
+        is the owner: its mode is the whole of the check.
+      '';
+    };
+
     figaro = mkOption {
       type = types.deferredModule;
       default = { };
@@ -206,6 +230,38 @@ in
         Slice = lib.mkForce "figaro.slice";
         LoadCredential = lib.mapAttrsToList (id: path: "${id}:${path}") cfg.credentials;
         SetCredential = lib.mapAttrsToList (id: _: "${id}:") cfg.credentials;
+      };
+    };
+
+    systemd.sockets.figaro-owner = lib.mkIf (cfg.ownerSocket != null) {
+      description = "The figaro owner's socket on the host";
+      wantedBy = [ "sockets.target" ];
+      listenStreams = [ cfg.ownerSocket.path ];
+      socketConfig = {
+        SocketUser = cfg.ownerSocket.user;
+        SocketMode = "0600";
+        DirectoryMode = "0755";
+        RemoveOnStop = true;
+      };
+    };
+
+    systemd.services.figaro-owner = lib.mkIf (cfg.ownerSocket != null) {
+      description = "Proxy from the figaro owner's socket to the angelus";
+      requires = [ "figaro-owner.socket" ];
+      after = [ "figaro-owner.socket" "container@figaro.service" ];
+      serviceConfig = {
+        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${cfg.doorDir}/angelus.sock";
+        User = toString hostUid;
+        Group = toString hostGid;
+        PrivateNetwork = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        NoNewPrivileges = true;
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        CapabilityBoundingSet = "";
+        SystemCallArchitectures = "native";
       };
     };
 
