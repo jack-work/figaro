@@ -117,12 +117,12 @@ func (BinaryCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) erro
 			return err
 		}
 		n := binary.LittleEndian.Uint32(hdr[0:4])
-		payload := make([]byte, n)
-		if _, err := io.ReadFull(r, payload); err != nil {
+		h := crc32.NewIEEE()
+		if copied, err := io.CopyN(h, r, int64(n)); err != nil || copied != int64(n) {
 			return nil
 		}
 		sum := binary.LittleEndian.Uint32(hdr[4:8])
-		if crc32.ChecksumIEEE(payload) != sum {
+		if h.Sum32() != sum {
 			if binaryFrameFollows(r) {
 				return &CorruptFrameError{Offset: off}
 			}
