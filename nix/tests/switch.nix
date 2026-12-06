@@ -6,46 +6,17 @@ let
     paths = [ figaro ];
     meta.mainProgram = "figaro";
   };
-  # Stands in for a build whose migration is refused (L3): it answers every
-  # connection queued on every inherited socket, the web door with a 503,
-  # and exits 78.
-  refusing = pkgs.writeTextFile {
-    name = "figaro-refusing-build";
-    destination = "/bin/figaro";
-    executable = true;
-    meta.mainProgram = "figaro";
-    text = ''
-      #!${pkgs.python3}/bin/python3
-      import os
-      import socket
-      import sys
-
-      names = os.environ.get("LISTEN_FDNAMES", "").split(":")
-      answered = []
-      for i in range(int(os.environ.get("LISTEN_FDS", "0"))):
-          name = names[i] if i < len(names) else ""
-          ln = socket.socket(fileno=3 + i)
-          ln.setblocking(False)
-          while True:
-              try:
-                  conn, _ = ln.accept()
-              except BlockingIOError:
-                  break
-              conn.setblocking(True)
-              conn.settimeout(2)
-              if name == "web":
-                  try:
-                      conn.recv(65536)
-                  except OSError:
-                      pass
-                  body = b"refused: the fixture's store step failed\n"
-                  conn.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
-              conn.close()
-              answered.append(name)
-      print(f"refusing start: answered {answered}", file=sys.stderr, flush=True)
-      sys.exit(78)
-    '';
-  };
+  # The real build, refused by its store: the sidecar is put a generation
+  # ahead (kept aside once, so the test can put it back), which the start
+  # refuses before opening anything, answering every queued call and exiting
+  # 78.
+  futureStore = pkgs.writeShellScript "figaro-store-from-the-future" ''
+    schema=/var/lib/figaro/arias/schema.json
+    if [ ! -e "$schema.held" ]; then
+      ${pkgs.coreutils}/bin/cp -p "$schema" "$schema.held"
+      ${pkgs.gnused}/bin/sed -i 's/"store-version": *[0-9]*/"store-version": 99/' "$schema"
+    fi
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "figaro-switch";
@@ -70,10 +41,7 @@ pkgs.testers.runNixOSTest {
         systemd.services.figaro.serviceConfig.ExecStartPre = [ "${pkgs.coreutils}/bin/sleep 5" ];
       };
       specialisation.refusing.configuration = {
-        services.figaro.package = lib.mkForce refusing;
-        # RestartPreventExitStatus is L3's line in the module; until it lands
-        # the fixture sets it.
-        systemd.services.figaro.serviceConfig.RestartPreventExitStatus = 78;
+        systemd.services.figaro.serviceConfig.ExecStartPre = [ "${futureStore}" ];
       };
     };
 
@@ -124,9 +92,9 @@ pkgs.testers.runNixOSTest {
             assert prop(s, "InvocationID") == socket_ids[s], f"the switch restarted {s}"
         assert machine.succeed("stat -c %i /run/figaro/angelus.sock /run/figaro/web.sock") == inodes
 
-    with subtest("a refusing build answers web callers with its reason, one start per call, never a loop"):
+    with subtest("a refusing build fails the switch and answers web callers with its reason, one start per call, never a loop"):
         switch(f"{base}/specialisation/refusing", "switch-refusing")
-        switched("switch-refusing")
+        assert switched("switch-refusing") != "success"
         machine.wait_until_succeeds("systemctl show -p ActiveState --value figaro.service | grep -Eqx 'failed|inactive'", timeout=60)
         since = machine.succeed("date +%s").strip()
         codes = machine.succeed(
@@ -135,7 +103,7 @@ pkgs.testers.runNixOSTest {
             "sleep 0.5; done"
         ).split()
         machine.succeed("sleep 3")
-        starts = int(machine.succeed(f"journalctl -u figaro.service --since @{since} -o cat | grep -c 'refusing start' || true").strip())
+        starts = int(machine.succeed(f"journalctl -u figaro.service --since @{since} -o cat | grep -c '^angelus: the store is not this build' || true").strip())
         print(f"codes {codes}, starts {starts}")
         assert codes == ["503"] * 40, codes
         assert 1 <= starts <= 41, starts
@@ -144,7 +112,8 @@ pkgs.testers.runNixOSTest {
             assert prop(s, "SubState") == "listening", s
         assert prop("figaro.service", "ExecMainStatus") == "78"
 
-    with subtest("switching back serves again"):
+    with subtest("switching back serves again once the store is put back"):
+        machine.succeed("mv /var/lib/figaro/arias/schema.json.held /var/lib/figaro/arias/schema.json")
         switch(base, "switch-back")
         switched("switch-back")
         machine.wait_for_unit("figaro.service")
