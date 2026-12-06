@@ -6,7 +6,7 @@ family in `internal/cli`. If you want to USE forms, read
 [../reference/forms.md](../reference/forms.md) first; if you want the outfit grammar, read
 [../reference/outfits.md](../reference/outfits.md).
 
-Spec of record: `history:plans/forms-and-roles-v2.md`. This file is the distilled
+Spec of record: `plans/forms-and-roles-v2.md` (removed; see `plans/README.md`). This file is the distilled
 design, kept current with the code.
 
 ## 1. One primitive, nothing converts
@@ -99,8 +99,11 @@ knowing:
   nothing to roll back. Reverse patches are unnecessary and were never
   built.
 
-figaro runs figwal with the background flush OFF and syncs every append
-before anything reaches memory, on the form channel and the IR both. The
+figaro runs figwal with no background flush and asks for a sync on every
+append, on the form channel and the IR both. Since 1ec94e4c the writer
+waits for that fsync 250 ms at most (`internal/store/deferred_sync.go`):
+one syncer per (figaro, channel) coalesces requests, and a slower fsync
+finishes in the background with the records readable meanwhile. The
 claim that durability precedes visibility used to be true of ORDERING and
 false of DURABILITY: figwal buffered up to 64 MiB and a form patch is a few
 hundred bytes, so nothing was ever synced by the write itself.
@@ -213,7 +216,7 @@ them:
 - The translator asks each member for an ABSOLUTE range, `(after, upTo]`,
   and the store answers with a read-only VIEW into an immutable, published
   patch array. It used to answer with a copy of the whole history, once per
-  member per Send: `history:plans/form-view-perf.md` has the measurements and the
+  member per Send: `plans/form-view-perf.md` (removed; see `plans/README.md`) has the measurements and the
   reason a bounded question was being answered at unbounded cost.
 - What each event SAYS beyond the fact is `system.study_incantation` on the
   observer's own bound form. See §8c.
@@ -227,7 +230,7 @@ them:
   (recompute, never adjust, so it repairs both directions). The copy outlives
   its source: that is what makes a studied form deletable, and it is why a
   libretto is NOT reclaimed merely because its refcount reached zero.
-  Design: `history:plans/durable-forms.md` §12, corrections in §12.8.
+  Design: `plans/durable-forms.md` (removed; see `plans/README.md`) §12, corrections in §12.8.
 
 ## 8c. Incantations
 

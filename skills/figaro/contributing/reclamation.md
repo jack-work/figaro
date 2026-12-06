@@ -13,8 +13,9 @@ Waking resumes the stream mid-flight.
 ## What a live figaro costs
 
 Measured on two real figaros, not estimated
-(`internal/angelus/realaria_probe_test.go`, env-gated: point it at a *copy* of
-a store):
+(`internal/angelus/realaria_probe_test.go`, env-gated, removed in c0431eb4;
+`git show c0431eb4^:internal/angelus/realaria_probe_test.go` to run it again
+against a *copy* of a store):
 
 | holder | cf3fc17d (2556 msgs) | e83ae209 (1760 msgs) |
 |---|---|---|

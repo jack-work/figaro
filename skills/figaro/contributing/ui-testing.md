@@ -18,7 +18,7 @@ file can run a hunt end to end; a test suite cannot yet.
 | artifact | owns |
 |---|---|
 | **tmux-testing skill** (`~/.config/figaro/skills/tmux-testing.md`) | the ELEVEN ENVIRONMENT TRAPS: pane heights, `-e PATH` being ignored, counting tokens, capture vs scrollback. Read it first; it is why each step below is shaped the way it is. |
-| **`docs/paint-repro.md`** | one subsystem's cookbook: the pager's geometry, the store fixtures, and the findings of the paint hunts (§8.1, §8.4). |
+| **`paint-repro.md`** | one subsystem's cookbook: the pager's geometry, the store fixtures, and the findings of the paint hunts (§8.1, §8.4). |
 | **`scripts/paintpane.sh`** + `paint-jogdiff.sh`, `paint-gapcheck.sh` | the runnable shell harness (`pp_*` verbs) and two packaged oracles. |
 | **[isolated-pane.md](isolated-pane.md)** + `scripts/devpane.sh` | the same isolation with the binary coming out of a DEV SHELL and the provider faked, for a hunt into chrome rather than into paint. |
 | **`internal/cli/tmuxsmoke_*_test.go`** | the automated end of the same method: `FIGARO_TMUX_SMOKE=1 go test ./internal/cli/ -count=1 -run TestSmoke`. Real binary, real pty, real provider, skipped by default. |
@@ -145,7 +145,7 @@ Three notes:
 - **Injecting from outside the process** is the cheapest way to prove a class of
   bug involving a second writer to the terminal, without having to provoke
   whichever internal writer does it in production. It is how the status-smear
-  mechanism was finally captured (`docs/paint-repro.md` §8.4).
+  mechanism was finally captured (`paint-repro.md` §8.4).
 
 ### P4: SETTLE
 
@@ -358,7 +358,7 @@ somebody: or something: that can read.
 
 ## 7. Worked example, end to end
 
-The status-bar smear (`docs/paint-repro.md` §8.4), in the phases above:
+The status-bar smear (`paint-repro.md` §8.4), in the phases above:
 
 ```
 P0  scratch store on /var/tmp, private socket, stamped build
