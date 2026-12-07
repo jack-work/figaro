@@ -197,3 +197,19 @@ func TestACopiedSeatsLifetimeIsNotHonoured(t *testing.T) {
 		t.Fatalf("the successor's system.ttl = %s, want the holder's 48h: a copied seat is no grant", got)
 	}
 }
+
+// A role a tool mints with cast is judged as a new form, as form.create
+// judges one: an endless figaro holds system.ttl 0, but that is not leave to
+// write 0 onto a form it mints at the root.
+func TestACastMintedRoleIsJudgedAsANewFormNotAgainstTheCaster(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	endless, _ := b.CreateConversation(outfit)
+	applyKeys(t, b, endless, map[string]any{store.SystemTTLKey: "0"})
+	rp := form.Build(form.Snapshot{}, map[string]json.RawMessage{"name": json.RawMessage(`"r"`), store.SystemTTLKey: json.RawMessage(`"0"`)}, nil)
+	raw, _ := json.Marshal(rpc.CastRequest{RolePatch: &rp})
+	raw, _ = rpc.WithAria(raw, endless)
+	out, err := hs.Map[rpc.MethodCast](authz.WithToolOf(seatOwner(), endless), raw)
+	if err == nil {
+		t.Fatalf("an endless figaro's tool cast-minted role %s carrying system.ttl 0", out.(rpc.CastResponse).RoleID)
+	}
+}
