@@ -31,8 +31,8 @@ trusted every same-uid caller as the owner and the claim was honour only.
   - `figaro retire --id <child> --ttl 10m`, and `figaro succeed`'s
     abdication of itself.
 - `figaro succeed`: the successor takes the holder's `system.ttl` from the
-  daemon, so it holds the seat as long as the holder did without setting
-  anything. A forked successor takes it at the fork; one named with
+  daemon, or the role's own when it is 0 or shorter, so it holds the seat as
+  long as the seat says without setting anything. A forked successor takes it at the fork; one named with
   `--successor` takes it when `figaro.seat` seats it, if the holder has not
   retired and the caller is the holder or Gluck. The holder may name only its
   own fork; no other figaro may seat a successor in a holder's place.
@@ -41,7 +41,7 @@ trusted every same-uid caller as the owner and the claim was honour only.
 
 | Refused from a tool shell | The move |
 | --- | --- |
-| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask Gluck; he runs it from his terminal. A seat's successor needs nothing: the succeed fork carries the holder's ttl. |
+| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask Gluck; he runs it from his terminal. A seat's successor needs nothing: succeed carries the holder's ttl, or the role's `system.ttl 0`. |
 | Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keepalive`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are Gluck's; or ask Gluck to set it. |
 | Protected keys on a figaro that is not your descendant, or on a role form | Gluck from his terminal. `~/notes/spain/bin/domesday-grant.sh` is one of these: run it from Gluck's terminal, never from a figaro's tool. |
 | `figaro study <figaro id>` (another figaro's bound form) | Study the role it holds (`figaro study @role`) or an unbound form it writes to; or ask Gluck to add the study. |

@@ -223,21 +223,28 @@ the holder rather than just repointing. The role must already target an
 figaro that exists, the predecessor.
 
 ```sh
-fig succeed @role -- take over                       # fork at turn 2, retire the old one in 10m
-fig succeed @role --turn 9 --title "warden II" -- go # fork later; the title is the new mantra
-fig succeed @role --successor <figaro> -- you're up    # a figaro that exists; no fork
+fig succeed @role -- take over                       # a fresh successor, no turns; retire the old one in 10m
+fig succeed @role --turn 9 --title "warden II" -- go # fork before turn 9; the title is the new mantra
+fig succeed @role --turn head -- go                  # fork keeping every turn
+fig succeed @role --successor <figaro> -- you're up  # a figaro that exists; nothing minted
 fig succeed @role --ttl 0 -- go                      # kill the predecessor outright
-fig succeed @role --abdication linger -- go          # it keeps taking prompts until reaped
-fig succeed @role --no-studies -- go                 # study only what it studied at the fork turn
+fig succeed @role --linger 30m -- go                 # it keeps taking prompts for 30m, then is reaped
+fig succeed @role --no-studies -- go                 # study only what it studied at --turn (fresh: nothing)
 ```
 
-The fork studies what the predecessor studies now, with the same `--keys`,
-however early it was cut; `--no-studies` keeps the studies of the fork turn.
+`--turn` says what the successor keeps: `empty` (the default) mints it with
+no turns, so the prompt is its turn 1; `N` forks before turn N; `head` keeps
+every turn. A fresh successor is the predecessor's board without its
+history: its route, mantra, cwd, sandbox, tools, retirement, scopes and
+fan-out keys, on the predecessor's outfit (or `-O`). It studies what the
+predecessor studies now, with the same `--keys`; `--no-studies` keeps the
+studies of the fork turn, and leaves a fresh successor studying nothing.
 
-The fork is dressed for the seat, not for the turn it was cut at. Each key
-comes from the first of these that sets it: the caller's `-S`/`-D`, the
+The successor is dressed for the seat, not for the turn it was cut at. Each
+key comes from the first of these that sets it: the caller's `-S`/`-D`, the
 caller's `-O`, the role's route keys, the role's `succession-policy.outfit`,
-then the predecessor's board at the fork turn. The route keys are
+then the predecessor's board. Put both `system.provider` and
+`system.model` on a role that names a route. The route keys are
 `system.provider`, `system.model`, `system.max_tokens`,
 `system.thinking_effort`, `system.thinking_budget`, `system.methods` and
 `system.decide`: what picks where a turn goes and how it is asked. A role
@@ -253,8 +260,20 @@ branches outlive it (a successor not drawn under it stays put and the
 earliest branch takes the place); prompt the successor, steering it if it is
 mid-turn; cast it into the role and into every other role that targets
 the predecessor (the report lists them); the predecessor drops them, its mantra gains
-`SUCCEEDED: `, and it is retired (or, with `linger`, not) with `system.ttl`
-counted from now. When the ttl is spent the sweep reaps it into
+`SUCCEEDED: `, and it is retired with `--ttl` (default 10m, at most 1h) or
+left answering for a `--linger` window, its `system.ttl` counted from now.
+With neither flag the role's `succession-policy.linger` (a duration) is the
+window; a role without one retires the predecessor in 10m.
+
+**The successor's lifetime.** The successor takes the predecessor's
+`system.ttl`, or the role's own `system.ttl` when that is 0 or shorter. A
+seat with `system.ttl 0` therefore gives an endless successor from the
+holder's own shell, with no owner step. The daemon honours the role's value
+only when the caller is the predecessor (or the owner) and the role was
+minted at the root, not copied from another form: `system.ttl` is
+owner-held, a figaro's tools may only shorten it, so a root-minted role's
+value is the owner's word. A role minted before this rule, or a copy, gives
+only the predecessor's lifetime. When the ttl is spent the sweep reaps it into
 `figaro reaped` unless something holds it: a shell attending it, a recent
 branch, or a branch running in a different sandbox.
 

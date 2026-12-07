@@ -1129,43 +1129,50 @@ that exists; that aria is the predecessor.
   figaro succeed @warden --turn head -- carry on from the last turn
   figaro succeed @warden --turn 5 --title "deploy warden II" -- go
   figaro succeed @warden --successor <aria> -- you hold the seat now
+  figaro succeed @warden --linger 30m -- ask me what you need
   figaro succeed @warden --ttl 0 -- go          kill the predecessor at once
-  figaro succeed @warden -O default -- go       the successor dressed afresh
 
 In order, stopping at the first step that fails:
 
-  1. fork the predecessor, its mantra set to --title. --turn says what the
-     successor keeps:
-       (none)    turn 1 only; the prompt becomes its turn 2
+  1. mint the successor, its mantra set to --title. --turn says what it
+     keeps of the predecessor's conversation:
+       empty     (default) nothing; the prompt is its turn 1
        --turn N  turns 1..N-1; the prompt becomes its turn N
        --turn head
                  every turn; the prompt follows the last. On an aria
                  with N turns, --turn N+1 is the same
-     The fork is dressed for the seat: each key comes from the first that
-     sets it of -S/-D, -O, the role's route keys (system.provider, model,
-     max_tokens, thinking_effort, thinking_budget, methods, decide), the
-     role's succession-policy.outfit, and last the predecessor's board at
-     the fork turn. A role with no route keys and no outfit leaves the
-     fork on the route its turn was recorded with.
-     A role naming a provider and no model drops a model that belongs to
-     another provider, so the provider's default applies.
-     It studies what the predecessor studies now, with the same --keys,
-     whatever turn it was cut at; --no-studies keeps only what the
-     predecessor studied at that turn.
-     --successor names an existing aria instead and skips the fork.
+     The successor is dressed for the seat: each key comes from the first
+     that sets it of -S/-D, -O, the role's route keys (system.provider,
+     model, max_tokens, thinking_effort, thinking_budget, methods, decide),
+     the role's succession-policy.outfit, and last the predecessor's board.
+     Name both system.provider and system.model on a role: a role naming a
+     provider and no model drops a model that belongs to another provider,
+     so the provider's default applies.
+     Its system.ttl is the predecessor's, or the role's own system.ttl when
+     that is shorter or 0: a seat with system.ttl 0 gives an endless
+     successor, whoever runs succeed, provided the predecessor itself
+     calls it (or the owner does). Only the owner writes a role's
+     system.ttl.
+     It studies what the predecessor studies now, with the same --keys;
+     --no-studies keeps only what the predecessor studied at --turn, and
+     a fresh successor studies nothing.
+     --successor names an existing aria instead and mints nothing.
   2. demote the predecessor beneath the successor (figaro demote), so its
      branches survive its end. A successor not drawn under it is left where
      it is, and the branch forked earliest takes its place.
   3. send the prompt to the successor. A successor mid-turn is steered.
   4. cast the successor into the role, and into every other role that
      targets the predecessor.
-  5. the predecessor drops those roles, its mantra gains "SUCCEEDED: ",
-     and --abdication decides the rest:
-       retire  (default) it refuses prompts from now on
-       linger  it still takes prompts, for a handover with overlap
-     Either way it is reaped --ttl from now (default 10m) unless something
-     holds it: a bound shell, a recent branch. --ttl 0 kills it
-     instead. A reaped predecessor stays in ` + "`figaro reaped`" + `.
+  5. the predecessor drops those roles and its mantra gains "SUCCEEDED: ".
+     Then:
+       --ttl D     it refuses prompts from now on and is reaped D from now
+                   (default 10m, at most 1h); 0 kills it instead
+       --linger D  it still answers prompts for a handover, and is
+                   reaped D from now
+     With neither, the role's succession-policy.linger (a duration) gives
+     the linger window, else the predecessor retires with --ttl 10m.
+     Something that holds it (a bound shell, a recent branch) delays the
+     reap. A reaped predecessor stays in ` + "`figaro reaped`" + `.
 
 Nothing is rolled back. A step that fails leaves the ones before it in
 place, and the error lists the commands that finish the job by hand.

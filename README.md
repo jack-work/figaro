@@ -22,7 +22,7 @@ figaro is a programmer's harness. Its agents, figaros, are durable: each one is 
 
 - Jump between figaros fast and attend any subagent: `figaro attend <id>`, `figaro listen <id>`, `figaro show <id>` with every tool call it made.
 - `figaro fork <id>:12 -- <p>` branches at any turn, and `figaro promote <id>` raises a fork in the tree at once.
-- Compaction is forking: `figaro succeed @role -- <handoff>` forks, hands off and recasts the role, so you can read exactly what was carried over.
+- Compaction is a clean start: `figaro succeed @role -- <handoff>` mints a fresh successor on the role's route, hands off and recasts the role; `--turn head` forks instead, so you can read exactly what was carried over.
 - The daemon works like a tmux server. Drop the SSH connection and the turn keeps running, so a whole workflow built on figaro still works over SSH.
 
 ## The prompt cache stays warm
@@ -44,7 +44,7 @@ figaro set --id @repo stats "$(curl -s https://api.github.com/repos/jack-work/fi
 
 figaro doesn't hand each task to a fresh worker and throw it away. A fork inherits its parent's history up to the fork point and appends its own from there; history is never rewritten. Because forks share that history, they group naturally under the figaro they came from, and the tree can be rearranged later with `promote` and `succeed`. A figaro can fan out as the work demands, and a branch earns its permanence over time, at the pace of your work rather than a pipeline drawn in advance.
 
-Three verbs grow a hierarchy: `fork` branches at any turn, `promote` raises a branch, and `succeed` hands a seat to a fork of whoever holds it. When a branch produces something worth keeping, cast it into a role (a named form that always reaches its current holder) and dress it with an outfit, which sets the credo, rules and model it runs under:
+Three verbs grow a hierarchy: `fork` branches at any turn, `promote` raises a branch, and `succeed` hands a seat to a successor of whoever holds it. When a branch produces something worth keeping, cast it into a role (a named form that always reaches its current holder) and dress it with an outfit, which sets the credo, rules and model it runs under:
 
 ```bash
 figaro new -- "Read internal/store and summarize how a fork is written."    # tubeless-obtain

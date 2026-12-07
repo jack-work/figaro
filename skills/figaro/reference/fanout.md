@@ -179,7 +179,7 @@ figaro (`-` when uncapped); `ls -j` carries `fan_used` and `fan_quota`.
   predecessor at its quota costs +1 on the seat and +1 at its outer
   absorber, and the raise stays after the predecessor retires. Every other
   seat is net zero.
-- **`--abdication linger`** (familial) keeps the predecessor alive under its
+- **`--linger <d>`** (familial) keeps the predecessor alive under its
   successor, so it costs 1 and is refused at the fork without it.
 - **`--successor <it>`** (overlap) paid for the successor at the fork that made
   it; the seat moves nothing in the budget.
