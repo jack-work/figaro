@@ -168,6 +168,8 @@ func (c Config) validateSandbox() error {
 			return fmt.Errorf("%s.children = %q: name another box; a box's own children are born in it already", where, b.Children)
 		case b.Children != "" && !hasBox(c.Sandbox.Boxes, b.Children):
 			return fmt.Errorf("%s.children = %q: name a box from [sandbox.boxes]", where, b.Children)
+		case b.Children != "" && c.Sandbox.Boxes[b.Children].Children != "":
+			return fmt.Errorf("%s.children = %q: box %s sets children of its own, and children's boxes do not chain", where, b.Children, b.Children)
 		}
 		for field, list := range map[string][]string{"outfits": b.Outfits, "providers": b.Providers} {
 			if len(list) > 1 && slices.Contains(list, "*") {

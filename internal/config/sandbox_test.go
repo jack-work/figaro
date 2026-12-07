@@ -180,3 +180,26 @@ func TestABoxsChildrenNameAnotherDeclaredBox(t *testing.T) {
 		}
 	}
 }
+
+func TestAChildrensBoxSetsNoChildrenOfItsOwn(t *testing.T) {
+	const three = "[sandbox.boxes.host]\nexec = \"/run/host.sock\"\nchildren = \"sandbox\"\n[sandbox.boxes.sandbox]\nexec = \"/run/sandbox.sock\"\n%s[sandbox.boxes.third]\nexec = \"/run/third.sock\"\n"
+	for name, sandbox := range map[string]string{
+		"a cycle": "children = \"host\"\n",
+		"a chain": "children = \"third\"\n",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(fmt.Sprintf(three, sandbox)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "sets children of its own") {
+			t.Errorf("%s: %v, want it refused at load", name, err)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(fmt.Sprintf(three, "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err != nil {
+		t.Fatalf("canary: one box naming a children's box that sets none: %v", err)
+	}
+}
