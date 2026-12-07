@@ -310,6 +310,9 @@ func refuseTroupeConfigWrite(loaded *config.Loaded, verb string) error {
 	if err := refuseConfigWrite(loaded, "troupe "+verb); err != nil {
 		return err
 	}
+	if verb == "login" {
+		return nil
+	}
 	for _, key := range []string{"troupe", "door.tls", "authz.peercred.uids"} {
 		if err := loaded.RefuseBaseOwned(key); err != nil {
 			return err

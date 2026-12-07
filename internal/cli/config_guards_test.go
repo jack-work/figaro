@@ -55,3 +55,13 @@ func TestTroupeJoinRefusesATroupeTableABaseSets(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), filepath.Join(base, "config.toml")), err.Error())
 }
+
+func TestTroupeLoginIsNotRefusedForTablesItNeverWrites(t *testing.T) {
+	t.Setenv("FIGARO_RUNTIME_DIR", t.TempDir())
+	t.Setenv("FIGARO_NO_SELF_SPAWN", "")
+	base, overlay := t.TempDir(), t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(base, "config.toml"), []byte("[door.tls]\nlisten = \"0.0.0.0:7443\"\n[troupe]\nname = \"estate\"\n"), 0o644))
+	loaded, err := config.LoadLayers(overlay, []string{base}, false)
+	require.NoError(t, err)
+	require.NoError(t, refuseTroupeConfigWrite(loaded, "login"))
+}
