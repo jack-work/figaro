@@ -3,6 +3,7 @@ package testfence
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/zalando/go-keyring"
@@ -13,6 +14,8 @@ const DeadSessionBus = "unix:path=/nonexistent/figaro-tests-have-no-session-bus"
 const NoBrowser = "true"
 
 var inheritedVault = []string{"FIGARO_HUSH_DIR", "FIGARO_HUSH_PASSPHRASE"}
+
+var inheritedCaller = []string{"FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_NO_BIND"}
 
 func Install() {
 	if err := os.Setenv("DBUS_SESSION_BUS_ADDRESS", DeadSessionBus); err != nil {
@@ -30,7 +33,7 @@ func Install() {
 	if err := os.Setenv("HUSH_NO_AGENT_SCOPE", "1"); err != nil {
 		panic(err)
 	}
-	for _, k := range inheritedVault {
+	for _, k := range append(slices.Clone(inheritedVault), inheritedCaller...) {
 		if err := os.Unsetenv(k); err != nil {
 			panic(err)
 		}
