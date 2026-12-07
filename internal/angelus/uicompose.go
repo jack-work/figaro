@@ -12,8 +12,6 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// composeTurns answers a composed-cache miss from the store, keyed by node,
-// so an ancestor nobody has opened composes the same as a live aria.
 func (a *Angelus) composeTurns(node string, fromLT, toLT uint64) []aria.Turn {
 	if a == nil || a.Backend == nil || toLT < fromLT {
 		return nil
@@ -67,8 +65,6 @@ func previousTurn(log arialog.Log[message.Message], before uint64) []arialog.Ent
 	return reverse
 }
 
-// openNodeIR asks for a bare node first: opening an ancestor as an aria
-// would mint a handle and heal a sidecar for a frozen trunk.
 func (a *Angelus) openNodeIR(node string) arialog.Log[message.Message] {
 	if o, ok := a.Backend.(interface {
 		OpenNode(string) arialog.Log[message.Message]
@@ -90,8 +86,6 @@ func (a *Angelus) uiLineage(node string) []fwtree.Ref {
 	return lb.Lineage(node)
 }
 
-// tailOfLastTurn completes a turn the bracket cut off. The boundary is
-// turns.Opens, not the stamped TurnID: records predating turn ids carry zero.
 func tailOfLastTurn(log arialog.Log[message.Message], entries []arialog.Entry[message.Message]) []arialog.Entry[message.Message] {
 	var extra []arialog.Entry[message.Message]
 	for from := entries[len(entries)-1].LT + 1; ; {

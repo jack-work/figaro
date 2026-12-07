@@ -11,7 +11,6 @@ import (
 	"github.com/jack-work/figaro/internal/provider"
 )
 
-// InterruptedToolNotice is the only durable mark an interrupt leaves.
 const InterruptedToolNotice = "interrupted: tool execution did not complete"
 
 type turnTool struct {
@@ -24,12 +23,11 @@ type turnTool struct {
 }
 
 type turnState struct {
-	asm       *asm             // the live assembly, hoisted so repair can reach it
-	final     *message.Message // the staged durable payload, once it exists
+	asm       *asm
+	final     *message.Message
 	states    map[string]turnTool
 	committed bool
 
-	// assistantOracle/toolsOracle are written only by the test oracle.
 	assistantOracle message.Message
 	toolsOracle     []turnTool
 }
@@ -38,7 +36,6 @@ func newTurnState() *turnState {
 	return &turnState{states: map[string]turnTool{}}
 }
 
-// repairView materializes the aborted assistant message and its tools, on failure only.
 func (t *turnState) repairView() (message.Message, []turnTool) {
 	var src *message.Message
 	switch {
@@ -57,7 +54,6 @@ func (t *turnState) repairView() (message.Message, []turnTool) {
 	return assistant, tools
 }
 
-// stageAssistant keeps what the provider produced, not what the drain assembled.
 func (a *Agent) stageAssistant(e *arialog.Entry[message.Message]) {
 	if a.turn == nil || e == nil {
 		return

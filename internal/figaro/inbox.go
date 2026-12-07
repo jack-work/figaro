@@ -12,41 +12,32 @@ import (
 )
 
 type Inbox struct {
-	// q is the same single-writer queue a Form writes through.
 	q    *actor.Queue[event]
-	wake chan struct{} // signal only; events stay in the FIFO
+	wake chan struct{}
 
-	mu     sync.Mutex // always taken inside q's lock
+	mu     sync.Mutex
 	epoch  string
 	nextID uint64
 
-	// lifted holds prompts the drain loop took but has not appended; committed the
-	// last few it did. They let a refusal say which kind of too-late it was.
 	lifted    []promptRef
 	committed []promptRef
-	// departed holds the recently dropped and drained: two different facts.
-	departed []promptRef
+	departed  []promptRef
 
 	onChange  func(InboxSnapshot)
 	onPersist func()
 }
 
-// promptRef remembers an id after its event has left the queue; merged keeps
-// a folded id resolving to its survivor.
 type promptRef struct {
 	id     uint64
 	merged []uint64
-	// text and at let a lifted or committed message still be shown.
 	text   string
 	sender string
 	at     int64
-	// turn is the turn a committed message became; zero until the turn opens.
-	turn  uint64
-	state rpc.QueueState
-	evt   *event
+	turn   uint64
+	state  rpc.QueueState
+	evt    *event
 }
 
-// QueueItem is one message as the queue intrinsic publishes it.
 type QueueItem struct {
 	ID     uint64
 	Text   string
@@ -54,19 +45,16 @@ type QueueItem struct {
 	State  rpc.QueueState
 	At     int64
 	Merged []uint64
-	// Into is the surviving id for a merged message.
-	Into uint64
-	Turn uint64
+	Into   uint64
+	Turn   uint64
 }
 
-// InboxSnapshot is the whole queue at one instant: live FIFO plus recent departures.
 type InboxSnapshot struct {
 	Epoch string
 	Order []uint64
 	Items []QueueItem
 }
 
-// committedRing only has to outlive a client's read-mutate round trip.
 const committedRing = 64
 
 func NewInbox(ctx context.Context) *Inbox {
@@ -75,8 +63,6 @@ func NewInbox(ctx context.Context) *Inbox {
 	return b
 }
 
-// OnChange installs the queue intrinsic's publisher. The inbox is the only
-// publisher. The sink runs on whatever goroutine moved the queue and must not block.
 func (b *Inbox) OnChange(fn func(InboxSnapshot)) {
 	b.mu.Lock()
 	b.onChange = fn
@@ -84,8 +70,6 @@ func (b *Inbox) OnChange(fn func(InboxSnapshot)) {
 	fn(b.Project())
 }
 
-// notify runs after the queue's lock is released: the sink writes a form with
-// its own actor, and holding both would order two unrelated serialization points.
 func (b *Inbox) notify() {
 	b.mu.Lock()
 	fn, persist := b.onChange, b.onPersist
@@ -135,7 +119,6 @@ func (b *Inbox) Project() InboxSnapshot {
 			ID: e.id, Text: e.text, Sender: senderOf(e), State: rpc.QueueStateQueued,
 			At: e.at, Merged: e.merged,
 		})
-		// A folded message is absorbed, not gone: say so with the survivor's id.
 		for _, m := range e.merged {
 			snap.Items = append(snap.Items, QueueItem{
 				ID: m, State: rpc.QueueStateMerged, Into: e.id, At: e.at,
@@ -158,7 +141,6 @@ func (b *Inbox) Project() InboxSnapshot {
 	return snap
 }
 
-// InflightCount is the queue plus whatever the drain loop is holding.
 func (b *Inbox) InflightCount() int {
 	n := 0
 	b.q.Read(func(pending []event) {
@@ -174,7 +156,6 @@ func (b *Inbox) InflightCount() int {
 	return n
 }
 
-// MarkTurn stamps the turn a committed message became.
 func (b *Inbox) MarkTurn(ids []uint64, turn uint64) {
 	if len(ids) == 0 || turn == 0 {
 		return
@@ -198,7 +179,6 @@ func senderOf(e event) string {
 	return e.segments[0].sender
 }
 
-// On a rand failure a fixed string would make every stale id look current.
 func mintEpoch() string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -213,7 +193,6 @@ func (b *Inbox) Epoch() string {
 	return b.epoch
 }
 
-// signalWake is only a "look again"; the event stays in the FIFO.
 func (b *Inbox) signalWake() {
 	select {
 	case b.wake <- struct{}{}:
@@ -221,7 +200,6 @@ func (b *Inbox) signalWake() {
 	}
 }
 
-// Send returns false if closed. An event arriving with an id is a restored one.
 func (b *Inbox) Send(evt event) bool {
 	if evt.typ == eventUserPrompt && evt.id == 0 {
 		b.mu.Lock()
@@ -280,7 +258,6 @@ func (b *Inbox) Recv() (event, bool) {
 	return evt, true
 }
 
-// TakeReadyUserPrompts never jumps prompts over an earlier control or fork event.
 func (b *Inbox) TakeReadyUserPrompts() []event {
 	taken := b.q.TakeWhile(func(e event) bool { return e.typ == eventUserPrompt })
 	b.mu.Lock()
@@ -294,7 +271,6 @@ func (b *Inbox) TakeReadyUserPrompts() []event {
 	return taken
 }
 
-// liftLocked records that a prompt left the queue; until MarkCommitted, a delete is refused as "committing".
 func (b *Inbox) liftLocked(evt event) {
 	if evt.typ != eventUserPrompt || evt.id == 0 {
 		return
@@ -305,7 +281,6 @@ func (b *Inbox) liftLocked(evt event) {
 	})
 }
 
-// MarkCommitted moves ids from in-flight to answered.
 func (b *Inbox) MarkCommitted(events []event) {
 	if len(events) == 0 {
 		return
@@ -321,8 +296,6 @@ func (b *Inbox) markCommitted(events []event) {
 		if evt.typ != eventUserPrompt || evt.id == 0 {
 			continue
 		}
-		// Every id this event speaks for leaves the lifted set: a coalesced run is
-		// lifted as N events and committed as one.
 		b.dropLiftedLocked(evt.id)
 		for _, m := range evt.merged {
 			b.dropLiftedLocked(m)
@@ -354,7 +327,6 @@ func (b *Inbox) Prepend(events []event) bool {
 		return false
 	}
 	b.q.Do(func(pending []event) []event {
-		// Queued again means no longer in flight: a delete must be honoured again.
 		b.mu.Lock()
 		for _, evt := range events {
 			if evt.typ == eventUserPrompt && evt.id != 0 {
@@ -369,14 +341,12 @@ func (b *Inbox) Prepend(events []event) bool {
 	return true
 }
 
-// TakeReadySet removes the contiguous prefix of round-boundary events, never jumping an earlier prompt.
 func (b *Inbox) TakeReadySet() []event {
 	return b.q.TakeWhile(func(e event) bool {
 		return e.typ == eventStudyMark
 	})
 }
 
-// CoalesceUserPromptRuns folds each contiguous run of prompts into one event at the run's first position.
 func (b *Inbox) CoalesceUserPromptRuns() {
 	b.q.Do(func(pending []event) []event {
 		if len(pending) < 2 {
@@ -403,7 +373,6 @@ func (b *Inbox) CoalesceUserPromptRuns() {
 	b.notify()
 }
 
-// DrainUserPrompts removes every queued prompt verbatim; control events stay.
 func (b *Inbox) DrainUserPrompts() []event {
 	var drained []event
 	b.q.Do(func(pending []event) []event {
@@ -426,7 +395,6 @@ func (b *Inbox) DrainUserPrompts() []event {
 	return drained
 }
 
-// remember parks departed messages so their fate is published, not inferred from absence.
 func (b *Inbox) remember(events []event, state rpc.QueueState) {
 	if len(events) == 0 {
 		return
@@ -447,7 +415,6 @@ func (b *Inbox) remember(events []event, state rpc.QueueState) {
 	b.mu.Unlock()
 }
 
-// DeletePrompts reports, per id, what happened.
 func (b *Inbox) DeletePrompts(epoch string, ids []uint64, all bool) (string, []rpc.QueueResult) {
 	var epochOut string
 	var results []rpc.QueueResult
@@ -465,7 +432,6 @@ func (b *Inbox) DeletePrompts(epoch string, ids []uint64, all bool) (string, []r
 	return epochOut, results
 }
 
-// deleteLocked runs inside the queue's lock and takes the bookkeeping lock second; nothing takes them the other way.
 func (b *Inbox) deleteLocked(queue []event, epoch string, ids []uint64, all bool) ([]event, string, []rpc.QueueResult, []event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -506,7 +472,6 @@ func (b *Inbox) deleteLocked(queue []event, epoch string, ids []uint64, all bool
 	return queue, b.epoch, results, dropped
 }
 
-// UpdatePrompt follows the same per-id outcome and compare-and-swap rule as DeletePrompts.
 func (b *Inbox) UpdatePrompt(epoch string, id uint64, text string) (string, rpc.QueueResult) {
 	var epochOut string
 	var result rpc.QueueResult
@@ -555,8 +520,6 @@ func indexOf(queue []event, id uint64) int {
 	return -1
 }
 
-// refuseLocked answers in chronological order (folded, in flight, answered,
-// unknown) so the reason is the most specific true one.
 func (b *Inbox) refuseLocked(queue []event, id uint64) rpc.QueueResult {
 	reject := func(reason rpc.QueueRejection, detail string, into uint64) rpc.QueueResult {
 		return rpc.QueueResult{
@@ -606,7 +569,6 @@ func (b *Inbox) IsIdle() bool { return b.q.IsIdle() }
 
 func (b *Inbox) Quiet() bool { return b.q.Quiet() }
 
-// SnapshotPrompts copies queued prompts without removing them; carriers==false omits empty-text form carriers.
 func (b *Inbox) SnapshotPrompts(carriers bool) []event {
 	var out []event
 	b.q.Read(func(pending []event) {
@@ -626,7 +588,6 @@ func (b *Inbox) SnapshotPrompts(carriers bool) []event {
 
 func (b *Inbox) Close() { b.q.Close() }
 
-// pending is for tests only: reading the queue to decide what to do races the drain loop.
 func (b *Inbox) pending() []event {
 	var out []event
 	b.q.Read(func(p []event) { out = append([]event(nil), p...) })

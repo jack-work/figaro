@@ -18,31 +18,25 @@ import (
 	"github.com/jack-work/figaro/internal/tokens"
 )
 
-// AriaReader answers history, context and form from the store, with no agent.
 type AriaReader struct {
 	backend store.Backend
 	proj    Projector
 	uiCache *aria.ComposedCache
 	models  *modelcat.Catalog
 
-	// servers share the agents' TurnCache and budget; one read path, not two.
 	mu         sync.Mutex
 	servers    map[string]*readAria
 	forkedFrom map[string]string
 
-	// liveTurns is a live agent's turn server, nil when none is resident.
 	liveTurns func(id string) *aria.Server
 }
 
-// readAria caches metrics from its last refresh; the log growing is what
-// triggers both. mu makes one build per aria: concurrent readers wait for it.
 type readAria struct {
 	mu      sync.Mutex
 	srv     *aria.Server
 	metrics *aria.Metrics
 }
 
-// Projector is declared here so the reader does not depend on the agent package.
 type Projector interface {
 	Turns(msgs []message.Message) []aria.Turn
 }
@@ -55,8 +49,6 @@ func NewAriaReaderBounded(backend store.Backend, proj Projector, uiCache *aria.C
 	return &AriaReader{backend: backend, proj: proj, uiCache: uiCache, servers: map[string]*readAria{}, forkedFrom: map[string]string{}}
 }
 
-// messages also returns the entries: they carry the cursor stamps the
-// payload does not, and form-delta assembly reads them.
 func (r *AriaReader) messages(id string) ([]message.Message, []arialog.Entry[message.Message], error) {
 	if r == nil || r.backend == nil {
 		return nil, nil, errors.New("no backend")
@@ -72,7 +64,6 @@ func (r *AriaReader) messages(id string) ([]message.Message, []arialog.Entry[mes
 	msgs := make([]message.Message, 0, len(entries))
 	for _, e := range entries {
 		m := e.Payload
-		// The entry's LT is authoritative; the payload's copy may predate the field.
 		m.LogicalTime = e.LT
 		msgs = append(msgs, m)
 	}
@@ -87,7 +78,6 @@ func (r *AriaReader) Context(id string) ([]message.Message, *aria.Metrics, error
 	return msgs, r.metrics(id, msgs), nil
 }
 
-// Page serves sealed history; at.Turn == 0 with before means the tail.
 func (r *AriaReader) Page(id string, at, bound aria.Anchor, budget int, before bool) (aria.Page, error) {
 	srv, metrics, err := r.serverFor(id)
 	if err != nil {
@@ -103,8 +93,6 @@ func (r *AriaReader) Page(id string, at, bound aria.Anchor, budget int, before b
 	return page, nil
 }
 
-// ForkedFrom tells the reader child shares parent's history up to its fork
-// base, so its first read can start from parent's turns.
 func (r *AriaReader) ForkedFrom(child, parent string) {
 	if r == nil || child == "" || parent == "" {
 		return
@@ -114,10 +102,6 @@ func (r *AriaReader) ForkedFrom(child, parent string) {
 	r.mu.Unlock()
 }
 
-// serverFor refreshes when the log has grown past the server's tail: a
-// dormant aria still takes hub writes. The tail probe is one ReadPage, not a
-// walk, and a refresh recomposes from the newest turn on. A new server starts
-// from the turns of the aria it was forked from when one is resident.
 func (r *AriaReader) serverFor(id string) (*aria.Server, *aria.Metrics, error) {
 	if r == nil || r.backend == nil {
 		return nil, nil, errors.New("no backend")
@@ -180,9 +164,6 @@ func (r *AriaReader) restore(id string, ra *readAria) error {
 	return nil
 }
 
-// SeedAgent fills a waking agent's empty turn server: from this reader's own
-// server for id when it holds the whole log, else as a fork's first read
-// starts, from the aria it was forked from.
 func (r *AriaReader) SeedAgent(id string, srv *aria.Server) (uint64, bool) {
 	if r == nil || r.backend == nil || r.proj == nil {
 		return 0, false
@@ -212,9 +193,6 @@ func (r *AriaReader) SeedAgent(id string, srv *aria.Server) (uint64, bool) {
 	return r.adoptFork(id, srv)
 }
 
-// adoptFork seeds an empty server from a resident server of the aria id was
-// forked from, or of its storage parent, when that one holds every record
-// below the fork base (the base is the first LT the child owns).
 func (r *AriaReader) adoptFork(id string, srv *aria.Server) (uint64, bool) {
 	cb, ok := r.backend.(store.ChainBackend)
 	if !ok || r.proj == nil {
@@ -245,8 +223,6 @@ func (r *AriaReader) adoptFork(id string, srv *aria.Server) (uint64, bool) {
 	return 0, false
 }
 
-// resident is every materialized turn server of id: a live agent's, then
-// this reader's own.
 func (r *AriaReader) resident(id string) []*aria.Server {
 	if id == "" {
 		return nil
@@ -265,8 +241,6 @@ func (r *AriaReader) resident(id string) []*aria.Server {
 	return out
 }
 
-// project composes the turns opening at or after from, with the form deltas
-// seeded from the record before it.
 func (r *AriaReader) project(id string, log arialog.Log[message.Message], from uint64) []aria.Turn {
 	entries := log.ReadFrom(from, 0)
 	msgs := make([]message.Message, len(entries))
@@ -296,7 +270,6 @@ func (r *AriaReader) FormSince(id string, since uint64) (store.FormSince, error)
 	return out, nil
 }
 
-// Form returns the version too: a mirroring client needs it to order deltas.
 func (r *AriaReader) Form(id string) (form.Snapshot, uint64, error) {
 	if r == nil || r.backend == nil {
 		return form.Snapshot{}, 0, errors.New("no backend")
@@ -341,7 +314,6 @@ func (r *AriaReader) sidecarMetrics(id string, log arialog.Log[message.Message],
 	return m
 }
 
-// metrics matches the agent's refreshMetricsFrom minus what only a live turn knows.
 func (r *AriaReader) metrics(id string, msgs []message.Message) *aria.Metrics {
 	contextTokens, exact := tokens.ContextSize(msgs)
 	m := &aria.Metrics{ContextTokens: contextTokens, ContextExact: exact}

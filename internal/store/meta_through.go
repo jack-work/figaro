@@ -6,12 +6,6 @@ import (
 	"github.com/jack-work/figaro/internal/tokens"
 )
 
-// HeldThrough is what a fold of view through cut holds in the message and
-// turn counts and the context, moved there from base, a sidecar folded
-// through base.LastFigaroLT. It reads only the records between the two, or
-// from LT 1 when that is shorter, and back from cut to the last usage for the
-// context. Token sums come back zero: a sidecar born at an interior fork does
-// not hold them as a fold. ok is false when base has no watermark.
 func HeldThrough(view arialog.Log[message.Message], base AriaMeta, cut uint64) (AriaMeta, bool) {
 	if base.LastFigaroLT == 0 {
 		return AriaMeta{}, false
@@ -48,7 +42,6 @@ func HeldThrough(view arialog.Log[message.Message], base AriaMeta, cut uint64) (
 	return held, true
 }
 
-// readBetween is every record with from < LT <= to.
 func readBetween(view arialog.Log[message.Message], from, to uint64) []arialog.Entry[message.Message] {
 	if to <= from {
 		return nil
@@ -62,8 +55,6 @@ func readBetween(view arialog.Log[message.Message], from, to uint64) []arialog.E
 	return out
 }
 
-// contextThrough is the context Fold leaves at cut: the last usage at or
-// below it, plus an estimate of every record after that usage.
 func contextThrough(view arialog.Log[message.Message], cut uint64) (int, bool) {
 	estimate, last := 0, true
 	for before := cut + 1; before > 1; {

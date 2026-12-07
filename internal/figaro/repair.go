@@ -10,8 +10,6 @@ import (
 
 const tailRepairNotice = "process died mid-turn; output not captured"
 
-// repairTailLookback bounds the read: an open call sits within one round of
-// the tail, and this runs at every open of every aria.
 const repairTailLookback = 64
 
 func repairInterruptedTail(stream arialog.Log[message.Message], ariaID string) (arialog.Entry[message.Message], bool) {
@@ -26,8 +24,6 @@ func repairInterruptedTail(stream arialog.Log[message.Message], ariaID string) (
 	if at < 0 {
 		return arialog.Entry[message.Message]{}, false
 	}
-	// A partial answer is left alone: an append-only log cannot splice a result
-	// in front of a tic already there. Only a wholly unanswered call can be closed.
 	for _, e := range rows[at+1:] {
 		for _, c := range e.Payload.Content {
 			if c.Type == message.ContentToolResult {

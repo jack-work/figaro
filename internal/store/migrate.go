@@ -16,10 +16,6 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// Migrations that rewrite records in place. Each runs with the store closed,
-// is idempotent, and rewrites through segment.JSONLCodec so the frame's index
-// and content hash are the codec's own.
-
 const migrateSegmentSize = 1 << 40
 
 type migrateNode struct {
@@ -27,12 +23,9 @@ type migrateNode struct {
 	name   string
 	parent string
 	seen   bool
-	// carry is handed to a child: a fork continues its parent's state.
-	carry any
+	carry  any
 }
 
-// rewriteChannel walks every node of a channel parents first (a fork inherits
-// its parent's state), handing each record to convert; nil leaves it alone.
 func rewriteChannel(root, channel string, seed func() any,
 	convert func(n *migrateNode, payload []byte) ([]byte, error)) error {
 
@@ -88,10 +81,6 @@ func rewriteChannel(root, channel string, seed func() any,
 	return nil
 }
 
-// MigrateFormToStructural is form channel v1 -> v2: flat patches become
-// structural. It replays each node so that at every record it holds the form
-// the record applies to; only that form can turn a flat set into a patch
-// that carries what it replaced.
 func MigrateFormToStructural(root string) error {
 	return rewriteChannel(root, chanForm,
 		func() any { return form.Snapshot{} },
@@ -123,9 +112,6 @@ func MigrateFormToStructural(root string) error {
 		})
 }
 
-// MigrateStampTurnIDs is IR channel v4 -> v5: every record carries turn_id
-// explicitly, by turns.StampIDs' rule. A record belonging to no turn keeps 0
-// and now says so.
 func MigrateStampTurnIDs(root string) error {
 	return rewriteChannel(root, chanIR,
 		func() any { return uint64(0) },
@@ -153,8 +139,6 @@ func MigrateStampTurnIDs(root string) error {
 			}
 			n.carry = cur
 
-			// Key presence, not value: an explicit zero is a stamped record that
-			// belongs to no turn.
 			if stamped {
 				return nil, nil
 			}
@@ -286,15 +270,11 @@ func loadMigrateNodes(dir string) (map[string]*migrateNode, []string, error) {
 		}
 		nd := filepath.Join(dir, e.Name())
 		n := &migrateNode{dir: nd, name: e.Name()}
-		// Lineage comes from the main channel: related channel directories have
-		// a .fork but no .node.
 		marker := filepath.Join(filepath.Dir(dir), chanIR, e.Name(), ".node")
 		n.parent = readMigrateKV(marker)["from"]
 		if n.parent == "" {
 			n.parent = "<root>"
 		}
-		// A detached channel already contains its prefix, even if detach
-		// stopped before publishing the main channel's new identity.
 		if readMigrateKV(filepath.Join(nd, ".fork"))["base"] == "1" {
 			n.parent = ""
 		}

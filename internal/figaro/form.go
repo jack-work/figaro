@@ -21,7 +21,6 @@ func (a *Agent) Snapshot() form.Snapshot {
 
 func (a *Agent) isLog() bool { return form.IsLog(a.Snapshot()) }
 
-// Version is the index of the last patch appended to the form channel; zero without a store.
 func (a *Agent) Version() uint64 {
 	v, err := a.backend.FormVersion(a.id)
 	if err != nil {
@@ -34,7 +33,6 @@ func (a *Agent) Set(patch form.Patch, ifVersion uint64) (set, removed []string, 
 	return a.SetIntent(patch, ifVersion, false)
 }
 
-// SetIntent is Set with the removal rule named: assert refuses removing an absent key.
 func (a *Agent) SetIntent(patch form.Patch, ifVersion uint64, assert bool) (set, removed []string, err error) {
 	if a.form == nil {
 		return nil, nil, fmt.Errorf("set requires a form")
@@ -42,12 +40,9 @@ func (a *Agent) SetIntent(patch form.Patch, ifVersion uint64, assert bool) (set,
 	if patch.IsIdentity() {
 		return nil, nil, nil
 	}
-	// Protection is a pure function of the patch, so the caller gets a real refusal.
 	if err := form.CheckWritable(patch, false); err != nil {
 		return nil, nil, err
 	}
-	// A set does not ride the figaro's queue: store.Form has its own actor, and
-	// a turn samples the bound form once at send, so the bound form cannot move under it.
 	_, applied, err := a.applyFormPatch(patch, ifVersion, assert, "set")
 	if err != nil {
 		return nil, nil, err
@@ -67,8 +62,6 @@ func (a *Agent) SetIntent(patch form.Patch, ifVersion uint64, assert bool) (set,
 	return set, removed, nil
 }
 
-// SetAwaiting is Set; the form's actor answers before this returns. ctx is
-// kept because the RPC surface passes one.
 func (a *Agent) SetAwaiting(ctx context.Context, patch form.Patch, ifVersion uint64, assert bool) (uint64, form.Patch, error) {
 	v, err := a.SetFrom(ctx, rpc.SetRequest{Patch: patch, IfVersion: ifVersion, Assert: assert})
 	return v.Version, v.Applied, err

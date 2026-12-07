@@ -137,7 +137,6 @@ func (h *handlers) providerLedger(ctx context.Context, params json.RawMessage) (
 		DecideRoutes: h.breaker.Resting()}, nil
 }
 
-// roundFromLog reads what wirelog wrote; the attribute names are the whole contract.
 func roundFromLog(e logring.Entry) rpc.ProviderRound {
 	r := rpc.ProviderRound{
 		Seq:         e.Seq,
@@ -152,7 +151,6 @@ func roundFromLog(e logring.Entry) rpc.ProviderRound {
 		ReqBytes:    logAttrInt(e, "req_bytes"),
 		RetryAfterS: logAttrInt(e, "retry_after_s"),
 	}
-	// The record is written when the round-trip finishes; callers sort by start.
 	r.StartedAtMS -= r.DurationMS
 	for k, v := range e.Attrs {
 		name, ok := strings.CutPrefix(k, "ratelimit_")
@@ -168,7 +166,6 @@ func roundFromLog(e logring.Entry) rpc.ProviderRound {
 	return r
 }
 
-// A record without a stream status is a plain HTTP round-trip and gets no stream block.
 func streamFromLog(e logring.Entry) *rpc.StreamStats {
 	status := logAttrString(e, "stream_status")
 	if status == "" {

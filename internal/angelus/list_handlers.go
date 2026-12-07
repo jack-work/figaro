@@ -16,7 +16,6 @@ type listEnrichment struct {
 	ariaID string
 }
 
-// list never opens IR or folds form history: it reads sidecars and one tree snapshot.
 func (h *handlers) list(ctx context.Context, params json.RawMessage) (interface{}, error) {
 	var req rpc.ListRequest
 	_ = json.Unmarshal(params, &req)
@@ -192,8 +191,6 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 		enrichments = pageEnrichments(result, enrichments)
 	}
 
-	// vers memoizes the re-resolve per outfit; this pass is single-threaded,
-	// unlike the metadata fill.
 	if !req.IDsOnly {
 		h.enrichList(result, enrichments)
 		vers := map[string][2]string{}
@@ -427,8 +424,6 @@ func (h *handlers) fillFromNode(nodes map[string]store.NodeView, vers map[string
 		entry.OutfitVer = h.outfitVer(vers, n.Version, n.Outfit)
 		return
 	}
-	// The outfit is the outfit version the aria was born under, not the mutable
-	// system.outfit_name and not the presentation parent a promote moves.
 	if n.Outfit != "" {
 		entry.OutfitName = n.Outfit
 		entry.OutfitVer = h.outfitVer(vers, n.Version, n.Outfit)

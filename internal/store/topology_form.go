@@ -11,7 +11,6 @@ import (
 	"github.com/jack-work/figaro/internal/topo"
 )
 
-// topologyStump cannot collide with an outfit stump: those are "@" + a hex hash.
 const topologyStump = "@topology"
 
 type stumpFormLog struct {
@@ -74,8 +73,6 @@ func (l *stumpFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) e
 	return nil
 }
 
-// TopologyTree: every mutator is one patch, so a promote's two edges land
-// together or not at all.
 type TopologyTree struct {
 	form *Form
 	topo topo.Topology
@@ -98,8 +95,6 @@ func OpenTopologyTree(s *XwalStore, dir string) (*TopologyTree, error) {
 
 func (s *XwalStore) ensureTopologyStump() error { return s.ensureStump(topologyStump) }
 
-// Reserved stumps give a form a well-known id: figwal names a stump by a
-// caller-chosen string, where every other node gets a system id.
 func (s *XwalStore) ensureStump(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -179,7 +174,6 @@ func (t *TopologyTree) Prune(judge func(edges map[string]string) []topo.Stale, d
 	return stale, landed, nil
 }
 
-// Rev is the form's version: it moves on every landed edit.
 func (t *TopologyTree) Rev() uint64 { return t.form.Read().Version }
 
 func (t *TopologyTree) Parent(id string) (string, bool) {
@@ -226,7 +220,6 @@ func (t *TopologyTree) Normalized() bool {
 	return true
 }
 
-// freeOfAncestry reports that nothing above id could be taken away from it.
 func (t *TopologyTree) freeOfAncestry(id string) bool {
 	up, ok := t.topo.From(id)
 	if !ok || up == "" {
@@ -249,8 +242,6 @@ func (t *TopologyTree) Overridden() []string {
 	return out
 }
 
-// edgeIntent is collected and diffed once against the form it applies to: a
-// structural patch is a difference and cannot be assembled field by field.
 type edgeIntent struct {
 	set    map[string]json.RawMessage
 	remove []string
@@ -273,8 +264,6 @@ func (t *TopologyTree) Write(set map[string]string, remove []string) error {
 	return t.apply(patch)
 }
 
-// Forget drops every edge naming one of these arias, in either direction: an
-// edge pointing at a deleted aria goes too, so the survivor falls back to its history.
 func (t *TopologyTree) Forget(ids ...string) error {
 	gone := make(map[string]bool, len(ids))
 	for _, id := range ids {
@@ -293,8 +282,6 @@ func (t *TopologyTree) Forget(ids ...string) error {
 	return t.apply(&edgeIntent{remove: remove})
 }
 
-// apply uses the privileged path (presentation is harness state), with Ensure
-// because a Forget may name an edge already gone.
 func (t *TopologyTree) apply(in *edgeIntent) error {
 	base, _ := t.form.Snapshot()
 	_, _, err := t.form.applyEffect(form.Build(base, in.set, in.remove), 0, Ensure, true)

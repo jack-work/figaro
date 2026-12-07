@@ -8,19 +8,14 @@ import (
 	"github.com/jack-work/figaro/internal/livelog/aria"
 )
 
-// Projector is the only way the core reaches the projection; it may be nil.
 type Projector interface {
 	Turns(msgs []message.Message) []aria.Turn
 
-	// InquirySegments goes through the projector so the engine never imports compose.
 	InquirySegments(m message.Message) []aria.InquirySegment
 
-	// Nodes projects the open streaming region. The second return is the count of
-	// leading nodes identical to the previous call's; the slice is not mutated afterwards.
 	Nodes(msgs []message.Message, tails, argPartials map[string]string) (prefix, suffix []livedoc.Node, stable int)
 
 	ResetTools()
-	// ToolOpened is when the model began writing the call; ToolStarted/ToolFinished bracket the run.
 	ToolOpened(id string, at int64)
 	ToolStarted(id string, at int64)
 	ToolFinished(id string, at int64)
@@ -47,8 +42,6 @@ func (a *Agent) projNodes(msgs []message.Message, tails, argPartials map[string]
 	return a.proj.Nodes(msgs, tails, argPartials)
 }
 
-// attachFormDeltas folds form-state windows onto sealed turns as AriaReader
-// does for a dormant aria, so a transcript reads the same live or not.
 func (a *Agent) attachFormDeltas(turns []aria.Turn, entries []arialog.Entry[message.Message]) []aria.Turn {
 	fb, ok := a.backend.(formdelta.Backend)
 	if !ok || len(turns) == 0 || len(entries) == 0 {
@@ -58,8 +51,6 @@ func (a *Agent) attachFormDeltas(turns []aria.Turn, entries []arialog.Entry[mess
 	return turns
 }
 
-// composeFrom composes the turns opening at or after from, with the form
-// deltas seeded from the record before it.
 func (a *Agent) composeFrom(from uint64) []aria.Turn {
 	entries := a.figLog.ReadFrom(from, 0)
 	turns := a.projTurns(unwrapMessages(entries))
@@ -75,7 +66,6 @@ func (a *Agent) composeFrom(from uint64) []aria.Turn {
 	return turns
 }
 
-// materializeTurns reads the log once, composes, and attaches form deltas.
 func (a *Agent) materializeTurns() []aria.Turn {
 	if a.figLog == nil {
 		return nil
@@ -84,9 +74,6 @@ func (a *Agent) materializeTurns() []aria.Turn {
 	return a.attachFormDeltas(a.projTurns(unwrapMessages(entries)), entries)
 }
 
-// stampSealDeltas writes form state onto the turn about to be sealed; the
-// provider stream carries none. The window opens at the previous turn's last
-// node-bearing record, not this turn's first: a fork's birth record sits between.
 func (a *Agent) stampSealDeltas() {
 	fb, ok := a.backend.(formdelta.Backend)
 	if !ok || a.figLog == nil || a.ariaSrv == nil {
@@ -97,13 +84,10 @@ func (a *Agent) stampSealDeltas() {
 		if !ok {
 			return
 		}
-		// The window is the last turn's, so AttachOne needs no seam and no LT range.
 		formdelta.AttachOne(tail, deltas)
 	})
 }
 
-// openingFormDeltas is the state a turn enters with: a fork's birth patch is
-// in that window and its banner must be on the turn when the question commits.
 func (a *Agent) openingFormDeltas() map[string]livedoc.FormDelta {
 	fb, ok := a.backend.(formdelta.Backend)
 	if !ok || a.figLog == nil || a.ariaSrv == nil {
@@ -118,7 +102,6 @@ func (a *Agent) openingFormDeltas() map[string]livedoc.FormDelta {
 	return opening.FormDeltas
 }
 
-// windowDeltas derives per-record deltas after the boundary record, seeded from its cursors.
 func (a *Agent) windowDeltas(fb formdelta.Backend, from uint64) (map[uint64]map[string]livedoc.FormDelta, bool) {
 	entries, _ := a.figLog.ReadPage(from, 0, 0)
 	if len(entries) == 0 {
@@ -135,7 +118,6 @@ func (a *Agent) windowDeltas(fb formdelta.Backend, from uint64) (map[uint64]map[
 	return formdelta.PerRecordFrom(fb, a.id, seed, entries), true
 }
 
-// priorBoundary is the last record the previous turn drew.
 func priorBoundary(prev []aria.Turn) uint64 {
 	if len(prev) == 0 {
 		return 0

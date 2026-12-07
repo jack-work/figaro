@@ -16,15 +16,13 @@ var metaHealFolded atomic.Int64
 
 func MetaHealFolded() int64 { return metaHealFolded.Load() }
 
-// healMeta advances the sidecar to the log tail if it lags. It runs from Open
-// so the cost rides a read the caller was doing anyway; `list` never pays it.
 func (b *XwalBackend) healMeta(ariaID string, log arialog.Log[message.Message]) {
 	tail, ok := log.PeekTail()
 	if !ok {
 		return
 	}
 	c := b.metaCache(ariaID)
-	c.mu.Lock() // the file write and the publish must stay in order
+	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.loadOnce(b.metaPath(ariaID))
 	if err != nil || st.Value == nil {
@@ -34,8 +32,6 @@ func (b *XwalBackend) healMeta(ariaID string, log arialog.Log[message.Message]) 
 		b.refoldMetaLocked(ariaID, c, st.Value, log)
 		return
 	}
-	// LastFigaroLT == 0 is a pre-watermark sidecar: its counts are absolute, so
-	// folding from LT 1 would double them. Healing is a suffix, never a scan.
 	if st.Value.LastFigaroLT == 0 || st.Value.LastFigaroLT >= tail.LT {
 		return
 	}
@@ -109,11 +105,7 @@ var metaIdentityHealed atomic.Int64
 
 func MetaIdentityHealed() int64 { return metaIdentityHealed.Load() }
 
-// healIdentity folds the bound form's identity keys into a sidecar below
-// CurrentMetaVersion. Returns the upgraded copy, or nil; the write abandons
-// when `from` was superseded while the bound form was folding.
 func (b *XwalBackend) healIdentity(ariaID string, from *metaState, meta *AriaMeta) *AriaMeta {
-	// Before the sidecar lock: FormState takes the store's own.
 	snap, err := b.FormState(ariaID)
 	if err != nil {
 		return nil

@@ -9,18 +9,14 @@ import (
 	"github.com/jack-work/figaro/internal/provider"
 )
 
-// ProviderFactory lets the agent rebind mid-conversation; without one the
-// agent keeps its constructed instance.
 type ProviderFactory func(name string, knobs provider.Knobs) (provider.Provider, error)
 
-// providerBinding is published through an atomic pointer: the drain loop writes, RPC goroutines read.
 type providerBinding struct {
 	name  string
 	knobs provider.Knobs
 	prov  provider.Provider
 }
 
-// providerKnobs reads the same keys the angelus reads when it first constructs a provider.
 func providerKnobs(snap form.Snapshot) provider.Knobs {
 	return provider.Knobs{
 		Model:            snapshotString(snap, "system.model"),
@@ -34,8 +30,6 @@ func sameBuild(a, b provider.Knobs) bool {
 		a.ReminderRenderer == b.ReminderRenderer
 }
 
-// bindProvider takes the name off the bound form, not the instance: `system.provider`
-// is the label that decides rebinds, and a differently spelled Name() must not read as a switch.
 func (a *Agent) bindProvider(prov provider.Provider) {
 	if prov == nil {
 		return
@@ -52,7 +46,6 @@ func (a *Agent) bindProvider(prov provider.Provider) {
 	})
 }
 
-// provider is nil when the agent has none.
 func (a *Agent) provider() provider.Provider {
 	if b := a.provBind.Load(); b != nil {
 		return b.prov
@@ -67,7 +60,6 @@ func (a *Agent) providerName() string {
 	return ""
 }
 
-// syncProvider runs at the top of every round, so a provider change on the form takes effect on the next round.
 func (a *Agent) syncProvider() error {
 	snap := a.Snapshot()
 	name := snapshotString(snap, "system.provider")

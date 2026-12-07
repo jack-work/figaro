@@ -17,9 +17,6 @@ func (r *Registry) ids() []string {
 	return out
 }
 
-// Residents are the live agents, open endpoints and _meta sidecars whose id
-// the store holds neither as a node nor as a form: what a delete should have
-// taken with it. A tombstone's sidecar is kept on purpose and is not one.
 func (a *Angelus) Residents() []rpc.Resident {
 	if a.Backend == nil {
 		return []rpc.Resident{}

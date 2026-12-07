@@ -24,22 +24,14 @@ import (
 	figOtel "github.com/jack-work/figaro/internal/otel"
 )
 
-// Form is an aria's state, and the only writer of the channel that holds it.
 type Form struct {
 	log   FormLog
 	q     *actor.Lazy[*formWrite]
 	state atomic.Pointer[formState]
 
-	// tick is the broadcast, closed and replaced after every batch. Completion
-	// is per submission (formWrite.done), never a watermark: tickets are handed
-	// out before the queue is entered, so a high ticket can land in an earlier
-	// batch than a low one.
 	tick atomic.Pointer[chan struct{}]
 
-	// sinks is an immutable slice behind a pointer, so emitting takes no lock.
-	sinks atomic.Pointer[[]func(Commit)]
-	// sealed is rebuilt from the published state at open, so a dead form stays
-	// dead across a restart.
+	sinks  atomic.Pointer[[]func(Commit)]
 	sealed atomic.Bool
 	subs   atomic.Pointer[[]*Subscription]
 	closed atomic.Bool
@@ -56,18 +48,13 @@ type Form struct {
 
 type formFailure struct{ err error }
 
-// formState is one published version. patches are kept because the projection
-// renders each at the record it landed on, which a folded snapshot cannot say.
 type formState struct {
 	snap        form.Snapshot
 	version     uint64
 	patches     []VersionedPatch
 	windowBytes int64
-	// trimmed is the highest version dropped from patches, 0 if none. It is
-	// explicit because an identity patch appends no record, so a gap below the
-	// first kept patch is not a trim.
-	trimmed uint64
-	seqs    map[string]uint64
+	trimmed     uint64
+	seqs        map[string]uint64
 }
 
 type Origin struct {
@@ -138,45 +125,28 @@ type FormVerdict struct {
 	Duplicate bool
 }
 
-// Intent says what a removal means: the one place a command and its event may
-// disagree about legality.
 type Intent uint8
 
 const (
-	// Ensure: the caller wants the key absent, whether or not it was there.
 	Ensure Intent = iota
-	// Assert: removing a key that is not there is a refusal; the caller's model
-	// of the world is wrong and telling it so is more useful than agreeing.
 	Assert
 )
 
 type formResult struct {
-	version uint64
-	// applied is what the writer committed after reducing against the
-	// published state: the keys that really changed.
+	version   uint64
 	applied   message.Patch
 	next      form.Snapshot
 	err       error
 	duplicate bool
 }
 
-// FormLog is the durable half: append-only patch payloads indexed from 1.
 type FormLog interface {
-	// AppendPatch returns the index the payload landed at.
 	AppendPatch(payload []byte) (uint64, error)
-	// SyncThrough runs between a batch's appends and its publish: one sync
-	// covers the batch, durable before visible.
 	SyncThrough(index uint64) error
-	// RangePatches visits records in index order from `from` (1 or 0 is the
-	// beginning) through `upTo` (0 is the end), starting at the range rather
-	// than at record 1.
 	RangePatches(from, upTo uint64, fn func(index uint64, payload []byte) error) error
 	DiscardFrom(index uint64) error
 }
 
-// FormBaseLog has a floor and a base to start from below it: Floor says where
-// answering stops, Base what to start from instead, so a reader below the
-// floor is reseeded from memory rather than sent over the wire.
 type FormBaseLog interface {
 	FormLog
 	Base() FormBase
@@ -189,12 +159,8 @@ type FormBase struct {
 	Seqs     map[string]uint64
 }
 
-// OpenForm replays the log (the cold cost); afterwards every read is an atomic load.
 func OpenForm(log FormLog) (*Form, error) {
 	st := &formState{}
-	// A paged log is opened from its base, not record 1, which may no longer
-	// exist; trimmed records that a read under the base is told no rather than
-	// answered short.
 	if bl, ok := log.(FormBaseLog); ok {
 		b := bl.Base()
 		st.snap, st.version, st.seqs = b.Snapshot, b.Version, b.Seqs
@@ -266,12 +232,8 @@ func (f *Form) inheritedAt() (*formState, bool) {
 	return cp, true
 }
 
-// formBatch caps one drain so a burst on one form cannot hold figwal's
-// per-lineage lock against every other node forked from the same root.
 const formBatch = 64
 
-// patchWindow bounds the DECODED patch history a form keeps resident, and
-// patchSlack is how far past it the array may run before it is copied down.
 var (
 	patchWindow      atomic.Int64
 	patchWindowBytes atomic.Int64
@@ -283,18 +245,14 @@ func init() {
 	patchWindowBytes.Store(256 << 10)
 }
 
-// SetPatchWindow: zero or negative retains everything.
 func SetPatchWindow(n int) { patchWindow.Store(int64(n)) }
 
 func SetPatchWindowBytes(n int64) { patchWindowBytes.Store(n) }
 
-// formLinger is package level so the daemon sets it once before any form
-// opens; already-open forms keep the old value.
 var formLinger atomic.Int64
 
 func init() { formLinger.Store(int64(2 * time.Second)) }
 
-// SetFormLinger: call before opening forms.
 func SetFormLinger(d time.Duration) {
 	if d < 0 {
 		d = 0
@@ -302,7 +260,6 @@ func SetFormLinger(d time.Duration) {
 	formLinger.Store(int64(d))
 }
 
-// Snapshot is lock-free.
 func (f *Form) Snapshot() (form.Snapshot, uint64) {
 	st := f.state.Load()
 	return st.snap, st.version
@@ -318,7 +275,6 @@ type FormAt struct {
 	Version  uint64
 }
 
-// PatchesBetween returns (after, upTo] as a view on the published array: no copy.
 func (f *Form) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
 	st := f.state.Load()
 	ps := st.patches
@@ -396,8 +352,6 @@ func (f *Form) PatchFloor() uint64 {
 	return 0
 }
 
-// Base is the oldest state this form can be reseeded from without the wire;
-// for a durable form, the zero snapshot at version 0.
 func (f *Form) Base() FormBase {
 	if bl, ok := f.log.(FormBaseLog); ok {
 		return bl.Base()
@@ -436,7 +390,6 @@ func (f *Form) StateAt(version uint64) (form.Snapshot, error) {
 	return snap, nil
 }
 
-// The cold path; allocates.
 func (f *Form) patchesFromLog(after, upTo uint64) ([]VersionedPatch, error) {
 	var out []VersionedPatch
 	err := f.log.RangePatches(after+1, upTo, func(index uint64, payload []byte) error {
@@ -497,20 +450,14 @@ func (f *Form) Apply(patch message.Patch, ifVersion uint64) (uint64, error) {
 	return version, err
 }
 
-// ApplyEffect also returns what actually landed after the writer reduced the
-// patch against the published state.
 func (f *Form) ApplyEffect(patch message.Patch, ifVersion uint64) (uint64, message.Patch, error) {
 	return f.ApplyEffectIntent(patch, ifVersion, Ensure)
 }
 
-// ApplyEffectIntent: under Assert a removal of a missing key is refused rather
-// than reduced away.
 func (f *Form) ApplyEffectIntent(patch message.Patch, ifVersion uint64, intent Intent) (uint64, message.Patch, error) {
 	return f.applyEffect(patch, ifVersion, intent, false)
 }
 
-// ApplyEffectPrivileged may touch system-managed keys. There is no wire field
-// for this and there must never be one: privilege is a property of the call site.
 func (f *Form) ApplyEffectPrivileged(patch message.Patch, ifVersion uint64) (uint64, message.Patch, error) {
 	return f.applyEffect(patch, ifVersion, Ensure, true)
 }
@@ -568,17 +515,12 @@ func (f *Form) applyEffect(patch message.Patch, ifVersion uint64, intent Intent,
 	return f.Await(context.Background(), t)
 }
 
-// Ticket: Await it or drop it, the write lands either way.
 type Ticket struct{ w *formWrite }
 
-// Submit queues without waiting: a caller that does not need the version
-// never parks a goroutine.
 func (f *Form) Submit(patch message.Patch, ifVersion uint64, intent Intent) (Ticket, error) {
 	return f.submit(&formWrite{patch: patch, ifVersion: ifVersion, intent: intent})
 }
 
-// submit: privilege never reaches the public Submit; a caller that may write
-// harness keys says so by call site, not by argument.
 func (f *Form) submit(w *formWrite) (Ticket, error) {
 	if err := f.q.Submit(w); err != nil {
 		return Ticket{}, fmt.Errorf("%w: %w", ErrFormUnavailable, ErrFormClosed)
@@ -586,8 +528,6 @@ func (f *Form) submit(w *formWrite) (Ticket, error) {
 	return Ticket{w: w}, nil
 }
 
-// Await parks the caller's own goroutine; one broadcast serves every waiter,
-// no goroutine or channel per call.
 func (f *Form) Await(ctx context.Context, t Ticket) (uint64, message.Patch, error) {
 	if t.w == nil {
 		return 0, message.Patch{}, fmt.Errorf("await: no ticket")
@@ -605,8 +545,6 @@ func (f *Form) Await(ctx context.Context, t Ticket) (uint64, message.Patch, erro
 	}
 }
 
-// OnCommit sinks run after the append and the publish, never before, so an
-// observer never sees state that would not survive a restart.
 func (f *Form) OnCommit(fn func(Commit)) {
 	for {
 		old := f.sinks.Load()
@@ -619,8 +557,6 @@ func (f *Form) OnCommit(fn func(Commit)) {
 	}
 }
 
-// Close refuses further writes rather than dropping them. Idempotent:
-// eviction and a delete can both reach the same form.
 func (f *Form) Close() {
 	f.closed.Store(true)
 	f.q.Close()
@@ -634,8 +570,6 @@ func (f *Form) CloseAndSettle() {
 	f.ckpt.Wait()
 }
 
-// runBatch: reduce each submission against a running state, append, one sync
-// for the batch, publish, then answer and emit.
 func (f *Form) runBatch(batch []*formWrite) {
 	stored := f.state.Load()
 	published := stored
@@ -659,12 +593,8 @@ func (f *Form) runBatch(batch []*formWrite) {
 	if mustSync {
 		started := time.Now()
 		err := f.log.SyncThrough(lastRecord)
-		// Records, not writes: a batch in which one patch changed anything
-		// writes one record, and the instrument must count what the sync covered.
 		figOtel.RecordSync(context.Background(), time.Since(started), len(events))
 		if err != nil {
-			// Without durability the writes did not happen: every write in the
-			// batch is rejected and the state stands.
 			if derr := f.log.DiscardFrom(events[0].Version); derr != nil {
 				f.failed.Store(&formFailure{err: fmt.Errorf("%w: form sync failed (%v) and its records could not be taken back: %w", ErrFormUnavailable, err, derr)})
 			}
@@ -680,8 +610,6 @@ func (f *Form) runBatch(batch []*formWrite) {
 	if published != stored {
 		f.state.Store(published)
 	}
-	// Emit before answering: a caller returning from Apply may assume the delta
-	// reached the sinks. A sink must hand off and return.
 	f.emit(events)
 	f.publish(events)
 	f.answer(batch)
@@ -717,9 +645,6 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 	}
 	next = &formState{snap: res.next, version: version, seqs: st.seqs}
 	next = next.answered(w.origin)
-	// Append to the shared backing array: safe with exactly one drainer, since
-	// a published state holds its own slice length and a later append either
-	// writes past it or reallocates.
 	next.patches, next.trimmed, next.windowBytes = trimPatches(
 		append(st.patches, VersionedPatch{Version: version, Patch: res.applied}), st.trimmed,
 		st.windowBytes+int64(res.applied.ApproxBytes()))
@@ -727,8 +652,6 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 }
 
 func (f *Form) judge(st *formState, w *formWrite) formResult {
-	// A tombstone is final. The one write allowed past it is the tombstone
-	// itself, which Tombstone makes idempotent rather than repeatable.
 	if f.sealed.Load() && !w.rename {
 		return formResult{version: st.version, err: errSealed}
 	}
@@ -788,8 +711,6 @@ func (f *Form) answer(batch []*formWrite) {
 	close(*old)
 }
 
-// emit runs after the publish, never before; a sink that panics must not take
-// the drainer with it.
 func (f *Form) emit(events []Commit) {
 	if len(events) == 0 {
 		return
@@ -809,34 +730,26 @@ func (f *Form) emit(events []Commit) {
 	}
 }
 
-// memFormPage is the floor in raw records, one tier under the decoded window
-// patchWindow bounds; read the two together.
 var memFormPage atomic.Int64
 
 func init() { memFormPage.Store(512) }
 
-// SetMemFormPage: zero or negative retains everything.
 func SetMemFormPage(n int) { memFormPage.Store(int64(n)) }
 
-// memPage answers for any version above its base without consulting anything else.
 type memPage struct {
-	base        form.Snapshot // the state as of baseVersion
+	base        form.Snapshot
 	baseVersion uint64
 	baseSeqs    map[string]uint64
-	patches     [][]byte // absolute versions baseVersion+1 .. baseVersion+len
+	patches     [][]byte
 }
 
 func (p *memPage) top() uint64 { return p.baseVersion + uint64(len(p.patches)) }
 
-// memLogState is published as one immutable value so a reader takes no lock
-// and never sees a half-rotated log.
 type memLogState struct {
-	// sealed is the predecessor, kept until live alone satisfies the floor.
 	sealed *memPage
 	live   *memPage
 }
 
-// floorVersion: a read at or below it is answered from a base snapshot instead.
 func (s *memLogState) floorVersion() uint64 {
 	if s.sealed != nil {
 		return s.sealed.baseVersion
@@ -844,29 +757,14 @@ func (s *memLogState) floorVersion() uint64 {
 	return s.live.baseVersion
 }
 
-// MemFormLog holds a form's records in memory and is paged: appends land on
-// the live page; when it fills, the state is snapshot and a fresh page opens
-// on it; the predecessor is held until the live page alone satisfies the
-// floor. Resident history is always in [page, 2*page) records plus two
-// snapshots, and a reader that falls off the end is reseeded from the base
-// rather than sent over the wire.
-//
-// Single writer by construction (AppendPatch is reached only from runBatch,
-// the actor's one drainer); readers are not.
 type MemFormLog struct {
 	state atomic.Pointer[memLogState]
 
-	// writing detects a second concurrent writer: the lock removal rests on
-	// the single-writer contract, so a break must be reported.
 	writing atomic.Bool
 
-	// testHold parks a writer inside the critical region so a test can overlap
-	// two appends; nil in production.
 	testHold func()
 }
 
-// ErrBelowFloor: a range starting under the floor cannot be served from
-// patches, and a short answer would read as a legitimate gap. Base() is the cure.
 var ErrBelowFloor = fmt.Errorf("form log: the requested range starts below the retained floor")
 
 func (m *MemFormLog) load() *memLogState {
@@ -876,7 +774,6 @@ func (m *MemFormLog) load() *memLogState {
 	return &memLogState{live: &memPage{}}
 }
 
-// Base: a reader below Floor() starts here and replays forward.
 func (m *MemFormLog) Base() FormBase {
 	st := m.load()
 	p := st.live
@@ -886,7 +783,6 @@ func (m *MemFormLog) Base() FormBase {
 	return FormBase{Snapshot: p.base, Version: p.baseVersion, Seqs: p.baseSeqs}
 }
 
-// Floor is the oldest version a patch is still held for.
 func (m *MemFormLog) Floor() uint64 { return m.load().floorVersion() }
 
 func (m *MemFormLog) AppendPatch(payload []byte) (uint64, error) {
@@ -910,8 +806,6 @@ func (m *MemFormLog) AppendPatch(payload []byte) (uint64, error) {
 	}
 	next := &memLogState{sealed: old.sealed, live: live}
 
-	// Rotate: the predecessor is dropped only when the page replacing it can
-	// carry the floor on its own.
 	if page := int(memFormPage.Load()); page > 0 && len(live.patches) >= page {
 		snap, seqs, err := replayPage(live)
 		if err != nil {
@@ -926,7 +820,6 @@ func (m *MemFormLog) AppendPatch(payload []byte) (uint64, error) {
 	return live.top(), nil
 }
 
-// replayPage runs once per rotation: the amortized cost of the bound.
 func replayPage(p *memPage) (form.Snapshot, map[string]uint64, error) {
 	snap := p.base
 	seqs := make(map[string]uint64, len(p.baseSeqs))
@@ -946,7 +839,6 @@ func replayPage(p *memPage) (form.Snapshot, map[string]uint64, error) {
 	return snap, seqs, nil
 }
 
-// SyncThrough is a no-op: memory is as durable as this log gets.
 func (m *MemFormLog) SyncThrough(uint64) error { return nil }
 
 func (m *MemFormLog) DiscardFrom(index uint64) error {
@@ -960,10 +852,6 @@ func (m *MemFormLog) DiscardFrom(index uint64) error {
 	return nil
 }
 
-// RangePatches takes no lock: it walks one published state, and a concurrent
-// append publishes a successor this call does not see, a consistent older
-// history rather than a torn newer one. Below the floor it returns
-// ErrBelowFloor rather than answering short.
 func (m *MemFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) error) error {
 	st := m.load()
 	floor := st.floorVersion()
@@ -996,7 +884,7 @@ func (m *MemFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) err
 func NewMemForm() *Form {
 	f, err := OpenForm(&MemFormLog{})
 	if err != nil {
-		panic(err) // a memory log cannot fail to replay nothing
+		panic(err)
 	}
 	return f
 }
@@ -1124,7 +1012,7 @@ func (l *xwalFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) er
 		from = l.base + 1
 	}
 	if from > first {
-		first = from // start AT the range, not at the beginning of history
+		first = from
 	}
 	if upTo > 0 && upTo < last {
 		last = upTo

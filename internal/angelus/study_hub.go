@@ -53,7 +53,6 @@ type studyBackend interface {
 	DropForm(observerID, sourceFormID string) (store.StudyDecl, error)
 }
 
-// markStudyForHub is best effort: the subscription is durable on the bound form.
 func (h *handlers) markStudyForHub(ariaID, formID string, began bool) {
 	log, err := h.angelus.Backend.OpenFigIR(ariaID)
 	if err != nil {
@@ -66,8 +65,6 @@ func (h *handlers) markStudyForHub(ariaID, formID string, began bool) {
 	}})
 }
 
-// castForHub takes the agent's two steps in the agent's order: ensure the
-// study, then point the role here.
 func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRequest) (rpc.CastResponse, error) {
 	b := h.angelus.Backend
 	if b == nil {

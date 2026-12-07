@@ -41,7 +41,6 @@ const (
 	evFigaro
 )
 
-// busEvent is one provider Bus call, carried in order so the drain loop folds the open tail single-threaded.
 type busEvent struct {
 	kind    busEventKind
 	content message.Content
@@ -54,8 +53,6 @@ type busEvent struct {
 	ack     chan error
 }
 
-// events blocks (no drop) so the open message never loses content; toolsReady is
-// best-effort, the post-stream reconciliation re-dispatches any dropped call.
 type turnBus struct {
 	events     chan busEvent
 	toolsReady chan message.Content
@@ -86,7 +83,6 @@ func (b *turnBus) PushFigaro(m message.Message, caches ...provider.AssistantCach
 		cache = &copy
 	}
 	ack := make(chan error, 1)
-	// Cannot hang: the drain loop reads until events is closed, which happens after Send returns.
 	b.events <- busEvent{kind: evFigaro, msg: m, cache: cache, ack: ack}
 	select {
 	case err := <-ack:
@@ -123,22 +119,18 @@ func (b *turnBus) PushToolInvokeDelta(toolCallID, partialJSON string) {
 	b.events <- busEvent{kind: evToolArgs, id: toolCallID, partial: partialJSON}
 }
 
-// PushMessageEnd is a no-op: the stop reason rides the appended message.
 func (b *turnBus) PushMessageEnd(string) {}
 
-// PushToolReady arms speculative dispatch.
 func (b *turnBus) PushToolReady(call message.Content) {
 	b.events <- busEvent{kind: evToolReady, id: call.ToolCallID, name: call.ToolName, args: call.Arguments}
 	select {
 	case b.toolsReady <- call:
 	default:
-		// Buffer full: driveOneRound re-dispatches any call not dispatched here.
 	}
 }
 
 const ReasonLogged = "logged"
 
-// runTurn drives one prompt to completion: provider.Send, tool dispatch, repeat.
 func (a *Agent) runTurn(ctx context.Context, prompt event) {
 	if a.halted.Load() {
 		a.inbox.Prepend([]event{prompt})
@@ -149,8 +141,6 @@ func (a *Agent) runTurn(ctx context.Context, prompt event) {
 	a.lastActive = time.Now()
 	a.mu.Unlock()
 
-	// Turn start is the one moment no round is in flight, so an orphaned invoke
-	// (a fork over a dead tool call) is closed here, before history is assembled.
 	if a.backend != nil {
 		if n, err := a.backend.CloseOpenToolCalls(a.id); err != nil {
 			slog.Error("close orphaned tool calls at turn start", "aria", a.id, "err", err)
@@ -214,7 +204,6 @@ func (a *Agent) runTurn(ctx context.Context, prompt event) {
 	if !logged {
 		a.markCut(a.turnID.Load(), prompt.resume)
 	}
-	// From here a delete aimed at this prompt is refused as committed.
 	a.inbox.MarkCommitted([]event{prompt})
 	a.inbox.MarkTurn(promptIDs(prompt), a.turnID.Load())
 	if logged {
@@ -234,8 +223,6 @@ func (a *Agent) runTurn(ctx context.Context, prompt event) {
 	}
 }
 
-// appendUserPrompt persists one prompt as its own user message. steering is
-// persisted so a replayed log classifies the same way it did live.
 func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[message.Message], error) {
 	msg := message.Message{
 		Role:      message.RoleInput,
@@ -243,7 +230,6 @@ func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[mes
 		Timestamp: time.Now().UnixMilli(),
 		Accepted:  prompt.keys,
 	}
-	// Seed the mantra from the first prompt, only when unset.
 	seed := map[string]json.RawMessage{}
 	if prompt.text != "" && a.formString("mantra") == "" {
 		mv, _ := json.Marshal(firstChars(prompt.text, 60))
@@ -255,7 +241,6 @@ func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[mes
 	}
 	combined := form.Build(form.Snapshot{}, seed, nil)
 	if !combined.IsIdentity() {
-		// Durability precedes visibility: a failed append does not advance the in-memory form.
 		if _, err := a.backend.ApplyForm(a.id, combined); err != nil {
 			slog.Error("turn form append", "aria", a.id, "err", err)
 			combined = form.Patch{}
@@ -279,8 +264,6 @@ func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[mes
 		msg.Content = append(msg.Content, message.SenderText(successionSender, warning))
 	}
 	if len(msg.Content) > 0 {
-		// Only an inquiry opens a turn; a steer joins the one in flight, or the live
-		// turn id runs ahead of the projection's and the client abandons the steered turn.
 		if !steering {
 			a.openTurn()
 		}
@@ -289,18 +272,13 @@ func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[mes
 	if err != nil {
 		return arialog.Entry[message.Message]{}, err
 	}
-	// refreshMetrics precedes OpenInquiry so the frame carrying the question also
-	// carries the context count and the mantra this prompt seeded.
 	a.refreshMetrics()
 
 	if prompt.text != "" {
-		// Commit directly: an Open+Update+Close for the user message flickers on the client.
 		if a.proj != nil {
 			if steering {
-				// A steer records no inquiry and builds no node; the projection emits its steering node.
 				return entry, nil
 			}
-			// Segments come off the message, not the event, so live and re-read agree on who asked.
 			a.turnFirstLT = entry.LT
 			a.ariaSrv.OpenInquiry(a.turnID.Load(), turns.Inquiry(prompt.text, msg), a.openingFormDeltas(), a.projInquirySegments(msg)...)
 		}
@@ -309,14 +287,11 @@ func (a *Agent) appendUserPrompt(prompt event, steering bool) (arialog.Entry[mes
 }
 
 func (a *Agent) startAssistantUnit() {
-	// The region boundary is fixed for the turn: the producer recomposes the whole
-	// region every frame, so a reopen replaces rather than appends.
 	if a.turnStartTurn != a.turnID.Load() || a.turnStartLT == 0 {
 		a.turnStartTurn = a.turnID.Load()
 		a.turnStartLT = 0
 		if tail, ok := a.figLog.PeekTail(); ok {
 			a.turnStartLT = tail.FigaroLT
-			// Back up past the trailing run of steers so they sit inside the recomposed window.
 			for a.turnStartLT > 0 {
 				prev := a.figLog.ReadFrom(a.turnStartLT, 1)
 				if len(prev) == 0 || !turns.IsSteering(prev[0].Payload) {
@@ -336,9 +311,7 @@ func (a *Agent) startAssistantUnit() {
 	a.emitSnapshot(livedoc.RoleOutput, nil)
 }
 
-// driveOneRound runs one provider.Send + tool dispatch cycle; true when the turn is complete.
 func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done bool) {
-	// An interrupt between rounds ends as "interrupted", not as a dead-context provider error.
 	if !a.openStream() {
 		if repaired, err := a.repairTurnTail(); err != nil {
 			a.reconcileAriaServer()
@@ -362,7 +335,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 	if a.turn == nil {
 		a.turn = newTurnState()
 	}
-	// Re-resolve the provider after this round's sets, so a switch lands on the next round.
 	if err := a.syncProvider(); err != nil {
 		a.endTurn("error: " + err.Error())
 		return true
@@ -373,7 +345,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		return true
 	}
 	bus := newTurnBus(turnCtx)
-	// Thinking is the only state the client's spinner animates on.
 	a.publishRuntime(rpc.RuntimeThinking, "")
 	snap := a.form.Snapshot()
 	in := provider.SendInput{
@@ -419,11 +390,8 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		sendDone <- err
 	}()
 
-	// The provider's log facade reserves this LT; the drain loop performs the append.
 	assistantIdx := a.nextIndex()
 
-	// Speculative dispatch: tools start in parallel with the stream. Lifecycle
-	// events feed IR assembly only, not the wire.
 	toolEvents := make(chan toolEvent, 64)
 	spec := newSpecDispatcher(toolEvents)
 	specDone := make(chan struct{})
@@ -437,8 +405,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		}
 	}()
 
-	// Fold the stream into an in-flight message; once the provider completes,
-	// append it and drop the in-flight copy so compose does not count it twice.
 	asmMsg := newAsm(message.RoleOutput)
 	if a.turn != nil {
 		a.turn.asm = asmMsg
@@ -463,7 +429,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 				a.refreshMetrics()
 				metricsReady = true
 			}
-			// Structural changes emit immediately; text/arg deltas are coalesced by emitLive.
 			force := false
 			switch ev.kind {
 			case evDelta:
@@ -488,8 +453,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 				force = true
 			}
 			var ackErr error
-			// An interrupted turn still takes the provider's message: it carries native
-			// blocks (thinking signatures) that repair can only synthesise as text.
 			if ev.kind == evFigaro && roundOut == nil {
 				out := ev.msg
 				roundOut = &out
@@ -620,7 +583,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		return true
 	}
 
-	// Recompose from the durable tail.
 	var lastFig message.Message
 	appendedEntry, appended := a.appendedTail(assistantIdx, message.RoleOutput)
 	if appended {
@@ -716,7 +678,6 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 	}
 	a.waitWithForks(specDone)
 
-	// Run the tools, append the tool_result turn, recompose.
 	a.publishRuntime(rpc.RuntimeTooling, "")
 	resultTic, collectErr := a.collectToolResults(turnCtx, calls, spec, toolEvents, toolBuf)
 	if collectErr != nil {
@@ -780,10 +741,7 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 	return false
 }
 
-// appendSteeringPrompts persists queued prompts as one user message and opens a fresh assistant unit.
 func (a *Agent) appendSteeringPrompts() error {
-	// An interrupted turn does not take the queue with it: a round opened on a
-	// cancelled context dies and the prompts go unanswered. The next turn asks them.
 	if a.isInterrupted() {
 		return nil
 	}
@@ -801,14 +759,12 @@ func (a *Agent) appendSteeringPrompts() error {
 	}
 	if split {
 		a.startAssistantUnit()
-		// A steer is structural: emit now, or the node waits for the next round's first chunk.
 		a.emitDelta(a.composeTurn(nil))
 	}
 	return nil
 }
 
 func (a *Agent) prepareProviderRound() error {
-	// Same rule as appendSteeringPrompts: a cancelled turn must not lift prompts.
 	if a.isInterrupted() {
 		return nil
 	}
@@ -816,7 +772,6 @@ func (a *Agent) prepareProviderRound() error {
 		progressed := a.serviceSets()
 		prompts := a.inbox.TakeReadyUserPrompts()
 		if len(prompts) == 0 {
-			// A serviced set may have uncovered another prompt; loop before concluding.
 			if progressed {
 				continue
 			}
@@ -849,14 +804,12 @@ func hasRenderablePrompt(prompts []event) bool {
 	return false
 }
 
-// appendPromptEvents drains queued prompts into a running turn as one message.
 func (a *Agent) appendPromptEvents(prompts []event) error {
 	merged, ok := mergePromptEvents(prompts)
 	if !ok {
 		return nil
 	}
 	if _, err := a.appendUserPrompt(merged, true); err != nil {
-		// The form write precedes the IR append; do not replay it when restoring.
 		for i := range prompts {
 			prompts[i].form = nil
 		}
@@ -881,7 +834,6 @@ func (e event) ack(got LogAppend) {
 	}
 }
 
-// mergePromptEvents folds a batch into one prompt; a later prompt's form value wins.
 func mergePromptEvents(prompts []event) (event, bool) {
 	if len(prompts) == 0 {
 		return event{}, false
@@ -906,12 +858,10 @@ func mergePromptEvents(prompts []event) (event, bool) {
 			out.merged = append(out.merged, p.id)
 		}
 	}
-	// A blank line, not a newline: markdown rejoins a soft break.
 	out.text = strings.Join(texts, "\n\n")
 	return out, true
 }
 
-// senderRuns folds consecutive segments sharing a sender into one Content.
 func senderRuns(segments []promptSegment) []message.Content {
 	var out []message.Content
 	for _, seg := range segments {
@@ -930,7 +880,6 @@ func senderRuns(segments []promptSegment) []message.Content {
 	return out
 }
 
-// mergeFormInput merges b over a, in queue order, without mutating either.
 func mergeFormInput(a, b *rpc.FormInput) *rpc.FormInput {
 	if b == nil {
 		return a
@@ -961,8 +910,6 @@ func mergeFormInput(a, b *rpc.FormInput) *rpc.FormInput {
 	return out
 }
 
-// collectToolResults waits for every call and assembles the tool_result turn in
-// call order; it emits nothing on the wire. toolBuf holds phase-1 events.
 func (a *Agent) collectToolResults(
 	turnCtx context.Context,
 	calls []message.Content,
@@ -1054,7 +1001,6 @@ func (a *Agent) assembleToolResults(
 	total := a.toolImageBudget()
 	budget := total
 	for i, tc := range calls {
-		// Malformed arguments are answered in the API's documented shape so the model resends the call.
 		if raw, bad := message.MalformedArgsOf(tc); bad {
 			results[i] = message.ToolResultContent(tc.ToolCallID, tc.ToolName,
 				message.InvalidJSONResult(raw), true)
@@ -1079,7 +1025,6 @@ func (a *Agent) assembleToolResults(
 		}
 		results[i] = message.ToolResultContent(tc.ToolCallID, tc.ToolName, text, oc.isErr)
 	}
-	// Unfinished tools get a synthetic error so tool_use/tool_result pairing holds.
 	if a.isInterrupted() {
 		for i, tc := range calls {
 			if results[i].Type == "" {
@@ -1097,11 +1042,8 @@ func (a *Agent) assembleToolResults(
 	return tic
 }
 
-// toolImageBudget is the base64 ceiling for all tool imagery on one tool_result tic.
 func (a *Agent) toolImageBudget() int { return a.settings.InlineImageBudget() }
 
-// harvestToolImages keeps images even from an errored tool and refits any that
-// exceed the message budget or a provider's per-request limit.
 func harvestToolImages(tc message.Content, oc toolOutcome, remaining, total int) (kept []message.Content, notes []string, spent int) {
 	for _, c := range oc.content {
 		if c.Type != message.ContentImage || c.Data == "" {
@@ -1118,7 +1060,6 @@ func harvestToolImages(tc message.Content, oc toolOutcome, remaining, total int)
 		}
 		fitted, note, ok := refitToolImage(c, left)
 		if !ok {
-			// Say which limit was hit; the model reasons from the note.
 			notes = append(notes, fmt.Sprintf(
 				"\n[image omitted: %s of base64 does not fit the %s still free in this message's %s image budget]",
 				tool.FormatSize(len(c.Data)), tool.FormatSize(maxInt(left, 0)), tool.FormatSize(total)))
@@ -1131,7 +1072,6 @@ func harvestToolImages(tc message.Content, oc toolOutcome, remaining, total int)
 	return kept, notes, spent
 }
 
-// refitToolImage re-encodes one image to fit limit and returns the coordinate note.
 func refitToolImage(c message.Content, limit int) (tool.FittedImage, string, bool) {
 	raw, err := base64.StdEncoding.DecodeString(c.Data)
 	if err != nil {
@@ -1166,7 +1106,6 @@ func (a *Agent) nextIndex() uint64 {
 	return 1
 }
 
-// appendedTail reports the tail entry iff the provider appended it at expectIdx.
 func (a *Agent) appendedTail(expectIdx uint64, role message.Role) (arialog.Entry[message.Message], bool) {
 	e, ok := a.figLog.PeekTail()
 	if !ok || e.LT != expectIdx || e.Payload.Role != role {
@@ -1183,7 +1122,6 @@ const (
 	toolEnd
 )
 
-// toolEvent carries one tool's lifecycle back to the drain loop.
 type toolEvent struct {
 	kind    toolEventKind
 	id      string
@@ -1211,11 +1149,9 @@ func toolOutcomeText(outcome toolOutcome) string {
 type toolPending struct {
 	call    message.Content
 	done    chan struct{}
-	outcome toolOutcome // valid after done is closed
+	outcome toolOutcome
 }
 
-// specDispatcher starts tools as PushToolReady arrives; dispatch is idempotent
-// per tool_call_id, so the post-stream pass may call it for every call.
 type specDispatcher struct {
 	mu      sync.Mutex
 	pending map[string]*toolPending
@@ -1226,7 +1162,6 @@ func newSpecDispatcher(events chan toolEvent) *specDispatcher {
 	return &specDispatcher{pending: make(map[string]*toolPending), events: events}
 }
 
-// dispatch launches tc unless already in flight for that tool_call_id.
 func (s *specDispatcher) started() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1237,7 +1172,6 @@ func (s *specDispatcher) dispatch(turnCtx context.Context, a *Agent, tc message.
 	if tc.Type != message.ContentToolInvoke || tc.ToolCallID == "" {
 		return nil
 	}
-	// A call with malformed arguments never runs; no outcome becomes an error result.
 	if _, bad := message.MalformedArgsOf(tc); bad {
 		return nil
 	}
@@ -1330,19 +1264,14 @@ func (s *specDispatcher) dispatch(turnCtx context.Context, a *Agent, tc message.
 	return p
 }
 
-// composeTurn builds the turn's node list: messages since the prompt plus the in-flight assistant.
 func (a *Agent) composeTurn(inflight *message.Message) (prefix, suffix []livedoc.Node, stable int) {
 	msgs := a.regionMessages()
 	if inflight != nil {
-		// Once the durable copy is the window's tail, composing the in-flight copy too
-		// renders the message twice under a bumped provisional LT.
 		if n := len(msgs); n > 0 && msgs[n-1].Role == message.RoleOutput {
 			inflight = nil
 		}
 	}
 	if inflight != nil {
-		// Stamp the provisional LT so node ids do not jump at the append. The base is
-		// the pre-turn tail, not a constant, or the aria server folds a re-id as a copy.
 		m := *inflight
 		m.LogicalTime = a.turnStartLT + 1
 		if n := len(msgs); n > 0 {
@@ -1357,7 +1286,6 @@ func (a *Agent) composeTurn(inflight *message.Message) (prefix, suffix []livedoc
 	return pre, suf, stab
 }
 
-// openToolTiming stamps the start of generation, before the arguments are written.
 func (a *Agent) openToolTiming(id string, at int64) {
 	if a.proj == nil {
 		return
@@ -1386,7 +1314,6 @@ func (a *Agent) finishToolTiming(id string, at int64) {
 	a.proj.ToolFinished(id, at)
 }
 
-// logComposeFrame is an env-gated debug trace of node ids across frames.
 func logComposeFrame(dir, ariaID string, hasInflight bool, nodes []livedoc.Node) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "appended=%v n=%d:", !hasInflight, len(nodes))
@@ -1408,7 +1335,6 @@ func logComposeFrame(dir, ariaID string, hasInflight bool, nodes []livedoc.Node)
 	fmt.Fprintln(f, b.String())
 }
 
-// emitSnapshot opens a streaming suffix where the turn's committed nodes end.
 func (a *Agent) emitSnapshot(role string, nodes []livedoc.Node) {
 	a.ariaSrv.OpenTurn(a.turnID.Load())
 	if len(nodes) > 0 {
@@ -1416,14 +1342,12 @@ func (a *Agent) emitSnapshot(role string, nodes []livedoc.Node) {
 	}
 }
 
-// liveOutputTail bounds the governor's per-tool live tail to compose's source-line cap.
 const liveOutputTail = 200
 
 func (a *Agent) liveEmitInterval() time.Duration {
 	return time.Duration(a.settings.StreamEmitIntervalMs()) * time.Millisecond
 }
 
-// emitLive is throttled to the emit interval unless force is set. Interrupted turns emit nothing.
 func (a *Agent) emitLive(inflight *message.Message, force bool) error {
 	if a.isInterrupted() {
 		return nil
@@ -1436,7 +1360,6 @@ func (a *Agent) emitLive(inflight *message.Message, force bool) error {
 	return nil
 }
 
-// emitDelta hands the full node list to the aria server, which diffs and broadcasts.
 func (a *Agent) emitDelta(prefix, suffix []livedoc.Node, stable int) {
 	a.ariaSrv.Update(prefix, suffix, stable)
 }
@@ -1458,11 +1381,9 @@ func firstChars(s string, n int) string {
 	return strings.TrimSpace(string(r[:n])) + "…"
 }
 
-// asm assembles the in-flight assistant message; per-block Builders keep
-// delta appends from going quadratic.
 type asm struct {
 	msg     message.Message
-	text    []*strings.Builder // nil for non-text blocks
+	text    []*strings.Builder
 	toolIdx map[string]int
 }
 
@@ -1507,7 +1428,6 @@ func (s *asm) toolReady(id, name string, args map[string]interface{}) {
 	}
 }
 
-// message returns nil when nothing has streamed. Builder.String() does not copy.
 func (s *asm) message() *message.Message {
 	if len(s.msg.Content) == 0 {
 		return nil
@@ -1585,7 +1505,6 @@ func assistantToolInvokes(m message.Message) []message.Content {
 	return out
 }
 
-// combineFormInput merges client-supplied form input with the persisted snapshot.
 func (a *Agent) combineFormInput(input *rpc.FormInput) form.Patch {
 	if a.form == nil || input == nil {
 		return form.Patch{}
@@ -1612,7 +1531,6 @@ func (a *Agent) combineFormInput(input *rpc.FormInput) form.Patch {
 	return out
 }
 
-// additivePatch never removes keys absent from ctx: Context is additive by contract.
 func additivePatch(ctx, snap form.Snapshot) form.Patch {
 	_, applied := snap.ApplyEffective(ctx.AsPatch())
 	return applied
@@ -1635,10 +1553,8 @@ func statusOf(err error) string {
 	return "success"
 }
 
-// regionMessages is the open turn's messages, held across frames.
 func (a *Agent) regionMessages() []message.Message {
 	if a.regionStart != a.turnStartLT {
-		// A new turn is a new region; a memo carried across would serve the previous turn's messages.
 		a.regionStart, a.regionMsgs, a.regionLast = a.turnStartLT, nil, 0
 	}
 	from := a.turnStartLT + 1

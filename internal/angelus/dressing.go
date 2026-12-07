@@ -15,8 +15,6 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-// dress is the only place in the daemon that reads an outfit file on a
-// request's behalf. `default` is the one lenient name; everything else is strict.
 func (h *handlers) dress(outfits []string, patch *rpc.FormPatch) (form.Patch, error) {
 	return h.dressing(outfits, patch, false)
 }
@@ -63,16 +61,12 @@ func (h *handlers) dressing(outfits []string, patch *rpc.FormPatch, offRoute boo
 	return out, nil
 }
 
-// dressDefault folds the default outfit alone: folding a caller's -O into
-// it would mint a private form per literal and cost the shared prompt prefix.
 func (h *handlers) dressDefault() (form.Patch, error) {
 	return h.dress([]string{outfitNameDefault}, nil)
 }
 
 const outfitNameDefault = "default"
 
-// dressParams expands outfit names before a request enters the hub; a
-// request naming none is handed back byte for byte.
 func (h *handlers) dressParams(ctx context.Context, method, id string, params json.RawMessage) (json.RawMessage, error) {
 	if len(params) == 0 || !mightCarryOutfits(params) {
 		return params, nil
@@ -139,8 +133,6 @@ func mightCarryOutfits(params json.RawMessage) bool {
 	return strings.Contains(string(params), `"outfits"`)
 }
 
-// remarshalWithSender keeps sibling keys the typed struct does not model;
-// `sender` is read off the raw params, and dropping it makes the prompt anonymous.
 func remarshalWithSender(orig json.RawMessage, req any) (json.RawMessage, error) {
 	next, err := json.Marshal(req)
 	if err != nil {

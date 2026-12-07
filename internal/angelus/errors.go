@@ -41,7 +41,6 @@ func (h *handlers) errNoProvider(outfitName string) error {
 	}
 }
 
-// errOutfitNotFound carries the whole closure when a layer reference is broken.
 func (h *handlers) errOutfitNotFound(name string, cause error) error {
 	payload := rpc.ErrorData{
 		Name:        name,

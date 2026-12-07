@@ -382,8 +382,6 @@ func (a *Agent) persistSpool() {
 	a.queueSpoolWrite(data)
 }
 
-// queueSpoolWrite hands the newest snapshot to the one writer, under spoolMu so
-// an older snapshot can never land after a newer one.
 func (a *Agent) queueSpoolWrite(data []byte) {
 	a.spoolWMu.Lock()
 	a.spoolPending, a.spoolDirty = data, true
@@ -485,7 +483,6 @@ func (a *Agent) landSpool(ctx context.Context) error {
 	return nil
 }
 
-// FlushSpool waits for the spool writer to land the newest snapshot.
 func (a *Agent) FlushSpool() {
 	a.spoolWMu.Lock()
 	if !a.spoolWriting {

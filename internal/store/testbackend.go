@@ -2,16 +2,12 @@ package store
 
 import "github.com/jack-work/figaro/api/message"
 
-// TestingTB is declared here so the store does not import "testing", which
-// would register test flags in every binary that links it.
 type TestingTB interface {
 	TempDir() string
 	Cleanup(func())
 	Fatalf(format string, args ...any)
 }
 
-// NewTestBackend is the real backend over the test's temp dir, closed when the
-// test ends.
 func NewTestBackend(tb TestingTB) *XwalBackend {
 	be, err := NewXwalBackend(tb.TempDir(), 0)
 	if err != nil {

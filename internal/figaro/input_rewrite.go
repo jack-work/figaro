@@ -10,29 +10,24 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// InputView is read-only: the bound form, the log, and the settings.
 type InputView struct {
 	AriaID   string
 	Form     form.Snapshot
 	Log      LogReader
-	Settings *config.Loaded // nil-safe: every accessor has a default
+	Settings *config.Loaded
 }
 
-// LogReader is narrow on purpose: a rewrite that appended would be a second write path.
 type LogReader interface {
 	Lookup(figaroLT uint64) (arialog.Entry[message.Message], bool)
 }
 
 type InputRewrite interface {
 	Name() string
-	// Rewrite's error is the whole of what the caller sees: one short sentence.
 	Rewrite(ctx context.Context, view InputView, text string) (string, error)
 }
 
-// Form references run first, the quote last: it prepends text that must not itself be rewritten.
 var quaRewrites = []InputRewrite{formRefs{}, quoteRewrite{}}
 
-// rewriteInput returns an empty prompt untouched.
 func (a *Agent) rewriteInput(ctx context.Context, text string) (string, error) {
 	if text == "" {
 		return text, nil

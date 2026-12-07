@@ -230,5 +230,4 @@ func (s *XwalStore) settleParent(aria string) {
 	}
 }
 
-// FlushSyncs waits until every deferred channel sync has reached disk.
 func (s *XwalStore) FlushSyncs() { s.syncs.flush() }

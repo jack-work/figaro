@@ -15,20 +15,13 @@ import (
 type ariaHub struct {
 	id string
 
-	// wake is told the method so the restore is attributed (FigaroInfo.WokeBy).
-	wake func(ctx context.Context, id, method string) (figaro.AgentServer, error)
-	// read and write answer from the store; ok=false hands the request onward.
-	// write runs after read and before wake, so a bound form patch never wakes a
-	// sleeper and can reach a naked figaro whose wake would fail for want of
-	// the provider keys the patch carries.
-	read  func(ctx context.Context, id, method string, params json.RawMessage) (v any, ok bool, err error)
-	write func(ctx context.Context, id, method string, params json.RawMessage) (v any, ok bool, err error)
-	// dress resolves outfit names before routing: no writer below it reads a file.
+	wake   func(ctx context.Context, id, method string) (figaro.AgentServer, error)
+	read   func(ctx context.Context, id, method string, params json.RawMessage) (v any, ok bool, err error)
+	write  func(ctx context.Context, id, method string, params json.RawMessage) (v any, ok bool, err error)
 	dress  func(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error)
 	access func(ctx context.Context, id string, params json.RawMessage) *rpc.FormAccess
 	view   func(id string) *rpc.FormView
-	// kind is the node's species; a form has no agent to wake, ever.
-	kind string
+	kind   string
 
 	mu        sync.Mutex
 	followers map[*follower]channels
@@ -90,7 +83,6 @@ func (hb *ariaHub) Notify(method string, params any) error {
 	return firstErr
 }
 
-// bind returns the unsubscribe the caller must run on teardown.
 func (hb *ariaHub) bind(agent subscribableAgent) func() {
 	hb.mu.Lock()
 	hb.agent = agent
@@ -105,7 +97,6 @@ func (hb *ariaHub) bind(agent subscribableAgent) func() {
 	}
 }
 
-// boundAgent is routed to for reads: it holds the in-flight turn the store does not.
 func (hb *ariaHub) boundAgent() figaro.AgentServer {
 	hb.mu.Lock()
 	defer hb.mu.Unlock()
@@ -181,7 +172,6 @@ func (hb *ariaHub) drop() {
 	}
 }
 
-// subscribableAgent is narrow on purpose: the hub must not be able to run a turn.
 type subscribableAgent interface {
 	figaro.AgentServer
 	Subscribe(figaro.Notifier) func()
@@ -189,8 +179,6 @@ type subscribableAgent interface {
 
 var errDormantMethod = errors.New("aria is dormant and this method needs a live agent")
 
-// route dresses first, so an outfit that names nothing on disk fails at the
-// boundary rather than landing as a literal on a form.
 func (hb *ariaHub) route(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	v, err := hb.routeTo(ctx, method, params)
 	if err != nil || method != rpc.MethodForm || hb.access == nil {

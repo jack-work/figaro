@@ -10,33 +10,23 @@ import (
 type Event struct {
 	Version uint64
 	Applied message.Patch
-	// Missed non-zero marks a resync: this many events were dropped, read the
-	// snapshot again.
-	Missed int
+	Missed  int
 }
 
-// Subscription is a live view. At is the version Snap stands at; every event
-// on C with Version <= At is a duplicate of something already in Snap.
 type Subscription struct {
 	C    <-chan Event
 	Snap form.Snapshot
 	At   uint64
 
-	form *Form
-	ch   chan Event
-	// missed is the truthful count: a reader that stopped and came back may
-	// never see another event to carry a marker on.
+	form   *Form
+	ch     chan Event
 	missed atomic.Int64
 }
 
-// Source is the form this subscription reads, or nil once closed.
 func (s *Subscription) Source() *Form { return s.form }
 
-// Missed non-zero means the snapshot must be read again.
 func (s *Subscription) Missed() int64 { return s.missed.Load() }
 
-// SubscribeFrom registers, then reads. buffer bounds how far behind the
-// subscriber may fall before it is told to resync.
 func (f *Form) SubscribeFrom(buffer int) *Subscription {
 	if buffer <= 0 {
 		buffer = 64
@@ -53,14 +43,11 @@ func (f *Form) SubscribeFrom(buffer int) *Subscription {
 			break
 		}
 	}
-	// After registering: anything committed between the two is on the channel
-	// and in the snapshot; nothing can be in neither.
 	st := f.state.Load()
 	s.Snap, s.At = st.snap, st.version
 	return s
 }
 
-// Close unregisters. Idempotent.
 func (s *Subscription) Close() {
 	f := s.form
 	if f == nil {
@@ -81,7 +68,6 @@ func (s *Subscription) Close() {
 	}
 }
 
-// publish runs on the drainer, after the state is published and never before.
 func (f *Form) publish(events []Commit) {
 	subs := f.subs.Load()
 	if len(*subs) == 0 {
