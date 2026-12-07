@@ -28,7 +28,6 @@ func serverEnv(t *testing.T) (cfgDir, credDir string) {
 	}
 	t.Setenv("FIGARO_HUSH_APP", "figaro-test-boot-resolver")
 	t.Setenv("FIGARO_HUSH_DIR", t.TempDir())
-	t.Setenv("FIGARO_STATE_DIR", t.TempDir())
 	cfgDir, credDir = t.TempDir(), t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", credDir)
 	if err := os.MkdirAll(filepath.Join(cfgDir, "providers"), 0o700); err != nil {

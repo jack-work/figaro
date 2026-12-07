@@ -22,7 +22,7 @@ for key, val in (("sweep_interval_seconds", "3"), ("dormant_after_minutes", "1")
         s += f'\n[memory]\n{key} = {val}\n'
 open(p, 'w').write(s)
 PY
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
 fail() { echo "FAIL: $*"; $BIN stop >/dev/null 2>&1; exit 1; }

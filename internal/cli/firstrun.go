@@ -14,6 +14,7 @@ import (
 
 	"github.com/jack-work/figaro/sdk"
 
+	"github.com/BurntSushi/toml"
 	hush "github.com/jack-work/hush/client"
 
 	"github.com/jack-work/figaro/api/glyph"
@@ -158,9 +159,6 @@ func runSetup(loaded *config.Loaded) error {
 }
 
 func runWizard(ctx context.Context, loaded *config.Loaded, data rpc.ErrorData) error {
-	if err := refuseConfigWrite(loaded, "setup"); err != nil {
-		return err
-	}
 	if !isStdinTTY() {
 		return fmt.Errorf(
 			"figaro needs initial setup but stdin is not a TTY.\n"+
@@ -319,15 +317,43 @@ func runCopilotLogin(ctx context.Context, loaded *config.Loaded, c auth.Console)
 }
 
 func writeCopilotDomain(loaded *config.Loaded, domain string) error {
-	if err := loaded.RefuseProviderKeys("copilot", "enterprise_domain"); err != nil {
+	path := loaded.ProviderAuthPath("copilot")
+	cfg := map[string]any{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if _, err := toml.Decode(string(raw), &cfg); err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
-	path := loaded.ProviderAuthPath("copilot")
-	edit := config.SetKey(domain, "enterprise_domain")
 	if domain == "" {
-		edit = config.DeleteKey("enterprise_domain")
+		if _, had := cfg["enterprise_domain"]; !had {
+			return nil
+		}
+		delete(cfg, "enterprise_domain")
+	} else {
+		cfg["enterprise_domain"] = domain
 	}
-	return loaded.EditTOMLFile(path, 0o600, edit)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".copilot-*.toml")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := toml.NewEncoder(tmp).Encode(cfg); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func runAPIKeyInline(ctx context.Context, loaded *config.Loaded, providerName string, c auth.Console) error {
@@ -354,9 +380,6 @@ func runMetaLogin(ctx context.Context, loaded *config.Loaded, c auth.Console) er
 }
 
 func storeEncryptedAPIKey(loaded *config.Loaded, providerName, key string, c auth.Console) error {
-	if err := loaded.RefuseProviderKeys(providerName, "api_key"); err != nil {
-		return err
-	}
 	encrypted, err := MustHush().Client().Encrypt(map[string]string{"api_key": key})
 	if err != nil {
 		return fmt.Errorf("encrypt api key via hush: %w", err)
@@ -367,8 +390,26 @@ func storeEncryptedAPIKey(loaded *config.Loaded, providerName, key string, c aut
 	}
 
 	path := loaded.ProviderAuthPath(providerName)
-	if err := loaded.EditTOMLFile(path, 0o600, config.SetKey(enc, "api_key")); err != nil {
+	doc := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		if _, err := toml.Decode(string(data), &doc); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
 		return err
+	}
+	doc["api_key"] = enc
+
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := toml.NewEncoder(f).Encode(doc); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	c.Done("stored encrypted api key → " + path)
 	return nil

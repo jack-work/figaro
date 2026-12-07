@@ -282,103 +282,53 @@ func (p *Policies) SetBoxes(names []string) {
 
 func (p *Policies) Reload(path string) error {
 	p.mu.Lock()
-	boxes := p.boxes
-	p.mu.Unlock()
-	pp, err := p.Prepare(path, boxes)
-	if err != nil {
-		p.mu.Lock()
-		p.path = path
-		p.mu.Unlock()
-		return err
-	}
-	p.Commit(pp)
-	return nil
-}
-
-type PreparedPolicy struct {
-	path    string
-	boxes   []string
-	data    []byte
-	pol     *jkauthz.Policy[Resource]
-	ceiling ceilingTable
-}
-
-func (p *Policies) Prepare(path string, boxes []string) (*PreparedPolicy, error) {
-	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.path = path
 	if path == "" && p.pool.Load() {
-		return nil, errors.New("policy: a daemon that leases workers names its policy file and never takes the default policy")
+		return errors.New("policy: a daemon that leases workers names its policy file and never takes the default policy")
 	}
-	data := []byte(DefaultPolicy(p.owner, boxes))
-	if path != "" {
-		var err error
-		if data, err = os.ReadFile(path); err != nil {
-			return nil, fmt.Errorf("policy %s: %w", path, err)
-		}
+	if path == "" {
+		return p.load([]byte(DefaultPolicy(p.owner, p.boxes)))
 	}
-	pp, err := p.compile(data)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		if path == "" {
-			return nil, err
-		}
-		return nil, fmt.Errorf("policy %s: %w", path, err)
+		return fmt.Errorf("policy %s: %w", path, err)
 	}
-	pp.path, pp.boxes = path, slices.Clone(boxes)
-	return pp, nil
-}
-
-func (p *Policies) Commit(pp *PreparedPolicy) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.path = pp.path
-	p.boxes = pp.boxes
-	p.install(pp)
-	if pp.path == "" {
-		return
+	if err := p.load(data); err != nil {
+		return fmt.Errorf("policy %s: %w", path, err)
 	}
-	warnRetiredNames("policy", pp.path, p.retired)
-	for _, name := range WildcardsAcrossIssuers(pp.data) {
-		slog.Warn("authz: policy binds "+name+", which matches that kind from every issuer, troupe issuer and api key", "policy", pp.path)
+	warnRetiredNames("policy", path, p.retired)
+	for _, name := range WildcardsAcrossIssuers(data) {
+		slog.Warn("authz: policy binds "+name+", which matches that kind from every issuer, troupe issuer and api key", "policy", path)
 	}
-	for _, name := range UnscopedNames(pp.data) {
-		slog.Warn("authz: policy names "+name+", which no issuer or edge produces: their principals and groups carry the issuer's scope", "policy", pp.path, "write", ScopedSpelling(name, p.scopes))
+	for _, name := range UnscopedNames(data) {
+		slog.Warn("authz: policy names "+name+", which no issuer or edge produces: their principals and groups carry the issuer's scope", "policy", path, "write", ScopedSpelling(name, p.scopes))
 	}
+	return nil
 }
 
 func (p *Policies) load(data []byte) error {
-	pp, err := p.compile(data)
-	if err != nil {
-		return err
-	}
-	p.install(pp)
-	return nil
-}
-
-func (p *Policies) install(pp *PreparedPolicy) {
-	p.store.Set(pp.pol)
-	p.figaroCeiling.Store(pp.ceiling.set)
-	p.generation.Add(1)
-	p.retired = append(pp.pol.RetiredNames(), pp.ceiling.retired...)
-}
-
-func (p *Policies) compile(data []byte) (*PreparedPolicy, error) {
 	if err := refuseFences(data); err != nil {
-		return nil, err
+		return err
 	}
 	rest, ceiling, err := splitCeiling(data)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	pol, err := jkauthz.Compile(rest, p.schema)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if p.pool.Load() {
 		if err := refuseWhatAPoolPolicyCannotBind(data, p.scopes); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return &PreparedPolicy{data: data, pol: pol, ceiling: ceiling}, nil
+	p.store.Set(pol)
+	p.figaroCeiling.Store(ceiling.set)
+	p.generation.Add(1)
+	p.retired = append(pol.RetiredNames(), ceiling.retired...)
+	return nil
 }
 
 func bound(pol *jkauthz.Policy[Resource], s jkauthz.Subject) bool {
@@ -585,39 +535,26 @@ func TroupePrincipal(name string) jkauthz.Principal {
 	return jkauthz.Principal{Kind: KindTroupe, ID: name}
 }
 
-type PreparedTroupe struct{ layer *troupeLayer }
-
-func (p *Policies) PrepareTroupe(name string, body []byte) (*PreparedTroupe, error) {
+func (p *Policies) SetTroupe(name string, body []byte) error {
+	defer p.generation.Add(1)
 	if name == "" {
-		return &PreparedTroupe{}, nil
+		p.troupe.Store(nil)
+		return nil
 	}
 	layer := &troupeLayer{name: name, as: jkauthz.Subject{Principal: TroupePrincipal(name)}}
-	if body != nil {
-		pol, err := CompileTroupePolicy(body, name, p.schema)
-		if err != nil {
-			return nil, err
-		}
-		layer.policy = pol
+	if body == nil {
+		p.troupe.Store(layer)
+		return nil
 	}
-	return &PreparedTroupe{layer: layer}, nil
-}
-
-func (p *Policies) CommitTroupe(t *PreparedTroupe) {
-	if t.layer != nil && t.layer.policy != nil {
-		warnRetiredNames("troupe policy", t.layer.name, t.layer.policy.RetiredNames())
-	}
-	p.troupe.Store(t.layer)
-	p.generation.Add(1)
-}
-
-func (p *Policies) SetTroupe(name string, body []byte) error {
-	prepared, err := p.PrepareTroupe(name, body)
+	pol, err := CompileTroupePolicy(body, name, p.schema)
 	if err != nil {
-		p.troupe.Store(&troupeLayer{name: name, as: jkauthz.Subject{Principal: TroupePrincipal(name)}, err: err})
-		p.generation.Add(1)
+		layer.err = err
+		p.troupe.Store(layer)
 		return err
 	}
-	p.CommitTroupe(prepared)
+	warnRetiredNames("troupe policy", name, pol.RetiredNames())
+	layer.policy = pol
+	p.troupe.Store(layer)
 	return nil
 }
 

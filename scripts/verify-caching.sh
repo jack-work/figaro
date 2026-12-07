@@ -48,7 +48,7 @@ default_outfit = "verify"
 interactive = false
 EOF
 
-export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE= FIGARO_STATE_DIR=$BOX/state \
+export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_STATE_DIR=$BOX/state \
        FIGARO_RUNTIME_DIR=$BOX/rt FIGARO_CACHE_DIR=$BOX/cache
 
 echo "== turn 1"

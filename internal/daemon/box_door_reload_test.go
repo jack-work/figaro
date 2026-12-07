@@ -56,12 +56,7 @@ func (r *reloadRig) path(parts ...string) string {
 
 func newReloadRig(t *testing.T, boxes ...rigBox) *reloadRig {
 	t.Helper()
-	return newReloadRigWith(t, "", boxes...)
-}
-
-func newReloadRigWith(t *testing.T, extra string, boxes ...rigBox) *reloadRig {
-	t.Helper()
-	r := &reloadRig{t: t, dir: t.TempDir(), extra: extra}
+	r := &reloadRig{t: t, dir: t.TempDir()}
 	r.write(boxes...)
 	loaded, err := config.Load(r.dir)
 	if err != nil {
@@ -389,8 +384,9 @@ func TestABoxDoorOnTheCLIOrWebDoorIsRefusedByName(t *testing.T) {
 		{"web", web, "is the web door"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newReloadRigWith(t, fmt.Sprintf("[door.web]\npath = %q\n", web))
+			r := newReloadRig(t)
 			door := r.path("chat", "door", "door.sock")
+			r.extra = fmt.Sprintf("[door.web]\npath = %q\n", web)
 			r.write(rigBox{name: "chat", door: door})
 			if err := r.refresh(); err != nil {
 				t.Fatal(err)
@@ -414,5 +410,19 @@ func TestABoxDoorOnTheCLIOrWebDoorIsRefusedByName(t *testing.T) {
 				t.Fatalf("the refused box listened on %s: %v", clash, err)
 			}
 		})
+	}
+}
+
+func TestARefreshWhosePolicyFailsSaysTheDoorsAlreadyChanged(t *testing.T) {
+	r := newReloadRig(t)
+	door := r.path("chat", "door", "door.sock")
+	r.extra = fmt.Sprintf("[authz]\npolicy = %q\n", filepath.Join(r.dir, "missing-policy.toml"))
+	r.write(rigBox{name: "chat", door: door})
+	err := r.refresh()
+	if err == nil || !strings.Contains(err.Error(), "the new config and its box doors are in force") {
+		t.Fatalf("a policy failure after the doors applied did not say so: %v", err)
+	}
+	if _, serr := os.Stat(door); serr != nil {
+		t.Fatalf("canary: the doors were not in force when the policy failed: %v", serr)
 	}
 }

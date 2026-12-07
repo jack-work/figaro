@@ -19,7 +19,7 @@ BIN=${BIN:-/tmp/statusbar/figaro}
 DIR=$(mktemp -d /tmp/formpit.XXXXXX)
 SOCK=$DIR/tmux.sock
 export FIGARO_STATE_DIR=$DIR/state FIGARO_RUNTIME_DIR=$DIR/run \
-       FIGARO_CONFIG_DIR=$DIR/cfg FIGARO_CONFIG_BASE= FIGARO_CACHE_DIR=$DIR/cache
+       FIGARO_CONFIG_DIR=$DIR/cfg FIGARO_CACHE_DIR=$DIR/cache
 mkdir -p "$FIGARO_STATE_DIR" "$FIGARO_RUNTIME_DIR" "$FIGARO_CACHE_DIR"
 cp -r "$HOME/.config/figaro/." "$FIGARO_CONFIG_DIR"
 chmod 700 "$FIGARO_CONFIG_DIR"

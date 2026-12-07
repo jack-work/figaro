@@ -12,17 +12,12 @@ let
   daemonPath = lib.concatStringsSep ":" (
     map (p: "${p}/bin") d.path ++ [ "%h/.nix-profile/bin" "%h/.local/bin" ] ++ d.pathExtra
   );
-  configBase = "${config.xdg.dataHome}/figaro/base";
-  configOverlay = "${config.xdg.configHome}/figaro";
-  sessionLayers = lib.optionalAttrs (cfg.outfits != { }) { FIGARO_CONFIG_BASE = configBase; };
-  configLayers = sessionLayers // { FIGARO_CONFIG_DIR = configOverlay; };
   daemonEnvironment = lib.mapAttrsToList (n: v: systemdQuote "${n}=${v}") (
     {
       FIGARO_NO_SELF_SPAWN = "1";
       FIGARO_RUNTIME_DIR = "%t/figaro";
       PATH = daemonPath;
     }
-    // configLayers
     // lib.optionalAttrs (d.sshAuthSock != null) { SSH_AUTH_SOCK = d.sshAuthSock; }
     // d.environment
   );
@@ -30,12 +25,6 @@ let
     [ "figaro.socket" ] ++ lib.optional (d.webSocket != null) "figaro-web.socket"
   );
   toml = pkgs.formats.toml { };
-  baseDir = pkgs.linkFarm "figaro-base" (
-    lib.mapAttrsToList (name: spec: {
-      name = "outfits/${name}.toml";
-      path = toml.generate "figaro-outfit-${name}.toml" spec;
-    }) cfg.outfits
-  );
   figaro = "${cfg.package}/bin/figaro";
   applicationType = types.submodule {
     options = {
@@ -85,7 +74,7 @@ in
     outfits = mkOption {
       type = types.attrsOf toml.type;
       default = { };
-      description = "Declared outfits, rendered into the read-only config base (FIGARO_CONFIG_BASE, a link at $XDG_DATA_HOME/figaro/base) under the writable ~/.config/figaro. An outfit of the same name in ~/.config/figaro/outfits shadows it. Never put credentials here; the Nix store is public.";
+      description = "Declared outfits rendered under figaro/outfits. Never put credentials here; the Nix store is public.";
     };
 
     roleApplications = mkOption {
@@ -203,11 +192,12 @@ in
           }
         ];
         home.packages = [ cfg.package ] ++ lib.optional (cfg.roleApplications != { }) roleApplications;
-        xdg.dataFile = lib.mkIf (cfg.outfits != { }) { "figaro/base".source = baseDir; };
-        home.sessionVariables = sessionLayers;
-        home.activation.figaroConfigOverlay = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ] ''
-          run mkdir -p -m 700 ${lib.escapeShellArg configOverlay}
-        '';
+        xdg.configFile = lib.mapAttrs' (
+          name: spec:
+          lib.nameValuePair "figaro/outfits/${name}.toml" {
+            source = toml.generate "figaro-outfit-${name}.toml" spec;
+          }
+        ) cfg.outfits;
       }
       (lib.mkIf cfg.applyRolesOnSwitch {
         home.activation.figaroApplyRoles = lib.hm.dag.entryAfter [ "linkGeneration" "reloadSystemd" ] ''

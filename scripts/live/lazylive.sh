@@ -17,7 +17,7 @@ cat >> "$ROOT/config/config.toml" <<EOF
 segment_cache_mb = ${SEGCACHE_MB:-32}
 EOF
 export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" \
-       FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE= FIGARO_PPROF=1
+       FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_PPROF=1
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 # The daemon is auto-started by the first CLI call; there is no `serve`
 # subcommand, and scripts that ran one were greping an empty log.

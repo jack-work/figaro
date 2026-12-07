@@ -80,15 +80,6 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 		fmt.Fprintf(out, "this node lends troupe %s nothing: its policy grants nothing here until policy.toml binds %s to a role\n", name, troupeP)
 		return nil
 	}
-	if err := loaded.RefuseLocked("file:policy.toml"); err != nil {
-		return err
-	}
-	if err := loaded.RefuseLocked("key:authz.policy"); err != nil {
-		return err
-	}
-	if err := loaded.RefuseBaseOwned("authz.policy"); err != nil {
-		return err
-	}
 	path := loaded.PolicyPath()
 	var existing []byte
 	if path != "" {
@@ -106,26 +97,11 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 		add = authz.DefaultPolicy(mustPrincipal(self), loaded.DooredBoxes())
 	}
 	add += fmt.Sprintf("\n[roles.%s]\npermissions = [\"*:*\"]\n\n[[bind]]\nrole = %q\nprincipals = [%q]\n", lentRole, lentRole, troupeP)
-	if path == "" || loaded.IsBase(filepath.Dir(path)) {
-		copyUp := path != ""
+	if path == "" {
 		path = filepath.Join(loaded.ConfigDir, "policy.toml")
-		target, err := loaded.WriteTarget(path)
-		if err != nil {
+		if err := setPolicyPath(loaded.ConfigPath, "policy.toml"); err != nil {
 			return err
 		}
-		path = target
-		if copyUp {
-			if err := os.WriteFile(path, existing, 0o600); err != nil {
-				return err
-			}
-		}
-		if err := setPolicyPath(loaded, "policy.toml"); err != nil {
-			return err
-		}
-	}
-	path, err := loaded.WriteTarget(path)
-	if err != nil {
-		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -169,6 +145,27 @@ func policyBinds(policy []byte, principal string) bool {
 	return false
 }
 
-func setPolicyPath(loaded *config.Loaded, rel string) error {
-	return loaded.EditTOMLFile(loaded.ConfigPath, 0o600, config.SetKey(rel, "authz", "policy"))
+func setPolicyPath(configPath, rel string) error {
+	raw := map[string]any{}
+	if data, err := os.ReadFile(configPath); err == nil {
+		if err := toml.Unmarshal(data, &raw); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	table(raw, "authz")["policy"] = rel
+	tmp, err := os.CreateTemp(filepath.Dir(configPath), ".config.toml.*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), configPath)
 }

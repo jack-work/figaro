@@ -15,7 +15,7 @@ DIR=$(mktemp -d /tmp/statusbar-pty.XXXXXX)
 SOCK=$DIR/tmux.sock
 PORT=${PORT:-8921}
 export FIGARO_STATE_DIR=$DIR/state FIGARO_RUNTIME_DIR=$DIR/run \
-       FIGARO_CONFIG_DIR=$DIR/cfg FIGARO_CONFIG_BASE= FIGARO_CACHE_DIR=$DIR/cache
+       FIGARO_CONFIG_DIR=$DIR/cfg FIGARO_CACHE_DIR=$DIR/cache
 mkdir -p "$FIGARO_STATE_DIR" "$FIGARO_RUNTIME_DIR" "$FIGARO_CONFIG_DIR"/{outfits,providers} "$FIGARO_CACHE_DIR"
 
 cleanup() {

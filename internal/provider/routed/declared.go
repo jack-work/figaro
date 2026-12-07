@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -29,11 +30,11 @@ func RegisterDeclared(loaded *config.Loaded) []string {
 	if loaded == nil {
 		return nil
 	}
-	all := loaded.ListProviders()
-	sort.Strings(all)
+	paths, _ := filepath.Glob(filepath.Join(loaded.ProvidersDir(), "*.toml"))
+	sort.Strings(paths)
 	var names []string
-	for _, name := range all {
-		path := strings.Join(loaded.ProviderFiles(name), " under ")
+	for _, path := range paths {
+		name := strings.TrimSuffix(filepath.Base(path), ".toml")
 		reg, err := declared(loaded, name)
 		if err != nil {
 			slog.Warn("provider file ignored", "path", path, "err", err)

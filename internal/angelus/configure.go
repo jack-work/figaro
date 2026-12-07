@@ -12,11 +12,9 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
-	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/outfit"
-	"github.com/jack-work/figaro/internal/peer"
 	"github.com/jack-work/figaro/internal/provider/routed"
 )
 
@@ -64,6 +62,7 @@ func (h *handlers) outfits(_ context.Context, params json.RawMessage) (interface
 	return resp, nil
 }
 
+// configure is the only config the CLI may change.
 func (h *handlers) configure(_ context.Context, params json.RawMessage) (interface{}, error) {
 	var req rpc.ConfigureRequest
 	if err := json.Unmarshal(params, &req); err != nil {
@@ -73,22 +72,6 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 
 	var resp rpc.ConfigureResponse
 	resp.Refreshed = req.Refresh
-	if loaded.ReadOnly && (req.Outfit != "" || req.Body != "" || req.DefaultOutfit != "") {
-		return nil, fmt.Errorf("configure: this daemon runs on its config base alone (%s), with no overlay to write; change it in the Nix source", strings.Join(loaded.Bases, ", "))
-	}
-	if req.DefaultOutfit != "" {
-		if err := loaded.RefuseBaseOwned("default_outfit"); err != nil {
-			return nil, err
-		}
-		if err := loaded.RefuseLocked("key:default_outfit"); err != nil {
-			return nil, err
-		}
-	}
-	if req.Outfit != "" {
-		if err := loaded.RefuseLocked("outfit:" + req.Outfit); err != nil {
-			return nil, err
-		}
-	}
 	if req.Outfit != "" || req.Body != "" {
 		if req.Outfit == "" || req.Body == "" {
 			return nil, fmt.Errorf("configure: outfit and body must be set together")
@@ -118,107 +101,37 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		resp.OutfitPath = path
 	}
 	if req.DefaultOutfit != "" {
-		if err := loaded.SetDefaultOutfit(req.DefaultOutfit); err != nil {
+		if err := config.SetDefaultOutfit(loaded.ConfigPath, req.DefaultOutfit); err != nil {
 			return nil, fmt.Errorf("configure: %w", err)
 		}
 		resp.DefaultOutfit = req.DefaultOutfit
 	}
 	h.reloadMu.Lock()
 	defer h.reloadMu.Unlock()
-	if req.Refresh || (req.Outfit == "" && req.DefaultOutfit == "") {
-		return h.refresh(resp)
-	}
-	return h.applyOutfitChange(req.DefaultOutfit, resp)
-}
-
-func (h *handlers) applyOutfitChange(defaultOutfit string, resp rpc.ConfigureResponse) (interface{}, error) {
-	running, _ := h.settings()
-	next := running.WithDefaultOutfit(defaultOutfit)
-	h.configMu.Lock()
-	h.config = next
-	if h.outfitter != nil {
-		h.outfitter.Reload()
-	} else {
-		h.outfitter = newOutfitter(h.angelus, next)
-	}
-	ofit := h.outfitter
-	h.configMu.Unlock()
-	ofit.Warm(next.Config.DefaultOutfit)
-	idx, err := next.OutfitIndex()
+	fresh, err := loaded.Reload()
 	if err != nil {
-		return nil, fmt.Errorf("configure: the outfit is written, but the outfits do not index: %w", err)
-	}
-	resp.Refused = outfitRefusalsWire(idx)
-	return resp, nil
-}
-
-func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
-	refuse := func(err error) (interface{}, error) {
 		slog.Error("config reload refused; the running config stays", "err", err)
 		return nil, fmt.Errorf("configure: %w", err)
 	}
-	running, _ := h.settings()
-	fresh, err := running.Reload()
-	if err != nil {
-		return refuse(err)
+	if err := keepsItsKind(loaded, fresh); err != nil {
+		slog.Error("config reload refused; the running config stays", "err", err)
+		return nil, fmt.Errorf("configure: %w", err)
 	}
-	if err := keepsItsKind(running, fresh); err != nil {
-		return refuse(err)
-	}
-	if keys := config.StartOnlyChanges(running, fresh); len(keys) > 0 {
-		return refuse(&config.StartOnlyError{Keys: keys})
-	}
-	if err := h.angelus.CheckBoxDoors(fresh); err != nil {
-		return refuse(err)
-	}
-	var delegations *authz.PreparedDelegations
-	if h.angelus.Delegations != nil {
-		if delegations, err = authz.PrepareDelegations(fresh.Config.Authz.Delegation); err != nil {
-			return refuse(err)
-		}
-	}
-	policies := h.angelus.Policies
-	var policy *authz.PreparedPolicy
-	if policies != nil {
-		if policy, err = policies.Prepare(fresh.PolicyPath(), fresh.DooredBoxes()); err != nil {
-			return refuse(err)
-		}
-	}
-	var troupe *authz.PreparedTroupe
-	var troupeBody []byte
-	if _, ledger := h.angelus.Peers.(*peer.Ledger); !ledger && policies != nil {
-		path, perr := fresh.StaticTroupePolicy()
-		if perr != nil {
-			return refuse(perr)
-		}
-		if path != "" {
-			troupeBody, err = os.ReadFile(path)
-			if err != nil {
-				return refuse(err)
-			}
-			troupe, err = policies.PrepareTroupe(fresh.Config.Troupe.Name, troupeBody)
-			if err != nil {
-				return refuse(err)
-			}
-		}
-	}
-	idx, err := fresh.OutfitIndex()
-	if err != nil {
-		return refuse(fmt.Errorf("its outfits do not index: %w", err))
-	}
-
 	if err := h.angelus.ReloadBoxDoors(fresh); err != nil {
-		return refuse(err)
+		slog.Error("config reload refused at a box door; the running config stays", "err", err)
+		return nil, fmt.Errorf("configure: %w", err)
 	}
-	if delegations != nil {
-		h.angelus.Delegations.Commit(delegations)
+	if h.angelus.Delegations != nil {
+		if err := h.angelus.Delegations.Reload(fresh.Config.Authz.Delegation); err != nil {
+			slog.Error("config reload refused at [[authz.delegation]]; the running config stays", "err", err)
+			return nil, fmt.Errorf("configure: %w", err)
+		}
 	}
 	routed.RegisterDeclared(fresh)
 	h.configMu.Lock()
 	h.config = fresh
 	if h.outfitter != nil {
 		h.outfitter.SetRoots(fresh.OutfitRoots())
-		h.outfitter.SetAssetLayers(fresh.Layers())
 		h.outfitter.Reload()
 	} else {
 		h.outfitter = newOutfitter(h.angelus, fresh)
@@ -227,21 +140,13 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 	h.pools = pinPoolOutfits(fresh, ofit)
 	h.mintPoolNodes(fresh)
 	h.configMu.Unlock()
-	if policies != nil {
-		policies.SetBoxesRequiringClaim(fresh.BoxesRequiringClaim())
-		policies.SetEnforcement(authz.EnforcementOf(fresh.Config.Authz))
-		policies.Commit(policy)
-		slog.Info("authz: policy reloaded", "path", fresh.PolicyPath())
-	}
 	ofit.Warm(fresh.Config.DefaultOutfit)
-	if troupe != nil {
-		policies.CommitTroupe(troupe)
-		if h.angelus.Issuers != nil && fresh.Config.Authz.TakesTroupeIssuers() {
-			doc, _ := authz.ParseTroupeDocument(troupeBody)
-			if err := h.angelus.Issuers.SetTroupe(doc.Issuers); err != nil {
-				slog.Error("troupe policy: issuers not taken up", "err", err)
-			}
-		}
+	if err := h.reloadPolicy(); err != nil {
+		return nil, fmt.Errorf("configure: the new config and its box doors are in force, but the policy did not reload: %w", err)
+	}
+	idx, err := fresh.OutfitIndex()
+	if err != nil {
+		return nil, fmt.Errorf("configure: the new config is in force, but its outfits do not index: %w", err)
 	}
 	resp.Refused = outfitRefusalsWire(idx)
 	return resp, nil

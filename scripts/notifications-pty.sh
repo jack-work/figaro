@@ -39,7 +39,7 @@ credo    = { fileName = "credo.md" }
 EOF
 # A two-second alert, so the mark it leaves can be seen without a long wait.
 printf 'default_outfit = "t"\ninteractive = true\n\n[cli]\nnotice_ttl = 2\n' > "$BOX/cfg/config.toml"
-export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE= FIGARO_STATE_DIR=$BOX/state FIGARO_RUNTIME_DIR=$BOX/rt \
+export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_STATE_DIR=$BOX/state FIGARO_RUNTIME_DIR=$BOX/rt \
        FIGARO_CACHE_DIR=$BOX/cache FIGARO_NO_BIND=1
 
 A=$("$BIN" new -j 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["aria_id"])')

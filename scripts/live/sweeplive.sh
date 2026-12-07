@@ -18,7 +18,7 @@ dormant_after_minutes  = 1
 sweep_interval_seconds = 2
 handle_idle_minutes    = -1
 CFG
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 # The daemon is auto-started by the first CLI call; there is no `serve`
 # subcommand, and scripts that ran one were greping an empty log.

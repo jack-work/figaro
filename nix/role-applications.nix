@@ -30,7 +30,6 @@ pkgs.writeShellScriptBin "figaro-apply-roles" ''
   done
   unset FIGARO_TROUPE FIGARO_ARIA
   export FIGARO_CONFIG_DIR=${lib.escapeShellArg (toString pkgs.emptyDirectory)}
-  unset FIGARO_CONFIG_BASE
   export FIGARO_RUNTIME_DIR=${lib.escapeShellArg runtimeDir}
   export FIGARO_NO_SELF_SPAWN=1
   exec ${lib.escapeShellArg figaro} form apply --manifest ${manifest} "$@"

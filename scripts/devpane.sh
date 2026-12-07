@@ -39,7 +39,6 @@ dp_env() {
     "FIGARO_STATE_DIR=$DP_DIR/state" \
     "FIGARO_RUNTIME_DIR=$DP_DIR/run" \
     "FIGARO_CONFIG_DIR=$DP_DIR/config" \
-    "FIGARO_CONFIG_BASE=" \
     "FIGARO_CACHE_DIR=$DP_DIR/cache" \
     "FIGARO_HUSH_APP=figaro-devpane-$DP_UNIT" \
     "FIGARO_HUSH_DIR=$DP_DIR/hush" \

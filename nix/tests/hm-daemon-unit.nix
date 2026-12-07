@@ -20,7 +20,6 @@ pkgs.testers.runNixOSTest {
       programs.bash.enable = true;
       programs.figaro = {
         enable = true;
-        outfits.fixture.system.model = "m";
         daemon = {
           enable = true;
           path = [ pkgs.coreutils ];
@@ -65,9 +64,6 @@ pkgs.testers.runNixOSTest {
         active("figaro.service")
         machine.succeed("test -S /run/user/1000/figaro/angelus.sock")
         assert alice("echo $FIGARO_NO_SELF_SPAWN").strip() == "1"
-        assert alice("echo $FIGARO_CONFIG_BASE").strip() == "/home/alice/.local/share/figaro/base"
-        assert alice("echo ''${FIGARO_CONFIG_DIR-unset}").strip() == "unset", "the session exports FIGARO_CONFIG_DIR"
-        machine.succeed("test -f /home/alice/.local/share/figaro/base/outfits/fixture.toml")
 
     with subtest("the daemon runs with the declared environment and none of a CLI's"):
         pid = main_pid()
@@ -76,14 +72,6 @@ pkgs.testers.runNixOSTest {
         assert "FIGARO_NO_SELF_SPAWN=1" in environ
         assert "FIGARO_RUNTIME_DIR=/run/user/1000/figaro" in environ
         assert "FIGARO_TEST_MARK=from the unit" in environ
-        assert "FIGARO_CONFIG_DIR=/home/alice/.config/figaro" in environ
-        assert "FIGARO_CONFIG_BASE=/home/alice/.local/share/figaro/base" in environ
-        machine.succeed("test -d /home/alice/.config/figaro && test -d /home/alice/.local/share/figaro/base")
-        assert machine.succeed("stat -c %a /home/alice/.config/figaro").strip() == "700"
-        unitfile = alice("systemctl --user cat figaro.service")
-        assert "X-SwitchMethod=restart" in unitfile, unitfile
-        assert "FIGARO_CONFIG_BASE=/home/alice/.local/share/figaro/base" in unitfile, unitfile
-        assert "FIGARO_CONFIG_DIR=/home/alice/.config/figaro" in unitfile, unitfile
         assert "SSH_AUTH_SOCK=/run/user/1000/fleet-ssh-agent.sock" in environ
         path = [l for l in environ.splitlines() if l.startswith("PATH=")][0]
         assert path.startswith("PATH=${pkgs.coreutils}/bin:/home/alice/.nix-profile/bin:/home/alice/.local/bin"), path

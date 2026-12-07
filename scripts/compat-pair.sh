@@ -24,7 +24,7 @@ root=$(mktemp -d "${TMPDIR:-/tmp}/compat.XXXXXX")
 mkdir -p "$root/run" "$root/state" "$root/config" "$root/cache" "$root/home"
 export HOME="$root/home"
 export FIGARO_RUNTIME_DIR="$root/run" XDG_RUNTIME_DIR="$root/run"
-export FIGARO_STATE_DIR="$root/state" FIGARO_CONFIG_DIR="$root/config" FIGARO_CONFIG_BASE= FIGARO_CACHE_DIR="$root/cache"
+export FIGARO_STATE_DIR="$root/state" FIGARO_CONFIG_DIR="$root/config" FIGARO_CACHE_DIR="$root/cache"
 export FIGARO_NO_SELF_SPAWN=1 NO_COLOR=1
 
 "$daemon" --angelus >"$root/daemon.log" 2>&1 &

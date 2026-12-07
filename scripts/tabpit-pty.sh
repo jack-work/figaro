@@ -41,7 +41,7 @@ model    = "claude-test"
 credo    = { fileName = "credo.md" }
 EOF
 printf 'default_outfit = "t"\ninteractive = true\n' > "$BOX/cfg/config.toml"
-export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_CONFIG_BASE= FIGARO_STATE_DIR=$BOX/state FIGARO_RUNTIME_DIR=$BOX/rt \
+export FIGARO_CONFIG_DIR=$BOX/cfg FIGARO_STATE_DIR=$BOX/state FIGARO_RUNTIME_DIR=$BOX/rt \
        FIGARO_CACHE_DIR=$BOX/cache FIGARO_NO_BIND=1
 
 ids=()

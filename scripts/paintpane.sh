@@ -183,8 +183,7 @@ pp_env() {
   printf '%s\n' \
     "FIGARO_STATE_DIR=$PP_STORE/state" \
     "FIGARO_RUNTIME_DIR=$PP_STORE/run" \
-    "FIGARO_CONFIG_DIR=${PP_CONFIG:-$HOME/.config/figaro}" \
-    "FIGARO_CONFIG_BASE="
+    "FIGARO_CONFIG_DIR=${PP_CONFIG:-$HOME/.config/figaro}"
 }
 
 # pp_config_copy: isolate config WITHOUT duplicating credentials.

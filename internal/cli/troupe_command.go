@@ -18,7 +18,7 @@ listing. Not yet settled: moves, cross-node answers, policy v2.
                  hush holds the token as troupe:<name>. scheme =
                  "api-key": reads the key without echo (or one line of
                  stdin), checks it at the door, and hush seals it in
-                 $STATE/troupe/<name>/api.key; with key_file set, only checks it
+                 troupes/<name>.key; with key_file set, only checks it
   ls             each troupe, its url, and whether you are signed in;
                  ● marks the one FIGARO_TROUPE or [cli] troupe selects.
                  With [peers] configured, this node's troupe version and

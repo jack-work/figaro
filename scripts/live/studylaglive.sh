@@ -70,7 +70,7 @@ if ! kill -0 $SINK 2>/dev/null || grep -qE "in use|panic" "$ROOT/sink.out" 2>/de
 fi
 rm -f "$ROOT"/wire/req-*.json   # the health check is not a turn
 
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
 export ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT/v1" ANTHROPIC_API_KEY="sink"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 

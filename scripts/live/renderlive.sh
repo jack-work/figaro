@@ -22,7 +22,7 @@ assert_send() { # $1 = label, $2 = the send's whole output
 
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt" "$ROOT/wire"
 cp -a "${HOME}/.config/figaro/." "$ROOT/config/" 2>/dev/null || true
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
 FORM=$("$BIN" form new --set brief="the studied thing" -j 2>/dev/null | jq -r .form_id)

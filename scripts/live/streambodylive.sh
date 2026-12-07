@@ -14,7 +14,7 @@ ROOT=$(mktemp -d /var/tmp/figstream.XXXX); BIN=$ROOT/figaro
 go build -o "$BIN" ./cmd/figaro || exit 1
 mkdir -p "$ROOT/config" "$ROOT/state" "$ROOT/rt" "$ROOT/wire-off" "$ROOT/wire-on"
 cp -a "${HOME}/.config/figaro/." "$ROOT/config/" 2>/dev/null || true
-export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$ROOT/state" FIGARO_RUNTIME_DIR="$ROOT/rt" FIGARO_CONFIG_DIR="$ROOT/config"
 unset FIGARO_ARIA FIGARO_NO_BIND FIGARO_PROMPT
 
 PROMPT="reply with exactly: one"

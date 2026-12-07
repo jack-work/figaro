@@ -166,20 +166,19 @@ func OutfitFiles(roots OutfitRoots, visit func(path string)) (OutfitIndex, error
 		if !root.Managed {
 			continue
 		}
-		for _, lock := range []string{filepath.Join(root.Path, OutfitLockFile), filepath.Join(filepath.Dir(root.Path), OutfitLockFile)} {
-			names, err := readOutfitLock(lock, visit)
-			if err != nil {
-				return nil, err
+		lock := filepath.Join(root.Path, OutfitLockFile)
+		names, err := readOutfitLock(lock, visit)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range names {
+			e := idx[name]
+			if e == nil {
+				e = &OutfitEntry{Root: root}
+				idx[name] = e
 			}
-			for _, name := range names {
-				e := idx[name]
-				if e == nil {
-					e = &OutfitEntry{Root: root}
-					idx[name] = e
-				}
-				if e.LockedBy == "" {
-					e.LockedBy = lock
-				}
+			if e.LockedBy == "" {
+				e.LockedBy = lock
 			}
 		}
 		for _, e := range idx {
@@ -286,13 +285,6 @@ func readOutfitLock(path string, visit func(path string)) ([]string, error) {
 	for _, line := range strings.Split(string(b), "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		for _, name := range strings.Fields(line) {
-			if strings.Contains(name, ":") {
-				kind, rest, _ := strings.Cut(name, ":")
-				if kind != "outfit" {
-					continue
-				}
-				name = rest
-			}
 			if strings.HasSuffix(name, ".toml") {
 				return nil, fmt.Errorf("%s: %q: a lock lists outfit names, not files; drop .toml", path, name)
 			}

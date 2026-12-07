@@ -313,7 +313,7 @@ func runOutfitRefresh(loaded *config.Loaded) {
 	if err != nil {
 		die("state outfit --refresh: %s", err)
 	}
-	fmt.Fprintln(stderrw, "config reloaded")
+	fmt.Fprintln(stderrw, "outfits refreshed")
 	for _, line := range outfitRefusalLines(resp.Refused) {
 		fmt.Fprintln(stderrw, line)
 	}

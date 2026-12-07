@@ -3,6 +3,7 @@ package routed
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -83,12 +84,13 @@ func LoadFile(loaded *config.Loaded, name string) (File, error) {
 	if loaded == nil {
 		return f, nil
 	}
-	path, data, err := loaded.ReadProviderFile(name)
+	path := loaded.ProviderAuthPath(name)
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return f, nil
+	}
 	if err != nil {
 		return f, err
-	}
-	if data == nil {
-		return f, nil
 	}
 	if _, err := toml.Decode(string(data), &f); err != nil {
 		return File{}, notTOML(path, err)

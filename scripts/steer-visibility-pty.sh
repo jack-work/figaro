@@ -31,7 +31,7 @@ DIR=$(mktemp -d /tmp/steerpty.XXXXXX)
 mkdir -p "$DIR/state" "$DIR/run" "$DIR/config"
 cp -r "$HOME/.config/figaro/." "$DIR/config" 2>/dev/null
 chmod -R go-rwx "$DIR/config"
-export FIGARO_STATE_DIR="$DIR/state" FIGARO_RUNTIME_DIR="$DIR/run" FIGARO_CONFIG_DIR="$DIR/config" FIGARO_CONFIG_BASE=
+export FIGARO_STATE_DIR="$DIR/state" FIGARO_RUNTIME_DIR="$DIR/run" FIGARO_CONFIG_DIR="$DIR/config"
 SOCK="$DIR/tmux.sock"
 T() { tmux -S "$SOCK" "$@"; }
 # Kill the daemon as well as the server: an isolated daemon left running is

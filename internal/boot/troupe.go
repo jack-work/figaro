@@ -3,7 +3,6 @@ package boot
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/jack-work/figaro/internal/auth"
 	"github.com/jack-work/figaro/internal/config"
-	"github.com/jack-work/figaro/internal/troupe"
 )
 
 const (
@@ -81,24 +79,18 @@ func TroupeNames(loaded *config.Loaded) ([]string, error) {
 	if loaded.TroupesDir() == "" {
 		return nil, nil
 	}
-	seen := map[string]bool{}
-	for _, layer := range loaded.Layers() {
-		entries, err := os.ReadDir(filepath.Join(layer, "troupes"))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			if n, ok := strings.CutSuffix(e.Name(), ".toml"); ok && !e.IsDir() {
-				seen[n] = true
-			}
-		}
+	entries, err := os.ReadDir(loaded.TroupesDir())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	var names []string
-	for n := range seen {
-		names = append(names, n)
+	for _, e := range entries {
+		if n, ok := strings.CutSuffix(e.Name(), ".toml"); ok && !e.IsDir() {
+			names = append(names, n)
+		}
 	}
 	sort.Strings(names)
 	return names, nil
@@ -111,7 +103,7 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 	if loaded.TroupesDir() == "" {
 		return Troupe{}, errDetached
 	}
-	path := loaded.LayerFile(filepath.Join("troupes", name+".toml"))
+	path := filepath.Join(loaded.TroupesDir(), name+".toml")
 	var t Troupe
 	md, err := toml.DecodeFile(path, &t)
 	if err != nil {
@@ -131,54 +123,8 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 		return Troupe{}, fmt.Errorf("%s: %w", path, err)
 	}
 	t.Name = name
-	t.keyPath = troupeKeyPath(StateDir(), name)
-	if loaded.ReadOnly {
-		return t, nil
-	}
-	if err := moveTroupeKey(filepath.Join(loaded.TroupesDir(), name+".key"), t.keyPath); err != nil {
-		return Troupe{}, err
-	}
+	t.keyPath = filepath.Join(loaded.TroupesDir(), name+".key")
 	return t, nil
-}
-
-func troupeKeyPath(stateDir, name string) string {
-	return filepath.Join(string(troupe.DirFor(stateDir, name)), "api.key")
-}
-
-func moveTroupeKey(from, to string) error {
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
-		return err
-	}
-	err := os.Link(from, to)
-	switch {
-	case err == nil:
-		return os.Remove(from)
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrExist):
-		return nil
-	}
-	data, rerr := os.ReadFile(from)
-	if errors.Is(rerr, fs.ErrNotExist) {
-		return nil
-	}
-	if rerr != nil {
-		return rerr
-	}
-	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(to)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Remove(from)
 }
 
 func checkTroupeAuth(t Troupe) error {

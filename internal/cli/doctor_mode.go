@@ -32,7 +32,6 @@ type modeReport struct {
 	UsernsWhy string        `json:"userns_detail,omitempty"`
 	Valet     socketProbe   `json:"valet"`
 	Boxes     []socketProbe `json:"boxes,omitempty"`
-	Config    *configReport `json:"config,omitempty"`
 }
 
 func probeSocket(name, path string) socketProbe {
@@ -94,7 +93,6 @@ func runDoctorMode(loaded *config.Loaded, asJSON bool) error {
 			}
 		}
 	}
-	r.Config = buildConfigReport(loaded, r.Mode)
 	if asJSON {
 		return json.NewEncoder(stdout).Encode(r)
 	}
@@ -115,6 +113,5 @@ func runDoctorMode(loaded *config.Loaded, asJSON bool) error {
 			fmt.Fprintf(stdout, "%-7s %s does not answer: %s\n", label, p.Socket, p.Error)
 		}
 	}
-	printConfigReport(stdout, r.Config)
 	return nil
 }

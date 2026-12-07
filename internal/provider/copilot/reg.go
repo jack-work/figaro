@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -35,7 +36,8 @@ func exchangeURL(loaded *config.Loaded) string {
 
 func loadConfig(loaded *config.Loaded) Config {
 	var cfg Config
-	if _, data, err := loaded.ReadProviderFile("copilot"); err == nil && data != nil {
+	path := loaded.ProviderAuthPath("copilot")
+	if data, err := os.ReadFile(path); err == nil {
 		toml.Unmarshal(data, &cfg)
 	}
 	return cfg

@@ -14,7 +14,7 @@ func TestAnAPIKeyTroupeLoadsAndItsRefusalsAreNamed(t *testing.T) {
 	ok := "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n"
 	l := troupeConfig(t, "ci", ok)
 	tr, err := LoadTroupe(l, "ci")
-	if err != nil || !tr.APIKey() || tr.StoredKeyPath() != filepath.Join(StateDir(), "troupe", "ci", "api.key") {
+	if err != nil || !tr.APIKey() || tr.StoredKeyPath() != filepath.Join(l.TroupesDir(), "ci.key") {
 		t.Fatalf("%+v %v", tr, err)
 	}
 	for body, want := range map[string]string{
@@ -95,79 +95,9 @@ func TestAnAPIKeyTroupeWithNothingStoredSaysToLogIn(t *testing.T) {
 	if _, err := TroupeResolver(tr).Resolve(); err == nil || !strings.Contains(err.Error(), "troupe login ci") {
 		t.Fatalf("err = %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(tr.StoredKeyPath()), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	writeFile(t, tr.StoredKeyPath(), "fgk_plaintext\n")
 	if _, err := TroupeResolver(tr).Resolve(); err == nil || !strings.Contains(err.Error(), "no sealed key") {
 		t.Fatalf("a plaintext key file was read: %v", err)
 	}
 	assertHushUntouched(t)
-}
-
-func TestASealedTroupeKeyLeftInTheConfigDirMovesToTheStateDir(t *testing.T) {
-	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
-	old := filepath.Join(l.TroupesDir(), "ci.key")
-	writeFile(t, old, "AGE-ENC[sealed]\n")
-	tr, err := LoadTroupe(l, "ci")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(tr.StoredKeyPath())
-	if err != nil || string(got) != "AGE-ENC[sealed]\n" {
-		t.Fatalf("the key did not move: %q %v", got, err)
-	}
-	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Fatalf("the key stayed in the config dir: %v", err)
-	}
-	if fi, err := os.Stat(filepath.Dir(tr.StoredKeyPath())); err != nil || fi.Mode().Perm() != 0o700 {
-		t.Fatalf("the key's dir is not private: %v %v", fi, err)
-	}
-}
-
-func TestAKeyAlreadyInTheStateDirWinsOverAStaleOne(t *testing.T) {
-	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
-	writeFile(t, filepath.Join(l.TroupesDir(), "ci.key"), "AGE-ENC[old]\n")
-	fresh := filepath.Join(StateDir(), "troupe", "ci", "api.key")
-	if err := os.MkdirAll(filepath.Dir(fresh), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, fresh, "AGE-ENC[new]\n")
-	if _, err := LoadTroupe(l, "ci"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(fresh); string(got) != "AGE-ENC[new]\n" {
-		t.Fatalf("a stale key overwrote the moved one: %q", got)
-	}
-}
-
-func TestTwoLoadsRacingToMoveTheKeyBothSucceedAndTheKeyLandsOnce(t *testing.T) {
-	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
-	writeFile(t, filepath.Join(l.TroupesDir(), "ci.key"), "AGE-ENC[sealed]\n")
-	errs := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		go func() { _, err := LoadTroupe(l, "ci"); errs <- err }()
-	}
-	for i := 0; i < 2; i++ {
-		if err := <-errs; err != nil {
-			t.Fatalf("a racing load failed: %v", err)
-		}
-	}
-	got, err := os.ReadFile(filepath.Join(StateDir(), "troupe", "ci", "api.key"))
-	if err != nil || string(got) != "AGE-ENC[sealed]\n" {
-		t.Fatalf("got %q %v", got, err)
-	}
-}
-
-func TestAReadOnlyLoadNeverMovesAKey(t *testing.T) {
-	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
-	legacy := filepath.Join(l.TroupesDir(), "ci.key")
-	writeFile(t, legacy, "AGE-ENC[sealed]\n")
-	l.ReadOnly = true
-	if _, err := LoadTroupe(l, "ci"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(legacy); err != nil {
-		t.Fatal("a read-only load moved the key out of its base")
-	}
 }

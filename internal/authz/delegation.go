@@ -54,26 +54,12 @@ func (d *Delegations) permits(service, user jkauthz.Principal) bool {
 }
 
 func (d *Delegations) Reload(cfgs []config.DelegationConfig) error {
-	pd, err := PrepareDelegations(cfgs)
+	table, err := compileDelegations(cfgs)
 	if err != nil {
 		return err
 	}
-	d.Commit(pd)
+	d.table.Store(&table)
 	return nil
-}
-
-type PreparedDelegations struct{ table delegationTable }
-
-func PrepareDelegations(cfgs []config.DelegationConfig) (*PreparedDelegations, error) {
-	table, err := compileDelegations(cfgs)
-	if err != nil {
-		return nil, err
-	}
-	return &PreparedDelegations{table: table}, nil
-}
-
-func (d *Delegations) Commit(pd *PreparedDelegations) {
-	d.table.Store(&pd.table)
 }
 
 func compileDelegations(cfgs []config.DelegationConfig) (delegationTable, error) {

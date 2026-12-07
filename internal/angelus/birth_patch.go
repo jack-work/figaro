@@ -34,7 +34,6 @@ func newOutfitter(a *Angelus, loaded *config.Loaded) *outfit.Outfitter {
 	}
 	o := outfit.NewAt(dir, snap)
 	o.SetRoots(loaded.OutfitRoots())
-	o.SetAssetLayers(loaded.Layers())
 	return o
 }
 

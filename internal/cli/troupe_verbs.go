@@ -226,12 +226,6 @@ func runTroupeLogin(loaded *config.Loaded, name string) {
 func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpts, iss keyOpts, k apiKeyOpts) error {
 	verb, rest := args[0], args[1:]
 	switch verb {
-	case "login", "join", "leave":
-		if err := refuseTroupeConfigWrite(loaded, verb); err != nil {
-			die("%s", err)
-		}
-	}
-	switch verb {
 	case "ls":
 		if len(rest) > 0 {
 			dieUsage("troupe ls takes no arguments")
@@ -304,22 +298,4 @@ func day(ms int64) string {
 		return "-"
 	}
 	return time.UnixMilli(ms).UTC().Format("2006-01-02 15:04Z")
-}
-
-func refuseTroupeConfigWrite(loaded *config.Loaded, verb string) error {
-	if err := refuseConfigWrite(loaded, "troupe "+verb); err != nil {
-		return err
-	}
-	if verb == "login" {
-		return nil
-	}
-	for _, key := range []string{"troupe", "door.tls", "authz.peercred.uids"} {
-		if err := loaded.RefuseBaseOwned(key); err != nil {
-			return err
-		}
-		if err := loaded.RefuseLocked("key:" + key); err != nil {
-			return err
-		}
-	}
-	return nil
 }

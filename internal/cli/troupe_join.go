@@ -14,10 +14,12 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"golang.org/x/term"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -216,7 +218,7 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 	if err := dir.WriteJoined(l.Entries()); err != nil {
 		return err
 	}
-	snippet, err := joinConfig(site.loaded, name, listen, door, o.UID, id.Principal)
+	snippet, err := joinConfig(site.loaded.ConfigPath, name, listen, door, o.UID, id.Principal)
 	fmt.Fprintf(o.Out, "joined troupe %s as node %s, admitted by %s; certificate until %s\n",
 		name, site.node, me.AdmittedBy, leaf.NotAfter.UTC().Format("2006-01-02 15:04Z"))
 	if granted := time.Duration(resp.TTLMillis) * time.Millisecond; granted > 0 && granted < ttl {
@@ -252,7 +254,7 @@ func peercredFor(uid int, p rpc.Principal) string {
 	return text
 }
 
-func joinConfig(loaded *config.Loaded, name, listen, door string, uid int, p rpc.Principal) (string, error) {
+func joinConfig(path, name, listen, door string, uid int, p rpc.Principal) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[troupe]\nname = %q\nprovider = %q\n\n[door.tls]\nlisten = %q\n", name, config.ProviderFigaro, listen)
 	if door != listen {
@@ -264,20 +266,51 @@ func joinConfig(loaded *config.Loaded, name, listen, door string, uid int, p rpc
 	}
 	snippet := b.String()
 
-	edits := []config.Edit{
-		config.SetKey(name, "troupe", "name"),
-		config.SetKey(config.ProviderFigaro, "troupe", "provider"),
-		config.DeleteKey("troupe", "version"),
-		config.SetKey(listen, "door", "tls", "listen"),
-		config.DeleteKey("door", "tls", "advertise"),
+	raw := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := toml.Unmarshal(data, &raw); err != nil {
+			return snippet, fmt.Errorf("parse %s: %w", path, err)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return snippet, err
 	}
+	tr := table(raw, "troupe")
+	tr["name"], tr["provider"] = name, config.ProviderFigaro
+	delete(tr, "version")
+	tlsDoor := table(table(raw, "door"), "tls")
+	tlsDoor["listen"] = listen
+	delete(tlsDoor, "advertise")
 	if door != listen {
-		edits = append(edits, config.SetKey(door, "door", "tls", "advertise"))
+		tlsDoor["advertise"] = door
 	}
 	if principal != "" {
-		edits = append(edits, config.SetKey(principal, "authz", "peercred", "uids", strconv.Itoa(uid)))
+		table(table(table(raw, "authz"), "peercred"), "uids")[strconv.Itoa(uid)] = principal
 	}
-	return snippet, loaded.EditTOMLFile(loaded.ConfigPath, 0o600, edits...)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return snippet, err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config.toml.*")
+	if err != nil {
+		return snippet, err
+	}
+	defer os.Remove(tmp.Name())
+	if err := toml.NewEncoder(tmp).Encode(raw); err != nil {
+		tmp.Close()
+		return snippet, err
+	}
+	if err := tmp.Close(); err != nil {
+		return snippet, err
+	}
+	return snippet, os.Rename(tmp.Name(), path)
+}
+
+func table(m map[string]any, key string) map[string]any {
+	if t, ok := m[key].(map[string]any); ok {
+		return t
+	}
+	t := map[string]any{}
+	m[key] = t
+	return t
 }
 
 func troupeEndpoint(tr boot.Troupe) (transport.Endpoint, error) {

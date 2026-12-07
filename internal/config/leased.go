@@ -33,12 +33,7 @@ func (l *Loaded) leasedBoxes() *leasedBoxes {
 }
 
 func (l *Loaded) Reload() (*Loaded, error) {
-	var bases []string
-	readOnly := false
-	if l != nil {
-		bases, readOnly = l.Bases, l.ReadOnly
-	}
-	fresh, err := LoadLayers(l.dir(), bases, readOnly)
+	fresh, err := Load(l.dir())
 	if err != nil {
 		return nil, err
 	}

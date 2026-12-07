@@ -12,9 +12,7 @@ import (
 	"github.com/jack-work/figaro/internal/keyconf"
 )
 
-func keysPath(loaded *config.Loaded) string { return loaded.LayerFile("keys.toml") }
-
-func keysWritePath(loaded *config.Loaded) string { return keyconf.Path(loaded.ConfigDir) }
+func keysPath(loaded *config.Loaded) string { return keyconf.Path(loaded.ConfigDir) }
 
 func loadKeysFile(loaded *config.Loaded) {
 	f, warnings, err := keyconf.Load(keysPath(loaded))
@@ -38,10 +36,7 @@ const keysUsage = "usage: keys [layers | actions | effective [<mode>] | describe
 const keysExample = "skills/figaro/reference/keys.example.toml"
 
 func keysInit(loaded *config.Loaded) error {
-	if err := loaded.RefuseBaseFile("keys.toml"); err != nil {
-		return err
-	}
-	path := keysWritePath(loaded)
+	path := keysPath(loaded)
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s exists; `figaro keys reset` empties it, or move it aside", path)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -54,9 +49,6 @@ func keysInit(loaded *config.Loaded) error {
 	if err := os.MkdirAll(loaded.ConfigDir, 0o700); err != nil {
 		return err
 	}
-	if path, err = loaded.WriteTarget(path); err != nil {
-		return err
-	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return err
 	}
@@ -65,14 +57,6 @@ func keysInit(loaded *config.Loaded) error {
 }
 
 func runKeys(loaded *config.Loaded, args []string, asJSON bool) error {
-	if len(args) > 0 {
-		switch args[0] {
-		case "bind", "unbind", "reset", "init":
-			if err := refuseConfigWrite(loaded, "keys "+args[0]); err != nil {
-				return err
-			}
-		}
-	}
 	if len(args) == 0 {
 		args = []string{"layers"}
 	}
@@ -141,9 +125,6 @@ func layerArg(args []string, i int) string {
 }
 
 func keysEdit(loaded *config.Loaded, edit func(*keyconf.File) error) error {
-	if err := loaded.RefuseBaseFile("keys.toml"); err != nil {
-		return err
-	}
 	path := keysPath(loaded)
 	f, _, err := keyconf.Load(path)
 	if err != nil {
@@ -160,14 +141,10 @@ func keysEdit(loaded *config.Loaded, edit func(*keyconf.File) error) error {
 		applyUserKeys(before)
 		return fmt.Errorf("%s", diags[len(diags)-1])
 	}
-	out, err := loaded.WriteTarget(keysWritePath(loaded))
-	if err != nil {
+	if err := keyconf.Save(path, before, f); err != nil {
 		return err
 	}
-	if err := keyconf.Save(out, before, f); err != nil {
-		return err
-	}
-	fmt.Fprintln(stdout, out)
+	fmt.Fprintln(stdout, path)
 	return nil
 }
 

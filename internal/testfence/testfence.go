@@ -14,8 +14,6 @@ const NoBrowser = "true"
 
 var inheritedVault = []string{"FIGARO_HUSH_DIR", "FIGARO_HUSH_PASSPHRASE"}
 
-var inheritedConfig = []string{"FIGARO_CONFIG_BASE"}
-
 func Install() {
 	if err := os.Setenv("DBUS_SESSION_BUS_ADDRESS", DeadSessionBus); err != nil {
 		panic(err)
@@ -32,7 +30,7 @@ func Install() {
 	if err := os.Setenv("HUSH_NO_AGENT_SCOPE", "1"); err != nil {
 		panic(err)
 	}
-	for _, k := range append(inheritedVault, inheritedConfig...) {
+	for _, k := range inheritedVault {
 		if err := os.Unsetenv(k); err != nil {
 			panic(err)
 		}

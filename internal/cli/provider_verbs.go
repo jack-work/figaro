@@ -61,7 +61,7 @@ func providerLogout(loaded *config.Loaded, name string, store oauthStore) (logou
 		case boot.SourceOAuth:
 			err = store.OAuthDelete(name)
 		case boot.SourceSealedKey:
-			err = removeSealedKey(loaded, s.Where)
+			err = removeSealedKey(s.Where)
 		}
 		if err != nil {
 			return rep, fmt.Errorf("remove %s: %w", describeSource(s), err)
@@ -73,11 +73,7 @@ func providerLogout(loaded *config.Loaded, name string, store oauthStore) (logou
 
 var sealedKeyLine = regexp.MustCompile(`^\s*api_key\s*=\s*"AGE-ENC\[[^"]*"\s*(#.*)?$`)
 
-func removeSealedKey(loaded *config.Loaded, path string) error {
-	path, err := loaded.WriteTarget(path)
-	if err != nil {
-		return err
-	}
+func removeSealedKey(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -371,12 +367,6 @@ func runProviderVerb(loaded *config.Loaded, args []string, jsonOut bool) error {
 	case "login", "logout":
 		if len(rest) != 1 {
 			dieUsage("provider %s takes one provider (figaro provider ls)", verb)
-		}
-		if err := refuseConfigWrite(loaded, "provider "+verb); err != nil {
-			die("%s", err)
-		}
-		if err := loaded.RefuseLocked("provider:" + rest[0]); err != nil {
-			die("%s", err)
 		}
 		if verb == "login" {
 			runProviderLogin(loaded, rest[0])
