@@ -12,6 +12,13 @@ type startOnlyKey struct {
 }
 
 var startOnlyKeys = []startOnlyKey{
+	{"peers", func(c Config) any { return c.Peers }},
+	{"troupe", func(c Config) any { return c.Troupe }},
+	{"federation", func(c Config) any { return c.Federation }},
+	{"authz.protected_keys", func(c Config) any { return c.Authz.ProtectedKeys }},
+	{"authz.issuer_stale", func(c Config) any { return c.Authz.IssuerStale }},
+	{"authz.troupe_issuers", func(c Config) any { return c.Authz.TroupeIssuers }},
+
 	{"store", func(c Config) any { return c.Store }},
 	{"memory", func(c Config) any { return c.Memory }},
 	{"telemetry", func(c Config) any { return c.Telemetry }},
