@@ -31,8 +31,6 @@ func lastWins(state []byte, patches [][]byte) ([]byte, error) {
 	return append([]byte(nil), patches[len(patches)-1]...), nil
 }
 
-// Known contract gaps of the bound implementation, kept green so the harness
-// stays a regression net.
 func storeGaps(md verifyMode) map[string]bool {
 	gaps := map[string]bool{
 		vAppendLost: true,
@@ -118,7 +116,7 @@ func (b *trunksStore) ForkAt(trunk string, atMainLT uint64) (string, error) {
 func (b *trunksStore) Detach(trunk string) error {
 	node, ok := b.s.HeadNode(trunk)
 	if !ok {
-		return nil // trunk vanished under us; nothing to detach
+		return nil
 	}
 	return b.s.Detach(node)
 }

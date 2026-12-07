@@ -9,8 +9,6 @@ import (
 
 var ErrRemovalRaced = errors.New("xwal: the removal set kept changing")
 
-// Remove deletes a trunk's founding subtree in every channel. Refuses the
-// root trunk, and a trunk with live branches unless recursive.
 func (t *Trunks) Remove(trunk string, recursive bool) error {
 	_, err := t.remove(trunk, recursive)
 	return err
@@ -28,8 +26,6 @@ func (t *Trunks) lockCurrent() error {
 	return nil
 }
 
-// remove reports every trunk id that ceased to exist, so lifecycle
-// bookkeeping above can purge them.
 func (t *Trunks) remove(trunk string, recursive bool) ([]TrunkID, error) {
 	for tries := 1; ; tries++ {
 		c, removed, token, err := t.planRemoval(trunk, recursive)
@@ -111,8 +107,6 @@ func sameComponent(a, b Component) bool {
 }
 
 func (t *Trunks) removalSet(trunk string, recursive bool) (Component, []TrunkID, error) {
-	// The founding node is the shallowest node carrying this trunk (its
-	// parent is in another trunk, or it is the root).
 	foundKey, ok := "", false
 	for key, n := range t.idx.All() {
 		if n.Trunk != trunk {
@@ -130,10 +124,6 @@ func (t *Trunks) removalSet(trunk string, recursive bool) (Component, []TrunkID,
 		return Component{}, nil, fmt.Errorf("%w %q", ErrUnknownTrunk, trunk)
 	}
 
-	// EVERY node of the subtree, in every channel. The layout is flat, so a
-	// descendant is a sibling directory: taking the founding node alone
-	// leaves the rest behind pointing at a .from that is no longer there,
-	// and the index reads those orphans back as roots.
 	sub := map[string]bool{}
 	var keys []string
 	kids := t.idx.ChildIndex()

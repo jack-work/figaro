@@ -9,17 +9,12 @@ import (
 	"strings"
 )
 
-// forkMarkerName records the global log index this fork begins at; the
-// parent is always the immediate parent directory.
 const forkMarkerName = ".fork"
 
-// ForkPendingName signals a fork that crashed before completing: Open
-// refuses, and the recovery layer consumes it.
 const ForkPendingName = ".fork-pending"
 
 var ErrForkPending = errors.New("fork in progress: dir contains .fork-pending sentinel")
 
-// readForkMarker returns (0, nil) when .fork is absent: dir is a root.
 func readForkMarker(dir string) (uint64, error) {
 	path := filepath.Join(dir, forkMarkerName)
 	data, err := os.ReadFile(path)
@@ -29,7 +24,6 @@ func readForkMarker(dir string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// key=value lines; today only base=<N>.
 	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -62,7 +56,6 @@ func hasForkPending(dir string) (bool, error) {
 	return false, err
 }
 
-// Subdirectory presence is what marks a log as a branch point and therefore read-only.
 func hasSubdirs(dir string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

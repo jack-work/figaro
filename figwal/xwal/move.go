@@ -221,8 +221,6 @@ func (t *Trunks) exportTop(e *Export) error {
 	return nil
 }
 
-// isWriteScratch names the temps absorbPrefix and writeSyncedFile leave in
-// a channel dir when killed mid-write.
 func isWriteScratch(name string) bool {
 	return strings.HasPrefix(name, ".absorb-") || strings.HasPrefix(name, "..fork-")
 }

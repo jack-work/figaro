@@ -59,11 +59,6 @@ func (cm *chanModel) lastLT() uint64 {
 }
 
 type model struct {
-	// lenient re-bases a channel instead of failing when the child numbers
-	// above the model. Only modeCorrupt sets it: corrupting a shared prefix
-	// retroactively invalidates every descendant's fork base, which is the
-	// point of the mode. modeKill stays strict — that strictness is what
-	// caught every real fork-base defect.
 	lenient         bool
 	trunks          map[string]map[string]*chanModel
 	baselineOnly    map[string]bool
@@ -260,8 +255,6 @@ func verifyTrunk(st Store, m *model, trunk, salt string, md verifyMode, cutoff i
 				vs = append(vs, violation{class: vOrphan, trunk: trunk, ch: ch,
 					detail: fmt.Sprintf("related tail references main %d, main tail %d", tail, mainLast)})
 			}
-			// Reducible channels get one turn of slack: a patch keyed
-			// mainTail+1 survives by design.
 			if ch == chanState && tail > mainLast+1 {
 				vs = append(vs, violation{class: vAhead, trunk: trunk, ch: ch,
 					detail: fmt.Sprintf("reducible tail references main %d, main tail %d", tail, mainLast)})
@@ -297,9 +290,6 @@ func verifyModeled(trunk, ch string, recs []Rec, cm *chanModel, salt string, md 
 		}
 	}
 	if md == modeKill {
-		// WHAT THE STORE SAID IT HAD WRITTEN, and nothing else. cm.synced is
-		// the child's last durability receipt; the wall-clock cutoff is kept
-		// only for a clean Close, which makes everything durable by contract.
 		required := cm.synced
 		if cutoff == math.MaxInt64 {
 			required = cm.lastLT()
@@ -345,8 +335,6 @@ func verifyModeled(trunk, ch string, recs []Rec, cm *chanModel, salt string, md 
 					r.ChanLT, p.G, p.C, p.Q, p.M, r.MainLT, e.g, e.q, e.mainLT)})
 		}
 	}
-	// A per-trunk single-threaded child can have at most one op completed
-	// but not yet reported per channel when killed.
 	if extras > 1 {
 		vs = append(vs, violation{class: vMismatch, trunk: trunk, ch: ch,
 			detail: fmt.Sprintf("%d unreported surplus records", extras)})

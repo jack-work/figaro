@@ -6,10 +6,6 @@ import (
 	"strings"
 )
 
-// CreateStump mints a markerless, named depth-1 child of the root: the
-// cauterization boundary. It holds its own birth content (StumpHead) and
-// hosts top-level trunks; its name and depth-1 position are its identity. A
-// duplicate name is an error.
 func (t *Trunks) CreateStump(name string) error {
 	endMutation, err := t.beginFlatCreate()
 	if err != nil {
@@ -28,7 +24,6 @@ func (t *Trunks) CreateStump(name string) error {
 	return nil
 }
 
-// RemoveStump deletes a childless stump.
 func (t *Trunks) RemoveStump(name string) error {
 	if err := t.lockCurrent(); err != nil {
 		return err
@@ -53,7 +48,6 @@ func (t *Trunks) removeStumpLocked(name string) error {
 	return t.commitRemoval(t.componentOfLocked([]string{name}), removalToken())
 }
 
-// StumpHead opens a stump's branch for appending its birth content. Caller closes it.
 func (t *Trunks) StumpHead(name string) (*XWAL, error) {
 	releaseLineage := t.holdLineageHead("stump:" + name)
 	if err := beginRootBorrow(t.registryRoot, t); err != nil {
@@ -93,7 +87,6 @@ func (t *Trunks) SpawnUnderStump(name string) (TrunkID, error) {
 	return t.SpawnUnderStumpKind(name, "conversation")
 }
 
-// SpawnUnderStumpKind: the kind is recorded in the child's marker.
 func (t *Trunks) SpawnUnderStumpKind(name, kind string, opts ...SpawnOption) (TrunkID, error) {
 	if err := t.ensureCurrentTopology(); err != nil {
 		return "", err
@@ -116,10 +109,9 @@ func (t *Trunks) IsStump(name string) bool {
 
 type StumpInfo struct {
 	Name     string
-	Children []TrunkID // trunk ids of its immediate trunk children
+	Children []TrunkID
 }
 
-// Stumps returns every stump, sorted by name.
 func (t *Trunks) Stumps() []StumpInfo {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {

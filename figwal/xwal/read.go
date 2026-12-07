@@ -6,7 +6,6 @@ import (
 	"fmt"
 )
 
-// Read returns the (mainLT, payload) at channelLT — the meta-free view.
 func (x *XWAL) Read(channelName string, channelLT uint64) (uint64, []byte, error) {
 	r, err := x.ReadAt(channelName, channelLT)
 	if err != nil {
@@ -31,13 +30,11 @@ func (x *XWAL) ReadAt(channelName string, channelLT uint64) (Record, error) {
 	return decodeRecordFrom(channelLT, f, channelName == x.main, ch.verified)
 }
 
-// Lookup is the foreign-key view; the last entry wins if several share the main LT.
 func (x *XWAL) Lookup(channelName string, mainLT uint64) (Record, bool, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
 		return Record{}, false, fmt.Errorf("xwal: no channel %q", channelName)
 	}
-	// The main channel is identity (main-LT == channel-LT), so it needs no fk index.
 	if channelName == x.main {
 		l, err := ch.Log()
 		if err != nil {
@@ -67,9 +64,6 @@ func (x *XWAL) Lookup(channelName string, mainLT uint64) (Record, bool, error) {
 	return r, true, nil
 }
 
-// RecordsFrom walks the snapshot backward only to locate the boundary, then
-// reads the ascending delta without building a total-history index. limit 0
-// returns every matching record.
 func (x *XWAL) RecordsFrom(channelName string, fromMainLT uint64, limit int) ([]Record, error) {
 	if limit < 0 {
 		return nil, fmt.Errorf("xwal: negative record limit %d", limit)
@@ -124,7 +118,6 @@ func (x *XWAL) RecordsFrom(channelName string, fromMainLT uint64, limit int) ([]
 	return records, nil
 }
 
-// LatestChannelRecord is the newest record when its main LT meets minMainLT.
 func (x *XWAL) LatestChannelRecord(channelName string, minMainLT uint64) (Record, bool, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
@@ -153,7 +146,6 @@ func (x *XWAL) LatestChannelRecord(channelName string, minMainLT uint64) (Record
 	return latest, found, nil
 }
 
-// StateAt folds a reducible channel to channelLT (watermark + patches).
 func (x *XWAL) StateAt(channelName string, channelLT uint64) ([]byte, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
@@ -172,8 +164,6 @@ func (x *XWAL) StateAt(channelName string, channelLT uint64) ([]byte, error) {
 	return l.StateAt(channelLT)
 }
 
-// SegmentHeaderAt returns the header and the segment's base index from one
-// segment under one lock, walking the parent chain as StateAt does.
 func (x *XWAL) SegmentHeaderAt(channelName string, channelLT uint64) ([]byte, uint64, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
@@ -210,8 +200,6 @@ func (x *XWAL) tailMain(ch *channel) (uint64, bool, error) {
 	return m, true, err
 }
 
-// CursorAt is where an unkeyed channel stood when main record `at` was
-// written, from that record's cursor stamp.
 func (x *XWAL) CursorAt(at uint64, channel string) (uint64, error) {
 	if at == 0 {
 		return 0, nil
@@ -231,10 +219,6 @@ func (x *XWAL) CursorAt(at uint64, channel string) (uint64, error) {
 	if v, ok := o.C[channel]; ok {
 		return v, nil
 	}
-	// Migration-era only: a store written before the cursor stamp still keys
-	// its related records by main LT, so the boundary is recoverable by
-	// lookup. A store this build created writes main LT 0 on unkeyed
-	// records, so the lookup would hand a fork records written after it branched.
 	if !x.unstampedRecords {
 		return 0, nil
 	}

@@ -8,7 +8,6 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 )
 
-// A sealed segment is a FILE, not an open handle.
 type sealedSeg struct {
 	base uint64
 	last uint64
@@ -24,8 +23,6 @@ func newSealed(base, last uint64, path string) *sealedSeg {
 	return &sealedSeg{base: base, last: last, path: path}
 }
 
-// wrapOpen adopts an already-open segment, for the paths that build one
-// (rotation, fork) rather than finding one on disk.
 func wrapOpen(s *segment.Segment) *sealedSeg {
 	ss := &sealedSeg{base: s.BaseIndex(), path: s.Path()}
 	ss.last = s.BaseIndex()
@@ -40,7 +37,6 @@ func (ss *sealedSeg) BaseIndex() uint64 { return ss.base }
 func (ss *sealedSeg) LastIndex() uint64 { return ss.last }
 func (ss *sealedSeg) Path() string      { return ss.path }
 
-// loaded reports the open segment without opening one.
 func (ss *sealedSeg) loaded() *segment.Segment { return ss.seg.Load() }
 
 func (ss *sealedSeg) open(codec segment.SegmentCodec, headered bool) (*segment.Segment, error) {
@@ -77,7 +73,6 @@ func (ss *sealedSeg) close() error {
 	return nil
 }
 
-// sealedFor is the sealed segment holding idx, if any.
 func (l *Log) sealedFor(idx uint64) (*sealedSeg, bool) {
 	i := searchSealed(l.sealed, idx)
 	if i < len(l.sealed) && idx >= l.sealed[i].base {
@@ -99,7 +94,6 @@ func searchSealed(sealed []*sealedSeg, idx uint64) int {
 	return lo
 }
 
-// openSealed is open() with the log's own codec and header mode.
 func (l *Log) openSealed(ss *sealedSeg) (*segment.Segment, error) {
 	if ss.hole {
 		return nil, fmt.Errorf("%w: [%d, %d] in %s", ErrCompacted, ss.base, ss.last, l.dir)

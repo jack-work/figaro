@@ -9,8 +9,6 @@ import (
 	"github.com/jack-work/figaro/figwal/disk"
 )
 
-// RenameChannel is for a consumer's migration; it lives here because the
-// manifest is figwal's private format.
 func RenameChannel(root, from, to string) error {
 	if err := validChannelName(from); err != nil {
 		return fmt.Errorf("xwal: rename channel: from: %w", err)
@@ -32,7 +30,7 @@ func RenameChannel(root, from, to string) error {
 			found = true
 		case to:
 			if !found {
-				return nil // already renamed
+				return nil
 			}
 			return fmt.Errorf("xwal: rename channel %q -> %q: both exist", from, to)
 		}
@@ -41,10 +39,6 @@ func RenameChannel(root, from, to string) error {
 		return fmt.Errorf("xwal: rename channel %q: no such channel", from)
 	}
 
-	// The directory first, then the manifest. A crash between them leaves a
-	// store whose manifest still says `from` and whose data sits at `to`, and
-	// the pass above recognises that: `from` is in the manifest, the move is a
-	// no-op because the source is gone, and the manifest write completes.
 	src, dst := filepath.Join(root, filepath.FromSlash(from)), filepath.Join(root, filepath.FromSlash(to))
 	if _, err := os.Stat(src); err == nil {
 		if _, err := os.Stat(dst); err == nil {
@@ -56,8 +50,6 @@ func RenameChannel(root, from, to string) error {
 		if err := os.Rename(src, dst); err != nil {
 			return fmt.Errorf("xwal: rename channel dir: %w", err)
 		}
-		// Both parents: the entry left one directory and joined another, and a
-		// crash must not find the move half-durable.
 		if err := disk.SyncDir(filepath.Dir(dst)); err != nil {
 			return err
 		}
@@ -83,9 +75,6 @@ func RenameChannel(root, from, to string) error {
 	return writeManifest(root, m)
 }
 
-// validChannelName is the manifest's own rule, minus the reserved-component
-// check that only applies to a channel being declared: a rename may not name a
-// path that climbs out of the store or hides in a dotfile.
 func validChannelName(name string) error {
 	native := filepath.FromSlash(name)
 	if name == "" || filepath.IsAbs(native) || filepath.Clean(native) != native ||

@@ -17,7 +17,6 @@ var (
 	ErrStaleHandle = errors.New("segment file changed under this handle")
 )
 
-// Segment is one append-only file framed by a SegmentCodec.
 type Segment struct {
 	f         *os.File
 	path      string
@@ -28,8 +27,6 @@ type Segment struct {
 	count     uint64
 	offsets   []int64
 	readOnly  bool
-	// hasHeader: the segment carries an opaque block-0 header (a watermark,
-	// in reducible use), framed like a record but not counted in the index.
 	hasHeader bool
 	header    []byte
 	headerLen int64
@@ -37,10 +34,8 @@ type Segment struct {
 
 	closed atomic.Bool
 
-	// registered marks this segment findable by the payload cache's Source.
 	registered atomic.Bool
-	// h is this segment's node in the payload cache, resolved once.
-	h atomic.Pointer[tree.Handle[unit]]
+	h          atomic.Pointer[tree.Handle[unit]]
 }
 
 func Create(path string, codec SegmentCodec, baseIndex uint64, maxSize int64) (*Segment, error) {
@@ -64,14 +59,10 @@ func Create(path string, codec SegmentCodec, baseIndex uint64, maxSize int64) (*
 	return s, nil
 }
 
-// Open opens an existing segment for read and write. Any torn tail
-// (partial frame at end of file) is truncated.
 func Open(path string, codec SegmentCodec, baseIndex uint64, maxSize int64) (*Segment, error) {
 	return openRW(path, codec, baseIndex, maxSize, false)
 }
 
-// OpenHeadered is Open for a segment whose first record is an opaque
-// block-0 header (see Segment.hasHeader / WriteHeader).
 func OpenHeadered(path string, codec SegmentCodec, baseIndex uint64, maxSize int64) (*Segment, error) {
 	return openRW(path, codec, baseIndex, maxSize, true)
 }
@@ -98,14 +89,10 @@ func openRW(path string, codec SegmentCodec, baseIndex uint64, maxSize int64, ha
 	return s, nil
 }
 
-// OpenReadOnly opens an existing segment for reading only. The file is
-// scanned to populate the entry index, but a torn tail is left intact
-// on disk; Append on the returned Segment returns ErrReadOnly.
 func OpenReadOnly(path string, codec SegmentCodec, baseIndex uint64) (*Segment, error) {
 	return openRO(path, codec, baseIndex, false)
 }
 
-// OpenReadOnlyHeadered is OpenReadOnly for a headered segment.
 func OpenReadOnlyHeadered(path string, codec SegmentCodec, baseIndex uint64) (*Segment, error) {
 	return openRO(path, codec, baseIndex, true)
 }
@@ -254,9 +241,6 @@ func (s *Segment) rollbackTail() {
 	}
 }
 
-// WriteHeader writes the opaque block-0 header on a fresh segment, before
-// any Append. It is framed like a record with index sentinel 0 but never
-// counted in the entry index.
 func (s *Segment) WriteHeader(payload []byte) error {
 	if s.readOnly {
 		return ErrReadOnly
@@ -287,11 +271,8 @@ func (s *Segment) WriteHeader(payload []byte) error {
 	return nil
 }
 
-// Header returns the opaque block-0 header payload, or nil if the
-// segment has none.
 func (s *Segment) Header() []byte { return s.header }
 
-// ReadAt is the offset-based debug path; ReadIndex is the fast path.
 func (s *Segment) ReadAt(offset int64) ([]byte, error) {
 	nextOff := s.nextOffsetAfter(offset)
 	payload, _, err := s.codec.ReadFrame(s.f, offset, nextOff)
@@ -314,7 +295,6 @@ func (s *Segment) ReadIndex(i uint64) ([]byte, error) {
 	return payload, err
 }
 
-// nextOffsetAfter is the linear lookup for the offset-based ReadAt path.
 func (s *Segment) nextOffsetAfter(off int64) int64 {
 	for i, o := range s.offsets {
 		if o != off {
@@ -332,7 +312,6 @@ func (s *Segment) Count() uint64 { return s.count }
 func (s *Segment) Sync() error   { return s.f.Sync() }
 func (s *Segment) Size() int64   { return s.size }
 
-// Close releases the file handle and the segment's payload block.
 func (s *Segment) Close() error {
 	if !s.readOnly && !s.closed.Load() {
 		s.markVerified()
@@ -355,6 +334,4 @@ func (s *Segment) ReadOnly() bool     { return s.readOnly }
 func (s *Segment) FirstIndex() uint64 { return s.baseIndex }
 func (s *Segment) BaseIndex() uint64  { return s.baseIndex }
 
-// LastIndex returns baseIndex + count - 1. The result is only meaningful
-// when Count() > 0; callers must check before calling.
 func (s *Segment) LastIndex() uint64 { return s.baseIndex + s.count - 1 }

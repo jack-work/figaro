@@ -4,8 +4,6 @@ package disk
 
 import "os"
 
-// syncDir opens the directory and fsyncs it, durably persisting recent
-// dentry changes (file creation, unlink) in that directory.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {

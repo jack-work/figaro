@@ -5,17 +5,13 @@ import (
 	"strings"
 )
 
-// A node key is not a filename.
 const fsReserved = `<>:"|?*%`
 
-// fsEncode gates encoding to Windows: the reserved set is Windows's, and on
-// POSIX existing stores hold literal names ("@libretto::<id>" among them),
-// so a POSIX store is byte-for-byte identity in both directions.
 var fsEncode = runtime.GOOS == "windows"
 
 func fsName(key string) string {
 	if !fsEncode || !strings.ContainsAny(key, fsReserved) {
-		return key // the overwhelmingly common case, and it allocates nothing
+		return key
 	}
 	var b strings.Builder
 	b.Grow(len(key) + 8)
@@ -32,8 +28,6 @@ func fsName(key string) string {
 	return b.String()
 }
 
-// fsNames is fsName over a lineage: a branch is a chain of node keys, and it
-// is composed into a path element by element.
 func fsNames(keys []string) []string {
 	out := make([]string, len(keys))
 	for i, k := range keys {
@@ -42,7 +36,6 @@ func fsNames(keys []string) []string {
 	return out
 }
 
-// keyName is fsName's inverse: the key a directory name stands for.
 func keyName(name string) string {
 	if !fsEncode || !strings.Contains(name, "%") {
 		return name

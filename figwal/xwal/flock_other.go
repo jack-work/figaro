@@ -9,7 +9,6 @@ import (
 
 const lockName = ".lock"
 
-// Non-unix builds get no advisory lock; single-writer is not enforced.
 func lockRoot(root string) (*os.File, error) {
 	return os.OpenFile(filepath.Join(root, lockName), os.O_CREATE|os.O_RDWR, 0o644)
 }

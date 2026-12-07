@@ -221,8 +221,6 @@ func rewriteWatermark(
 	return disk.SyncDir(chDir)
 }
 
-// seedWatermark writes a header-only segment carrying Initial, so an empty
-// reducible node folds from a defined watermark.
 func seedWatermark(chDir string, baseIndex uint64, codec segment.SegmentCodec, initial []byte) error {
 	final := watermarkPath(chDir, baseIndex, codec)
 	tmp := final + ".tmp"

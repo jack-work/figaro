@@ -5,9 +5,6 @@ import (
 	"slices"
 )
 
-// ownerOf is the nearest ancestor whose own range covers atMainLT. It climbs
-// the lineage, not the directory: every flat node is depth-1. The root owns
-// [1..] and is returned as "".
 func (t *Trunks) ownerOf(node string, atMainLT uint64) (string, error) {
 	for hops := t.idx.Len(); node != ""; node = t.idx.ParentOf(node) {
 		if hops--; hops < 0 {
@@ -24,15 +21,12 @@ func (t *Trunks) ownerOf(node string, atMainLT uint64) (string, error) {
 	return "", nil
 }
 
-// Owner: an LT owned by the root or a stump is ceremonial, so a fork there
-// spawns a fresh child rather than re-splitting.
 type Owner struct {
-	Trunk  TrunkID // "" if the owner is the root or a stump
-	Stump  string  // the stump name, if the owner is a stump
+	Trunk  TrunkID
+	Stump  string
 	IsRoot bool
 }
 
-// Owner resolves which node owns atMainLT along the given trunk's lineage.
 func (t *Trunks) Owner(trunk TrunkID, atMainLT uint64) (Owner, error) {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -54,8 +48,6 @@ func (t *Trunks) Owner(trunk TrunkID, atMainLT uint64) (Owner, error) {
 	return Owner{Trunk: n.Trunk, Stump: stumpName(ob, n), IsRoot: n.IsRoot}, nil
 }
 
-// anchorOf is where children of a trunk attach: its live head, else its
-// single ceremonial node.
 func (t *Trunks) anchorOf(trunk TrunkID) (string, bool) {
 	if k, ok := t.idx.Head(trunk); ok {
 		return k, true
@@ -69,24 +61,18 @@ func (t *Trunks) anchorOf(trunk TrunkID) (string, bool) {
 }
 
 type TrunkInfo struct {
-	ID         string
-	Head       []string // head node branch
-	Parent     string   // parent trunk id ("" if rooted at a stump or the root)
-	Stump      string   // stump name, if the trunk is rooted directly at a stump
-	Kind       string   // the founding node's kind, from its marker ("conversation", "form", …)
-	BranchedLT uint64
-	// BranchedTurn is BranchedLT in the caller's turn coordinate, recorded by
-	// whoever knew it (SetBranchedTurn); xwal never computes one. Known is
-	// false when nobody recorded it; Exact means the parent had a record at
-	// the base when recorded. Filled by InfoLight only: a listing would pay a
-	// second marker read per trunk.
+	ID                string
+	Head              []string
+	Parent            string
+	Stump             string
+	Kind              string
+	BranchedLT        uint64
 	BranchedTurn      uint64
 	BranchedTurnKnown bool
 	BranchedTurnExact bool
 	Tip               uint64
 }
 
-// List returns every trunk, in id order.
 func (t *Trunks) List() []TrunkInfo {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -113,17 +99,12 @@ func (t *Trunks) List() []TrunkInfo {
 	return out
 }
 
-// lineage finds a trunk's founding node (shallowest node carrying the
-// trunk), returning its parent trunk id, the stump it is rooted at (if its
-// parent is a stump), and the LT it branched at.
 func (t *Trunks) lineage(trunk string) (parent, stump string, bl uint64) {
 	head := t.head(trunk)
 	n := t.node(head)
 	if n == nil || n.IsRoot {
 		return "", "", 0
 	}
-	// Flat: one node per trunk, so the head is the founding node and its
-	// parent is From.
 	p := t.node(n.From)
 	if p == nil {
 		return "", "", 0
@@ -131,8 +112,6 @@ func (t *Trunks) lineage(trunk string) (parent, stump string, bl uint64) {
 	return p.Trunk, stumpName(n.From, p), t.forkBaseOf(head)
 }
 
-// InfoLight is ListLight for one trunk plus the recorded base turn, without
-// visiting every other trunk.
 func (t *Trunks) InfoLight(id string) (TrunkInfo, bool) {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -154,8 +133,6 @@ func (t *Trunks) InfoLight(id string) (TrunkInfo, bool) {
 	return ti, true
 }
 
-// ListLight is List without Tip, which needs the head's log opened; it opens
-// no logs, so it is O(trunks) with no per-trunk disk scan.
 func (t *Trunks) ListLight() []TrunkInfo {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -222,7 +199,6 @@ func (t *Trunks) ListLightSince(prev []TrunkInfo, since uint64) (infos []TrunkIn
 	return out, d.At, false
 }
 
-// Nodes returns every node (debug).
 func (t *Trunks) Nodes() map[string]NodeInfo {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
@@ -253,7 +229,6 @@ func (t *Trunks) LightInfo(trunk TrunkID) (TrunkInfo, bool) {
 	return t.lightInfo(trunk, key), true
 }
 
-// Kind reads the founding node's kind from the index; no log opened.
 func (t *Trunks) Kind(trunk TrunkID) (string, bool) {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {

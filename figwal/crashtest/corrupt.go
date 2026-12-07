@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// Only files written during the current child run are corruption targets:
-// a real power loss tears unsynced data, and everything older was already
-// on disk before the cycle started.
 func dirtySegments(dir string, cutoff time.Time) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {

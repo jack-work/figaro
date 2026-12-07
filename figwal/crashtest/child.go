@@ -25,10 +25,6 @@ func childFail(err error) {
 	os.Exit(4)
 }
 
-// Each report line is written with a single Write AFTER the operation
-// returned: a complete line received by the harness means the op finished.
-// The stamp on append lines is taken after the append returns, so it is an
-// upper bound on when the record entered the in-memory WAL.
 func emit(format string, a ...any) {
 	fmt.Fprintf(os.Stdout, format+"\n", a...)
 }
@@ -161,9 +157,6 @@ func runChild() {
 			if p >= 68 {
 				ch = chanState
 			}
-			// After a coherent-cut repair the channel tail may reference a
-			// main LT beyond the repaired main tail; appending below it would
-			// violate the channel's non-decreasing main-LT rule.
 			if ts.mainTip == 0 || ts.lastRef[ch] > ts.mainTip {
 				continue
 			}
@@ -212,9 +205,6 @@ func runChild() {
 			trunks = append(trunks, nt)
 			states[nt] = nts
 		case p < 94:
-			// Detach: absorb the inherited prefix, then stop pointing at an
-			// ancestor. LT-neutral by contract, so the model must see NO
-			// change -- which is exactly what makes it worth killing during.
 			if err := st.Detach(tr); err != nil {
 				childFail(fmt.Errorf("detach %s: %w", tr, err))
 			}

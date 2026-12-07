@@ -6,52 +6,35 @@ import (
 	"sync/atomic"
 )
 
-// Cache is a byte-budgeted window of materialized units over a durable
-// substrate, per node, LRU by epoch, with an index that survives eviction. A
-// hit takes no lock: everything a reader touches is immutable once published.
-// Writers hold c.mu only to publish, never across the Source, the eviction
-// pass or the Evicted hook.
 type Cache[U any] struct {
 	src    Source[U]
 	size   Sizer[U]
 	key    Keyer[U]
 	budget *Budget
 
-	// Evicted fires after a run is hollowed, outside all locks.
 	Evicted func(Coord)
 
-	// Recency is the layer-below's last-read epoch for a coord; eviction orders
-	// by max(run epoch, oracle).
 	Recency func(Coord) int64
 
-	// nodes is an immutable map published by pointer.
 	nodes atomic.Pointer[map[string]*node[U]]
 
-	mu sync.Mutex // writers only
+	mu sync.Mutex
 
 	recomposes atomic.Int64
 }
 
-// run is a contiguous materialized span within one node. Hollowing drops the
-// units and keeps {coord, bytes}: the index that bounds the next miss.
-// IMMUTABLE ONCE PUBLISHED, epoch excepted.
 type run[U any] struct {
 	coord    Coord
-	units    []U // nil when hollow
+	units    []U
 	bytes    int64
-	pinned   bool // cannot rematerialize; stays resident, stays counted
+	pinned   bool
 	resident bool
 	epoch    atomic.Int64
 
-	// dense: keys are base, base+1, ... with no holes. Checked once at
-	// publication, which is sound only because a run is immutable; a dense run
-	// is indexed with no Keyer call.
 	dense bool
 	base  uint64
 }
 
-// cutByBytes splits fetched units into runs no larger than runTargetBytes,
-// each covering the coordinate span of the units it holds.
 func (c *Cache[U]) cutByBytes(units []U, cc Coord) []*run[U] {
 	if len(units) == 0 {
 		r := &run[U]{coord: cc, units: nil, resident: true}
@@ -82,8 +65,6 @@ func (c *Cache[U]) cutByBytes(units []U, cc Coord) []*run[U] {
 	return out
 }
 
-// runTarget: a run larger than the budget can never stay resident, so a cache
-// with a small budget must cut small runs or it retains nothing at all.
 func (c *Cache[U]) runTarget() int {
 	target := runTargetBytes
 	if c.budget != nil {
@@ -97,11 +78,8 @@ func (c *Cache[U]) runTarget() int {
 	return target
 }
 
-// RunTargetBytes is the size this cache cuts runs at, so a tenant that
-// SEEDS units it already holds cuts them the same way a miss would.
 func (c *Cache[U]) RunTargetBytes() int { return c.runTarget() }
 
-// measure fills a run's bytes and density in one pass.
 func (c *Cache[U]) measure(r *run[U]) {
 	r.bytes = 0
 	r.dense = len(r.units) > 0
@@ -125,15 +103,12 @@ type runIndex[U any] struct {
 	maxTo []uint64
 }
 
-// touch stores the current epoch, and only when stale: a per-read bump made
-// reads slower with more readers.
 func (r *run[U]) touch(c *Cache[U]) {
 	if e := c.budget.EpochNow(); r.epoch.Load() != e {
 		r.epoch.Store(e)
 	}
 }
 
-// New builds a cache over src, accounted against b (nil = unbounded).
 func New[U any](src Source[U], b *Budget, size Sizer[U], key Keyer[U]) *Cache[U] {
 	c := &Cache[U]{src: src, size: size, key: key, budget: b}
 	empty := map[string]*node[U]{}
@@ -142,7 +117,6 @@ func New[U any](src Source[U], b *Budget, size Sizer[U], key Keyer[U]) *Cache[U]
 	return c
 }
 
-// Close hands every counted byte back to the budget.
 func (c *Cache[U]) Close() {
 	c.mu.Lock()
 	var freed int64
@@ -162,20 +136,14 @@ func (c *Cache[U]) Close() {
 	}
 }
 
-// RunInfo is one run of a node's index: what it covers, what it costs, and
-// whether its units are here. The index survives eviction, so a tenant can ask
-// what it holds without materializing anything.
 type RunInfo struct {
 	From, To uint64
 	Bytes    int64
 	Resident bool
 }
 
-// Budget is the accountant this cache charges, so a caller that must WAIT for
-// eviction (a test, doctor) can ask it to settle. Nothing in the daemon waits.
 func (c *Cache[U]) Budget() *Budget { return c.budget }
 
-// Index reports a node's runs, oldest coordinate first. Lock-free.
 func (c *Cache[U]) Index(node string) []RunInfo {
 	runs := c.runs(node)
 	out := make([]RunInfo, 0, len(runs))
@@ -185,13 +153,8 @@ func (c *Cache[U]) Index(node string) []RunInfo {
 	return out
 }
 
-// Recomposes counts Source calls: climbing with reads rather than with
-// distinct ranges means the window is too small for its load.
 func (c *Cache[U]) Recomposes() int64 { return c.recomposes.Load() }
 
-// Put seeds units the caller already holds. A Put at an existing run's exact
-// coord replaces it and the budget is charged the delta. Pinned units stay
-// resident and counted until Trim or Close.
 func (c *Cache[U]) Put(coord Coord, units []U, pinned bool) {
 	r := &run[U]{coord: coord, units: append([]U(nil), units...), pinned: pinned, resident: true}
 	r.epoch.Store(c.bump())
@@ -212,7 +175,6 @@ func (c *Cache[U]) Put(coord Coord, units []U, pinned bool) {
 	c.budget.charge(delta)
 }
 
-// Drop hollows the run at exactly coord, pinned or not, and returns its bytes.
 func (c *Cache[U]) Drop(coord Coord) {
 	c.mu.Lock()
 	var freed int64
@@ -231,15 +193,10 @@ func (c *Cache[U]) Drop(coord Coord) {
 	}
 }
 
-// Range returns the units in (from..to] along lineage, walking fork bases so
-// branches share one copy of their common prefix. Misses rematerialize per gap.
 func (c *Cache[U]) Range(lineage []Ref, from, to uint64) ([]U, error) {
 	if len(lineage) == 0 || to < from {
 		return nil, nil
 	}
-	// One cut is the common case and hands back the node's answer uncopied; a
-	// single-node lineage skips the split entirely, since a one-element
-	// []Coord would be an allocation per read.
 	if len(lineage) == 1 {
 		return c.rangeInNode(Coord{Node: lineage[0].Node, From: from, To: to})
 	}
@@ -260,7 +217,6 @@ func (c *Cache[U]) Range(lineage []Ref, from, to uint64) ([]U, error) {
 	return concat(pieces, total), nil
 }
 
-// concat joins pieces with one allocation of the exact size.
 func concat[U any](pieces [][]U, total int) []U {
 	if len(pieces) == 0 || total == 0 {
 		return nil
@@ -275,8 +231,6 @@ func concat[U any](pieces [][]U, total int) []U {
 	return out
 }
 
-// At returns ONE unit at coordinate idx, or false if it is not resident. It
-// NEVER calls the Source and NEVER allocates.
 func (c *Cache[U]) At(node string, idx uint64) (U, bool) {
 	n := c.lookup(node)
 	if n == nil {
@@ -286,15 +240,12 @@ func (c *Cache[U]) At(node string, idx uint64) (U, bool) {
 	return n.at(c, idx)
 }
 
-// Handle is one node resolved once, so a tenant reading it repeatedly does not
-// hash its name per read.
 type Handle[U any] struct {
 	c    *Cache[U]
 	n    *node[U]
 	name string
 }
 
-// Node resolves a name to a handle, creating the node if it is new.
 func (c *Cache[U]) Node(name string) *Handle[U] {
 	c.mu.Lock()
 	n := c.nodeLocked(name)
@@ -302,8 +253,6 @@ func (c *Cache[U]) Node(name string) *Handle[U] {
 	return &Handle[U]{c: c, n: n, name: name}
 }
 
-// At is Cache.At without the name lookup. A per-handle last-run hint made
-// parallel reads worse.
 func (h *Handle[U]) At(idx uint64) (U, bool) { return h.n.at(h.c, idx) }
 
 func (n *node[U]) at(c *Cache[U], idx uint64) (U, bool) {
@@ -316,7 +265,6 @@ func (n *node[U]) at(c *Cache[U], idx uint64) (U, bool) {
 	return u, ok
 }
 
-// Range is Cache.RangeAt without the name lookup.
 func (h *Handle[U]) Range(from, to uint64) ([]U, error) {
 	if to <= from {
 		return nil, nil
@@ -324,20 +272,16 @@ func (h *Handle[U]) Range(from, to uint64) ([]U, error) {
 	return h.c.rangeInNodeAt(h.n, Coord{Node: h.name, From: from, To: to})
 }
 
-// ResidentAt is Cache.ResidentAt without the name lookup.
 func (h *Handle[U]) ResidentAt(from, to uint64) ([]U, bool) {
 	return residentIn(nodeRuns(h.n), from, to)
 }
 
-// Put and DropNode are miss-path and teardown; they keep the name because they
-// are not hot and the coord carries it anyway.
 func (h *Handle[U]) Put(from, to uint64, units []U, pinned bool) {
 	h.c.Put(Coord{Node: h.name, From: from, To: to}, units, pinned)
 }
 
 func (h *Handle[U]) Drop() { h.c.DropNode(h.name) }
 
-// nodeRuns is the immutable run slice of a node, or nil.
 func nodeRuns[U any](n *node[U]) []*run[U] {
 	if n == nil {
 		return nil
@@ -354,7 +298,6 @@ func residentIn[U any](rs []*run[U], from, to uint64) ([]U, bool) {
 	return nil, false
 }
 
-// atInIndex also reports which run answered; -1 when none covers idx.
 func atInIndex[U any](c *Cache[U], ix *runIndex[U], idx uint64) (U, bool, int) {
 	var zero U
 	i := ix.firstReaching(idx - 1)
@@ -366,7 +309,6 @@ func atInIndex[U any](c *Cache[U], ix *runIndex[U], idx uint64) (U, bool, int) {
 	if r.coord.From >= idx || !r.resident {
 		return zero, false, -1
 	}
-	// A dense run needs no Keyer call.
 	if r.dense {
 		j := int(idx - r.base)
 		if j >= 0 && j < len(r.units) {
@@ -381,8 +323,6 @@ func atInIndex[U any](c *Cache[U], ix *runIndex[U], idx uint64) (U, bool, int) {
 	return zero, false, i
 }
 
-// ResidentAt returns the units for (from..to] ONLY IF they are already
-// resident, and NEVER calls the Source.
 func (c *Cache[U]) ResidentAt(node string, from, to uint64) ([]U, bool) {
 	if to <= from {
 		return nil, false
@@ -390,8 +330,6 @@ func (c *Cache[U]) ResidentAt(node string, from, to uint64) ([]U, bool) {
 	return residentIn(c.runs(node), from, to)
 }
 
-// ResidentRuns takes no lock: every slice it walks is immutable once
-// published, so it reports a count from an instant already passed.
 func (c *Cache[U]) ResidentRuns() int {
 	n := 0
 	for _, nd := range *c.nodes.Load() {
@@ -404,7 +342,6 @@ func (c *Cache[U]) ResidentRuns() int {
 	return n
 }
 
-// DropNode hollows every run of one node: the owner saying gone.
 func (c *Cache[U]) DropNode(node string) {
 	c.mu.Lock()
 	var freed int64
@@ -437,7 +374,7 @@ func Split(lineage []Ref, from, to uint64) []Coord {
 	for i, ref := range lineage {
 		hi := to
 		if i+1 < len(lineage) && lineage[i+1].Base > 0 && lineage[i+1].Base-1 < hi {
-			hi = lineage[i+1].Base - 1 // below the next child's base: ancestor's
+			hi = lineage[i+1].Base - 1
 		}
 		if hi > lo {
 			cuts = append(cuts, Coord{Node: ref.Node, From: lo, To: hi})
@@ -450,16 +387,11 @@ func Split(lineage []Ref, from, to uint64) []Coord {
 	return cuts
 }
 
-// rangeInNode serves one node's coord, materializing gaps. The run slice is
-// reloaded each step because a Source may run unlocked and publish successors.
 func (c *Cache[U]) rangeInNode(coord Coord) ([]U, error) {
 	return c.rangeInNodeAt(c.lookup(coord.Node), coord)
 }
 
-// rangeInNodeAt is rangeInNode with the node already resolved, so a handle
-// does not re-hash the node's name on every call.
 func (c *Cache[U]) rangeInNodeAt(nd *node[U], coord Coord) ([]U, error) {
-	// One piece is the common answer and costs no copy; several allocate once.
 	var first []U
 	var pieces [][]U
 	total := 0
@@ -491,7 +423,7 @@ func (c *Cache[U]) rangeInNodeAt(nd *node[U], coord Coord) ([]U, error) {
 			add(units)
 			return joined(), err
 		}
-		if r.coord.From > pos { // a gap ahead of this run
+		if r.coord.From > pos {
 			units, err := c.fill(Coord{coord.Node, pos, r.coord.From})
 			add(units)
 			if err != nil {
@@ -515,15 +447,13 @@ func (c *Cache[U]) rangeInNodeAt(nd *node[U], coord Coord) ([]U, error) {
 		r.touch(c)
 		add(c.slice(r, pos, coord.To))
 		if r.coord.To <= pos {
-			break // no progress; refuse to spin
+			break
 		}
 		pos = r.coord.To
 	}
 	return joined(), nil
 }
 
-// fill materializes a gap as new resident runs, chunked. The Source runs with
-// no lock held.
 func (c *Cache[U]) fill(coord Coord) ([]U, error) {
 	var all []U
 	for lo := coord.From; lo < coord.To; {
@@ -537,7 +467,6 @@ func (c *Cache[U]) fill(coord Coord) ([]U, error) {
 			return all, err
 		}
 
-		// Two callers may materialize one coord; the loser discards its result.
 		c.mu.Lock()
 		n := c.nodeLocked(cc.Node)
 		runs := n.load()
@@ -549,8 +478,6 @@ func (c *Cache[U]) fill(coord Coord) ([]U, error) {
 		}
 		c.mu.Unlock()
 
-		// Cut the fetched units into runs by BYTES, so one run cannot exceed
-		// what the budget can hold.
 		for _, part := range c.cutByBytes(units, cc) {
 			c.mu.Lock()
 			nn := c.nodeLocked(part.coord.Node)
@@ -636,7 +563,6 @@ func indexOfRun[U any](runs []*run[U], r *run[U]) int {
 	return -1
 }
 
-// refill rebuilds a hollow run as a successor at the same coord.
 func (c *Cache[U]) refill(name string, r *run[U]) ([]U, error) {
 	units, err := c.fetch(r.coord)
 	if err != nil {
@@ -650,7 +576,6 @@ func (c *Cache[U]) refill(name string, r *run[U]) ([]U, error) {
 	n := c.nodeLocked(name)
 	runs := n.load()
 	if cur := at(runs, r.coord); cur != nil && cur.resident {
-		// Another caller refilled it; theirs is already charged.
 		c.mu.Unlock()
 		return cur.units, nil
 	}
@@ -661,7 +586,6 @@ func (c *Cache[U]) refill(name string, r *run[U]) ([]U, error) {
 	return units, nil
 }
 
-// fetch calls the Source with no lock held: a Source may re-enter this cache.
 func (c *Cache[U]) fetch(coord Coord) ([]U, error) {
 	c.recomposes.Add(1)
 	if c.src == nil {
@@ -676,15 +600,12 @@ func (c *Cache[U]) slice(r *run[U], from, to uint64) []U {
 	}
 	lo := c.upperBoundRun(r, from)
 	hi := c.upperBoundRun(r, to)
-	// A miss, never a panic: a desync must not crash the daemon.
 	if lo > hi {
 		return nil
 	}
 	return r.units[lo:hi]
 }
 
-// upperBoundRun: an arithmetic guess verified at both ends, falling back to a
-// binary search. A dense run skips it entirely.
 func (c *Cache[U]) upperBoundRun(r *run[U], target uint64) int {
 	if r.dense {
 		if target < r.base {
@@ -714,17 +635,12 @@ func (c *Cache[U]) upperBound(units []U, target uint64) int {
 	return sort.Search(len(units), func(i int) bool { return c.key(units[i]) > target })
 }
 
-// runChunk bounds a run in units, runTargetBytes in bytes; a run is cut at
-// whichever comes first. The byte target is load-bearing: a run larger than
-// the whole budget can never stay resident, so a count alone would let a
-// small budget retain nothing.
 const (
 	runChunk        = 64
 	runTargetBytes  = 32 << 10
 	runMinimumUnits = 1
 )
 
-// sliceUnits is slice over a local units slice by key bracket.
 func sliceUnits[U any](key Keyer[U], units []U, from, to uint64) []U {
 	lo := 0
 	for lo < len(units) && key(units[lo]) <= from {
@@ -791,7 +707,6 @@ func (n *node[U]) publishAppended(r *run[U]) bool {
 	return true
 }
 
-// runs is the lock-free read of one node's index.
 func (c *Cache[U]) runs(name string) []*run[U] {
 	if n := c.lookup(name); n != nil {
 		return n.load()
@@ -801,8 +716,6 @@ func (c *Cache[U]) runs(name string) []*run[U] {
 
 func (c *Cache[U]) lookup(name string) *node[U] { return (*c.nodes.Load())[name] }
 
-// nodeLocked returns the node, creating it by publishing a copied map.
-// Caller holds c.mu.
 func (c *Cache[U]) nodeLocked(name string) *node[U] {
 	cur := *c.nodes.Load()
 	if n := cur[name]; n != nil {
@@ -818,9 +731,6 @@ func (c *Cache[U]) nodeLocked(name string) *node[U] {
 	return n
 }
 
-// replace builds the successor slice with r at its coord, replacing an exact
-// match or inserting in From order. Several runs may share a From, so the
-// equal-From block is scanned rather than assumed to hold one entry.
 func replace[U any](runs []*run[U], r *run[U]) []*run[U] {
 	i := sort.Search(len(runs), func(i int) bool { return runs[i].coord.From >= r.coord.From })
 	for j := i; j < len(runs) && runs[j].coord.From == r.coord.From; j++ {
@@ -837,9 +747,6 @@ func replace[U any](runs []*run[U], r *run[U]) []*run[U] {
 	return append(next, runs[i:]...)
 }
 
-// replaceIdentity swaps one run for its successor BY POINTER. Eviction and Drop
-// use it: a coord lookup can miss, and a miss there leaves a run resident while
-// the budget believes its bytes were freed.
 func replaceIdentity[U any](runs []*run[U], old, next *run[U]) ([]*run[U], bool) {
 	for i, r := range runs {
 		if r == old {
@@ -873,7 +780,6 @@ func overlapping[U any](ix *runIndex[U], pos, limit uint64) *run[U] {
 	return ix.runs[i]
 }
 
-// hollow is the evicted successor of r: same coord and bytes, no units.
 func hollow[U any](r *run[U]) *run[U] {
 	h := &run[U]{coord: r.coord, bytes: r.bytes}
 	h.epoch.Store(r.epoch.Load())
@@ -897,7 +803,6 @@ func (c *Cache[U]) effEpoch(r *run[U]) int64 {
 	return e
 }
 
-// coldest scans lock-free; evictColdest re-checks under c.mu.
 func (c *Cache[U]) coldest() (int64, bool) {
 	best, found := int64(0), false
 	for _, n := range *c.nodes.Load() {
@@ -912,9 +817,6 @@ func (c *Cache[U]) coldest() (int64, bool) {
 	return best, found
 }
 
-// evictOlderThan hollows every evictable run older than cutoff in ONE pass
-// over the index, publishing each node's successor once. The hooks fire
-// outside the lock, as evictColdest's does.
 func (c *Cache[U]) evictOlderThan(cutoff int64) (dropped int, freed int64) {
 	var hooks []Coord
 	c.mu.Lock()
@@ -970,8 +872,6 @@ func (c *Cache[U]) evictColdest() int64 {
 	coord := victim.coord
 	next, ok := replaceIdentity(victimNode.load(), victim, hollow(victim))
 	if !ok {
-		// The victim left the index while we were choosing it. Free nothing:
-		// whoever removed it accounted for it.
 		c.mu.Unlock()
 		return 0
 	}
@@ -980,7 +880,7 @@ func (c *Cache[U]) evictColdest() int64 {
 	c.mu.Unlock()
 
 	if hook != nil {
-		hook(coord) // outside every lock: the layer below may lock itself
+		hook(coord)
 	}
 	return freed
 }

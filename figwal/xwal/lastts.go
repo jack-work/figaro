@@ -11,11 +11,8 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 )
 
-// Per-node last-record-timestamp counters, retained for the life of the
-// Trunks. The lookup is lock-free: the map is published whole and grows by
-// successor; mu serializes growth only.
 type lastTSRegistry struct {
-	mu sync.Mutex // writers only: growth
+	mu sync.Mutex
 	m  atomic.Pointer[map[string]*nodeTS]
 }
 
@@ -32,7 +29,6 @@ func newLastTSRegistry() *lastTSRegistry {
 	return r
 }
 
-// counter returns the node's retained counter, creating it on first use.
 func (r *lastTSRegistry) counter(node string) *nodeTS {
 	if n := (*r.m.Load())[node]; n != nil {
 		return n
@@ -41,7 +37,7 @@ func (r *lastTSRegistry) counter(node string) *nodeTS {
 	defer r.mu.Unlock()
 	cur := *r.m.Load()
 	if n := cur[node]; n != nil {
-		return n // another grower beat us
+		return n
 	}
 	next := make(map[string]*nodeTS, len(cur)+1)
 	for k, v := range cur {
@@ -53,7 +49,6 @@ func (r *lastTSRegistry) counter(node string) *nodeTS {
 	return n
 }
 
-// mergeMax advances ts monotonically to at least v.
 func mergeMax(ts *atomic.Int64, v int64) {
 	for {
 		cur := ts.Load()
@@ -63,9 +58,6 @@ func mergeMax(ts *atomic.Int64, v int64) {
 	}
 }
 
-// LastTS: warm is one map lookup and one atomic load; cold is a bounded tail
-// probe of the node's newest segment per channel, a file read, never a full
-// Open. Zero for pre-timestamp history.
 func (t *Trunks) LastTS(trunk TrunkID) int64 {
 	key, ok := t.LastTSKey(trunk)
 	if !ok {
@@ -94,8 +86,6 @@ func (t *Trunks) lastTSOf(key string) int64 {
 	return n.ts.Load()
 }
 
-// probeLastTS reads the last frame of the node's newest segment in every
-// channel directory it owns, and returns the newest stamp found.
 func (t *Trunks) probeLastTS(key string) int64 {
 	codec, err := codecByName(t.cfg.Codec)
 	if err != nil {
@@ -118,8 +108,6 @@ func (t *Trunks) probeLastTS(key string) int64 {
 	return max
 }
 
-// tailFrameTS decodes the timestamp of the last complete frame in the
-// lexically newest segment file of dir. Zero when there is none.
 func tailFrameTS(dir string, codec segment.SegmentCodec) int64 {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -160,8 +148,6 @@ func tailFrameTS(dir string, codec segment.SegmentCodec) int64 {
 	return rec.TS
 }
 
-// stampTS advances lastTS monotonically; the CAS loop is for cross-channel
-// concurrency, since each channel serializes only its own appends.
 func (x *XWAL) stampTS() int64 {
 	x.ensureHydrated()
 	ts := x.nowMS()
@@ -173,14 +159,11 @@ func (x *XWAL) stampTS() int64 {
 	}
 }
 
-// LastTS is zero when the node has no timestamped records. Lock-free.
 func (x *XWAL) LastTS() int64 {
 	x.ensureHydrated()
 	return x.lastTS.Load()
 }
 
-// ensureHydrated prefers the file probe: a tail frame per channel directory,
-// no log opened.
 func (x *XWAL) ensureHydrated() {
 	if x.hydrated.Load() || !x.hydrated.CompareAndSwap(false, true) {
 		return
@@ -192,8 +175,6 @@ func (x *XWAL) ensureHydrated() {
 	x.hydrateLastTS()
 }
 
-// hydrateLastTS: one frame read per non-empty channel. Legacy tails without
-// a timestamp contribute zero.
 func (x *XWAL) hydrateLastTS() {
 	var max int64
 	for _, name := range x.channels().order {

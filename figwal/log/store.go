@@ -9,8 +9,6 @@ import (
 	"github.com/jack-work/figaro/figwal/disk"
 )
 
-// Store owns shared log handles for one directory tree: one Log per physical
-// log, and fork children point at the same parent rather than copying.
 type Store struct {
 	mu      sync.Mutex
 	disk    *disk.Store
@@ -33,10 +31,6 @@ func NewStore() *Store {
 	}
 }
 
-// Open returns the single shared cached Log for dir. Concurrent opens of the
-// same log wait for one cache construction; sibling opens share the same
-// parent snapshot pointer. An explicit opts.Parent is honoured only for the
-// first open of dir; the cache keys on dir alone.
 func (s *Store) Open(dir string, opts Options) (*Log, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -89,9 +83,6 @@ func (s *Store) open(abs string, opts Options) (*Log, error) {
 	return &Log{inner: inner, shared: true, maxLag: maxLagFor(opts)}, nil
 }
 
-// Evict syncs and drops the cached Log for dir, releasing its payload blocks;
-// the disk log stays cached for cheap reload. On sync failure the log stays,
-// so no pending entry is orphaned.
 func (s *Store) Evict(dir string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -126,9 +117,6 @@ func (s *Store) Holds(dir string) bool {
 	return ok || s.disk.Has(abs)
 }
 
-// Forget syncs and drops the cached logs for dir and for every log reading it
-// as a parent, then has the disk store close them, so the next Open reads the
-// files as they now are.
 func (s *Store) Forget(dir string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -154,8 +142,6 @@ func (s *Store) Forget(dir string) error {
 	return s.disk.Forget(abs)
 }
 
-// Close syncs queued entries and closes every disk log after all
-// in-flight cache constructions finish. The Store cannot be used again.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	if s.closed {

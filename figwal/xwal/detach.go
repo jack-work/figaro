@@ -16,13 +16,8 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 )
 
-// ErrAbsorbConflict: a channel holds a segment where its absorbed prefix
-// belongs, below its fork base, and the bytes are not that prefix. Nothing
-// is replaced.
 var ErrAbsorbConflict = errors.New("xwal: a segment below the fork base is not the parent's prefix")
 
-// Detach makes a node self-sufficient: it absorbs the history prefix it
-// currently reads through an ancestor, and stops pointing at one.
 func (t *Trunks) Detach(node string) error {
 	if node == "" {
 		return fmt.Errorf("xwal: cannot detach the root")
@@ -69,7 +64,7 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 		ch := x.channel(c.Name)
 		dir := filepath.Join(t.root, c.Name, fsName(node))
 		if _, serr := os.Stat(dir); os.IsNotExist(serr) {
-			continue // a channel added after this node existed
+			continue
 		} else if serr != nil {
 			x.Close()
 			return "", serr
@@ -82,7 +77,7 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 		}
 		base := chLog.ForkBase()
 		if base <= 1 {
-			continue // already its own root in this channel
+			continue
 		}
 		absorb = append(absorb, pending{c.Name, dir, chLog, base, ch.absorbInitial()})
 	}
@@ -102,11 +97,6 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 	}
 	x.Close()
 
-	// Publish .fork per channel, then .from last. A crash between two
-	// channels' .fork writes leaves each channel correct because .from still
-	// names the parent: a flipped channel reads its absorbed copy, an
-	// unflipped one delegates, and the two are byte-identical. Clearing .from
-	// first would strand every channel not yet flipped.
 	for _, dir := range dirs {
 		if err := writeForkMarker(dir, 1); err != nil {
 			return "", err
@@ -152,10 +142,6 @@ type keyedLock struct {
 	refs int
 }
 
-// lockAbsorb serializes, within this process, everything that builds or
-// judges an absorbed prefix under one key; the store's root lock keeps
-// other processes out. Two Trunks on one root, or a Detach beside a live
-// handle opening the same channel, otherwise race on one dir.
 func lockAbsorb(key string) func() {
 	absorbLocks.Lock()
 	l := absorbLocks.held[key]
@@ -186,9 +172,6 @@ func canonicalDir(dir string) string {
 	return filepath.Clean(dir)
 }
 
-// absorbPrefix never replaces a file: a segment already at the absorbed
-// name is either this very prefix (a Detach re-run after a crash) or the
-// node's own records, and only the first may stand.
 func absorbPrefix(dir string, src *log.Log, base uint64, initial []byte, codec segment.SegmentCodec) error {
 	if base <= 1 {
 		return nil
@@ -218,9 +201,6 @@ func absorbPrefix(dir string, src *log.Log, base uint64, initial []byte, codec s
 	return disk.SyncDir(dir)
 }
 
-// buildAbsorbed writes the segment that holds src's records [from, base)
-// under a scratch name in dir that no other call shares, and returns that
-// path and from. The caller removes the scratch.
 func buildAbsorbed(dir string, src *log.Log, base uint64, initial []byte, codec segment.SegmentCodec) (path string, from uint64, err error) {
 	from, header := uint64(1), initial
 	if initial != nil && src.Floor() > 0 {
@@ -244,7 +224,6 @@ func buildAbsorbed(dir string, src *log.Log, base uint64, initial []byte, codec 
 	if err := f.Close(); err != nil {
 		return "", 0, err
 	}
-	// maxSize 0: unbounded, so the whole prefix lands in this one segment.
 	seg, err := segment.Open(path, codec, from, 0)
 	if err != nil {
 		return "", 0, err
@@ -276,13 +255,6 @@ func buildAbsorbed(dir string, src *log.Log, base uint64, initial []byte, codec 
 	return path, from, nil
 }
 
-// finishInterruptedAbsorb runs on every open of a node's channel. A Detach
-// that died after absorbing the channel's prefix and before its .fork write
-// leaves a segment below the base; the log takes appends into it, and a
-// later absorb would land on it. If the segment starts with exactly what
-// absorb builds from the parent now, the absorb is finished by writing
-// .fork base=1; otherwise the open refuses and nothing is rewritten. The
-// node's .node is left to the Detach re-run, which also rebuilds topology.
 func finishInterruptedAbsorb(dir string, l *log.Log, initial []byte, codec segment.SegmentCodec) error {
 	base := l.ForkBase()
 	if base <= 1 {
@@ -298,7 +270,6 @@ func finishInterruptedAbsorb(dir string, l *log.Log, initial []byte, codec segme
 		return err
 	}
 	if onDisk <= 1 {
-		// A Detach finished this channel while the log was loading.
 		l.AdoptAbsorbedPrefix()
 		return nil
 	}

@@ -7,8 +7,6 @@ import (
 	"sync"
 )
 
-// Store deduplicates parent references when many forks share an ancestor:
-// opening a child through it reuses the already-open parent.
 type Store struct {
 	mu       sync.Mutex
 	logs     map[string]*Log
@@ -20,8 +18,6 @@ func NewStore() *Store {
 	return &Store{logs: make(map[string]*Log), inflight: make(map[string]chan struct{})}
 }
 
-// Open resolves the parent transitively through the same Store; concurrent
-// callers receive the same *Log.
 func (s *Store) Open(dir string, opts Options) (*Log, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -58,7 +54,6 @@ func (s *Store) Open(dir string, opts Options) (*Log, error) {
 		<-wait
 	}
 
-	// Resolve the parent through the store unless one was injected.
 	if opts.Parent == nil {
 		base, err := readForkMarker(abs)
 		if err != nil {
@@ -103,7 +98,6 @@ func (s *Store) Has(dir string) bool {
 	return ok
 }
 
-// Close closes every cached log; the Store owns their lifetime.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,8 +129,6 @@ func readsDir(l *Log, abs string) bool {
 	return false
 }
 
-// Forget closes and drops the cached log for dir and every cached log that
-// reads it as a parent, so the next Open sees what is on disk.
 func (s *Store) Forget(dir string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

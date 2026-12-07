@@ -8,13 +8,8 @@ import (
 	"sort"
 )
 
-// hashHexLen is the length of the truncated value-stable hash used in
-// JSONL envelopes: 16 hex chars = 8 bytes = 64 bits.
 const hashHexLen = 16
 
-// ValueHash returns the truncated SHA-256 (16 hex chars) of b's canonical
-// JSON form: object keys sorted, no whitespace. JSON-equal inputs hash
-// to the same value regardless of key order or formatting.
 func ValueHash(b []byte) (string, error) {
 	canon, err := canonicalJSON(b)
 	if err != nil {
@@ -23,7 +18,6 @@ func ValueHash(b []byte) (string, error) {
 	return hashCanonical(canon), nil
 }
 
-// hashCanonical hashes already-canonical JSON bytes.
 func hashCanonical(canon []byte) string {
 	sum := sha256.Sum256(canon)
 	return hex.EncodeToString(sum[:])[:hashHexLen]

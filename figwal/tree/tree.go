@@ -1,5 +1,3 @@
-// Package tree is the one shape every derived cache in this stack shares: a
-// window of materialized units over a durable substrate.
 package tree
 
 import (
@@ -8,64 +6,41 @@ import (
 	"time"
 )
 
-// Ref is one step of a lineage: a node and the coordinate at which its child
-// diverged (the fork base).
 type Ref struct {
 	Node string
-	Base uint64 // first coordinate that is the CHILD's own; 0 for the root
+	Base uint64
 }
 
-// Coord names a contiguous unit range within one node, (From..To].
 type Coord struct {
 	Node     string
 	From, To uint64
 }
 
-// Source rematerializes the units of a coord from the layer below. Returning
-// fewer units than the coord names is legal: a hole degrades to a gap, never
-// a lie.
 type Source[U any] func(Coord) ([]U, error)
 
-// Sizer estimates one unit's resident bytes at insert; count the strings that
-// dominate rather than reflect-walking.
 type Sizer[U any] func(U) int
 
-// Keyer names the coordinate of one unit, so a run's index can be
-// rebuilt from its units and a Range can slice exactly.
 type Keyer[U any] func(U) uint64
 
-// Budget is the shared byte bound across every Cache that holds it: one per
-// concern.
 type Budget struct {
 	limit atomic.Int64
 	bytes atomic.Int64
 	epoch atomic.Int64
 
-	// pressure says the budget is over its limit. charge raises it; the
-	// daemon's standing sweep lowers it.
 	pressure atomic.Bool
 
-	// owners is published whole: charge and TrimIdle read it on the eviction
-	// path, where a mutex would serialize every cache sharing this budget.
-	ownersMu sync.Mutex // writers only
+	ownersMu sync.Mutex
 	owners   atomic.Pointer[[]owner]
 
 	evictions atomic.Int64
 }
 
 type owner interface {
-	// coldest reports the owner's least-recent evictable run's epoch,
-	// and whether one exists.
 	coldest() (int64, bool)
-	// evictColdest hollows that run and returns the bytes freed.
 	evictColdest() int64
-	// evictOlderThan hollows EVERY evictable run older than cutoff, in one
-	// pass. The idle sweep knows its predicate before it starts, so it does
-	// not have to ask "who is coldest" once per victim.
 	evictOlderThan(cutoff int64) (dropped int, freed int64)
 }
 
-// NewBudget bounds its caches to limit bytes; 0 is unbounded.
 func NewBudget(limit int64) *Budget {
 	b := &Budget{}
 	b.owners.Store(&[]owner{})
@@ -73,10 +48,8 @@ func NewBudget(limit int64) *Budget {
 	return b
 }
 
-// SetLimit retunes the bound live (the config reload path).
 func (b *Budget) SetLimit(limit int64) { b.limit.Store(limit) }
 
-// Stats reports resident bytes, the limit, and evictions to date.
 func (b *Budget) Stats() (resident, limit, evictions int64) {
 	if b == nil {
 		return 0, 0, 0
@@ -84,10 +57,6 @@ func (b *Budget) Stats() (resident, limit, evictions int64) {
 	return b.bytes.Load(), b.limit.Load(), b.evictions.Load()
 }
 
-// charge accounts delta and raises pressure. It never evicts on the caller's
-// goroutine and starts nothing of its own: the daemon's standing sweep calls
-// Sweep on its own beat, so the overshoot is bounded by the reaper's cadence,
-// not by a second limit.
 func (b *Budget) charge(delta int64) {
 	if b == nil {
 		return
@@ -101,9 +70,6 @@ func (b *Budget) charge(delta int64) {
 	}
 }
 
-// Sweep evicts the globally coldest run until the total fits, and reports what
-// it freed. It is the ONLY place eviction happens under pressure. Cheap when
-// there is none: one atomic read.
 func (b *Budget) Sweep() (dropped int, freed int64) {
 	if b == nil || !b.pressure.Load() {
 		return 0, 0
@@ -123,11 +89,11 @@ func (b *Budget) Sweep() (dropped int, freed int64) {
 		}
 		if victim == nil {
 			b.pressure.Store(false)
-			return dropped, freed // only pins remain; the meter still tells the truth
+			return dropped, freed
 		}
 		n := victim.evictColdest()
 		if n <= 0 {
-			return dropped, freed // victim raced away; the next charge raises pressure again
+			return dropped, freed
 		}
 		b.bytes.Add(-n)
 		b.evictions.Add(1)
@@ -136,8 +102,6 @@ func (b *Budget) Sweep() (dropped int, freed int64) {
 	}
 }
 
-// Settle sweeps until the budget fits or the deadline passes. FOR TESTS AND
-// doctor: production never waits on eviction.
 func (b *Budget) Settle(within time.Duration) bool {
 	if b == nil {
 		return true
@@ -155,8 +119,6 @@ func (b *Budget) Settle(within time.Duration) bool {
 	}
 }
 
-// epochNow reads the current epoch without advancing it: touches load,
-// loads and sweeps advance.
 func (b *Budget) EpochNow() int64 {
 	if b == nil {
 		return 0
@@ -164,9 +126,6 @@ func (b *Budget) EpochNow() int64 {
 	return b.epoch.Load()
 }
 
-// TrimIdle evicts every unpinned run older than the current epoch minus keep,
-// then advances the epoch. One pass per owner: the cutoff is fixed before the
-// sweep starts, so the loop never asks "who is coldest" per victim.
 func (b *Budget) TrimIdle(keep int64) (dropped int, freed int64) {
 	if b == nil {
 		return 0, 0

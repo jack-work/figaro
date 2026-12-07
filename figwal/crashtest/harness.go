@@ -58,7 +58,6 @@ func runChildOnce(dir string, childSeed int64, salt string, delay time.Duration,
 	werr := cmd.Wait()
 	for i, l := range lines {
 		if aerr := m.apply(l); aerr != nil {
-			// Only the final line can be torn by the kill.
 			if i == len(lines)-1 {
 				break
 			}

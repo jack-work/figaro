@@ -4,8 +4,6 @@ import (
 	"fmt"
 )
 
-// unkeyedCursors is nil when there are none, so a store without unkeyed
-// channels writes byte-identical frames.
 func (x *XWAL) unkeyedCursors() map[string]uint64 {
 	var out map[string]uint64
 	for _, name := range x.channels().order {
@@ -25,17 +23,11 @@ func (x *XWAL) unkeyedCursors() map[string]uint64 {
 	return out
 }
 
-// AppendMain appends payload (with optional opaque meta) to the main
-// channel. The returned mainLT is the channel index it landed at;
-// related-channel entries reference it.
 func (x *XWAL) AppendMain(payload, meta []byte) (uint64, error) {
 	lt, _, err := x.AppendMainCursors(payload, meta, nil)
 	return lt, err
 }
 
-// AppendMainCursors merges caller-supplied extra cursor entries into the
-// stamp (keys must not collide with channel names) and returns the stamp it
-// wrote, computed under the main channel's lock.
 func (x *XWAL) AppendMainCursors(payload, meta []byte, extra map[string]uint64) (uint64, map[string]uint64, error) {
 	ch := x.channel(x.main)
 	ch.mu.Lock()
@@ -63,10 +55,6 @@ func (x *XWAL) AppendMainCursors(payload, meta []byte, extra map[string]uint64) 
 	return next, cursors, nil
 }
 
-// Append appends payload (with optional opaque meta) to a related
-// channel, tagged with the main LT it belongs to. mainLT must be >= the
-// channel's last referenced main LT (it may exceed the current main tail,
-// to support catch-up). The returned value is the channel's own LT.
 func (x *XWAL) Append(channelName string, mainLT uint64, payload, meta []byte) (uint64, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
@@ -77,8 +65,6 @@ func (x *XWAL) Append(channelName string, mainLT uint64, payload, meta []byte) (
 	}
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	// An unkeyed channel never reads main: a caller can append while a turn
-	// is in flight, and its fork boundary comes from the cursor main stamps.
 	l, oerr := ch.writable()
 	if oerr != nil {
 		return 0, oerr
@@ -131,9 +117,6 @@ func (x *XWAL) syncAll() error {
 
 func (x *XWAL) SyncCoherent() error { return x.syncCoherent() }
 
-// syncCoherent persists this lineage's channels as one cut: the main
-// channel first, then each related channel only up to the last record
-// whose main-LT referent is already durable.
 func (x *XWAL) syncCoherent() error {
 	main := x.channel(x.main)
 	if main == nil {
@@ -141,14 +124,11 @@ func (x *XWAL) syncCoherent() error {
 	}
 	mainLog := main.opened()
 	if mainLog == nil {
-		return nil // nothing written through this handle
+		return nil
 	}
 	if err := mainLog.Sync(); err != nil {
 		return fmt.Errorf("channel %s: %w", x.main, err)
 	}
-	// The cut is bounded by the durable main tail: a racing append may
-	// already sit in the memory snapshot, and admitting it would let related
-	// records reach disk ahead of their referent.
 	mainTail := mainLog.Disk().LastIndex()
 	for _, name := range x.channels().order {
 		if name == x.main {
@@ -169,10 +149,6 @@ func (x *XWAL) syncCoherent() error {
 	return nil
 }
 
-// coherentTarget: the highest pending index with main-LT at or below
-// mainTail, plus one ahead for reducible channels (a patch for the upcoming
-// turn is durable within the flush bound). Records are main-LT-non-decreasing,
-// so everything at or below the target is safe.
 func coherentTarget(ch *channel, mainTail uint64) (uint64, error) {
 	first, last, ok := ch.opened().PendingBounds()
 	if !ok {
@@ -201,8 +177,6 @@ func coherentTarget(ch *channel, mainTail uint64) (uint64, error) {
 	return 0, nil
 }
 
-// WriteChannelThrough lands one channel in its segment up to idx without
-// an fsync: the records outlive the process, not the machine.
 func (x *XWAL) WriteChannelThrough(channelName string, idx uint64) error {
 	ch := x.channel(channelName)
 	if ch == nil {
@@ -215,10 +189,6 @@ func (x *XWAL) WriteChannelThrough(channelName string, idx uint64) error {
 	return l.WriteThrough(idx)
 }
 
-// SyncChannelThrough persists one channel up to idx and no further. It is
-// what a writer calls between appending a batch and publishing it: Sync
-// would flush every channel, and SyncCoherent bounds related channels by the
-// main tail, which would tie one channel's durability to another's.
 func (x *XWAL) SyncChannelThrough(channelName string, idx uint64) error {
 	ch := x.channel(channelName)
 	if ch == nil {

@@ -8,22 +8,13 @@ import (
 	"github.com/jack-work/figaro/figwal/segment"
 )
 
-// A channel entry is stored as a JSON object so it round-trips through
-// either codec. Legacy channels embed JSON under p. Opaque channels put the
-// original payload bytes in base64 under p64 so JSONL canonicalization cannot
-// rewrite them. Meta remains a free side-channel. Reducible watermarks are
-// stored as the bare state object, not wrapped.
 type frameObj struct {
-	M   uint64          `json:"m"`
-	P   json.RawMessage `json:"p,omitempty"`
-	P64 *string         `json:"p64,omitempty"`
-	// T is the server timestamp in unix milliseconds, stamped by xwal, never
-	// by the caller. Legacy records read back zero.
-	T int64           `json:"t,omitempty"`
-	X json.RawMessage `json:"x,omitempty"`
-	// C is the cursor stamp, present only on MAIN records: the tail of every
-	// UNKEYED channel at the moment this record was written.
-	C map[string]uint64 `json:"c,omitempty"`
+	M   uint64            `json:"m"`
+	P   json.RawMessage   `json:"p,omitempty"`
+	P64 *string           `json:"p64,omitempty"`
+	T   int64             `json:"t,omitempty"`
+	X   json.RawMessage   `json:"x,omitempty"`
+	C   map[string]uint64 `json:"c,omitempty"`
 }
 
 type Record struct {
@@ -31,12 +22,8 @@ type Record struct {
 	MainLT    uint64
 	Payload   []byte
 	Meta      []byte
-	// TS is zero on records written before timestamps existed.
-	TS int64
-	// Cursors, main records only: where each unkeyed channel stood when this
-	// record was written, so a reader can attribute an unkeyed channel's
-	// records to turns without an extra read.
-	Cursors map[string]uint64
+	TS        int64
+	Cursors   map[string]uint64
 }
 
 func embedJSON(b []byte) json.RawMessage {
@@ -75,7 +62,6 @@ func verifiesReads(codec segment.SegmentCodec) bool {
 	return ok && v.VerifiesOnRead()
 }
 
-// decodeFrame ignores meta.
 func decodeFrame(f []byte) (uint64, []byte, error) {
 	if m, p, _, _, ok := fastDecodeFrame(f, false); ok {
 		return m, p, nil
@@ -91,8 +77,6 @@ func decodeFrame(f []byte) (uint64, []byte, error) {
 	return o.M, payload, nil
 }
 
-// isMain selects the slow path: only a main record carries a cursor stamp and
-// the fast decode does not look for one.
 func decodeRecordFrom(channelLT uint64, f []byte, isMain, verified bool) (Record, error) {
 	if m, p, x, ts, ok := fastDecodeFrame(f, verified); ok && !isMain {
 		return Record{ChannelLT: channelLT, MainLT: m, Payload: p, Meta: x, TS: ts}, nil
@@ -199,10 +183,6 @@ func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bo
 	if end+1 == len(f) && f[end] == '}' {
 		return mainLT, payload, nil, 0, true
 	}
-	// Optional timestamp FIRST — canonical (alphabetical) order is
-	// m, p/p64, t, x: the JSONL codec re-sorts keys on disk, and the
-	// encoder declares them in the same order so both byte streams
-	// match this one grammar.
 	var ts int64
 	const tsPrefix = `,"t":`
 	if end+len(tsPrefix) < len(f) && string(f[end:end+len(tsPrefix)]) == tsPrefix {
@@ -224,8 +204,6 @@ func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bo
 		}
 		end = i
 	}
-	// Optional meta: ,"x":<value>, the last field of the fast shape
-	// (records with cursors take the slow path via decodeRecordFrom).
 	const metaPrefix = `,"x":`
 	if end+len(metaPrefix) >= len(f) || string(f[end:end+len(metaPrefix)]) != metaPrefix {
 		return 0, nil, nil, 0, false
@@ -238,8 +216,6 @@ func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bo
 	return mainLT, payload, f[i:end], ts, true
 }
 
-// JSONValueEnd is exported so the store's row splitter shares this scanner: a
-// JSON grammar implemented twice disagrees with itself on the row that matters.
 func JSONValueEnd(b []byte, start int) (int, bool) { return jsonValueEnd(b, start) }
 
 func jsonValueEnd(b []byte, start int) (int, bool) {
@@ -284,10 +260,6 @@ func jsonValueEnd(b []byte, start int) (int, bool) {
 		}
 		return 0, false
 	default:
-		// A bare scalar ends at the first structural byte that can follow it.
-		// ']' belongs in that set: it cannot occur INSIDE a number, true,
-		// false or null, and without it an array's last scalar element runs
-		// off the end of the array.
 		for i := start; i < len(b); i++ {
 			if b[i] == ',' || b[i] == '}' || b[i] == ']' {
 				return i, i > start

@@ -29,23 +29,13 @@ func (e *CorruptFrameError) Error() string {
 
 func (e *CorruptFrameError) Unwrap() error { return ErrCorrupt }
 
-// SegmentCodec abstracts the on-disk representation of one entry.
 type SegmentCodec interface {
-	// Frame wraps payload into the on-disk byte sequence for one entry,
-	// including any framing terminator. idx is the global log index of
-	// the entry. Codecs that don't carry it on disk may ignore it.
 	Frame(idx uint64, payload []byte) ([]byte, error)
 
-	// ReadFrame reads one entry from r at offset off. nextOff is the byte
-	// offset of the following entry, or the segment size for the last
-	// entry; codecs that self-describe length may ignore it.
 	ReadFrame(r io.ReaderAt, off, nextOff int64) (payload []byte, frameLen int, err error)
 
 	ScanFrames(r io.Reader, fn func(off int64, frameLen int) error) error
 
-	// Hash returns the integrity token this codec uses for payload, as a
-	// short hex string. Binary returns the CRC32; JSONL returns the
-	// truncated value-stable SHA-256.
 	Hash(payload []byte) (string, error)
 
 	FileExt() string
@@ -54,7 +44,6 @@ type SegmentCodec interface {
 
 const headerSize = 8
 
-// BinaryCodec is length-prefixed + CRC32, opaque bytes.
 type BinaryCodec struct{}
 
 func (BinaryCodec) Name() string    { return "binary" }
@@ -75,9 +64,6 @@ func (BinaryCodec) Frame(_ uint64, payload []byte) ([]byte, error) {
 	return buf, nil
 }
 
-// ReadFrame trusts the on-disk integrity of the frame; the CRC is
-// verified in ScanFrames during segment recovery, not on every read.
-// When nextOff is known the read is a single syscall.
 func (BinaryCodec) ReadFrame(r io.ReaderAt, off, nextOff int64) ([]byte, int, error) {
 	if nextOff > off {
 		length := int(nextOff - off)
@@ -94,7 +80,6 @@ func (BinaryCodec) ReadFrame(r io.ReaderAt, off, nextOff int64) ([]byte, int, er
 		}
 		return buf[headerSize:], length, nil
 	}
-	// Fallback: nextOff unknown. Used by the offset-based debug path.
 	var hdr [headerSize]byte
 	if _, err := r.ReadAt(hdr[:], off); err != nil {
 		return nil, 0, err
@@ -159,8 +144,6 @@ func binaryFrameFollows(r io.Reader) bool {
 	}
 }
 
-// JSONLCodec stores entries as one flat JSON object per line: the payload's
-// keys at the top level beside two reserved sidecar keys, _idx and _hash.
 type JSONLCodec struct{}
 
 func (JSONLCodec) Name() string    { return "jsonl" }
@@ -217,8 +200,6 @@ func (JSONLCodec) ReadFrame(r io.ReaderAt, off, nextOff int64) ([]byte, int, err
 	return payload, length, nil
 }
 
-// decodeJSONObject parses b and asserts it decodes to a JSON object.
-// Numbers are decoded as json.Number to preserve precision.
 func decodeJSONObject(b []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
@@ -294,16 +275,10 @@ func jsonlLineFollows(reader *bufio.Reader) bool {
 	}
 }
 
-// decodeJSONLLine returns the payload bytes from an envelope line. verify
-// recomputes the stored _hash and returns ErrCorrupt on mismatch (the
-// recovery-scan path). Hand-edited lines fall back to a parse.
 func decodeJSONLLine(line []byte, verify bool) ([]byte, error) {
 	if n := len(line); n > 0 && line[n-1] == '\n' {
 		line = line[:n-1]
 	}
-	// Fast path for the canonical form Frame emits: the payload is a slice
-	// with no JSON parse, and the stored _hash covers exactly that canonical
-	// payload, so verification hashes the slice directly.
 	var stored string
 	if verify && len(line) >= len(hashPrefix)+hashHexLen && bytes.HasPrefix(line, []byte(hashPrefix)) {
 		stored = string(line[len(hashPrefix) : len(hashPrefix)+hashHexLen])
@@ -317,18 +292,11 @@ func decodeJSONLLine(line []byte, verify bool) ([]byte, error) {
 	return slowDecodeJSONLLine(line, verify)
 }
 
-// Fixed prefixes for the canonical envelope. _hash sorts before _idx
-// alphabetically, so marshalCanonical always emits them in this order.
 const (
 	hashPrefix = `{"_hash":"`
 	idxPrefix  = `","_idx":`
 )
 
-// fastDecodeCanonicalLine extracts the payload bytes from a line in the
-// exact canonical form Frame emits, with no JSON parse. It mutates one
-// byte of line (the comma between _idx and the first payload key) to
-// splice in a leading `{`; the returned slice then aliases the input
-// buffer. Callers must pass a buffer they own.
 func fastDecodeCanonicalLine(line []byte) ([]byte, bool) {
 	min := len(hashPrefix) + hashHexLen + len(idxPrefix) + 1 + 1
 	if len(line) < min {
@@ -354,13 +322,11 @@ func fastDecodeCanonicalLine(line []byte) ([]byte, bool) {
 	}
 	switch line[p] {
 	case '}':
-		// Empty payload: line ends right after _idx digits.
 		if p != len(line)-1 {
 			return nil, false
 		}
 		return []byte{'{', '}'}, true
 	case ',':
-		// Splice the comma into an opening brace and return the suffix.
 		line[p] = '{'
 		return line[p:], true
 	default:
@@ -368,7 +334,6 @@ func fastDecodeCanonicalLine(line []byte) ([]byte, bool) {
 	}
 }
 
-// slowDecodeJSONLLine handles lines not in canonical form.
 func slowDecodeJSONLLine(line []byte, verify bool) ([]byte, error) {
 	obj, err := decodeJSONObject(line)
 	if err != nil {

@@ -9,28 +9,24 @@ import (
 )
 
 type channel struct {
-	mu    sync.Mutex
-	name  string
-	kind  Kind
-	rname string
-	dir   string
-	// log is nil until first use; openErr remembers a failure so a broken
-	// channel is not retried on every touch.
-	openMu   sync.Mutex
-	opener   func() (*log.Log, error)
-	openErr  error
-	lg       *log.Log
-	fold     FoldFunc
-	initial  []byte
-	opaque   bool
-	verified bool
-	// unkeyed: records carry no main LT. Appended with no reference to the
-	// timeline; a fork learns what to inherit from main's cursor stamp.
+	mu          sync.Mutex
+	name        string
+	kind        Kind
+	rname       string
+	dir         string
+	openMu      sync.Mutex
+	opener      func() (*log.Log, error)
+	openErr     error
+	lg          *log.Log
+	fold        FoldFunc
+	initial     []byte
+	opaque      bool
+	verified    bool
 	unkeyed     bool
-	fk          map[uint64]uint64 // main-LT -> channel-LT (last wins)
-	fkBuilt     bool              // all entries indexed?
-	fkNext      uint64            // highest channel-LT not yet indexed
-	fkFloor     uint64            // lowest main-LT seen in the indexed suffix
+	fk          map[uint64]uint64
+	fkBuilt     bool
+	fkNext      uint64
+	fkFloor     uint64
 	fkScan      bool
 	materialize func() error
 }
@@ -53,7 +49,6 @@ func (ch *channel) Log() (*log.Log, error) {
 	return l, nil
 }
 
-// absorbInitial is the header an absorbed prefix segment starts from.
 func (ch *channel) absorbInitial() []byte {
 	if ch.kind == ChannelReducible {
 		return ch.initial
@@ -73,8 +68,6 @@ func (ch *channel) opened() *log.Log {
 	return ch.lg
 }
 
-// lookupAtOrBelow is the greatest channel LT whose record is keyed at or
-// below mainLT — the boundary a fork sharing main [1..mainLT] inherits.
 func (ch *channel) lookupAtOrBelow(mainLT uint64) (uint64, bool, error) {
 	l, oerr := ch.Log()
 	if oerr != nil {
@@ -144,8 +137,6 @@ func (ch *channel) lookup(mainLT uint64) (uint64, bool, error) {
 	return lt, ok, nil
 }
 
-// Clear wipes a channel and reopens it empty; on a forked branch it also
-// drops the branch's link to its parent for that channel.
 func (x *XWAL) Clear(channelName string) error {
 	if err := x.ensurePrivate(); err != nil {
 		return err
@@ -178,7 +169,7 @@ func (x *XWAL) Clear(channelName string) error {
 	}
 	ch.setLog(l)
 	ch.fk = map[uint64]uint64{}
-	ch.fkBuilt = true // wiped channel: the empty index is current
+	ch.fkBuilt = true
 	return nil
 }
 
@@ -263,24 +254,18 @@ func (x *XWAL) TruncateFront(channelName string, beforeLT uint64) error {
 }
 
 type ChannelInfo struct {
-	Name    string
-	Kind    Kind
-	Reducer string
-	Opaque  bool
-	First   uint64
-	Last    uint64
-	// ForkBase is the first index this node owns, in the channel's own
-	// coordinates, not the main channel's; 0 with no parent to inherit from.
+	Name     string
+	Kind     Kind
+	Reducer  string
+	Opaque   bool
+	First    uint64
+	Last     uint64
 	ForkBase uint64
-	// Err is why this channel could not be opened. The bounds are then
-	// meaningless and must not be read as an empty channel.
 	Err      error
 	Segments int
 	Absent   bool
 }
 
-// DurableThrough: everything at or below it survives a kill; zero when
-// nothing has.
 func (x *XWAL) DurableThrough(name string) uint64 {
 	ch := x.channel(name)
 	if ch == nil {
@@ -297,8 +282,6 @@ func (x *XWAL) DurableThrough(name string) uint64 {
 	return first - 1
 }
 
-// ChannelBounds reports ONE channel's bounds, opening only that channel.
-// ok is false when the channel is unknown or cannot be opened.
 func (x *XWAL) ChannelBounds(name string) (first, last uint64, ok bool) {
 	ch := x.channel(name)
 	if ch == nil {
@@ -320,7 +303,6 @@ func (x *XWAL) OpenChannel(name string) error {
 	return err
 }
 
-// ChannelForkBase is one channel's fork base, opening only that channel.
 func (x *XWAL) ChannelForkBase(name string) (uint64, bool) {
 	ch := x.channel(name)
 	if ch == nil {
@@ -333,8 +315,6 @@ func (x *XWAL) ChannelForkBase(name string) (uint64, bool) {
 	return l.ForkBase(), true
 }
 
-// Channels opens every channel to read bounds; ChannelBounds is the
-// one-channel question.
 func (x *XWAL) Channels() []ChannelInfo {
 	set := x.channels()
 	out := make([]ChannelInfo, 0, len(set.order))
@@ -343,8 +323,6 @@ func (x *XWAL) Channels() []ChannelInfo {
 		info := ChannelInfo{Name: name, Kind: ch.kind, Reducer: ch.rname, Opaque: ch.opaque}
 		l, err := ch.Log()
 		if err != nil {
-			// A channel that will not open is not an empty channel: zero bounds
-			// would tell a caller the history is gone.
 			info.Err = err
 			out = append(out, info)
 			continue

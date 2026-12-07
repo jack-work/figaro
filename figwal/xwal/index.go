@@ -13,16 +13,13 @@ import (
 	"sync/atomic"
 )
 
-// Index is the node/trunk index: the tree shape, and where each trunk's
-// live head is.
 type Index struct {
 	mu       sync.RWMutex
 	nodes    map[string]*NodeInfo
-	heads    map[string]string // trunk id -> its one live leaf
+	heads    map[string]string
 	nodeSeq  int
 	trunkSeq int
 	version  atomic.Uint64
-	// rebuilds counts full marker walks; a spawn must cause none.
 	rebuilds atomic.Uint64
 	mintID   func(kind string, taken func(prefix string) bool) string
 	onSpawn  func(key string)
@@ -64,7 +61,6 @@ func (x *Index) Head(trunk string) (string, bool) {
 	return k, ok
 }
 
-// All is a point-in-time copy for the cold paths; hot paths use Node/Head.
 func (x *Index) All() map[string]*NodeInfo {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -75,8 +71,6 @@ func (x *Index) All() map[string]*NodeInfo {
 	return out
 }
 
-// LiveTrunks is every trunk with a head, in stable display order: numeric for
-// sequential t<N> ids so t2 precedes t10, lexical for caller-minted ids.
 func (x *Index) LiveTrunks() []string {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -107,12 +101,8 @@ func (x *Index) compareTrunks(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-// Version increases on every change and on every rebuild: Refresh means "I
-// re-read the disk" and must invalidate even when the tree came back identical.
 func (x *Index) Version() uint64 { return x.version.Load() }
 
-// SpawnFlat records a sibling node forked from parent at LT. The parent is
-// not touched: no child list, no freeze, no continuation.
 func (x *Index) SpawnFlat(parent, child, trunk, kind string) {
 	x.mu.Lock()
 	_, headMoved := x.heads[trunk]
@@ -275,8 +265,6 @@ func (x *Index) ChangedSince(since uint64) (TopologyDelta, bool) {
 	return d, true
 }
 
-// ChildrenOf is every node forked from key. Derived, not stored: a flat
-// fork writes only the child's own .from, so the parent has no list.
 func (x *Index) ChildrenOf(key string) []string {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -290,7 +278,6 @@ func (x *Index) ChildrenOf(key string) []string {
 	return out
 }
 
-// ChildIndex is the whole from -> children adjacency under one lock.
 func (x *Index) ChildIndex() map[string][]string {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -304,14 +291,12 @@ func (x *Index) ChildIndex() map[string][]string {
 	return out
 }
 
-// Len is the node count, a bound for lineage climbs.
 func (x *Index) Len() int {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
 	return len(x.nodes)
 }
 
-// ParentOf is the flat lineage link, for xwal.Config.ParentOf.
 func (x *Index) ParentOf(node string) string {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -321,10 +306,6 @@ func (x *Index) ParentOf(node string) string {
 	return ""
 }
 
-// MintNode and MintTrunk do not persist their counters and cannot fail.
-// RebuildFrom recovers them from the n<N>/t<N> suffixes of directory names, so
-// a crash between minting an id and creating its directory leaks one integer
-// and self-corrects. Ids are opaque; gaps are not a defect.
 func (x *Index) MintNode() string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -355,8 +336,6 @@ func (x *Index) MintTrunk(kind string) string {
 	return id
 }
 
-// RebuildFrom re-derives everything from the markers. The only path that walks,
-// and it walks one directory: every node is depth-1.
 func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error {
 	x.rebuilds.Add(1)
 	x.mu.Lock()
@@ -375,9 +354,6 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		// The DIRECTORY name is the encoded form; the KEY is what callers
-		// named. They differ only for a key holding a character a filesystem
-		// reserves (see fsName).
 		if err := x.addLocked(filepath.Join(mainDir, e.Name()), keyName(e.Name()), false); err != nil {
 			return err
 		}
@@ -393,13 +369,10 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 	return nil
 }
 
-// addLocked records one node from its marker. Lineage is .node's from; the
-// directory says nothing. A fork does not freeze its parent, so a node with
-// a trunk id is that trunk's live head, forks or no forks.
 func (x *Index) addLocked(dir, key string, isRoot bool) error {
 	n, ok := readNodeMarker(dir)
 	if !ok && !isRoot {
-		return nil // an unfinished fork: the marker is the commit point
+		return nil
 	}
 	return x.addMarkerLocked(key, n, isRoot)
 }
@@ -430,18 +403,13 @@ func (x *Index) bumpSeqsLocked(key, trunkID string) {
 			x.nodeSeq = n + 1
 		}
 	}
-	// Recovering the trunk counter matters as much: dropping it reissued t0
-	// after a restart and every open failed with "multiple live heads".
 	if n := numSuffix(trunkID, 't'); n+1 > x.trunkSeq {
 		x.trunkSeq = n + 1
 	}
 }
 
-// A node's identity lives in one file, .node.
 const nodeMarkerName = ".node"
 
-// Legacy names. Old-format knowledge lives in the migration (flatten.go), so
-// a build either understands a store or refuses it.
 const (
 	legacyFromName  = ".from"
 	legacyTrunkName = ".trunk"
@@ -457,8 +425,6 @@ type nodeMarker struct {
 const markerBasePrefix = "base."
 
 func writeNodeMarker(dir string, n nodeMarker) error {
-	// writeSyncedFile already fsyncs the directory after its rename; a
-	// second SyncDir here made every fork commit pay two.
 	return writeSyncedFile(filepath.Join(dir, nodeMarkerName), nodeMarkerBody(n))
 }
 
@@ -470,9 +436,6 @@ func nodeMarkerBody(n nodeMarker) []byte {
 	return body
 }
 
-// readNodeMarker returns the node's identity and whether it was found. It
-// reads .node and nothing else; a store whose nodes predate it is migrated
-// by Flatten before any of this runs, or refused.
 func readNodeMarker(dir string) (n nodeMarker, ok bool) {
 	b, err := os.ReadFile(filepath.Join(dir, nodeMarkerName))
 	if err != nil {
