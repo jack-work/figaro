@@ -227,7 +227,7 @@ func (hb *ariaHub) routeTo(ctx context.Context, method string, params json.RawMe
 		params = dressed
 	}
 	if agent := hb.boundAgent(); agent != nil {
-		if hb.read == nil || rpc.MethodNeedsAgent(method) || agentHydrated(agent) {
+		if hb.read == nil || method != rpc.MethodRead || agentHydrated(agent) {
 			return agent.Handle(ctx, method, params)
 		}
 		if v, ok, err := hb.read(ctx, hb.id, method, params); ok {

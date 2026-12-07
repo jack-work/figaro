@@ -38,9 +38,6 @@ func newStallingHub(t *testing.T, hydrated bool) (*ariaHub, *stallingAgent) {
 	hb := newAriaHub("00000000000000000000000000000001")
 	hb.agent = ag
 	hb.read = func(_ context.Context, _ string, method string, _ json.RawMessage) (any, bool, error) {
-		if method != rpc.MethodRead {
-			return nil, false, nil
-		}
 		return "store", true, nil
 	}
 	return hb, ag
@@ -89,4 +86,18 @@ func TestRead_AgentMethodsStillGoToTheAgent(t *testing.T) {
 		t.Fatal("a turn method was not routed to the agent")
 	}
 	ag.release <- struct{}{}
+}
+
+func TestRead_OnlyFigaroReadBypassesAnUnhydratedAgent(t *testing.T) {
+	for _, method := range []string{rpc.MethodForm, rpc.MethodContext} {
+		hb, ag := newStallingHub(t, false)
+		go func() { _, _ = hb.routeTo(context.Background(), method, json.RawMessage(`{"intrinsic":"runtime"}`)) }()
+		select {
+		case m := <-ag.handled:
+			require.Equal(t, method, m)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s skipped a live agent: its intrinsics read as dormant", method)
+		}
+		ag.release <- struct{}{}
+	}
 }
