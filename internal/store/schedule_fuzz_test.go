@@ -25,14 +25,13 @@ type schedAria struct {
 }
 
 type schedOracle struct {
-	t      *testing.T
-	root   string
-	seg    int
-	be     *XwalBackend
-	outfit string
-	live   []*schedAria
-	dead   map[string]bool
-	trace  []string
+	t     *testing.T
+	root  string
+	seg   int
+	be    *XwalBackend
+	live  []*schedAria
+	dead  map[string]bool
+	trace []string
 }
 
 var schedKeys = []string{"k0", "k1", "k2", "n.a", "n.b"}
@@ -230,7 +229,11 @@ func (o *schedOracle) run(s *byteStream) {
 			if len(o.live) >= 8 {
 				continue
 			}
-			id, err := o.be.CreateConversation(o.outfit)
+			outfit, err := o.be.CreateOutfit("fuzz", message.Patch{})
+			if err != nil {
+				o.fail("create outfit: %v", err)
+			}
+			id, err := o.be.CreateConversation(outfit)
 			if err != nil {
 				o.fail("create conversation: %v", err)
 			}
@@ -467,11 +470,7 @@ func FuzzStoreSchedule(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		label, err := be.CreateOutfit("fuzz", message.Patch{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		o := &schedOracle{t: t, root: root, seg: 512, be: be, outfit: label, dead: map[string]bool{}}
+		o := &schedOracle{t: t, root: root, seg: 512, be: be, dead: map[string]bool{}}
 		defer func() { o.be.Close() }()
 		o.run(&byteStream{b: script})
 		o.reopen(false)
