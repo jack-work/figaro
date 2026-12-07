@@ -125,7 +125,7 @@ func TestAHolderRunSucceedKeepsTheHoldersGrantAndChildPolicy(t *testing.T) {
 	r.run("set", "--id", seat, "succession-policy.outfit", "default,seatgrants")
 	r.run("set", "--id", seat, "system.grants.outfits", `["route"]`)
 
-	out, _ := r.as(holder, "succeed", seat, "-O", "route", "--abdication", "linger", "--stay", "-j", "--", "you hold the seat")
+	out, _ := r.as(holder, "succeed", seat, "-O", "route", "--linger", "10m", "--stay", "-j", "--", "you hold the seat")
 	t.Logf("holder-run succeed report: %s", strings.TrimSpace(out))
 	var rep struct {
 		Successor string `json:"successor"`
@@ -299,7 +299,7 @@ func TestRetireAndSucceedWriteTheirLifetimeWithNoKeyGrant(t *testing.T) {
 		t.Fatalf("a figaro could not retire its own fork with --ttl: %v\n%s", err, out)
 	}
 	seat := r.roleFor(holder, "seat")
-	out, err := r.as(holder, "succeed", seat, "--abdication", "linger", "--stay", "-j", "--", "you hold the seat")
+	out, err := r.as(holder, "succeed", seat, "--linger", "10m", "--stay", "-j", "--", "you hold the seat")
 	var rep struct {
 		Abdicated bool   `json:"abdicated"`
 		FailedAt  string `json:"failed_at"`

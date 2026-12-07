@@ -43,9 +43,55 @@ func TestSucceedGrammar(t *testing.T) {
 	if p.role != "@warden" || p.prompt != "take over" || p.title != "warden II" {
 		t.Fatalf("plan = %+v", p)
 	}
-	if p.turn != 2 || p.ttl != 10*time.Minute || p.abdication != abdicateRetire {
-		t.Fatalf("defaults: turn %d ttl %s abdication %q", p.turn, p.ttl, p.abdication)
+	if !p.fresh || p.turn != 0 || p.ttl != 10*time.Minute || p.abdication != abdicateRetire || !p.roleWindow {
+		t.Fatalf("defaults: fresh %v turn %d ttl %s abdication %q role window %v", p.fresh, p.turn, p.ttl, p.abdication, p.roleWindow)
 	}
+}
+
+func TestSucceedTurnAndWindowFlags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		argv       []string
+		fresh      bool
+		turn       uint64
+		ttl        time.Duration
+		abdication string
+	}{
+		"empty":     {[]string{"--turn", "empty"}, true, 0, 10 * time.Minute, abdicateRetire},
+		"turn one":  {[]string{"--turn", "1"}, false, 1, 10 * time.Minute, abdicateRetire},
+		"head":      {[]string{"--turn", "head"}, false, 0, 10 * time.Minute, abdicateRetire},
+		"linger":    {[]string{"--linger", "2h"}, true, 0, 2 * time.Hour, abdicateLinger},
+		"ttl":       {[]string{"--ttl", "0"}, true, 0, 0, abdicateRetire},
+		"successor": {[]string{"--successor", "x"}, false, 0, 10 * time.Minute, abdicateRetire},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := succeedArgs(t, append(append([]string{"@warden"}, tc.argv...), "--", "go")...)
+			require.NoError(t, err)
+			require.Equal(t, tc.fresh, p.fresh, "fresh")
+			require.Equal(t, tc.turn, p.turn, "turn")
+			require.Equal(t, tc.ttl, p.ttl, "ttl")
+			require.Equal(t, tc.abdication, p.abdication, "abdication")
+		})
+	}
+}
+
+func TestTheLingerWindowComesFromTheRoleUnlessTheCallerNamesOne(t *testing.T) {
+	role := form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{succeedLingerKey: json.RawMessage(`"45m"`)}, nil))
+	p, err := succeedArgs(t, "@warden", "--", "go")
+	require.NoError(t, err)
+	require.NoError(t, p.windowFromRole(role))
+	require.Equal(t, 45*time.Minute, p.ttl)
+	require.Equal(t, abdicateLinger, p.abdication)
+
+	for _, argv := range [][]string{{"--ttl", "5m"}, {"--linger", "5m"}} {
+		p, err := succeedArgs(t, append(append([]string{"@warden"}, argv...), "--", "go")...)
+		require.NoError(t, err)
+		require.NoError(t, p.windowFromRole(role))
+		require.Equal(t, 5*time.Minute, p.ttl, "%v must beat the role", argv)
+	}
+
+	bad := form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{succeedLingerKey: json.RawMessage(`"0"`)}, nil))
+	p, _ = succeedArgs(t, "@warden", "--", "go")
+	require.Error(t, p.windowFromRole(bad))
 }
 
 // The prompt is everything past --, including words that look like flags or roles.
@@ -70,7 +116,10 @@ func TestSucceedRefusals(t *testing.T) {
 		"head with a node":       {"@a", "--turn", "head.1", "--", "go"},
 		"turn and successor":     {"@a", "--turn", "3", "--successor", "x", "--", "go"},
 		"negative ttl":           {"@a", "--ttl", "-5m", "--", "go"},
-		"unknown abdication":     {"@a", "--abdication", "flee", "--", "go"},
+		"abdication is gone":     {"@a", "--abdication", "linger", "--", "go"},
+		"zero linger":            {"@a", "--linger", "0", "--", "go"},
+		"ttl and linger":         {"@a", "--ttl", "5m", "--linger", "5m", "--", "go"},
+		"empty with a node":      {"@a", "--turn", "empty.1", "--", "go"},
 		"retained is not a flag": {"@a", "--retained", "x", "--", "go"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -283,8 +332,10 @@ func TestTheSuccessorStudiesWhatThePredecessorStudiesNow(t *testing.T) {
 		studies []string
 		keys    []string
 	}{
-		"live":       {nil, []string{early, board}, []string{"issue", "tree"}},
-		"no-studies": {[]string{"--no-studies"}, []string{early}, nil},
+		"live at turn 2":       {[]string{"--turn", "2"}, []string{early, board}, []string{"issue", "tree"}},
+		"no-studies at turn 2": {[]string{"--turn", "2", "--no-studies"}, []string{early}, nil},
+		"live, fresh":          {nil, []string{early, board}, []string{"issue", "tree"}},
+		"no-studies, fresh":    {[]string{"--no-studies"}, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			plan, err := succeedArgs(t, append(append([]string{s.role}, tc.argv...), "--", "you hold the seat")...)
@@ -602,4 +653,86 @@ func TestANamedSuccessorTheGuardRefusesStopsTheSuccession(t *testing.T) {
 	require.Equal(t, other, n.Present, "a refused successor moved")
 	p, _ := s.backend.Node(s.pred)
 	require.Equal(t, was.Present, p.Present, "the predecessor moved after the refusal")
+}
+
+func inputsOf(t *testing.T, s seated, id string) []string {
+	t.Helper()
+	msgs, err := ariaMessages(s.ctx, s.acli, id)
+	require.NoError(t, err)
+	var out []string
+	for _, m := range msgs {
+		if m.Role == message.RoleInput && len(m.Content) > 0 {
+			out = append(out, m.Content[0].Text)
+		}
+	}
+	return out
+}
+
+// XXXVII's successor was cut at turn 2 by default and woke holding its
+// predecessor's first brief. A default succeed keeps no turn at all, and
+// --turn 1 is still there for the old cut.
+func TestADefaultSucceedStartsEmpty(t *testing.T) {
+	for name, tc := range map[string]struct {
+		argv []string
+		want []string
+	}{
+		"default":    {nil, nil},
+		"turn empty": {[]string{"--turn", "empty"}, nil},
+		"turn 2":     {[]string{"--turn", "2"}, []string{"input 1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := seatedPredecessor(t, nil)
+			plan, err := succeedArgs(t, append(append([]string{s.role}, tc.argv...), "--", "you hold the seat")...)
+			require.NoError(t, err)
+			r := s.succeed(t, plan)
+			got := inputsOf(t, s, r.Successor)
+			if len(got) > 0 && got[len(got)-1] == "you hold the seat" {
+				got = got[:len(got)-1]
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// The role decides the successor's route whole: a fresh successor takes the
+// role's provider and model, and the predecessor's route only where the role
+// is silent.
+func TestAFreshSuccessorTakesTheRolesRoute(t *testing.T) {
+	recorded := map[string]string{"system.provider": "chatgpt-personal", "system.model": "gpt-5.5", "system.thinking_effort": "low"}
+	seat := map[string]string{"system.provider": "anthropic", "system.model": "claude-opus-5"}
+	s := seatWithRoute(t, recorded, seat)
+	plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+	require.NoError(t, err)
+	r := s.succeed(t, plan)
+	require.True(t, r.Fresh)
+	f, err := s.acli.Form(s.ctx, r.Successor)
+	require.NoError(t, err)
+	for k, want := range map[string]string{"system.provider": "anthropic", "system.model": "claude-opus-5", "system.thinking_effort": "low"} {
+		got := ""
+		if v := f.Snapshot.Lookup(k); v != nil {
+			got = *v
+		}
+		require.Equal(t, want, got, k)
+	}
+}
+
+func TestTheRolesLingerKeepsThePredecessorAnswering(t *testing.T) {
+	s := seatedPredecessor(t, func(b *store.XwalBackend, _ string, turn uint64) { withTrunks(t, b, turn) })
+	_, err := s.backend.ApplyForm(s.role, strKeys(t, map[string]string{succeedLingerKey: "30m"}))
+	require.NoError(t, err)
+	plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+	require.NoError(t, err)
+	r := s.succeed(t, plan)
+	require.Equal(t, abdicateLinger, r.Abdication)
+	require.False(t, r.retiredByFork, "a lingering predecessor was retired in the fork")
+	snap, err := s.backend.FormState(s.pred)
+	require.NoError(t, err)
+	require.False(t, store.RetiredIn(snap), "the role's linger did not keep the predecessor answering")
+
+	plan, err = succeedArgs(t, s.role, "--ttl", "5m", "--", "you hold the seat")
+	require.NoError(t, err)
+	role, err := s.backend.FormState(s.role)
+	require.NoError(t, err)
+	require.NoError(t, plan.windowFromRole(role))
+	require.Equal(t, abdicateRetire, plan.abdication, "--ttl must beat the role's linger")
 }

@@ -41,7 +41,7 @@ func TestAKillingSuccessionRetiresItsPredecessorInTheForkForAMinute(t *testing.T
 		"ten minutes":  {nil, 10 * time.Minute, true},
 		"an hour":      {[]string{"--ttl", "1h"}, time.Hour, true},
 		"over an hour": {[]string{"--ttl", "2h"}, 0, false},
-		"linger":       {[]string{"--abdication", "linger"}, 0, false},
+		"linger":       {[]string{"--linger", "10m"}, 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			plan, err := succeedArgs(t, append(append([]string{"@r"}, tc.argv...), "--", "go")...)
@@ -78,7 +78,7 @@ func TestAKillingSuccessionOfAPredecessorAtItsCapIsAdmitted(t *testing.T) {
 func TestARefusedSeatLeavesNoForkBehind(t *testing.T) {
 	s := seatedPredecessor(t, func(b *store.XwalBackend, _ string, turn uint64) { withTrunks(t, b, turn) })
 	capPredecessorAtZero(t, s)
-	plan, err := succeedArgs(t, s.role, "--abdication", "linger", "--", "you hold the seat")
+	plan, err := succeedArgs(t, s.role, "--linger", "10m", "--", "you hold the seat")
 	require.NoError(t, err)
 	r, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
 	require.Error(t, err)

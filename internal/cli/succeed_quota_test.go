@@ -93,7 +93,7 @@ func TestAHardSucceedFitsAFullBudget(t *testing.T) {
 // costs one, and a predecessor with no budget left is refused at the fork.
 func TestALingeringSucceedCostsOneAndIsRefusedWithoutIt(t *testing.T) {
 	s := fullPredecessor(t)
-	plan, err := succeedArgs(t, s.role, "--abdication", "linger", "--", "you hold the seat")
+	plan, err := succeedArgs(t, s.role, "--linger", "10m", "--", "you hold the seat")
 	require.NoError(t, err)
 	r, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
 	require.Error(t, err)

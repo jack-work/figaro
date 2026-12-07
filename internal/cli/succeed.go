@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	succeedDefaultTurn = 2
-	succeedHeadTurn    = 0
-	succeedDefaultTTL  = "10m"
-	succeededPrefix    = "SUCCEEDED: "
+	succeedHeadTurn   = 0
+	succeedEmptyTurn  = "empty"
+	succeedDefaultTTL = 10 * time.Minute
+	succeedLingerKey  = "succession-policy.linger"
+	succeededPrefix   = "SUCCEEDED: "
 
 	abdicateRetire = "retire"
 	abdicateLinger = "linger"
@@ -30,8 +31,10 @@ type succeedPlan struct {
 	role       string
 	successor  string
 	turn       uint64
+	fresh      bool
 	ttl        time.Duration
 	abdication string
+	roleWindow bool
 	title      string
 	prompt     string
 	stay       bool
@@ -47,6 +50,7 @@ type succeedReport struct {
 	Mantra        string   `json:"predecessor_mantra,omitempty"`
 	Successor     string   `json:"successor,omitempty"`
 	Forked        bool     `json:"forked,omitempty"`
+	Fresh         bool     `json:"fresh,omitempty"`
 	Turn          uint64   `json:"turn,omitempty"`
 	DemotedUnder  string   `json:"demoted_under,omitempty"`
 	Prompted      bool     `json:"prompted"`
@@ -93,7 +97,7 @@ func refuseUnboundedRetire(plan succeedPlan) error {
 	if plan.abdication != abdicateRetire || plan.ttl <= rpc.MaxAbdicationTTL || daemonLacks(rpc.CapForkSucceed) {
 		return nil
 	}
-	return fmt.Errorf("--ttl %s: a retiring succession reaps its predecessor within %s, the bound the daemon admits it past the child limits for; use a shorter --ttl, or --abdication linger for a longer one", shortDuration(plan.ttl), rpc.MaxAbdicationTTL)
+	return fmt.Errorf("--ttl %s: a retiring succession reaps its predecessor within %s, the bound the daemon admits it past the child limits for; use a shorter --ttl, or --linger for a longer window", shortDuration(plan.ttl), rpc.MaxAbdicationTTL)
 }
 
 func seatedSuccessorOf(ctx context.Context, acli *sdk.Angelus, source string) string {
@@ -149,41 +153,71 @@ func (r *succeedReport) discardFork(ctx context.Context, acli *sdk.Angelus, caus
 	return cause
 }
 
-func parseSucceedPlan(role, successor, turn, ttl, abdication, title, prompt string) (succeedPlan, error) {
-	p := succeedPlan{role: role, successor: successor, title: title, prompt: prompt, turn: succeedDefaultTurn}
+func parseSucceedPlan(role, successor, turn, ttl, linger, title, prompt string) (succeedPlan, error) {
+	p := succeedPlan{role: role, successor: successor, title: title, prompt: prompt, fresh: successor == "", abdication: abdicateRetire, ttl: succeedDefaultTTL}
 	if strings.TrimSpace(role) == "" {
 		return p, errors.New("name the role: succeed <@role> -- <prompt>")
 	}
 	if strings.TrimSpace(prompt) == "" {
 		return p, errors.New("the succession prompt must follow `--`")
 	}
-	if turn != "" {
+	if turn != "" && successor != "" {
+		return p, errors.New("--turn picks what the successor keeps; --successor names an aria that already exists. Pass one")
+	}
+	if turn != "" && turn != succeedEmptyTurn {
 		at, err := parseTurnCoord(turn, turn)
 		if err != nil || at.hasNode {
-			return p, fmt.Errorf("--turn %q: want a turn number, 1 or more, or head", turn)
+			return p, fmt.Errorf("--turn %q: want empty, a turn number (1 or more), or head", turn)
 		}
-		if successor != "" {
-			return p, errors.New("--turn picks where to fork; --successor names an aria that already exists. Pass one")
+		p.turn, p.fresh = at.turn, false
+	}
+	if ttl != "" && linger != "" {
+		return p, errors.New("--ttl retires the predecessor at once; --linger keeps it answering for a while. Pass one")
+	}
+	switch {
+	case ttl != "":
+		d, err := store.ParseTTL(ttl)
+		if err != nil || d < 0 {
+			return p, fmt.Errorf("--ttl %q: want a duration (0, 10m, 6h, 2d)", ttl)
 		}
-		p.turn = at.turn
-	}
-	if ttl == "" {
-		ttl = succeedDefaultTTL
-	}
-	d, err := store.ParseTTL(ttl)
-	if err != nil || d < 0 {
-		return p, fmt.Errorf("--ttl %q: want a duration (0, 10m, 6h, 2d)", ttl)
-	}
-	p.ttl = d
-	switch abdication {
-	case "", abdicateRetire:
-		p.abdication = abdicateRetire
-	case abdicateLinger:
-		p.abdication = abdicateLinger
+		p.ttl = d
+	case linger != "":
+		d, err := lingerWindow(linger)
+		if err != nil {
+			return p, fmt.Errorf("--linger %q: %w", linger, err)
+		}
+		p.ttl, p.abdication = d, abdicateLinger
 	default:
-		return p, fmt.Errorf("--abdication %q: want retire or linger", abdication)
+		p.roleWindow = true
 	}
 	return p, nil
+}
+
+func lingerWindow(text string) (time.Duration, error) {
+	d, err := store.ParseTTL(text)
+	switch {
+	case err != nil || d < 0:
+		return 0, errors.New("want a duration (10m, 6h, 2d)")
+	case d == 0:
+		return 0, errors.New("a linger has a window; --ttl 0 kills the predecessor at once")
+	}
+	return d, nil
+}
+
+func (p *succeedPlan) windowFromRole(roleBoard form.Snapshot) error {
+	if !p.roleWindow {
+		return nil
+	}
+	v := roleBoard.Lookup(succeedLingerKey)
+	if v == nil || *v == "" {
+		return nil
+	}
+	d, err := lingerWindow(*v)
+	if err != nil {
+		return fmt.Errorf("the role's %s %q: %w", succeedLingerKey, *v, err)
+	}
+	p.ttl, p.abdication = d, abdicateLinger
+	return nil
 }
 
 func succeedPlanFrom(ctx *cmdkit.RunContext) (succeedPlan, error) {
@@ -192,7 +226,7 @@ func succeedPlanFrom(ctx *cmdkit.RunContext) (succeedPlan, error) {
 		return succeedPlan{}, fmt.Errorf("succeed: one role, got %v (the prompt goes after --)", role)
 	}
 	plan, err := parseSucceedPlan(first(role), ctx.Flag("successor"), ctx.Flag("turn"), ctx.Flag("ttl"),
-		ctx.Flag("abdication"), ctx.Flag("title"), prompt)
+		ctx.Flag("linger"), ctx.Flag("title"), prompt)
 	if err != nil {
 		return plan, fmt.Errorf("succeed: %w", err)
 	}
@@ -203,6 +237,9 @@ func succeedPlanFrom(ctx *cmdkit.RunContext) (succeedPlan, error) {
 			return plan, errors.New("succeed: --no-studies shapes the fork; --successor names a figaro that already exists and keeps its own studies")
 		}
 		plan.studies = rpc.ForkStudiesAtCut
+		if plan.fresh {
+			plan.studies = rpc.ForkStudiesNone
+		}
 	}
 	dress, err := parseDress(ctx.Flag("outfit"), ctx.Flag("set"), ctx.Flag("delete"))
 	if err != nil {
@@ -334,15 +371,25 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 	if progress == nil {
 		progress = func(string) {}
 	}
-	r := succeedReport{Abdication: plan.abdication}
+	r := succeedReport{}
 	if err := needCapability(rpc.CapSeat, "succeed"); err != nil {
-		return r, r.fail("assert", err)
-	}
-	if err := refuseUnboundedRetire(plan); err != nil {
 		return r, r.fail("assert", err)
 	}
 	parties, err := succeedAssert(ctx, acli, plan)
 	if err != nil {
+		return r, r.fail("assert", err)
+	}
+	if plan.roleWindow {
+		f, err := acli.Form(ctx, parties.role.ID)
+		if err != nil {
+			return r, r.fail("assert", fmt.Errorf("role %s: %w", plan.role, err))
+		}
+		if err := plan.windowFromRole(f.Snapshot); err != nil {
+			return r, r.fail("assert", err)
+		}
+	}
+	r.Abdication = plan.abdication
+	if err := refuseUnboundedRetire(plan); err != nil {
 		return r, r.fail("assert", err)
 	}
 	role, old := parties.role.ID, parties.predecessor
@@ -363,17 +410,20 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 			}
 		}
 	} else {
-		if plan.turn == succeedHeadTurn {
+		switch {
+		case plan.fresh:
+			progress(fmt.Sprintf("minting a fresh successor to %s", ariaName(old.ID)))
+		case plan.turn == succeedHeadTurn:
 			progress(fmt.Sprintf("forking %s at its head", ariaName(old.ID)))
-		} else {
+		default:
 			progress(fmt.Sprintf("forking %s at turn %d", ariaName(old.ID), plan.turn))
 		}
 		outfits, patch := plan.birth()
 		studies, atCut := succeedStudies(plan.studies)
-		if atCut && plan.turn > 0 {
+		if atCut && plan.turn > 0 && !plan.fresh {
 			r.warn("the daemon does not report %s: the successor studies only what %s studied at turn %d; restart the daemon to carry its live studies", rpc.CapForkStudies, ariaName(old.ID), plan.turn)
 		}
-		req := rpc.ForkRequest{FigaroID: old.ID, AtTurn: plan.turn, Outfits: outfits, Patch: patch, Studies: studies, Seat: role}
+		req := rpc.ForkRequest{FigaroID: old.ID, AtTurn: plan.turn, Fresh: plan.fresh, Outfits: outfits, Patch: patch, Studies: studies, Seat: role}
 		if ttl, ok := forkRetireTTL(plan); ok && !daemonLacks(rpc.CapForkSucceed) {
 			req.Abdicates, req.RetireTTL = true, ttl
 		}
@@ -396,7 +446,7 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 			}
 			return r, r.fail("fork", err)
 		}
-		r.Successor, r.Forked, r.Turn = out.Alternative, true, plan.turn
+		r.Successor, r.Forked, r.Fresh, r.Turn = out.Alternative, true, plan.fresh, plan.turn
 		r.retiredByFork, r.retireTTL = out.Retired, req.RetireTTL
 		seated = out.Seated
 		if out.OwnerNote != "" {

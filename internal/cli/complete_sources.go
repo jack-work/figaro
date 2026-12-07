@@ -366,13 +366,10 @@ func completeSucceed(c *cmdkit.CompleteContext) []string {
 	if n := len(c.Args); n > 0 && c.Args[n-1] == "--successor" {
 		return ariaCandidates(c)
 	}
-	if n := len(c.Args); n > 0 && c.Args[n-1] == "--abdication" {
-		return []string{abdicateRetire, abdicateLinger}
-	}
 	if n := len(c.Args); n > 0 && c.Args[n-1] == "--turn" {
-		return []string{headCoord}
+		return []string{succeedEmptyTurn, headCoord}
 	}
-	if positionals(c.Args, "--turn", "--successor", "--title", "--ttl", "--abdication") == 0 {
+	if positionals(c.Args, "--turn", "--successor", "--title", "--ttl", "--linger") == 0 {
 		return fetchNames(c, "form")
 	}
 	return nil
