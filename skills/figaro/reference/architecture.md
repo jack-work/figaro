@@ -397,11 +397,12 @@ successor on the strength of `kill` over the predecessor alone, as with
 demote. The daemon remembers the seats it applied only until it restarts;
 a cast refused for a forgotten seat says to run the seat again.
 
-**Sandboxes.** `use` on `sandbox:<name>` is checked on the dressed form at
-create, fork, bind, import and `figaro.set`. A figaro minted by a sandbox
-principal is pinned to that sandbox; a set, a fork's patch or a cast's role
-patch that names a sandbox the caller holds no `use` on is refused, so a box
-cannot move or mint anything out of its box. `form.create` and `form.bind` with a
+**Sandboxes.** `use` on `sandbox:<name>` is checked at create, fork, bind,
+import and `figaro.set`, on the dressed form or, for a birth pinned by a box's
+`children`, on the box it is pinned to. A figaro minted by a sandbox principal
+is pinned to that sandbox, or to its `children` box when it sets one; a set,
+a fork's patch or a cast's role patch that names a sandbox the caller holds no
+`use` on is refused, so a box cannot move or mint anything out of its box. `form.create` and `form.bind` with a
 parent need `read` on it, since the new form starts as its copy.
 
 **Box principals.** With no policy file, each box that has a door is bound
@@ -612,15 +613,28 @@ answered without a claim, and a claim on one counts by the same rule as in
 the box. The host door must sit outside every box's door directory, since a
 box reaches its own; the daemon refuses one inside any of them.
 
-**Box children.** `[sandbox.boxes.<name>] children = "<box>"` pins every
-aria born from a figaro in that box into `<box>`: a fork of one of its
-figaros, and a new or a mint by one (through its door or with its figaro
-claim), whatever the parent's form or the call names. A successor is pinned
-the same way, and lands back in a box only when an outfit it is dressed in
-(passed on succeed, or the role's `succession-policy.outfit`) sets
-`system.sandbox` to it, the caller may dress in that outfit, and the caller
-holds `use` on that box. The owner can move a child afterwards with an
-ordinary write. `<box>` must be another declared box.
+**Box children.** `[sandbox.boxes.<name>] children = "<box>"` pins into
+`<box>` every aria born from a figaro in that box: a fork of one of its
+figaros, by anyone, and a new, mint or import by a caller that is the box's
+principal or claims one of its figaros. What the parent's form or the call
+names does not change the pin. A call through the owner socket that claims no
+figaro (`env -u FIGARO_ARIA`) is the owner's own and is not pinned. The caller
+needs `use` on `<box>`; without it the birth is refused, not pinned home. A
+pinned fork drops its parent's host `system.cwd` unless the call names one.
+If the form of the figaro a birth comes from cannot be read, the birth is
+refused.
+
+A successor is pinned the same way. It lands in a box only when an outfit it
+is dressed in (passed on succeed, the role's `succession-policy.outfit`, or
+else the predecessor's own outfit) sets `system.sandbox` to that box, the
+caller may dress in the outfit (granted to it, and on its box's `outfits`
+list), and the caller holds `use` on that box. A succession the daemon runs
+is judged as the predecessor's box with the predecessor's claim, and fails
+when that box holds no `use` on where the successor would land.
+
+The owner can move a child afterwards with an ordinary write. `<box>` must be
+another declared box that sets no `children` of its own, so children's boxes
+neither chain nor cycle.
 
 **Box purge grace.** `[sandbox.boxes.<name>] purge_grace = "1h"` is how long
 a reaped or killed figaro in that box waits before it is purged, in place of
