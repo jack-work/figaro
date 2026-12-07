@@ -145,6 +145,7 @@ type XWAL struct {
 	retire         func()
 	borrowRoot     string
 	borrowOwner    *Trunks
+	afterRelease   func()
 }
 
 // Open opens (creating if absent) the xwal rooted at dir. branch selects
@@ -307,6 +308,9 @@ func (x *XWAL) Close() error {
 			if x.releaseLineage != nil {
 				x.releaseLineage()
 				x.releaseLineage = nil
+			}
+			if x.afterRelease != nil {
+				x.afterRelease()
 			}
 			return
 		}

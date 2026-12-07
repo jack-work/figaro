@@ -459,6 +459,10 @@ func (s *Store) close(clean bool) error {
 		<-s.done
 		s.Trunks.seal()
 		s.closeErr = s.Trunks.Close()
+		if errors.Is(s.closeErr, errOpenHeads) {
+			s.Trunks.whenHeadsReturn(s.closeAfterHeadsReturn)
+			return
+		}
 		if s.closeErr == nil && clean {
 			s.closeErr = stampLayout(s.Trunks.root, false)
 		} else {
@@ -472,6 +476,20 @@ func (s *Store) close(clean bool) error {
 		}
 	})
 	return s.closeErr
+}
+
+func (s *Store) closeAfterHeadsReturn() {
+	t := s.Trunks
+	if err := t.Close(); errors.Is(err, errOpenHeads) {
+		t.whenHeadsReturn(s.closeAfterHeadsReturn)
+		return
+	} else if err != nil {
+		slog.Error("xwal: the deferred close after the last head returned failed", "root", t.root, "err", err)
+	}
+	releaseLayout(t.root)
+	if err := unlockRoot(s.lockFile); err != nil {
+		slog.Error("xwal: unlock the root after the last head returned", "root", t.root, "err", err)
+	}
 }
 
 func (s *Store) Export(trunk, token string) (*Export, error) {

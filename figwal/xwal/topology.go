@@ -221,6 +221,13 @@ func beginRootBorrow(root string, owner *Trunks) error {
 	return nil
 }
 
+func rootBorrowsOf(root string, owner *Trunks) int {
+	state := rootTopologyStateFor(root)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.owners[owner]
+}
+
 func endRootBorrow(root string, owner *Trunks) {
 	state := rootTopologyStateFor(root)
 	state.mu.Lock()

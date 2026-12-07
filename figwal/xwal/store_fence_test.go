@@ -92,3 +92,41 @@ func TestCloseWithABorrowedHeadKeepsUncleanAndFences(t *testing.T) {
 		t.Fatalf("Head after a refused Close: got %v, want ErrClosed", err)
 	}
 }
+
+// A close that finds a head still borrowed keeps the root locked until that
+// head comes back, so no second store opens under a live writer.
+func TestTheRootLockOutlivesACloseUntilTheLastHeadReturns(t *testing.T) {
+	for name, closeStore := range map[string]func(*Store) error{
+		"close":   (*Store).Close,
+		"abandon": (*Store).Abandon,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, dir, tr := fencedStore(t)
+			x, err := s.Head(string(tr))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := closeStore(s); err == nil {
+				t.Fatal("the close succeeded with a head borrowed")
+			}
+			if f, err := lockRoot(dir); err == nil {
+				unlockRoot(f)
+				x.Close()
+				t.Fatal("the root lock was free while a head of the closed store was still borrowed")
+			}
+			if err := x.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s2, err := OpenStore(dir, testStoreOptions())
+			if err != nil {
+				t.Fatalf("the root stayed locked after the last head returned: %v", err)
+			}
+			if _, _, err := s2.Read(tr, "ir", 1); err != nil {
+				t.Fatalf("the reopened store lost the record: %v", err)
+			}
+			if err := s2.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

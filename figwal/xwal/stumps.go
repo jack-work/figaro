@@ -80,6 +80,7 @@ func (t *Trunks) StumpHead(name string) (*XWAL, error) {
 	view.releaseLineage = releaseLineage
 	view.borrowRoot = t.registryRoot
 	view.borrowOwner = t
+	view.afterRelease = t.finishCloseIfDrained
 	return view, nil
 }
 

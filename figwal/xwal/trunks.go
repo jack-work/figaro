@@ -30,6 +30,7 @@ type Trunks struct {
 
 	hotMu   sync.Mutex
 	sealed  atomic.Bool
+	drained func()
 	hot     *trunkStore
 	retired map[*trunkStore]struct{}
 	fences  map[string]chan struct{}
@@ -297,7 +298,7 @@ func (t *Trunks) Close() error {
 	}
 	if refs != 0 {
 		t.hotMu.Unlock()
-		return fmt.Errorf("xwal: close trunks with %d open head(s)", refs)
+		return fmt.Errorf("xwal: close trunks with %d %w", refs, errOpenHeads)
 	}
 	stores := make([]*trunkStore, 0, 1+len(t.retired))
 	if t.hot != nil {
@@ -371,6 +372,7 @@ func (t *Trunks) Head(trunk string) (*XWAL, error) {
 	view.releaseLineage = releaseLineage
 	view.borrowRoot = t.registryRoot
 	view.borrowOwner = t
+	view.afterRelease = t.finishCloseIfDrained
 	return view, nil
 }
 

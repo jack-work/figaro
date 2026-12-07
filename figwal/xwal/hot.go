@@ -1,6 +1,7 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -31,9 +32,15 @@ var trunkRegistry = struct {
 	roots map[string]map[*Trunks]struct{}
 }{roots: map[string]map[*Trunks]struct{}{}}
 
+var errOpenHeads = errors.New("open head(s)")
+
 func (t *Trunks) openHeadRefs() int {
 	t.hotMu.Lock()
 	defer t.hotMu.Unlock()
+	return t.openHeadRefsLocked()
+}
+
+func (t *Trunks) openHeadRefsLocked() int {
 	refs := 0
 	if t.hot != nil {
 		refs += t.hot.refs
@@ -287,12 +294,45 @@ func (t *Trunks) openHotTopology(key string) (*XWAL, error) {
 	if err != nil {
 		return nil, err
 	}
-	return x.sharedView(release, nil, t.retireRootHotPreservingValidation), nil
+	view := x.sharedView(release, nil, t.retireRootHotPreservingValidation)
+	view.afterRelease = t.finishCloseIfDrained
+	return view, nil
+}
+
+func (t *Trunks) whenHeadsReturn(fn func()) {
+	t.hotMu.Lock()
+	t.drained = fn
+	fn = t.takeDrainedLocked()
+	t.hotMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (t *Trunks) takeDrainedLocked() func() {
+	if t.drained == nil || t.openHeadRefsLocked() != 0 || rootBorrowsOf(t.registryRoot, t) != 0 {
+		return nil
+	}
+	fn := t.drained
+	t.drained = nil
+	return fn
+}
+
+func (t *Trunks) finishCloseIfDrained() {
+	t.hotMu.Lock()
+	fn := t.takeDrainedLocked()
+	t.hotMu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (t *Trunks) releaseHot(h *trunkStore) error {
 	t.hotMu.Lock()
 	h.refs--
+	if fn := t.takeDrainedLocked(); fn != nil {
+		go fn()
+	}
 	if h.retired && h.refs == 0 {
 		t.flushStoreLocked(h)
 	}
