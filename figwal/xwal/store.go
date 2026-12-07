@@ -136,6 +136,11 @@ func (s *Store) run() {
 
 func (s *Store) Touch(trunk string) { s.markTouched(trunk) }
 
+func (s *Store) Head(trunk string) (*XWAL, error) {
+	s.markTouched(trunk)
+	return s.Trunks.Head(trunk)
+}
+
 func (s *Store) markTouched(trunk string) {
 	now := time.Now()
 	s.mu.Lock()

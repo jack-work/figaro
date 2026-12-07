@@ -163,3 +163,32 @@ func TestBorrowedHeadIsNotEvicted(t *testing.T) {
 func isStorePoisoned(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "flushes failing")
 }
+
+func TestAHeadWrittenThroughHeadIsLiveToTheIdleSweep(t *testing.T) {
+	opts := testStoreOptions()
+	opts.IdleUnload = time.Hour
+	s, err := OpenStore(t.TempDir(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	tr, err := s.SpawnUnderRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := s.Head(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.AppendMain([]byte(`{"n":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	x.Close()
+	if s.LoadedHeads() == 0 {
+		t.Fatal("head not loaded after an append")
+	}
+	s.evictIdle()
+	if s.LoadedHeads() == 0 {
+		t.Fatal("the idle sweep unloaded a head written a moment ago through Head")
+	}
+}
