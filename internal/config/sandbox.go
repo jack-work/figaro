@@ -94,6 +94,15 @@ func (l *Loaded) HostDoors() map[string]string {
 
 func (l *Loaded) ChildrenBox(name string) string { return l.cfg().Sandbox.Boxes[name].Children }
 
+func (l *Loaded) AnyBoxHasChildren() bool {
+	for _, b := range l.cfg().Sandbox.Boxes {
+		if b.Children != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (l *Loaded) BoxNames() []string { return sortedKeys(l.cfg().Sandbox.Boxes) }
 
 func (l *Loaded) BoxesRequiringClaim() []string {

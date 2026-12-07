@@ -13,7 +13,7 @@ import (
 
 func (h *handlers) childrenBoxOf(ctx context.Context, begetters ...string) (string, error) {
 	loaded, _ := h.settings()
-	if loaded == nil {
+	if !loaded.AnyBoxHasChildren() {
 		return "", nil
 	}
 	var boxes []string
