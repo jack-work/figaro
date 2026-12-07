@@ -54,10 +54,10 @@ An outfit write or default-outfit change applies only that change to the running
 
 ## Migration
 
-The Home Manager module renders declared outfits into a base link at `$XDG_DATA_HOME/figaro/base` and sets both variables for the session and the user unit. A daemon with declared outfits must have `restartOnSwitch = true` for the transition. The restart must happen in the same switch that removes the old per-file links. A failed or delayed restart is not a completed config migration.
+The Home Manager module renders declared outfits into a base link at `$XDG_DATA_HOME/figaro/base` and puts both variables in the session and in the user unit's `Environment`. The unit restarts on a switch that changes it (`X-SwitchMethod=restart`), so the switch that moves outfits into the base also restarts the daemon with both variables. The module creates the overlay directory (mode 0700) before that restart, because a daemon told to read a `FIGARO_CONFIG_DIR` that does not exist refuses to start. `programs.figaro.restartOnSwitch` and `restartWait` are removed options; setting either fails evaluation.
+
+Outfits linked one by one into the overlay (for example `~/.config/figaro/outfits/<name>.toml` pointing into the Nix store) keep working with no base: they load as before. A writer refuses a link into the store or to a read-only file, writes through a link to a writable file, and never replaces the link.
 
 A sealed troupe login key lives at `$FIGARO_STATE_DIR/troupe/<name>/api.key`. A legacy `troupes/<name>.key` moves there on first load; a key already in state wins. Node keys already live in state.
-
-The Home Manager module creates the overlay directory (mode 0700) at activation, because a daemon told to read a `FIGARO_CONFIG_DIR` that does not exist refuses to start.
 
 An old binary does not understand `FIGARO_CONFIG_BASE`. Before downgrading, restore the previous config links or wrapper. Otherwise the old binary sees only the overlay. The troupe key move is one way. After any command that loaded a troupe, the sealed key is only in the state dir, and an old binary finds no key until it is moved back to `troupes/<name>.key`.

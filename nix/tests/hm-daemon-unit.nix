@@ -76,6 +76,10 @@ pkgs.testers.runNixOSTest {
         assert "FIGARO_CONFIG_BASE=/home/alice/.local/share/figaro/base" in environ
         machine.succeed("test -d /home/alice/.config/figaro && test -d /home/alice/.local/share/figaro/base")
         assert machine.succeed("stat -c %a /home/alice/.config/figaro").strip() == "700"
+        unitfile = alice("systemctl --user cat figaro.service")
+        assert "X-SwitchMethod=restart" in unitfile, unitfile
+        assert "FIGARO_CONFIG_BASE=/home/alice/.local/share/figaro/base" in unitfile, unitfile
+        assert "FIGARO_CONFIG_DIR=/home/alice/.config/figaro" in unitfile, unitfile
         assert "SSH_AUTH_SOCK=/run/user/1000/fleet-ssh-agent.sock" in environ
         path = [l for l in environ.splitlines() if l.startswith("PATH=")][0]
         assert path.startswith("PATH=${pkgs.coreutils}/bin:/home/alice/.nix-profile/bin:/home/alice/.local/bin"), path
