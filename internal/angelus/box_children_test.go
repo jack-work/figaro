@@ -3,6 +3,9 @@ package angelus_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/jkauthz"
 	"github.com/stretchr/testify/require"
 )
 
@@ -236,6 +240,34 @@ func TestASuccessorFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUse(t *te
 	})
 }
 
+func hostSuccessionDaemon(t *testing.T, hostUsesSandbox bool) *successionRig {
+	t.Helper()
+	host, sandbox := serveBox(t), serveBox(t)
+	boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
+	r := successionDaemonConfigured(t, boxes, map[string]string{"host-seat": "[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\nsandbox = \"host\"\n"})
+	policy := authz.DefaultPolicy(jkauthz.Principal{Kind: jkauthz.KindUser, ID: strconv.Itoa(os.Getuid())}, []string{"host", "sandbox"})
+	if hostUsesSandbox {
+		policy = strings.Replace(policy, `"use:sandbox:self",`, `"use:sandbox:self", "use:sandbox:sandbox",`, 1)
+	}
+	path := filepath.Join(r.dir, "policy.toml")
+	require.NoError(t, os.WriteFile(path, []byte(policy), 0o600))
+	r.a.Policies.SetBoxes([]string{"host", "sandbox"})
+	require.NoError(t, r.a.Policies.Reload(path))
+	return r
+}
+
+func TestADaemonSuccessorIsNotPinnedIntoABoxItsPredecessorsBoxMayNotUse(t *testing.T) {
+	r := hostSuccessionDaemon(t, false)
+	old := r.aria(succeeding(nil))
+	ownerSets(t, r.a, old, map[string]any{"system.sandbox": "host"})
+	role := r.role(old, map[string]any{"name": "warden"})
+	r.cross(old)
+	r.requireUnretiredAndPaged(old, "", `sandbox "sandbox"`, role)
+	for _, id := range r.arias() {
+		require.NotEqual(t, "sandbox", r.key(id, "system.sandbox"), "a successor landed in a box its predecessor's box holds no use on")
+	}
+}
+
 func TestADaemonSuccessionFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUse(t *testing.T) {
 	for name, c := range map[string]struct {
 		outfit string
@@ -247,11 +279,7 @@ func TestADaemonSuccessionFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUs
 		"the role's outfit, not granted": {outfit: "host-seat", want: "sandbox"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			host, sandbox := serveBox(t), serveBox(t)
-			boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
-			r := successionDaemonConfigured(t, boxes, map[string]string{"host-seat": "[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\nsandbox = \"host\"\n"})
-			r.a.Policies.SetBoxes([]string{"host", "sandbox"})
-			require.NoError(t, r.a.Policies.Reload(""))
+			r := hostSuccessionDaemon(t, true)
 			old := r.aria(succeeding(nil))
 			keys := map[string]any{"system.sandbox": "host"}
 			if c.grants != nil {
@@ -278,11 +306,7 @@ func TestADaemonSuccessorDressedInItsPredecessorsOutfitStaysInTheBoxOnlyWhenTheO
 		"not granted": {want: "sandbox"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			host, sandbox := serveBox(t), serveBox(t)
-			boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
-			r := successionDaemonConfigured(t, boxes, map[string]string{"host-seat": "[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\nsandbox = \"host\"\n"})
-			r.a.Policies.SetBoxes([]string{"host", "sandbox"})
-			require.NoError(t, r.a.Policies.Reload(""))
+			r := hostSuccessionDaemon(t, true)
 			created, err := r.acli.Create(r.ctx, dress(t, "host-seat"), nil)
 			require.NoError(t, err)
 			old := created.FigaroID

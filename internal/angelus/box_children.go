@@ -112,5 +112,13 @@ func (h *handlers) successorBox(old string, snap form.Snapshot, outfit string) (
 	if outfit != "" {
 		outfits = strings.Split(outfit, ",")
 	}
-	return h.heirBoxOf(asFigaroInBox(box, old), outfits, old)
+	ctx := asFigaroInBox(box, old)
+	heir, err := h.heirBoxOf(ctx, outfits, old)
+	if heir == "" || err != nil {
+		return "", err
+	}
+	if err := h.holdsUseOn(ctx, heir); err != nil {
+		return "", fmt.Errorf("the successor of %s, in box %s: %w", old, box, err)
+	}
+	return heir, nil
 }
