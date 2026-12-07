@@ -207,6 +207,9 @@ in
         home.packages = [ cfg.package ] ++ lib.optional (cfg.roleApplications != { }) roleApplications;
         xdg.dataFile."figaro/base".source = baseDir;
         home.sessionVariables = configLayers;
+        home.activation.figaroConfigOverlay = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ] ''
+          run mkdir -p -m 700 ${lib.escapeShellArg configOverlay}
+        '';
       }
       (lib.mkIf cfg.applyRolesOnSwitch {
         home.activation.figaroApplyRoles = lib.hm.dag.entryAfter [ "linkGeneration" "reloadSystemd" ] ''
