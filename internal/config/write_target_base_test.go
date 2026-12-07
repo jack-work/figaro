@@ -115,3 +115,31 @@ func TestTheLegacyMigrationWillNotWriteThroughALinkIntoABase(t *testing.T) {
 		t.Fatalf("the base changed: %q", data)
 	}
 }
+
+func TestABaseNamedThroughALinkStillGuardsItsFiles(t *testing.T) {
+	real := filepath.Join(t.TempDir(), "base")
+	put(t, filepath.Join(real, "config.toml"), "default_outfit = \"seat\"\n")
+	named := filepath.Join(t.TempDir(), "base-link")
+	if err := os.Symlink(real, named); err != nil {
+		t.Fatal(err)
+	}
+	overlay := t.TempDir()
+	if err := os.Symlink(filepath.Join(real, "config.toml"), filepath.Join(overlay, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	l := &Loaded{ConfigDir: overlay, ConfigPath: filepath.Join(overlay, "config.toml"), Bases: []string{named}}
+	if err := l.SetDefaultOutfit("other"); err == nil || !strings.Contains(err.Error(), "config base") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestABaseDoesNotGuardASiblingThatSharesItsNamePrefix(t *testing.T) {
+	root := t.TempDir()
+	base, sibling := filepath.Join(root, "b1"), filepath.Join(root, "b12")
+	put(t, filepath.Join(base, "config.toml"), "")
+	put(t, filepath.Join(sibling, "config.toml"), "default_outfit = \"seat\"\n")
+	l := &Loaded{ConfigPath: filepath.Join(sibling, "config.toml"), Bases: []string{base}}
+	if err := l.SetDefaultOutfit("other"); err != nil {
+		t.Fatalf("a sibling of a base was refused: %v", err)
+	}
+}

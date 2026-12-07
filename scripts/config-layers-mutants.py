@@ -41,6 +41,8 @@ mutants = [
     ("P4-unset-dir-raw", "internal/cli/daemon_config_env.go", "\"FIGARO_CONFIG_DIR\": config.DefaultConfigDir(),", "\"FIGARO_CONFIG_DIR\": os.Getenv(\"FIGARO_CONFIG_DIR\"),", "TestAnUnsetShellConfigDirMatchesADaemonThatNamesTheDefault"),
     ("N1-outfit-create-unguarded", "internal/angelus/configure.go", "if path, err = loaded.WriteTarget(path); err != nil {", "if false {", "TestAnOutfitCreateThroughAnOutfitsLinkIntoABaseIsRefused", "./internal/daemon"),
     ("R-relative-base", "internal/config/layers.go", "if abs, err := filepath.Abs(d); err == nil {", "if abs, err := filepath.Abs(d); false && err == nil {", "TestARelativeBaseIsMadeAbsolute"),
+    ("F1c-bases-unresolved", "internal/config/write_target.go", "rb, err := ResolveOutfitRoot(b)", "rb, err := b, error(nil)", "TestABaseNamedThroughALinkStillGuardsItsFiles"),
+    ("F1d-bare-prefix", "internal/config/write_target.go", "if target == rb || strings.HasPrefix(target, rb+string(filepath.Separator)) {", "if strings.HasPrefix(target, rb) {", "TestABaseDoesNotGuardASiblingThatSharesItsNamePrefix"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
