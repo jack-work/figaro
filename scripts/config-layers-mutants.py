@@ -27,6 +27,7 @@ mutants = [
     ("F4-plain-read-only-replaced", "internal/config/write_target.go", "if err == nil && tfi.Mode().Perm()&0o200 == 0 {", "if err == nil && target != filepath.Clean(path) && tfi.Mode().Perm()&0o200 == 0 {", "TestAPlainReadOnlyOverlayFileIsRefusedAsBefore"),
     ("F2-transport-header-secret-admitted", "internal/config/layers.go", "held = append(held, \"transport_headers.\"+transport+\".\"+name)", "_ = transport", "TestABaseNeverShipsASecretHeader"),
     ("F3-fence-keeps-config-base", "internal/testfence/testfence.go", "var inheritedConfig = []string{\"FIGARO_CONFIG_BASE\"}", "var inheritedConfig = []string{}", "TestInstallClearsAnInheritedConfigBase"),
+    ("F5-policy-shadow-unnamed", "internal/config/provenance.go", "names := []string{\"keys.toml\", \"credo.md\", \"policy.toml\"}", "names := []string{\"keys.toml\", \"credo.md\"}", "TestADelegationOverABasePolicyCopiesItUpAndDoctorNamesTheShadow", "./internal/cli"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
@@ -38,14 +39,14 @@ with tempfile.TemporaryDirectory(prefix="figaro-cl-mutants-") as temp:
     archive.stdout.close()
     if archive.wait():
         raise SystemExit("git archive failed")
-    for name, path, old, new, test in mutants:
+    for name, path, old, new, test, *where in mutants:
         f = root / path
         src = f.read_text()
         if src.count(old) != 1:
             raise SystemExit(f"{name}: expected one edit, got {src.count(old)}")
         try:
             f.write_text(src.replace(old, new))
-            pkg = "./" + str(pathlib.Path(path).parent)
+            pkg = where[0] if where else "./" + str(pathlib.Path(path).parent)
             r = subprocess.run(["go", "test", pkg, "-run", test, "-count=1"], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if r.returncode == 0:
                 print(f"{name}: SURVIVED", flush=True)

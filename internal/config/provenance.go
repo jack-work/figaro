@@ -68,8 +68,12 @@ func (l *Loaded) Shadows() []Shadow {
 	if l == nil {
 		return nil
 	}
-	names := []string{"keys.toml", "credo.md"}
-	seen := map[string]bool{}
+	names := []string{"keys.toml", "credo.md", "policy.toml"}
+	seen := map[string]bool{"keys.toml": true, "credo.md": true, "policy.toml": true}
+	if p := l.cfg().Authz.Policy; p != "" && !filepath.IsAbs(p) && !seen[p] {
+		seen[p] = true
+		names = append(names, p)
+	}
 	for _, d := range l.Layers() {
 		matches, _ := filepath.Glob(filepath.Join(d, "troupes", "*.toml"))
 		for _, m := range matches {
