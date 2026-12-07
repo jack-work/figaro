@@ -31,6 +31,7 @@ type BoxConfig struct {
 	PurgeGrace  string   `toml:"purge_grace"`
 	HostDoor    string   `toml:"host_door"`
 	FigaroClaim string   `toml:"figaro_claim"`
+	Children    string   `toml:"children"`
 }
 
 const FigaroClaimRequired = "required"
@@ -90,6 +91,8 @@ func (l *Loaded) HostDoors() map[string]string {
 	}
 	return out
 }
+
+func (l *Loaded) ChildrenBox(name string) string { return l.cfg().Sandbox.Boxes[name].Children }
 
 func (l *Loaded) BoxNames() []string { return sortedKeys(l.cfg().Sandbox.Boxes) }
 
@@ -152,6 +155,10 @@ func (c Config) validateSandbox() error {
 			return fmt.Errorf("%s.figaro_claim = %q: want %q, or leave it out", where, b.FigaroClaim, FigaroClaimRequired)
 		case b.FigaroClaim != "" && b.Door == "":
 			return fmt.Errorf("%s.figaro_claim: the box has no door to require it on", where)
+		case b.Children == name:
+			return fmt.Errorf("%s.children = %q: name another box; a box's own children are born in it already", where, b.Children)
+		case b.Children != "" && !hasBox(c.Sandbox.Boxes, b.Children):
+			return fmt.Errorf("%s.children = %q: name a box from [sandbox.boxes]", where, b.Children)
 		}
 		for field, list := range map[string][]string{"outfits": b.Outfits, "providers": b.Providers} {
 			if len(list) > 1 && slices.Contains(list, "*") {
@@ -190,6 +197,11 @@ func (c Config) validateSandbox() error {
 		}
 	}
 	return nil
+}
+
+func hasBox(boxes map[string]BoxConfig, name string) bool {
+	_, ok := boxes[name]
+	return ok
 }
 
 func within(dir, path string) bool {

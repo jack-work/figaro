@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,6 +150,33 @@ func TestTheDefaultSandboxNamesAConfiguredBox(t *testing.T) {
 		}
 		if !ok && err == nil {
 			t.Errorf("%q loaded", body)
+		}
+	}
+}
+
+func TestABoxsChildrenNameAnotherDeclaredBox(t *testing.T) {
+	const boxes = "[sandbox.boxes.host]\nexec = \"/run/host.sock\"\n%s[sandbox.boxes.sandbox]\nexec = \"/run/sandbox.sock\"\n"
+	for _, c := range []struct {
+		name, children, refusal string
+	}{
+		{"another box", "children = \"sandbox\"\n", ""},
+		{"none", "", ""},
+		{"an undeclared box", "children = \"nowhere\"\n", "name a box"},
+		{"local", "children = \"local\"\n", "name a box"},
+		{"itself", "children = \"host\"\n", "name another box"},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(fmt.Sprintf(boxes, c.children)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		l, err := Load(dir)
+		switch {
+		case c.refusal == "" && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)):
+			t.Errorf("%s: %v, want a refusal naming %q", c.name, err, c.refusal)
+		case c.refusal == "" && c.children != "" && l.ChildrenBox("host") != "sandbox":
+			t.Errorf("%s: children %q", c.name, l.ChildrenBox("host"))
 		}
 	}
 }
