@@ -87,6 +87,22 @@ func TestABoxCannotPickAModel(t *testing.T) {
 	}
 }
 
+func TestABoxCannotPickEvenAProviderItsBoxAllows(t *testing.T) {
+	d := boxDoorRigConfigured(t, defaultPolicy, "true", judgeAllowsMock)
+	withModels(t, d)
+	inBox, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = d.dial(t).Call(context.Background(), rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: inBox.FigaroID, Provider: "mock", Model: "m-2.5"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "owner-held") {
+		t.Errorf("a box picked a provider its box allows: %v", err)
+	}
+	if v, _ := keyOn(t, d.grantRig, inBox.FigaroID, models.ModelKey); string(v) == `"m-2.5"` {
+		t.Error("the box's pick landed")
+	}
+}
+
 func TestTheOwnerPicksARouteQualifiedModel(t *testing.T) {
 	d := boxDoorRig(t, "true")
 	nested := []string{"anthropic-kic/claude-opus-5-5", "explabs/glm-5.3"}
