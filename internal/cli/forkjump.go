@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"cmp"
+
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/sdk/aria"
 )
@@ -215,17 +217,25 @@ func pagerAttendRow(t *transcript) {
 		t.note("this session cannot attend (no shell to bind)")
 		return
 	}
-	// A pit row's id is whatever that pit counts by; a view about arias (a
-	// notification) says which one.
-	id := row.id
-	if av, ok := t.pit.live.(interface{ AriaOf(string) string }); ok {
-		id = av.AriaOf(row.id)
-	}
-	if rpc.ValidateAriaID(id) != nil {
+	id := rowAria(t, row)
+	if id == "" {
 		t.note("that row is not an aria")
 		return
 	}
 	t.attendAria(id)
+}
+
+// A pit row's id is whatever that pit counts by; a view about arias (a
+// notification) says which one.
+func rowAria(t *transcript, row pitRow) string {
+	id := row.id
+	if av, ok := t.pit.live.(interface{ AriaOf(string) string }); ok {
+		id = av.AriaOf(row.id)
+	}
+	if rpc.ValidateAriaID(id) == nil {
+		return id
+	}
+	return cmp.Or(row.aria, row.to)
 }
 
 func pagerAriaBack(t *transcript)    { t.hopAria(-1) }

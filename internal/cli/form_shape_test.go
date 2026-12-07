@@ -501,6 +501,25 @@ func TestEnterOnAnAriaAttendsIt(t *testing.T) {
 	}
 }
 
+// a on an aria row attends it, the way Enter does: the row's id is its path in
+// the tree, so the key must read the aria the row names.
+func TestAOnAnAriaRowAttendsIt(t *testing.T) {
+	var out countingWriter
+	in, lt := navInput(t, &out, true)
+	v := ariasView(t, "")
+	var attended string
+	lt.tr.attendAria = func(id string) { attended = id }
+	lt.tr.showLivePit("arias", v, false)
+	lt.tr.pit.lines(100, 20)
+	if !lt.tr.pit.focus("arias.nearest-tusk") {
+		t.Fatal("no aria row")
+	}
+	in.consume([]byte("a"))
+	if attended != "a0796d46a3ad532d986553f3b2aee31a" {
+		t.Errorf("a attended %q", attended)
+	}
+}
+
 func formRowIDs(rows []pitRow) []string {
 	var out []string
 	for _, r := range rows {
