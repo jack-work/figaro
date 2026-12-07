@@ -323,7 +323,7 @@ func (t *Trunks) finishCloseIfDrained() {
 	fn := t.takeDrainedLocked()
 	t.hotMu.Unlock()
 	if fn != nil {
-		fn()
+		go fn()
 	}
 }
 

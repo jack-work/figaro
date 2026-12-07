@@ -3,6 +3,7 @@ package xwal
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func fencedStore(t *testing.T) (*Store, string, TrunkID) {
@@ -91,6 +92,19 @@ func TestCloseWithABorrowedHeadKeepsUncleanAndFences(t *testing.T) {
 	if _, err := s.Head(string(tr)); !errors.Is(err, ErrClosed) {
 		t.Fatalf("Head after a refused Close: got %v, want ErrClosed", err)
 	}
+	waitForRootLock(t, dir)
+}
+
+func waitForRootLock(t *testing.T, dir string) {
+	t.Helper()
+	waitFor(t, 5*time.Second, "the root lock after the last head returned", func() bool {
+		f, err := lockRoot(dir)
+		if err != nil {
+			return false
+		}
+		unlockRoot(f)
+		return true
+	})
 }
 
 // A close that finds a head still borrowed keeps the root locked until that
@@ -117,6 +131,7 @@ func TestTheRootLockOutlivesACloseUntilTheLastHeadReturns(t *testing.T) {
 			if err := x.Close(); err != nil {
 				t.Fatal(err)
 			}
+			waitForRootLock(t, dir)
 			s2, err := OpenStore(dir, testStoreOptions())
 			if err != nil {
 				t.Fatalf("the root stayed locked after the last head returned: %v", err)
