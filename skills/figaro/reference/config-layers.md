@@ -9,6 +9,8 @@ A writable config directory can sit above read-only package directories. Nix is 
 
 With a nonempty base and no `FIGARO_CONFIG_DIR`, the daemon reads the base alone. This is the NixOS house-mode configuration. Config-writing CLI commands and `configure` refuse writes there and name the Nix source as the place to change them. The CLI also refuses a config write when the daemon belongs to another uid or its mode cannot be determined. It does not silently write a directory that daemon never reads. On Linux a write is also refused when the shell's `FIGARO_CONFIG_BASE` or `FIGARO_CONFIG_DIR` differs from the running daemon's, read from `/proc/<pid>/environ`. That check fails open: when no daemon pid is found, or its environment cannot be read, or the platform is not Linux, the write goes ahead and lands in the shell's overlay.
 
+A figaro's local tools inherit the daemon's `FIGARO_CONFIG_BASE` and `FIGARO_CONFIG_DIR`, so a figaro CLI run from a local tool reads the daemon's layers and its config verbs pass the layer check. A tool in a sandbox box gets neither: host paths do not resolve inside the box. A figaro CLI there reads the flat default with no base, so on a home with a base it misses the base's outfits and its config verbs meet the layer check.
+
 ## Precedence
 
 Lowest to highest:

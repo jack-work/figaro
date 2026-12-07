@@ -417,3 +417,23 @@ func TestARemovedSessionKeepsTheLogItStreamed(t *testing.T) {
 		t.Fatalf("info after remove %+v", info)
 	}
 }
+
+func TestABoxServerOpensItsToolsInTheBox(t *testing.T) {
+	t.Setenv("FIGARO_CONFIG_BASE", "/nix/store/x-figaro-base")
+	t.Setenv("FIGARO_CONFIG_DIR", "/srv/figaro/config")
+	b := open(t, serve(t), "a")
+	var out sink
+	p, err := b.Exec(context.Background(), sandbox.ExecRequest{
+		Command: `echo "[${FIGARO_CONFIG_BASE-}][${FIGARO_CONFIG_DIR-}]"`,
+		OnChunk: out.add,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := p.Wait(); res.ExitCode != 0 {
+		t.Fatalf("exit %d", res.ExitCode)
+	}
+	if got := out.String(); got != "[][]\n" {
+		t.Fatalf("a box tool sees the host's config layers: %q", got)
+	}
+}

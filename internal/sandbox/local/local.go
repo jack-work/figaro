@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jack-work/figaro/api/sandbox"
@@ -18,9 +19,9 @@ var DaemonEnvDenylist = []string{
 	"HUSH_MANAGED_RUNTIME_DIR",
 	"FIGARO_ARIA",
 	"FIGARO_CALLER",
-	"FIGARO_CONFIG_BASE",
-	"FIGARO_CONFIG_DIR",
 }
+
+var HostConfigLayers = []string{"FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"}
 
 func Environ() []string {
 	denied := map[string]bool{}
@@ -34,6 +35,17 @@ func Environ() []string {
 		}
 	}
 	return out
+}
+
+func (p Provider) environ() []string {
+	env := Environ()
+	if !p.InBox {
+		return env
+	}
+	return slices.DeleteFunc(env, func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(HostConfigLayers, k)
+	})
 }
 
 func MergeEnv(base []string, over map[string]string) []string {
@@ -52,7 +64,8 @@ func MergeEnv(base []string, over map[string]string) []string {
 }
 
 type Provider struct {
-	Host *Host
+	Host  *Host
+	InBox bool
 }
 
 func (p Provider) Open(_ context.Context, spec sandbox.Spec) (sandbox.Sandbox, error) {
@@ -64,7 +77,7 @@ func (p Provider) Open(_ context.Context, spec sandbox.Spec) (sandbox.Sandbox, e
 	return New(p.Host, spec.Figaro, &Sandbox{
 		Workspace: spec.Workspace,
 		Cgroup:    cgroup,
-		Env:       MergeEnv(Environ(), spec.Env),
+		Env:       MergeEnv(p.environ(), spec.Env),
 		Argv:      func(_, command string) []string { return []string{bashPath(), "-c", command} },
 		Files:     FS{},
 		Claims:    sandbox.Isolation{Provider: "local", Persistent: true},
