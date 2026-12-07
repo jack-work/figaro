@@ -412,7 +412,8 @@ func TestABaseNeverShipsASecretHeader(t *testing.T) {
 	for _, body := range []string{
 		"[headers]\nAuthorization = \"Bearer x\"\n",
 		"[headers]\ncookie = \"s=1\"\n",
-		"[transport_headers]\nX-Api-Key = \"k\"\n",
+		"[transport_headers.responses]\nAuthorization = \"Bearer x\"\n",
+		"[transport_headers.chat]\nX-Api-Key = \"k\"\n",
 	} {
 		r := newLayerRig(t)
 		put(t, filepath.Join(r.b1, "providers", "gw.toml"), body)
@@ -421,7 +422,7 @@ func TestABaseNeverShipsASecretHeader(t *testing.T) {
 		}
 	}
 	r := newLayerRig(t)
-	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[headers]\nX-Org = \"fleet\"\n")
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[headers]\nX-Org = \"fleet\"\n[transport_headers.responses]\nX-Org = \"fleet\"\n")
 	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
 		t.Fatalf("a plain header in a base was refused: %v", err)
 	}

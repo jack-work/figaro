@@ -25,6 +25,7 @@ mutants = [
     ("F1a-base-target-written", "internal/config/write_target.go", "if target == rb || strings.HasPrefix(target, rb+string(filepath.Separator)) {", "if false && (target == rb || strings.HasPrefix(target, rb+string(filepath.Separator))) {", "LinkFromTheOverlayIntoAWritableBase"),
     ("F1b-only-last-component", "internal/config/write_target.go", "target, err := ResolveOutfitRoot(path)", "target, err := filepath.Clean(path), error(nil)", "TestADirectoryLinkFromTheOverlayIntoAWritableBase"),
     ("F4-plain-read-only-replaced", "internal/config/write_target.go", "if err == nil && tfi.Mode().Perm()&0o200 == 0 {", "if err == nil && target != filepath.Clean(path) && tfi.Mode().Perm()&0o200 == 0 {", "TestAPlainReadOnlyOverlayFileIsRefusedAsBefore"),
+    ("F2-transport-header-secret-admitted", "internal/config/layers.go", "held = append(held, \"transport_headers.\"+transport+\".\"+name)", "_ = transport", "TestABaseNeverShipsASecretHeader"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),

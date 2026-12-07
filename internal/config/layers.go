@@ -313,11 +313,18 @@ func refuseSecrets(path string) error {
 	if err := toml.Unmarshal(data, &doc); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
-	for _, table := range []string{"headers", "transport_headers"} {
-		headers, _ := doc[table].(map[string]any)
+	headers, _ := doc["headers"].(map[string]any)
+	for name := range headers {
+		if secretHeader(name) {
+			held = append(held, "headers."+name)
+		}
+	}
+	transports, _ := doc["transport_headers"].(map[string]any)
+	for transport, v := range transports {
+		headers, _ := v.(map[string]any)
 		for name := range headers {
 			if secretHeader(name) {
-				held = append(held, table+"."+name)
+				held = append(held, "transport_headers."+transport+"."+name)
 			}
 		}
 	}
