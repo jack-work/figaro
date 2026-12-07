@@ -75,16 +75,18 @@ fig() {
   env -u FIGARO_ARIA -u FIGARO_NO_BIND -u FIGARO_NO_SELF_SPAWN -u FIGARO_CONFIG_BASE \
     FIGARO_STATE_DIR="$D/state" FIGARO_RUNTIME_DIR="$D/run" FIGARO_CONFIG_DIR="$D/config" \
     FIGARO_CACHE_DIR="$D/cache" FIGARO_HUSH_APP="figaro-clbench-$TAG" FIGARO_HUSH_DIR="$D/hush" \
-    FIGARO_HUSH_PASSPHRASE="$PASS" FIGARO_NO_UPDATE_CHECK=1 $BASEVAR "$BIN" "$@"
+    FIGARO_HUSH_PASSPHRASE="$PASS" FIGARO_NO_UPDATE_CHECK=1 $BASEVAR "${BENCH_COMMAND:-$BIN}" "$@"
 }
+
+create_outfit() { BENCH_COMMAND="$CONFIGBENCH_HELPER" fig; }
 
 ms() { date +%s%N; }
 sample() {
   local kpi="$1"; shift
   local t0 t1 rc
   t0=$(ms); "$@" >/dev/null 2>"$D/last.err"; rc=$?; t1=$(ms)
-  printf '{"tag":"%s","layout":"%s","kpi":"%s","ms":%s,"rc":%d}\n' "$TAG" "$LAYOUT" "$kpi" \
-    "$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f",(b-a)/1e6}')" "$rc" >> "$OUT/$TAG.jsonl"
+  printf '{"tag":"%s","layout":"%s","kpi":"%s","ms":%s,"rc":%d,"load":"%s"}\n' "$TAG" "$LAYOUT" "$kpi" \
+    "$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.2f",(b-a)/1e6}')" "$rc" "$(cut -d' ' -f1-3 /proc/loadavg)" >> "$OUT/$TAG.jsonl"
   [ "$rc" = 0 ] || { echo "bench: $kpi rc=$rc: $(head -c 400 "$D/last.err")" >&2; }
 }
 
@@ -96,6 +98,9 @@ for r in $(seq 1 "$RUNS"); do
   for _ in 1 2 3; do sample cli_warm fig ls -j; done
   for _ in 1 2 3; do sample cli_config fig keys path; done
   for _ in 1 2 3; do sample configure_refresh fig state outfit --refresh; done
+  if [ -n "${CONFIGBENCH_HELPER:-}" ]; then
+    for _ in 1 2 3; do sample outfit_create create_outfit; done
+  fi
 done
 fig stop -f >/dev/null 2>&1
 printf '{"tag":"%s","load_after":"%s"}\n' "$TAG" "$(cut -d' ' -f1-3 /proc/loadavg)" >> "$OUT/$TAG.jsonl"
