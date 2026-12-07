@@ -350,7 +350,7 @@ func NeedsFlatten(root string) (bool, error) {
 		}
 		return false, err
 	}
-	return m.Layout < layoutVersion, nil
+	return m.Layout < flatLayout, nil
 }
 
 // errNoForkBase: a missing .fork means "owns its log from 1" to this build,

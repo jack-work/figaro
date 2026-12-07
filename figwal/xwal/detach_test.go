@@ -1,7 +1,9 @@
 package xwal
 
 import (
+	"encoding/json"
 	"fmt"
+	"github.com/jack-work/figaro/figwal/disk"
 	"os"
 	"path/filepath"
 	"strings"
@@ -347,4 +349,123 @@ func TestDetachRecoversFromAPartialAbsorb(t *testing.T) {
 	if got := mainLTs(t, f, child); len(got) != len(want) {
 		t.Fatalf("after recovery child reads %v, want %v", got, want)
 	}
+}
+
+func TestADetachedForkKeepsTheStateItInheritedByReference(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "f")
+	f, err := createTrunks(dir, mapTrunksCfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.CreateStump("s"); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := f.SpawnUnderStump("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4 {
+		_, lt, err := f.Append(parent, 0, fmt.Appendf(nil, `"p%d"`, i), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		patch, _ := MapSetPatch([]string{fmt.Sprintf("k%d", i)}, fmt.Appendf(nil, `%d`, i))
+		if _, err := f.AppendChannel(string(parent), "chalkboard", lt, patch, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	durableNow(t, f)
+	child, err := f.ForkTail(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, lt, err := f.Append(child, 0, []byte(`"c0"`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat("x", 200)
+	for i := range 40 {
+		patch, _ := MapSetPatch([]string{"own"}, fmt.Appendf(nil, `"%s%d"`, pad, i))
+		if _, err := f.AppendChannel(string(child), "chalkboard", lt, patch, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, lt, err = f.Append(child, 0, fmt.Appendf(nil, `"c%d"`, i+1), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	durableNow(t, f)
+	childNode := f.head(string(child))
+	if _, err := os.Stat(filepath.Join(dir, "chalkboard", fsName(childNode), ".inherits")); err != nil {
+		t.Fatalf("the fork copied its watermark, so this proves nothing: %v", err)
+	}
+	head, err := f.Head(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := head.ChannelForkBase("chalkboard")
+	head.Close()
+	before := chalkStateOf(t, f, string(child))
+	if len(before) != 5 {
+		t.Fatalf("child state before detach = %v, want 4 inherited keys and its own", before)
+	}
+	atBase := chalkStateAt(t, f, string(child), base)
+	if len(atBase) != 5 {
+		t.Fatalf("child state at its first own patch = %v, want 4 inherited keys and its own", atBase)
+	}
+	if err := f.Detach(childNode); err != nil {
+		t.Fatalf("detach: %v", err)
+	}
+	parentNode := f.head(string(parent))
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, err = openTrunks(dir, mapTrunksCfg())
+	if err != nil {
+		t.Fatalf("reopen after detach: %v", err)
+	}
+	kept, err := f.RetainBelow(childNode, "chalkboard", base, false)
+	if err != nil {
+		t.Fatalf("retain: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if segs, _ := disk.SegmentFiles(filepath.Join(dir, "chalkboard", fsName(childNode))); segs < 3 {
+		t.Fatalf("child holds %d segments after retention (%+v): the inheriting one never sealed, so this proves nothing", segs, kept)
+	}
+	for _, d := range []string{f.irDir(parentNode), filepath.Join(dir, "chalkboard", fsName(parentNode))} {
+		if err := os.RemoveAll(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := openTrunks(dir, mapTrunksCfg())
+	if err != nil {
+		t.Fatalf("reopen after removing the ancestor: %v", err)
+	}
+	cleanupTrunks(t, g)
+	after := chalkStateOf(t, g, string(child))
+	if fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Fatalf("with the ancestor gone the child reads %v, want %v", after, before)
+	}
+	if got := chalkStateAt(t, g, string(child), base); fmt.Sprint(got) != fmt.Sprint(atBase) {
+		t.Fatalf("with the ancestor gone the child reads %v at its first own patch, want %v", got, atBase)
+	}
+}
+
+func chalkStateAt(t *testing.T, f *Trunks, trunk string, lt uint64) map[string]any {
+	t.Helper()
+	head, err := f.Head(trunk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := head.StateAt("chalkboard", lt)
+	head.Close()
+	if err != nil {
+		t.Fatalf("StateAt(%s, %d): %v", trunk, lt, err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("state %q: %v", raw, err)
+	}
+	return got
 }

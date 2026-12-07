@@ -264,6 +264,7 @@ func (x *XWAL) channelOpts(ch *channel) disk.Options {
 	}
 	if ch.kind == ChannelReducible {
 		opts.OnSegmentOpen = reducibleFold(ch.fold, ch.initial)
+		opts.InheritByRef = true
 	}
 	return opts
 }

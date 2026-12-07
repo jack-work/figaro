@@ -165,6 +165,12 @@ func settleManifest(dir, root string, cfg Config) (manifest, error) {
 	// and reports its stumps and none of its conversations, because
 	// RebuildFrom reads one directory. Either the store is this build's
 	// layout or it is refused; Flatten is the way through.
+	if flatWithoutInheritance(man.Layout) {
+		man.Layout = layoutVersion
+		if err := writeManifest(dir, man); err != nil {
+			return manifest{}, err
+		}
+	}
 	switch {
 	case man.Layout > layoutOpen:
 		return manifest{}, fmt.Errorf("%w: store %s is layout %d, this build reads %d",

@@ -19,22 +19,22 @@ const manifestName = "xwal.json"
 const channelPendingName = ".xwal-channel-pending"
 
 type manifest struct {
-	Main     string            `json:"main"`
-	Codec    string            `json:"codec"`
-	Channels []manifestChannel `json:"channels"`
-	// Layout is the on-disk TOPOLOGY version: 4 is flat, absent (0) is the
-	// nested v3 layout this build cannot read. It is stamped on creation and
-	// by Flatten, and openTrunks refuses anything else.
-	Layout           int  `json:"layout,omitempty"`
-	UnstampedRecords bool `json:"unstamped_records,omitempty"`
+	Main             string            `json:"main"`
+	Codec            string            `json:"codec"`
+	Channels         []manifestChannel `json:"channels"`
+	Layout           int               `json:"layout,omitempty"`
+	UnstampedRecords bool              `json:"unstamped_records,omitempty"`
 }
 
-// layoutVersion is the flat layout: every node at depth 1, lineage in .node.
-const layoutVersion = 4
+const flatLayout = 4
+
+const layoutVersion = 6
 
 const layoutOpen = layoutVersion + 1
 
 func currentLayout(layout int) bool { return layout == layoutVersion || layout == layoutOpen }
+
+func flatWithoutInheritance(layout int) bool { return layout == flatLayout || layout == flatLayout+1 }
 
 var openLayouts = struct {
 	sync.Mutex
