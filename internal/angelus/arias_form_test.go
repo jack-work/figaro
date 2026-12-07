@@ -169,6 +169,7 @@ func ariasPaths(t *testing.T, r grantRig) map[string]string {
 
 func ariasFork(t *testing.T, r grantRig, id string) string {
 	t.Helper()
+	r.backend.Store().FlushSyncs()
 	out, err := r.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: id})
 	if err != nil {
 		t.Fatal(err)
