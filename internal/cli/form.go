@@ -138,7 +138,7 @@ func runFormSet(loaded *config.Loaded, ariaID string, args []string) error {
 	}
 	resp := mustCallSet(loaded, ariaID, patch, 0)
 	fmt.Fprintf(stderrw, "%s %s (figaro %s)%s\n",
-		resp.verb("set"), strings.Join(resp.resp.Set, ", "), ariaName(resp.figaroID), resp.at())
+		resp.verb("set"), strings.Join(setKeys(*resp.resp), ", "), ariaName(resp.figaroID), resp.at())
 	return nil
 }
 
@@ -405,6 +405,23 @@ func mustFetchFormKey(loaded *config.Loaded, ariaID, key string) (json.RawMessag
 		return nil
 	})
 	return result, version
+}
+
+func setKeys(r rpc.SetResponse) []string {
+	if r.Applied.IsIdentity() {
+		return r.Set
+	}
+	return keysSet(r.Applied)
+}
+
+func keysSet(p form.Patch) []string {
+	var out []string
+	for _, e := range p.Entries() {
+		if !e.IsRemoval() {
+			out = append(out, e.Key)
+		}
+	}
+	return out
 }
 
 type setResult struct {

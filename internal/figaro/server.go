@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
-
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
@@ -137,18 +136,7 @@ func (a *Agent) Handle(ctx context.Context, method string, params json.RawMessag
 		if applied.IsIdentity() {
 			return rpc.SetResponse{OK: true, Outcome: rpc.OutcomeUnchanged, Version: version}, nil
 		}
-		var keys []string
-		for _, ent := range applied.Entries() {
-			k := ent.Key
-			if ent.IsRemoval() {
-				continue
-			}
-			keys = append(keys, k)
-		}
-		return rpc.SetResponse{
-			OK: true, Set: keys, Remove: removedKeys(applied),
-			Outcome: rpc.OutcomeApplied, Version: version,
-		}, nil
+		return rpc.SetResponse{OK: true, Applied: applied, Set: appliedKeys(applied, false), Remove: appliedKeys(applied, true), Outcome: rpc.OutcomeApplied, Version: version}, nil
 
 	case rpc.MethodForm:
 		var req rpc.FormRequest
@@ -280,16 +268,6 @@ func OutfitSourcesWire(srcs []config.OutfitSource) []rpc.OutfitSource {
 	return out
 }
 
-func removedKeys(p form.Patch) []string {
-	var out []string
-	for _, e := range p.Entries() {
-		if e.IsRemoval() {
-			out = append(out, e.Key)
-		}
-	}
-	return out
-}
-
 func FormResponseOf(s store.FormSince, intrinsic string) rpc.FormResponse {
 	out := rpc.FormResponse{Version: s.Version, Intrinsic: intrinsic, Delta: s.Delta}
 	if !s.Delta {
@@ -300,6 +278,16 @@ func FormResponseOf(s store.FormSince, intrinsic string) rpc.FormResponse {
 		out.Patches = make([]rpc.FormVersionedPatch, len(s.Patches))
 		for i, p := range s.Patches {
 			out.Patches[i] = rpc.FormVersionedPatch{Version: p.Version, Patch: p.Patch}
+		}
+	}
+	return out
+}
+
+func appliedKeys(p form.Patch, removals bool) []string {
+	var out []string
+	for _, e := range p.Entries() {
+		if e.IsRemoval() == removals {
+			out = append(out, e.Key)
 		}
 	}
 	return out

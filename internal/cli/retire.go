@@ -83,7 +83,7 @@ func runRetire(loaded *config.Loaded, idFlag string, args []string, outfits, set
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"id": canonical, "retired": !undo, "set": resp.Set, "version": resp.Version})
+		return enc.Encode(map[string]any{"id": canonical, "retired": !undo, "set": setKeys(*resp), "version": resp.Version})
 	}
 	fmt.Fprintf(stderrw, "%s %s", verb, ariaName(canonical))
 	if d.text != "" {

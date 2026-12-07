@@ -68,7 +68,7 @@ func (hs *hubs) ids() []string {
 	return out
 }
 
-// closeAll is for daemon shutdown only: a hub outliving its agent is the normal state.
+// closeAll is for daemon shutdown only.
 func (hs *hubs) closeAll() {
 	for _, hb := range hs.all() {
 		hb.Close()
@@ -179,17 +179,8 @@ func (h *handlers) writeForHub(ctx context.Context, id, method string, params js
 	if v.Duplicate {
 		return rpc.SetResponse{OK: true, Outcome: rpc.OutcomeDuplicate, Version: version}, true, nil
 	}
-	// Report and fan out what landed, not what was asked for: a no-op set is not an event.
 	if applied.IsIdentity() {
 		return rpc.SetResponse{OK: true, Outcome: rpc.OutcomeUnchanged, Version: version}, true, nil
-	}
-	var set []string
-	for _, ent := range applied.Entries() {
-		k := ent.Key
-		if ent.IsRemoval() {
-			continue
-		}
-		set = append(set, k)
 	}
 	if hb := h.angelus.Hubs.get(id); hb != nil {
 		_ = hb.Notify(rpc.MethodFormDelta, rpc.FormDelta{
@@ -198,10 +189,7 @@ func (h *handlers) writeForHub(ctx context.Context, id, method string, params js
 			Origin: origin.Tag(), Seq: req.Seq,
 		})
 	}
-	return rpc.SetResponse{
-		OK: true, Set: set, Remove: removedKeys(applied),
-		Outcome: rpc.OutcomeApplied, Version: version,
-	}, true, nil
+	return rpc.SetResponse{OK: true, Applied: applied, Set: appliedKeys(applied, false), Remove: appliedKeys(applied, true), Outcome: rpc.OutcomeApplied, Version: version}, true, nil
 }
 
 func (h *handlers) wakeForHub(ctx context.Context, id, method string) (figaro.AgentServer, error) {
@@ -213,10 +201,19 @@ func (h *handlers) wakeForHub(ctx context.Context, id, method string) (figaro.Ag
 	return srv, nil
 }
 
-func removedKeys(p form.Patch) []string {
+func (h *handlers) withholdAppliedFromNonReaders(ctx context.Context, id string, v any) any {
+	r, ok := v.(rpc.SetResponse)
+	if !ok || r.Applied.IsIdentity() || h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) == nil {
+		return v
+	}
+	r.Applied = rpc.FormPatch{}
+	return r
+}
+
+func appliedKeys(p form.Patch, removals bool) []string {
 	var out []string
 	for _, e := range p.Entries() {
-		if e.IsRemoval() {
+		if e.IsRemoval() == removals {
 			out = append(out, e.Key)
 		}
 	}

@@ -42,7 +42,7 @@ func (h *handlers) arrange(ctx context.Context, shown *store.Form, params json.R
 		return rpc.SetResponse{}, fmt.Errorf("%s moved on: at version %d, not %d", rpc.TopologyFormID, version, req.IfVersion)
 	}
 	parents := map[string]string{}
-	var restore, set, removed []string
+	var restore []string
 	for _, ent := range req.Patch.Entries() {
 		id, err := h.canonicalID(ctx, ent.Key)
 		if err != nil {
@@ -56,7 +56,6 @@ func (h *handlers) arrange(ctx context.Context, shown *store.Form, params json.R
 				return rpc.SetResponse{}, fmt.Errorf("%s: %s is drawn where its history puts it", rpc.TopologyFormID, ent.Key)
 			}
 			restore = append(restore, id)
-			removed = append(removed, ent.Key)
 			continue
 		}
 		var ref string
@@ -72,7 +71,6 @@ func (h *handlers) arrange(ctx context.Context, shown *store.Form, params json.R
 				return rpc.SetResponse{}, fmt.Errorf("aria %s not found", ref)
 			}
 		}
-		set = append(set, ent.Key)
 		parents[id] = parent
 	}
 	if len(parents) == 0 && len(restore) == 0 {
@@ -92,5 +90,5 @@ func (h *handlers) arrange(ctx context.Context, shown *store.Form, params json.R
 	if err != nil {
 		return rpc.SetResponse{}, err
 	}
-	return rpc.SetResponse{OK: true, Set: set, Remove: removed, Outcome: rpc.OutcomeApplied}, nil
+	return rpc.SetResponse{OK: true, Applied: req.Patch, Set: appliedKeys(req.Patch, false), Remove: appliedKeys(req.Patch, true), Outcome: rpc.OutcomeApplied}, nil
 }

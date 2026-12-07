@@ -133,12 +133,13 @@ func runOutfit(loaded *config.Loaded, ariaID, arg string) {
 		dieOutfitFailure(label, err)
 	}
 	noteKeptRoute(ctx, fcli.ID(), names)
-	if len(resp.Set) == 0 {
+	set := setKeys(*resp)
+	if len(set) == 0 {
 		fmt.Fprintf(stderrw, "outfit %s: no changes (form already matches)\n", label)
 		return
 	}
-	fmt.Fprintf(stderrw, "outfit %s applied (%d keys):\n", label, len(resp.Set))
-	for _, k := range resp.Set {
+	fmt.Fprintf(stderrw, "outfit %s applied (%d keys):\n", label, len(set))
+	for _, k := range set {
 		fmt.Fprintf(stderrw, "  %s\n", k)
 	}
 }

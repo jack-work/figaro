@@ -58,7 +58,8 @@ func TestFormNodeLifecycleWithoutAnAgent(t *testing.T) {
 		Patch: *rawPatch(map[string]string{"status.phase": `"canary"`}),
 	}, &set))
 	require.True(t, set.OK)
-	require.Contains(t, set.Set, "status.phase")
+	_, applied := set.Applied.Entry("status.phase")
+	require.True(t, applied)
 
 	select {
 	case n := <-notes:

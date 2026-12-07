@@ -107,12 +107,14 @@ type SetRequest struct {
 	Seq    uint64 `json:"seq,omitempty"`
 }
 
+// SetResponse.Applied is what landed: a subset of the request, each entry
+// carrying the value it displaced.
 type SetResponse struct {
-	OK     bool     `json:"ok"`
-	Set    []string `json:"set,omitempty"`
-	Remove []string `json:"remove,omitempty"`
-	// Outcome is empty from a daemon that predates it.
-	Outcome string `json:"outcome,omitempty"`
+	OK      bool      `json:"ok"`
+	Applied FormPatch `json:"applied"`
+	Set     []string  `json:"set,omitempty"`
+	Remove  []string  `json:"remove,omitempty"`
+	Outcome string    `json:"outcome,omitempty"`
 	// Version is the durable version the form stands at after this call,
 	// what a follower quotes back in IfVersion.
 	Version uint64 `json:"version,omitempty"`

@@ -309,7 +309,11 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 			}
 			defer done()
 		}
-		return hb.route(ctx, method, dressed)
+		v, err := hb.route(ctx, method, dressed)
+		if err == nil && method == rpc.MethodSet {
+			v = h.withholdAppliedFromNonReaders(ctx, id, v)
+		}
+		return v, err
 	}
 }
 
