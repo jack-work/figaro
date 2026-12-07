@@ -334,6 +334,7 @@ func (t *transcript) landSearch(h searchHit) {
 		return
 	}
 	t.offset = h.line
+	t.clearOfHead(h.line)
 }
 
 // The paged fallback walks backward: the window reaches the live tail by
