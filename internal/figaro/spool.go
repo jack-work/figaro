@@ -426,6 +426,8 @@ func (a *Agent) drainSpool() {
 
 var errNotSaved = errors.New("not saved yet: the disk is slow, send again")
 
+var spoolLandBound = 5 * time.Second
+
 func (a *Agent) admit(ctx context.Context, evt event) error {
 	if a.spool == nil || len(evt.keys) == 0 {
 		if !a.inbox.Send(evt) {
@@ -442,7 +444,10 @@ func (a *Agent) admit(ctx context.Context, evt event) error {
 	a.admitting[key] = evt
 	a.spoolMu.Unlock()
 	a.persistSpool()
-	if err := a.landSpool(ctx); err != nil {
+	landCtx, stop := context.WithTimeout(ctx, spoolLandBound)
+	err := a.landSpool(landCtx)
+	stop()
+	if err != nil {
 		a.spoolMu.Lock()
 		delete(a.admitting, key)
 		a.spoolMu.Unlock()

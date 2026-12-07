@@ -99,3 +99,30 @@ func TestASendThatCannotBeSavedLeavesNothingToRunLater(t *testing.T) {
 		require.NotContains(t, string(data), "never saved")
 	}
 }
+
+func TestASendWithNoDeadlineStillAnswersWhenTheDiskStalls(t *testing.T) {
+	defer figaro.SetSpoolLandBound(300 * time.Millisecond)()
+	be, id := backedConv(t, t.TempDir())
+	spool := figaro.NewSpool(filepath.Join(t.TempDir(), "spool"))
+	gate := make(chan struct{})
+	figaro.HoldSpoolWrites(spool, gate)
+
+	stubborn := &stubbornProvider{started: make(chan struct{}), release: make(chan struct{})}
+	a := spoolAgent(t, be, id, spool, stubborn)
+	t.Cleanup(func() {
+		close(gate)
+		close(stubborn.release)
+		a.Kill()
+	})
+
+	answered := make(chan error, 1)
+	go func() {
+		answered <- a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "no deadline"}, "")
+	}()
+	select {
+	case err := <-answered:
+		require.ErrorContains(t, err, "not saved yet")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a send with no deadline waited on a stalled disk without bound")
+	}
+}
