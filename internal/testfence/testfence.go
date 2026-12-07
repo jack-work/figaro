@@ -17,7 +17,7 @@ var inheritedVault = []string{"FIGARO_HUSH_DIR", "FIGARO_HUSH_PASSPHRASE"}
 
 var inheritedCaller = []string{"FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_NO_BIND"}
 
-var inheritedConfig = []string{"FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"}
+var inheritedLayers = []string{"FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"}
 
 func Install() {
 	if err := os.Setenv("DBUS_SESSION_BUS_ADDRESS", DeadSessionBus); err != nil {
@@ -35,7 +35,11 @@ func Install() {
 	if err := os.Setenv("HUSH_NO_AGENT_SCOPE", "1"); err != nil {
 		panic(err)
 	}
-	for _, k := range slices.Concat(inheritedVault, inheritedCaller, inheritedConfig) {
+	inherited := slices.Concat(inheritedVault, inheritedCaller)
+	if os.Getenv("FIGARO_CONFIG_BASE") != "" {
+		inherited = append(inherited, inheritedLayers...)
+	}
+	for _, k := range inherited {
 		if err := os.Unsetenv(k); err != nil {
 			panic(err)
 		}
