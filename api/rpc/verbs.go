@@ -67,6 +67,7 @@ var methodVerbs = map[string]Verb{
 	MethodForm:    VerbRead,
 	MethodIR:      VerbRead,
 	MethodLineage: VerbRead,
+	MethodFormLog: VerbRead,
 	MethodScopes:  VerbRead,
 	MethodGrants:  VerbRead,
 	MethodList:    VerbRead,

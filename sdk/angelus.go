@@ -487,6 +487,14 @@ func (c *Angelus) Lineage(ctx context.Context, id, against string) (*rpc.Lineage
 	return &out, nil
 }
 
+func (c *Angelus) FormLog(ctx context.Context, req rpc.FormLogRequest) (*rpc.FormLogResponse, error) {
+	var out rpc.FormLogResponse
+	if err := c.cli.Call(ctx, rpc.MethodFormLog, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (c *Angelus) Decide(ctx context.Context, req rpc.DecideRequest) (*rpc.DecideResponse, error) {
 	var resp rpc.DecideResponse
 	if err := c.call(ctx, rpc.MethodDecide, req, &resp); err != nil {

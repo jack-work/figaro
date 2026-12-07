@@ -42,6 +42,13 @@ FormBindRequest.Patch
 FormCreateRequest.Outfits
 FormCreateRequest.Parent
 FormCreateRequest.Patch
+FormLogRequest.After
+FormLogRequest.FigaroID
+FormLogRequest.Key
+FormLogRequest.Limit
+FormLogRequest.Since
+FormLogRequest.Tail
+FormLogRequest.Until
 FormRequest.Intrinsic
 FormRequest.Since
 FormRequest.Incarnation

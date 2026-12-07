@@ -1263,6 +1263,9 @@ Status: in development; cross-node moves are not settled yet.`,
   figaro state outfit a,b          fold both, b winning
   figaro state outfit --tree a     draw a's layer closure, apply nothing
   figaro form listen               watch it live, as a JSON tree
+  figaro form log @id -k 'queue.*.state' --since 7d
+                                   its history: one line per change, when and
+                                   by whom; -j prints one JSON record per line
   figaro form help outfits         a help topic, from here
 
 THE TWO AXES. Outfits and patches are separate and never mixed:
@@ -1336,6 +1339,13 @@ See ` + "`figaro help outfits`" + ` for the outfit syntax.`,
 				return runFormSet(ld, ctx.Flag("id"), args[1:])
 			case "delete", "unset":
 				return runFormDelete(ld, ctx.Flag("id"), args[1:])
+			case "log":
+				id := ctx.Flag("id")
+				if id == "" && len(args) > 1 {
+					id = args[1]
+				}
+				runFormLog(ld, id, ctx.Flag("key"), ctx.Flag("since"), ctx.Flag("limit"), ctx.BoolFlag("json"))
+				return nil
 			case "help":
 				return runFormHelp(ctx, args[1:])
 			case "show":

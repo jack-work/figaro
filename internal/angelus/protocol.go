@@ -150,6 +150,7 @@ func NewHandlers(cfg ServerConfig) *Handlers {
 		rpc.MethodHaltAndStop:        h.haltAndStop,
 		rpc.MethodIR:                 h.ariaRead,
 		rpc.MethodLineage:            h.lineage,
+		rpc.MethodFormLog:            h.formLog,
 		rpc.MethodScopes:             h.scopes,
 		rpc.MethodGrants:             h.scopes,
 		rpc.MethodDecide:             h.decide,

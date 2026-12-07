@@ -520,7 +520,7 @@ var table = []Command{
 		Aliases: []string{"form"},
 		Group:   "State",
 		Help:    "Show the form, or shape it",
-		Usage:   "state [show] [<id>] | state set <k> <v> | state delete <paths> | state new [-O <names>] [-S <k=v>] | state outfit <names>",
+		Usage:   "state [show] [<id>] | state set <k> <v> | state delete <paths> | state new [-O <names>] [-S <k=v>] | state outfit <names> | form log [<id>] [-k <path>] [--since <v|time>] [-n N] [-j]",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Optional: true, Choices: stateChoices},
 			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
@@ -540,6 +540,9 @@ var table = []Command{
 			{Long: "tree", Subwords: []string{"outfit"}, Help: "outfit: print the layer closure and exit; applies nothing"},
 			{Long: "refresh", Subwords: []string{"outfit"}, Help: "outfit: re-read outfits and config from disk"},
 			{Long: "recursive", Subwords: []string{"rm"}, Help: "rm: also remove the form's live branches"},
+			{Long: "key", Short: "k", Value: Key, Subwords: []string{"log"}, Repeats: true, Help: "log: only changes at, under or over this path; a segment may be *; repeats"},
+			{Long: "since", Value: Word, Subwords: []string{"log"}, Help: "log: a version (records after it) or a time: RFC 3339, 6h, 30d"},
+			{Long: "limit", Short: "n", Value: Count, Subwords: []string{"log"}, Help: "log: only the newest N records"},
 		},
 		Pager: View,
 	},
@@ -1105,6 +1108,7 @@ var stateChoices = []Choice{
 	{Name: "ls", Help: "list forms"},
 	{Name: "rm", Help: "remove an unbound form"},
 	{Name: "listen", Help: "follow the form as it changes"},
+	{Name: "log", Help: "the form's history: one record per change, when and by whom"},
 	{Name: "help", Help: "the form and outfit grammar"},
 }
 

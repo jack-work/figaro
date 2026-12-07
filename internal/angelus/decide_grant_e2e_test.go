@@ -198,7 +198,7 @@ func TestDecideOnOneOutfitIsRefusedOnEveryOtherRoute(t *testing.T) {
 	require.Nil(t, owner.call(rpc.MethodContext, onAria(r.owned, nil)).Error, "the owner's aria did not survive the sweep")
 
 	r.grant("decide:outfit:narrow-decide", "read:*")
-	for _, m := range []string{rpc.MethodContext, rpc.MethodForm, rpc.MethodIR, rpc.MethodLineage, rpc.MethodRead} {
+	for _, m := range []string{rpc.MethodContext, rpc.MethodForm, rpc.MethodFormLog, rpc.MethodIR, rpc.MethodLineage, rpc.MethodRead} {
 		require.Nil(t, answered(m).Error, "canary: %s with read:* still refused", m)
 	}
 }
