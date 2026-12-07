@@ -169,6 +169,9 @@ func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bo
 		return 0, nil, nil, 0, false
 	}
 	payload := f[i:end]
+	if paddedJSON(payload) {
+		return 0, nil, nil, 0, false
+	}
 	if opaque {
 		if len(payload) < 2 || payload[0] != '"' || payload[len(payload)-1] != '"' {
 			return 0, nil, nil, 0, false
@@ -210,10 +213,15 @@ func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bo
 	}
 	i = end + len(metaPrefix)
 	end, ok = jsonValueEnd(f, i)
-	if !ok || end+1 != len(f) || f[end] != '}' {
+	if !ok || end+1 != len(f) || f[end] != '}' || paddedJSON(f[i:end]) {
 		return 0, nil, nil, 0, false
 	}
 	return mainLT, payload, f[i:end], ts, true
+}
+
+func paddedJSON(v []byte) bool {
+	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+	return len(v) == 0 || isSpace(v[0]) || isSpace(v[len(v)-1])
 }
 
 func JSONValueEnd(b []byte, start int) (int, bool) { return jsonValueEnd(b, start) }
