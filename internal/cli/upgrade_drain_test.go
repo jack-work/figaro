@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,14 @@ func TestTheDetachedUpgradeCarriesWhichAngelusNotWhoAsked(t *testing.T) {
 	for _, a := range argv {
 		if k, ok := strings.CutPrefix(a, "--setenv="); ok && strings.Contains(k, "=") && !strings.HasPrefix(k, "FIGARO_SYSTEMD_UNIT=") {
 			t.Errorf("%s puts a value on the command line; name it and let systemd-run read it", a)
+		}
+	}
+}
+
+func TestTheDetachedUpgradeCarriesBothConfigLayers(t *testing.T) {
+	for _, k := range []string{"FIGARO_CONFIG_DIR", "FIGARO_CONFIG_BASE"} {
+		if !slices.Contains(detachedUpgradeEnv, k) {
+			t.Errorf("%s is not handed to the detached upgrade", k)
 		}
 	}
 }
