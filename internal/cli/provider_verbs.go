@@ -61,7 +61,7 @@ func providerLogout(loaded *config.Loaded, name string, store oauthStore) (logou
 		case boot.SourceOAuth:
 			err = store.OAuthDelete(name)
 		case boot.SourceSealedKey:
-			err = removeSealedKey(s.Where)
+			err = removeSealedKey(loaded, s.Where)
 		}
 		if err != nil {
 			return rep, fmt.Errorf("remove %s: %w", describeSource(s), err)
@@ -73,7 +73,11 @@ func providerLogout(loaded *config.Loaded, name string, store oauthStore) (logou
 
 var sealedKeyLine = regexp.MustCompile(`^\s*api_key\s*=\s*"AGE-ENC\[[^"]*"\s*(#.*)?$`)
 
-func removeSealedKey(path string) error {
+func removeSealedKey(loaded *config.Loaded, path string) error {
+	path, err := loaded.WriteTarget(path)
+	if err != nil {
+		return err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err

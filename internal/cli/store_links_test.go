@@ -72,3 +72,16 @@ func TestKeysEditWritesThroughALinkToAWritableFileAndKeepsTheLink(t *testing.T) 
 	require.NoError(t, err)
 	require.Contains(t, string(data), "queue-pit")
 }
+
+func TestASealedKeyIsNotRemovedThroughALinkIntoABase(t *testing.T) {
+	base, overlay := t.TempDir(), t.TempDir()
+	body := "api_key = \"AGE-ENC[abc]\"\n"
+	require.NoError(t, os.MkdirAll(filepath.Join(base, "providers"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "providers", "gw.toml"), []byte(body), 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(base, "providers"), filepath.Join(overlay, "providers")))
+	loaded := &config.Loaded{ConfigDir: overlay, Bases: []string{base}}
+	require.Error(t, removeSealedKey(loaded, loaded.ProviderAuthPath("gw")))
+	data, err := os.ReadFile(filepath.Join(base, "providers", "gw.toml"))
+	require.NoError(t, err)
+	require.Equal(t, body, string(data))
+}

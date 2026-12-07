@@ -17,6 +17,10 @@ var legacyDefaultOutfitKey = regexp.MustCompile(`(?m)^([ \t]*)default_loadout([ 
 // declines rather than guesses: where both spellings exist, neither is touched.
 func MigrateLegacyOutfits(configDir string) ([]string, error) {
 	var done []string
+	bases := BaseDirs()
+	if len(bases) > 0 && os.Getenv("FIGARO_CONFIG_DIR") == "" {
+		return done, nil
+	}
 
 	legacyDir := filepath.Join(configDir, "loadouts")
 	canonicalDir := filepath.Join(configDir, "outfits")
@@ -54,7 +58,11 @@ func MigrateLegacyOutfits(configDir string) ([]string, error) {
 		return done, nil
 	}
 	patched := legacyDefaultOutfitKey.ReplaceAll(data, []byte("${1}default_outfit${2}"))
-	if err := writeFileAtomic(configPath, patched, configPath); err != nil {
+	target, err := (&Loaded{Bases: bases}).WriteTarget(configPath)
+	if err != nil {
+		return done, err
+	}
+	if err := writeFileAtomic(target, patched, target); err != nil {
 		return done, err
 	}
 	return append(done, fmt.Sprintf("renamed default_loadout → default_outfit in %s", configPath)), nil
