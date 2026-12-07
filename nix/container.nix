@@ -124,9 +124,11 @@ in
       description = ''
         Credential id -> host path. Copied at container start into a 0700
         runtime directory, passed into the container by --load-credential, and
-        imported by the angelus unit there. A path missing at start passes an
-        empty credential instead of failing the container; the provider naming
-        it refuses requests as not provisioned.
+        imported by the angelus unit there. The plaintext copies live in a
+        root-only directory under /run for as long as the container runs. A
+        path missing at start passes an empty credential instead of failing
+        the container; the provider naming it refuses requests as not
+        provisioned. Ids are letters, digits, dot, dash and underscore.
       '';
     };
 
@@ -178,6 +180,10 @@ in
       {
         assertion = lib.all (p: lib.hasPrefix "/" p) (lib.attrValues cfg.credentials);
         message = "services.figaro-container.credentials take host PATHS, never values.";
+      }
+      {
+        assertion = lib.all (id: builtins.match "[A-Za-z0-9._-]+" id != null) (lib.attrNames cfg.credentials);
+        message = "services.figaro-container.credentials ids must be letters, digits, dot, dash or underscore: they ride an unquoted nspawn flag.";
       }
     ];
 
@@ -245,10 +251,10 @@ in
       preStart = lib.concatStrings (
         lib.mapAttrsToList (id: path: ''
           if [ -f ${lib.escapeShellArg path} ]; then
-            install -m 0400 ${lib.escapeShellArg path} ${relay}/${id}
+            install -m 0400 ${lib.escapeShellArg path} ${lib.escapeShellArg "${relay}/${id}"}
           else
-            echo "container@figaro: credential ${id} has no file at ${path}; passing it empty" >&2
-            install -m 0400 /dev/null ${relay}/${id}
+            echo ${lib.escapeShellArg "container@figaro: credential ${id} has no file at ${path}; passing it empty"} >&2
+            install -m 0400 /dev/null ${lib.escapeShellArg "${relay}/${id}"}
           fi
         '') cfg.credentials
       );
