@@ -71,3 +71,47 @@ func TestAPlainReadOnlyOverlayFileIsRefusedAsBefore(t *testing.T) {
 		t.Fatalf("the file changed: %q", data)
 	}
 }
+
+func TestADanglingLinkIsRefusedRatherThanItsTargetCreated(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "keys.toml")
+	missing := filepath.Join(t.TempDir(), "gone", "keys.toml")
+	if err := os.Symlink(missing, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&Loaded{}).WriteTarget(link); err == nil || !strings.Contains(err.Error(), "does not resolve") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(missing); err == nil {
+		t.Fatal("the link's target was created")
+	}
+}
+
+func TestTheLegacyMigrationWritesNothingWhenTheConfigIsABaseAlone(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.overlay, "config.toml"), "default_loadout = \"seat\"\n")
+	t.Setenv(BaseEnv, r.b1)
+	t.Setenv("FIGARO_CONFIG_DIR", "")
+	if _, err := MigrateLegacyOutfits(r.overlay); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(r.overlay, "config.toml")); string(data) != "default_loadout = \"seat\"\n" {
+		t.Fatalf("migrated in house mode: %q", data)
+	}
+}
+
+func TestTheLegacyMigrationWillNotWriteThroughALinkIntoABase(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_loadout = \"seat\"\n")
+	if err := os.Symlink(filepath.Join(r.b1, "config.toml"), filepath.Join(r.overlay, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(BaseEnv, r.b1)
+	t.Setenv("FIGARO_CONFIG_DIR", r.overlay)
+	if _, err := MigrateLegacyOutfits(r.overlay); err == nil {
+		t.Fatal("the migration wrote through a link into a base")
+	}
+	if data, _ := os.ReadFile(filepath.Join(r.b1, "config.toml")); string(data) != "default_loadout = \"seat\"\n" {
+		t.Fatalf("the base changed: %q", data)
+	}
+}

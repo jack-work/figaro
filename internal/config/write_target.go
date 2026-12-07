@@ -12,6 +12,11 @@ import (
 var nixStore = "/nix/store/"
 
 func (l *Loaded) WriteTarget(path string) (string, error) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		if _, err := os.Stat(path); err != nil {
+			return "", fmt.Errorf("%s is a link that does not resolve; fix or remove it", path)
+		}
+	}
 	target, err := ResolveOutfitRoot(path)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)

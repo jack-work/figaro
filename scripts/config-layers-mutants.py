@@ -28,6 +28,8 @@ mutants = [
     ("F2-transport-header-secret-admitted", "internal/config/layers.go", "held = append(held, \"transport_headers.\"+transport+\".\"+name)", "_ = transport", "TestABaseNeverShipsASecretHeader"),
     ("F3-fence-keeps-config-base", "internal/testfence/testfence.go", "var inheritedConfig = []string{\"FIGARO_CONFIG_BASE\"}", "var inheritedConfig = []string{}", "TestInstallClearsAnInheritedConfigBase"),
     ("F5-policy-shadow-unnamed", "internal/config/provenance.go", "names := []string{\"keys.toml\", \"credo.md\", \"policy.toml\"}", "names := []string{\"keys.toml\", \"credo.md\"}", "TestADelegationOverABasePolicyCopiesItUpAndDoctorNamesTheShadow", "./internal/cli"),
+    ("L-dangling-target-created", "internal/config/write_target.go", "if _, err := os.Stat(path); err != nil {", "if _, err := os.Stat(path); false && err != nil {", "TestADanglingLinkIsRefused"),
+    ("L-migrate-in-house", "internal/config/migrate.go", "if len(bases) > 0 && os.Getenv(\"FIGARO_CONFIG_DIR\") == \"\" {", "if false && len(bases) > 0 {", "TestTheLegacyMigrationWritesNothingWhenTheConfigIsABaseAlone"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),

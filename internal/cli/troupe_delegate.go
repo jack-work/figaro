@@ -109,6 +109,11 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 	if path == "" || loaded.IsBase(filepath.Dir(path)) {
 		copyUp := path != ""
 		path = filepath.Join(loaded.ConfigDir, "policy.toml")
+		target, err := loaded.WriteTarget(path)
+		if err != nil {
+			return err
+		}
+		path = target
 		if copyUp {
 			if err := os.WriteFile(path, existing, 0o600); err != nil {
 				return err
@@ -117,6 +122,10 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 		if err := setPolicyPath(loaded, "policy.toml"); err != nil {
 			return err
 		}
+	}
+	path, err := loaded.WriteTarget(path)
+	if err != nil {
+		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
