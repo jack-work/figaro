@@ -249,3 +249,35 @@ func TestADaemonSuccessionFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUs
 		})
 	}
 }
+
+func TestADaemonSuccessorDressedInItsPredecessorsOutfitStaysInTheBoxOnlyWhenTheOutfitIsGranted(t *testing.T) {
+	for name, c := range map[string]struct {
+		grants []string
+		want   string
+	}{
+		"granted":     {grants: []string{"host-seat"}, want: "host"},
+		"not granted": {want: "sandbox"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host, sandbox := serveBox(t), serveBox(t)
+			boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
+			r := successionDaemonConfigured(t, boxes, map[string]string{"host-seat": "[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\nsandbox = \"host\"\n"})
+			r.a.Policies.SetBoxes([]string{"host", "sandbox"})
+			require.NoError(t, r.a.Policies.Reload(""))
+			created, err := r.acli.Create(r.ctx, dress(t, "host-seat"), nil)
+			require.NoError(t, err)
+			old := created.FigaroID
+			r.p.set(func() { r.p.known[old] = true })
+			keys := map[string]any{"system.retirement": succeeding(nil)}
+			if c.grants != nil {
+				keys[form.OutfitGrantsKey] = c.grants
+			}
+			ownerSets(t, r.a, old, keys)
+			require.Equal(t, "host", r.key(old, "system.sandbox"), "canary: the predecessor runs in host")
+			require.Equal(t, "host-seat", r.key(old, "system.outfit_name"), "canary: the predecessor is dressed in host-seat")
+			r.role(old, map[string]any{"name": "warden"})
+			next := r.heldAtItsRamp(old)
+			require.Equal(t, c.want, r.key(next, "system.sandbox"))
+		})
+	}
+}
