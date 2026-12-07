@@ -508,7 +508,6 @@ func underRoot(key string, roots map[string]bool) bool {
 	return false
 }
 
-// assetPath refuses a reference that resolves outside root, symlinks included.
 func (o *Outfitter) SetAssetLayers(layers []string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -546,6 +545,7 @@ func (o *Outfitter) layerAsset(ref string) (string, error) {
 	return top, nil
 }
 
+// assetPath refuses a reference that resolves outside root, symlinks included.
 func assetPath(root, ref string) (string, error) {
 	if ref == "" {
 		return "", fmt.Errorf("empty path")
