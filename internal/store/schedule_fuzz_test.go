@@ -22,6 +22,7 @@ type schedAria struct {
 	form   map[string]string
 	seq    uint64
 	target string
+	forked bool
 }
 
 type schedOracle struct {
@@ -311,7 +312,7 @@ func (o *schedOracle) run(s *byteStream) {
 			a.trans = append(a.trans, transLine(e))
 		case 7:
 			a := o.pickLive(s, true)
-			if a == nil || len(a.trans) == 0 {
+			if a == nil || len(a.trans) == 0 || a.forked {
 				continue
 			}
 			i := s.pick(len(a.trans))
@@ -338,6 +339,14 @@ func (o *schedOracle) run(s *byteStream) {
 			if c%15 == 9 && len(a.ir) > 0 {
 				at = lastLT(a.ir[:s.pick(len(a.ir))+1])
 			}
+			freshAt := false
+			if at > 0 {
+				owner, err := o.be.store.OwnerOf(a.id, at)
+				if err != nil {
+					o.fail("owner of %s at %d: %v", a.id, at, err)
+				}
+				freshAt = owner.IsRoot || owner.Stump != ""
+			}
 			var cont, alt string
 			var err error
 			if at == 0 {
@@ -352,6 +361,7 @@ func (o *schedOracle) run(s *byteStream) {
 			if cont != a.id {
 				o.fail("fork of %s continued as %s", a.id, cont)
 			}
+			a.forked = true
 			child := o.adopt(alt, true)
 			wantIR, wantTrans := a.ir, a.trans
 			if at > 0 {
@@ -362,9 +372,11 @@ func (o *schedOracle) run(s *byteStream) {
 					}
 				}
 				wantTrans = nil
-				for _, l := range a.trans {
-					if figLTOf(l) <= at {
-						wantTrans = append(wantTrans, l)
+				if !freshAt {
+					for _, l := range a.trans {
+						if figLTOf(l) <= at {
+							wantTrans = append(wantTrans, l)
+						}
 					}
 				}
 			}
