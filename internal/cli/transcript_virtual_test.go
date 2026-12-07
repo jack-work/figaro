@@ -9,6 +9,7 @@ import (
 
 	"github.com/jack-work/figaro/api/livedoc"
 	ldrender "github.com/jack-work/figaro/internal/livelog/render"
+	"github.com/jack-work/figaro/internal/term"
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
@@ -17,7 +18,7 @@ import (
 
 // nodeRows is accumulated one row at a time so a non-contiguous node shows
 // up as a divergence.
-func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan) {
+func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan, []bool) {
 	if t.follow {
 		t.resetToTail()
 	}
@@ -29,6 +30,7 @@ func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan) {
 	hl := t.activeHighlight()
 	var out []string
 	var lts []sliceKey
+	var chrome []bool
 	nodeRows := map[nodeRef]nodeSpan{}
 	appendMsg := func(rows []transcriptRow, lt sliceKey) {
 		if len(out) > 0 {
@@ -36,6 +38,7 @@ func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan) {
 			// importing it.
 			out = append(out, "", dimTransRule(t.w))
 			lts = append(lts, lt, lt)
+			chrome = append(chrome, true, true)
 		}
 		for _, r := range rows {
 			line := r.text
@@ -57,6 +60,7 @@ func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan) {
 			}
 			out = append(out, line)
 			lts = append(lts, lt)
+			chrome = append(chrome, !r.ref.valid())
 		}
 	}
 	for _, m := range t.messages() {
@@ -70,7 +74,7 @@ func legacyLines(t *transcript) ([]string, []sliceKey, map[nodeRef]nodeSpan) {
 	if open := t.openMessage(); open != nil {
 		appendMsg(t.renderMsgBase(*open).rows, keyOf(*open))
 	}
-	return out, lts, nodeRows
+	return out, lts, nodeRows, chrome
 }
 
 func mixedNodes(seed int) []livedoc.Node {
@@ -114,12 +118,26 @@ func mixedTranscript(tb testing.TB, out io.Writer, w, h, n int) (*transcript, *a
 
 func assertWindowMatchesLegacy(t *testing.T, tr *transcript, body int) {
 	t.Helper()
-	want, wantLT, wantSpans := legacyLines(tr)
+	want, wantLT, wantSpans, chrome := legacyLines(tr)
 	tr.buildIndex()
+	// A selection band washes the chrome between its blocks in a window; the
+	// oracle draws blocks one by one, so a washed chrome row also matches.
+	banded := func(got []string, from int) []string {
+		if from < 0 || from+len(got) > len(want) {
+			return want[max(min(from, len(want)), 0):]
+		}
+		out := append([]string(nil), want[from:from+len(got)]...)
+		for i := range out {
+			if chrome[from+i] && got[i] != out[i] && got[i] == washRow(out[i], tr.w, term.NodeWash(false)) {
+				out[i] = got[i]
+			}
+		}
+		return out
+	}
 	if tr.index.total != len(want) {
 		t.Fatalf("index total = %d, want %d", tr.index.total, len(want))
 	}
-	if got := tr.lines(); !equalStrings(got, want) {
+	if got := tr.lines(); len(got) != len(want) || !equalStrings(got, banded(got, 0)) {
 		t.Fatalf("lines() diverged from the legacy materialization at %s", firstDiff(got, want))
 	}
 	if !equalKeys(tr.lineKey, wantLT) {
@@ -139,16 +157,16 @@ func assertWindowMatchesLegacy(t *testing.T, tr *transcript, body int) {
 	var buf []string
 	for off := 0; off+body <= len(want); off++ {
 		buf = tr.window(off, off+body, buf)
-		if !equalStrings(buf, want[off:off+body]) {
+		if !equalStrings(buf, banded(buf, off)) {
 			t.Fatalf("window(%d,%d) diverged at %s", off, off+body, firstDiff(buf, want[off:off+body]))
 		}
 	}
 	buf = tr.window(-5, 4, buf)
-	if !equalStrings(buf, want[:4]) {
+	if !equalStrings(buf, banded(buf, 0)) {
 		t.Fatalf("window clamped low diverged")
 	}
 	buf = tr.window(len(want)-3, len(want)+9, buf)
-	if !equalStrings(buf, want[len(want)-3:]) {
+	if len(buf) != 3 || !equalStrings(buf, banded(buf, len(want)-3)) {
 		t.Fatalf("window clamped high diverged")
 	}
 	if buf = tr.window(len(want), len(want)+5, buf); len(buf) != 0 {
@@ -337,7 +355,7 @@ func TestTranscriptVirtualSelectionVisible(t *testing.T) {
 }
 
 func legacyFind(tr *transcript, q string) (int, bool) {
-	all, _, _ := legacyLines(tr)
+	all, _, _, _ := legacyLines(tr)
 	if len(all) == 0 {
 		return 0, false
 	}
@@ -351,7 +369,7 @@ func legacyFind(tr *transcript, q string) (int, bool) {
 }
 
 func legacyFindRepeat(tr *transcript, q string, delta int) (int, bool) {
-	all, _, _ := legacyLines(tr)
+	all, _, _, _ := legacyLines(tr)
 	if len(all) == 0 {
 		return 0, false
 	}

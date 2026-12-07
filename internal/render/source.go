@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"charm.land/glamour/v2/ansi"
+	"github.com/jack-work/figaro/internal/term"
 )
 
 type Piece struct {
@@ -317,16 +318,17 @@ func trimBlankEdgesSource(rows []srcRow) []srcRow {
 
 var (
 	sourceRendererMu    sync.Mutex
-	sourceRendererCache = map[int]*markdownRenderer{}
+	sourceRendererCache = map[rendererKey]*markdownRenderer{}
 )
 
 func renderLockedSource(text string, width int) ([]srcRow, error) {
 	sourceRendererMu.Lock()
 	defer sourceRendererMu.Unlock()
-	r, ok := sourceRendererCache[width]
+	key := rendererKey{width, term.Enabled()}
+	r, ok := sourceRendererCache[key]
 	if !ok {
 		r = newRenderer(width, true)
-		sourceRendererCache[width] = r
+		sourceRendererCache[key] = r
 	}
 	stripped, back := stripLayoutMarksMapped(text)
 	rows, source, err := r.renderSource(stripped)

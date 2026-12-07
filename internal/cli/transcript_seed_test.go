@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -125,4 +126,4 @@ func mustBody(tr *transcript) int {
 }
 
 // The selection cue is renditions alone; only a row whose text differs moved.
-func stripCue(s string) string { return stripSGRForTest(s) }
+func stripCue(s string) string { return strings.TrimRight(stripSGRForTest(s), " ") }

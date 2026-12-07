@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 	xansi "github.com/charmbracelet/x/ansi"
+	"github.com/jack-work/figaro/internal/term"
 	"github.com/yuin/goldmark"
 	gast "github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -61,6 +63,9 @@ func newMarkdownRenderer(width int) *markdownRenderer {
 
 func newRenderer(width int, sourceOffsets bool) *markdownRenderer {
 	st := styles.DarkStyleConfig
+	if !term.Enabled() {
+		dropColors(reflect.ValueOf(&st).Elem())
+	}
 	indent := uint(listMarkerCells)
 	st.List.StyleBlock.Indent = &indent
 	st.List.LevelIndent = listMarkerCells
@@ -84,6 +89,21 @@ func newRenderer(width int, sourceOffsets bool) *markdownRenderer {
 		marker = marker.ForegroundColor(lipgloss.Color(*c))
 	}
 	return &markdownRenderer{md: md, ansi: ar, marker: marker, width: width}
+}
+
+func dropColors(v reflect.Value) {
+	if v.Kind() != reflect.Struct {
+		return
+	}
+	for i := range v.NumField() {
+		f := v.Field(i)
+		switch v.Type().Field(i).Name {
+		case "Color", "BackgroundColor", "Chroma":
+			f.Set(reflect.Zero(f.Type()))
+		default:
+			dropColors(f)
+		}
+	}
 }
 
 func (r *markdownRenderer) Render(md string) (string, error) {

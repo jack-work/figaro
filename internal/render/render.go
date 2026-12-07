@@ -8,6 +8,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/jack-work/figaro/internal/term"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -96,16 +97,22 @@ func renderLocked(text string, width int) (string, error) {
 
 var (
 	rendererMu    sync.Mutex
-	rendererCache = map[int]*markdownRenderer{}
+	rendererCache = map[rendererKey]*markdownRenderer{}
 )
+
+type rendererKey struct {
+	width int
+	color bool
+}
 
 // Caller holds rendererMu, and keeps holding it across Render.
 func rendererForLocked(width int) *markdownRenderer {
-	if r, ok := rendererCache[width]; ok {
+	key := rendererKey{width, term.Enabled()}
+	if r, ok := rendererCache[key]; ok {
 		return r
 	}
 	r := newMarkdownRenderer(width)
-	rendererCache[width] = r
+	rendererCache[key] = r
 	return r
 }
 

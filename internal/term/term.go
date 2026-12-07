@@ -187,7 +187,7 @@ func TrueColor() bool {
 // SelectWash is a bare SGR body; the caller owns the reset.
 func SelectWash() string {
 	if !Enabled() {
-		return ""
+		return reverse
 	}
 	if TrueColor() {
 		return active.selectWash
@@ -224,7 +224,7 @@ func CommentUnderline() string {
 // NodeWash is a bare SGR body; the caller owns the reset.
 func NodeWash(focused bool) string {
 	if !Enabled() {
-		return ""
+		return reverse
 	}
 	if focused {
 		return active.nodeWashFocus
@@ -235,7 +235,7 @@ func NodeWash(focused bool) string {
 // Cursor is a bare SGR body; the caller owns the reset.
 func Cursor() string {
 	if !Enabled() {
-		return ""
+		return underline
 	}
 	if TrueColor() {
 		return active.cursor
@@ -244,6 +244,11 @@ func Cursor() string {
 }
 
 var active = kanagawa
+
+const (
+	reverse   = "\033[7m"
+	underline = "\033[4m"
+)
 
 func paint(code, s string) string {
 	if !Enabled() {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/internal/render"
+	"github.com/jack-work/figaro/internal/term"
 )
 
 func TestCollapseSGRCases(t *testing.T) {
@@ -104,6 +105,7 @@ func TestCollapseSGROnRealGlamourRows(t *testing.T) {
 
 func sgrCorpusRows(t testing.TB) []string {
 	t.Helper()
+	defer term.SetColorMode(term.ColorAlways)()
 	markdown := []string{
 		"The quick brown fox jumps over the lazy dog, repeatedly and at length, past the right margin.\n\n日本語のテキストもここにあります。",
 		"# A heading\n\nSome prose with `inline code`, **bold**, *italic* and a [link](https://example.com).\n\n- bullet one\n- bullet two\n\n```go\nfunc main() { fmt.Println(\"hi\") }\n```\n",

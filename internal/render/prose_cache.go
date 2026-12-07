@@ -1,11 +1,16 @@
 package render
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/jack-work/figaro/internal/term"
+)
 
 const proseCacheBudget = 4 << 20
 
 type proseKey struct {
 	width int
+	color bool
 	md    string
 }
 
@@ -27,7 +32,7 @@ func proseEntryBytes(key proseKey, rows []string) int {
 
 // lookupProse returns a private copy: callers rewrite rows in place.
 func lookupProse(md string, width int) ([]string, bool) {
-	key := proseKey{width: width, md: md}
+	key := proseKey{width: width, color: term.Enabled(), md: md}
 	proseMu.Lock()
 	defer proseMu.Unlock()
 	rows, ok := proseHot[key]
@@ -43,13 +48,13 @@ func lookupProse(md string, width int) ([]string, bool) {
 }
 
 func storeProse(md string, width int, rows []string) {
-	key := proseKey{width: width, md: md}
+	key := proseKey{width: width, color: term.Enabled(), md: md}
 	proseMu.Lock()
 	defer proseMu.Unlock()
 	// A streaming node's previous partial is a prefix of this one: drop it.
 	if prev, ok := proseLastMD[width]; ok && prev != md && len(prev) < len(md) &&
 		md[:len(prev)] == prev {
-		stale := proseKey{width: width, md: prev}
+		stale := proseKey{width: width, color: term.Enabled(), md: prev}
 		if old, ok := proseHot[stale]; ok {
 			proseBytes -= proseEntryBytes(stale, old)
 			delete(proseHot, stale)

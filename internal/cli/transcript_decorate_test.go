@@ -79,13 +79,15 @@ func isEscapeFinal(b byte) bool {
 	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 
-// The wash is the whole selection UI; without colour there is no cue.
-func TestDecorateNodeRowIsWashOnly(t *testing.T) {
+// Without colour the selection still shows, in reverse video: NO_COLOR takes
+// colour away, not the cue.
+func TestDecorateNodeRowReversesWithoutColour(t *testing.T) {
 	defer term.SetColorMode(term.ColorNever)()
 	for _, row := range []string{"  margin row", "✓ bash [1ms]", ""} {
 		plain := plainNodeRow(row, 40)
-		if got := decorateNodeRow(plain, selectionMark{selected: true}, 40); got != plain {
-			t.Errorf("decorate(%q) without colour = %q, want the row untouched", row, got)
+		got := decorateNodeRow(plain, selectionMark{selected: true}, 40)
+		if !strings.HasPrefix(got, "\x1b[7m") || strings.Contains(got, "\x1b[48;") || stripSGRForTest(got) != plain+strings.Repeat(" ", 40-displayWidth(plain)) {
+			t.Errorf("decorate(%q) without colour = %q, want the row in reverse video", row, got)
 		}
 	}
 }
