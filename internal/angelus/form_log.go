@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -39,7 +40,34 @@ func (h *handlers) formLog(ctx context.Context, params json.RawMessage) (any, er
 	if err != nil {
 		return nil, err
 	}
-	return FormLogResponseOf(page), nil
+	resp := FormLogResponseOf(page)
+	h.hideUnreadableWriters(ctx, &resp)
+	return resp, nil
+}
+
+func (h *handlers) hideUnreadableWriters(ctx context.Context, resp *rpc.FormLogResponse) {
+	seen := map[string]bool{}
+	may := func(id string) bool {
+		ok, done := seen[id]
+		if !done {
+			ok = h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) == nil || h.allowed(ctx, rpc.VerbList, authz.Aria(id)) == nil
+			seen[id] = ok
+		}
+		return ok
+	}
+	for i := range resp.Records {
+		by := &resp.Records[i].By
+		if by.Aria != "" && !may(by.Aria) {
+			by.Aria = ""
+		}
+		var roles []rpc.FormLogRole
+		for _, role := range by.Roles {
+			if may(role.ID) {
+				roles = append(roles, role)
+			}
+		}
+		by.Roles = roles
+	}
 }
 
 func FormLogResponseOf(page store.FormLogPage) rpc.FormLogResponse {
