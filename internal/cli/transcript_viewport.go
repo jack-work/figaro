@@ -13,7 +13,6 @@ func (t *transcript) shiftViewport(delta int) {
 	}
 }
 
-// anchorBelow keeps ref's tail on its screen row across mutate.
 func (t *transcript) anchorBelow(ref nodeRef, mutate func()) bool {
 	t.buildIndex()
 	before, ok := t.blockSpanOf(ref)
@@ -21,7 +20,6 @@ func (t *transcript) anchorBelow(ref nodeRef, mutate func()) bool {
 		mutate()
 		return false
 	}
-	// A change entirely below the viewport must not move it.
 	_, bottom := t.viewportLines()
 	belowViewport := before.first >= bottom
 	mutate()
@@ -39,8 +37,6 @@ func (t *transcript) anchorBelow(ref nodeRef, mutate func()) bool {
 
 func entryRowsStart(e *lineEntry) int { return e.start + e.sepHeight() }
 
-// viewportSeedRef picks the node a cold selection starts on: the one in view, not
-// the window's last.
 func (t *transcript) viewportSeedRef(dir int) (nodeRef, bool) {
 	top, bottom := t.viewportLines()
 	var (
@@ -65,7 +61,6 @@ func (t *transcript) viewportSeedRef(dir int) (nodeRef, bool) {
 		if base >= bottom && haveStartsIn {
 			break
 		}
-		// A ref's rows are contiguous within an entry.
 		runRef, runFirst := nodeRef{}, -1
 		flush := func(end int) {
 			if runFirst >= 0 && runRef.valid() {
@@ -86,7 +81,6 @@ func (t *transcript) viewportSeedRef(dir int) (nodeRef, bool) {
 	return overlaps, haveOverlap
 }
 
-// viewportLines reads the current geometry: the caller needs a fresh index.
 func (t *transcript) viewportLines() (top, bottom int) {
 	body, _ := t.layout(len(t.footLines()))
 	return t.offset, t.offset + body

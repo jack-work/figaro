@@ -13,8 +13,6 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// Only the viewport is restored when a walk finds nothing; history it paged in
-// stays in the store.
 type transcriptSearch struct {
 	query  string
 	offset int
@@ -109,7 +107,6 @@ func searchAccept(t *transcript) {
 	}
 	t.inSearch = false
 	t.matchQuery = t.query
-	// The search targets what is open: the drawer, the list, else the conversation.
 	switch {
 	case t.box == boxComposer:
 		t.composerMode = composerNormal
@@ -165,8 +162,6 @@ func (t *transcript) searchesList() bool {
 }
 
 func (t *transcript) findRow(dir int) {
-	// The bar, not a note pit: a note is a pit and would close the list the
-	// search was aimed at.
 	if t.matchQuery == "" {
 		t.setCommandNoteAt("no search yet", alertError)
 		return
@@ -202,7 +197,6 @@ func (t *transcript) searchPasted(text string) {
 	t.searchChanged()
 }
 
-// A printable key is text, not a binding.
 func (t *transcript) searchLiteral(b byte) {
 	if b >= 0x20 && b < 0x7f {
 		t.query += string(b)
@@ -214,9 +208,9 @@ func (t *transcript) find(q string) {
 	if q == "" {
 		return
 	}
-	t.wantTop = false // a search is a deliberate move; see transcript.wantTop
+	t.wantTop = false
 	t.matchQuery = q
-	t.settle() // search the converged window: stopFollowing must not move it under us
+	t.settle()
 	total := t.index.total
 	if total == 0 {
 		return
@@ -238,8 +232,6 @@ type searchHit struct {
 
 func (h searchHit) valid() bool { return h.query != "" }
 
-// The walk starts at the visual cursor, else at the match n last landed on while
-// it is still on screen, else past the top row as it always has.
 func (t *transcript) searchOrigin(q string, dir int) searchHit {
 	if line, ok := t.visualCursorLine(); ok {
 		return searchHit{query: q, line: line, col: t.visual.cursor.col}
@@ -255,8 +247,6 @@ func (t *transcript) searchOrigin(q string, dir int) searchHit {
 	return searchHit{query: q, line: t.offset, col: col}
 }
 
-// seek finds the match after from in the walk's direction: later on from's own
-// line first, then line by line, wrapping back to from's line last.
 func (t *transcript) seek(q string, dir int, from searchHit) (searchHit, bool) {
 	total := t.index.total
 	if total == 0 {
@@ -322,14 +312,11 @@ func (t *transcript) firstHitOn(line int, q string) searchHit {
 	return h
 }
 
-// stopFollowing pins the viewport first, so the jump comes after it.
 func (t *transcript) landSearch(h searchHit) {
 	t.stopFollowing()
 	t.matchAt = h
 	if t.visual.active() {
 		t.visualLandSearch(h)
-		// Keep the viewport rather than snapping the hit to the top row,
-		// which would drag a highlight's other end off screen.
 		t.visualEnsureVisible(h.line)
 		return
 	}
@@ -337,13 +324,11 @@ func (t *transcript) landSearch(h searchHit) {
 	t.clearOfHead(h.line)
 }
 
-// The paged fallback walks backward: the window reaches the live tail by
-// construction, so the only history to page in is older.
 func (t *transcript) findRepeat(delta int) {
 	if t.matchQuery == "" || delta == 0 {
 		return
 	}
-	t.wantTop = false // a search is a deliberate move; see transcript.wantTop
+	t.wantTop = false
 	q := t.matchQuery
 	t.settle()
 	total := t.index.total
@@ -384,8 +369,6 @@ const (
 	currentOn, currentOff = "\x1b[7;4m", "\x1b[24;27m"
 )
 
-// Escapes are stepped over for matching, so coloured rows keep their colour under
-// the match band. cur is the display column of the match n/N stands on, or -1.
 func highlightMatches(row, q string, cur int) string {
 	if q == "" || row == "" {
 		return row
@@ -594,8 +577,6 @@ func containsIgnoringMarkdown(markdown, q string) bool {
 	return false
 }
 
-// Only the viewport goes home: the floor the walk reached is honest, and restoring
-// a higher one would re-fetch on the next scroll.
 func (t *transcript) finishSearch(found bool) {
 	if found || t.search == nil {
 		return

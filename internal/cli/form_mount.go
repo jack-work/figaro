@@ -40,9 +40,6 @@ func (m mountedText) rowDims() rowSpans {
 	return m.inner.dims().shifted(len(m.indent))
 }
 
-// A form read from another node mounts only that node's forms: its rows
-// cannot send this client to a third node. This node's own forms may point at
-// a peer's.
 func (v *formView) onNode(addr string) (string, bool) {
 	node, _ := rpc.SplitNode(addr)
 	switch {

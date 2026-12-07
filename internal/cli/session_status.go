@@ -21,15 +21,15 @@ import (
 type turnStatus uint8
 
 const (
-	turnStatusIdle     turnStatus = iota // the catch-all: none of the others is known to hold
-	turnStatusSending                    // the only state the client asserts about itself; every other arrives from the daemon
-	turnStatusAccepted                   // the daemon has the message and is not yet answering it
+	turnStatusIdle turnStatus = iota
+	turnStatusSending
+	turnStatusAccepted
 	turnStatusThinking
 	turnStatusTooling
 	turnStatusCompleted
-	turnStatusInterrupted // a hup is not an error: gray, not red
+	turnStatusInterrupted
 	turnStatusError
-	turnStatusDisconnected // the turn continues on the daemon; the glyph is static since nothing repaints after a detach
+	turnStatusDisconnected
 )
 
 func (st turnStatus) symbol(tick uint64) string {
@@ -50,7 +50,6 @@ func (st turnStatus) symbol(tick uint64) string {
 	return glyph.SessionIdle
 }
 
-// Thinking has no name: the animation says it.
 func (st turnStatus) name() string {
 	switch st {
 	case turnStatusThinking:
@@ -94,11 +93,11 @@ type sessionStatus struct {
 	turn      turnStatus
 	tick      uint64
 	more      bool
-	lastAt    time.Time // when the conversation last moved, in either direction
+	lastAt    time.Time
 	model     string
-	noticeTTL time.Duration      // zero: the alert holds the slot until displaced
-	lastError string             // does not retire with the alert: a failed turn's closer carries it
-	notes     *notificationStore // the transcript's; outlives this status
+	noticeTTL time.Duration
+	lastError string
+	notes     *notificationStore
 	notices   []barNotice
 }
 
@@ -111,7 +110,6 @@ type barNotice struct {
 
 const maxBarNotices = 2
 
-// A constructor default: one a caller must install is not a default.
 const defaultNoticeTTL = 10 * time.Second
 
 func newSessionStatus(figaroID string, startedAt time.Time) *sessionStatus {
@@ -121,9 +119,9 @@ func newSessionStatus(figaroID string, startedAt time.Time) *sessionStatus {
 type alertLevel uint8
 
 const (
-	alertInfo  alertLevel = iota // gray, never unread
-	alertWarn                    // yellow
-	alertError                   // red
+	alertInfo alertLevel = iota
+	alertWarn
+	alertError
 )
 
 func (s *sessionStatus) setNoticeAt(text string, level alertLevel) {
@@ -304,8 +302,6 @@ func (s *sessionStatus) beginTurn() {
 		return
 	}
 	s.mu.Lock()
-	// beginTurn runs after the submit, so the daemon's state may already have
-	// landed and outranks the guess.
 	if !s.turn.authoritative() {
 		s.turn = turnStatusSending
 	}
@@ -333,8 +329,6 @@ func (s *sessionStatus) setModel(m string) {
 	s.mu.Unlock()
 }
 
-// finishTurn classifies the daemon's fixed reason vocabulary; client-side outcomes
-// go through setTurn.
 func (s *sessionStatus) finishTurn(reason string) {
 	if s == nil {
 		return
@@ -353,8 +347,6 @@ func (s *sessionStatus) finishTurn(reason string) {
 	s.mu.Unlock()
 }
 
-// setRuntime folds a `<aria>/runtime` patch onto the bar and reports whether
-// anything shown changed.
 func (s *sessionStatus) setRuntime(rt runtimeView) bool {
 	if s == nil || !rt.Known {
 		return false
@@ -371,8 +363,6 @@ func (s *sessionStatus) setRuntime(rt runtimeView) bool {
 	case rpc.RuntimeTooling:
 		st = turnStatusTooling
 	case rpc.RuntimeIdle:
-		// Idle carries the verdict of the turn that ended; the bar shows
-		// the verdict.
 		if rt.Reason != "" {
 			s.finishTurn(rt.Reason)
 			s.setModelIfKnown(rt.Model)
@@ -432,7 +422,6 @@ func (st turnStatus) moving() bool {
 	return false
 }
 
-// authoritative: the daemon put us here, and a client guess may not overwrite it.
 func (st turnStatus) authoritative() bool {
 	switch st {
 	case turnStatusAccepted, turnStatusThinking, turnStatusTooling:
@@ -441,8 +430,6 @@ func (st turnStatus) authoritative() bool {
 	return false
 }
 
-// turnRunning counts sending and accepted: Ctrl-C before the first token must
-// interrupt, not exit.
 func (s *sessionStatus) turnRunning() bool {
 	if s == nil {
 		return false
@@ -452,7 +439,6 @@ func (s *sessionStatus) turnRunning() bool {
 	return s.turn.moving()
 }
 
-// Caller holds s.mu.
 func (s *sessionStatus) turnLabel(verbose bool) string {
 	if s.turn == turnStatusIdle {
 		return ""
@@ -467,8 +453,6 @@ func (s *sessionStatus) turnLabel(verbose bool) string {
 	return s.turn.paint(sym)
 }
 
-// ruleLine is undecorated; the caller dims it. Resting is single, so a caller
-// with no chrome state of its own gets the default weight.
 func (s *sessionStatus) ruleLine(width int, label, pos string) string {
 	return s.ruleLineOf(width, label, pos, ruleNeverDouble)
 }
@@ -567,8 +551,6 @@ func (s *sessionStatus) panelRows() []panelRow {
 	return rows
 }
 
-// The limit is known before the first turn; the tilde marks an estimate and is
-// spent only on a non-zero count.
 func formatContextUsage(tokens, limit int, exact bool) string {
 	if tokens < 0 {
 		tokens = 0
@@ -664,7 +646,6 @@ func formatTokenCount(tokens int) string {
 	}
 }
 
-// bookendLines is the pager's footer with no position label, at the same verbosity.
 func bookendLines(status *sessionStatus) []string {
 	return footerStanza(status, termWidth(), "", pitNothing, status.barVerbose(), ruleNeverDouble)
 }
@@ -680,7 +661,6 @@ func formatCtxCell(tokens int) string {
 	}
 }
 
-// retireAlert is the only part of the bar that reads the wall clock; render stays pure.
 func (s *sessionStatus) retireAlert(now time.Time) bool {
 	if s == nil {
 		return false

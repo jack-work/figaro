@@ -10,21 +10,15 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// start is the absolute line of the entry's first line: the separator's first
-// blank when sep is set.
 type lineEntry struct {
-	turn int
-	// key is the slice, not just the turn: a tall turn is several entries and
-	// the viewport anchor must tell them apart.
+	turn    int
 	key     sliceKey
 	start   int
 	seam    entrySeam
-	open    bool // the live message, re-rendered every frame
+	open    bool
 	rows    []transcriptRow
 	pending bool
-	// A gap entry has no rows: it renders as exactly one row, synthesized per
-	// frame (transcript.gapRow).
-	gap *aria.Gap
+	gap     *aria.Gap
 }
 
 func (e *lineEntry) isGap() bool { return e.gap != nil }
@@ -64,43 +58,32 @@ func (e *lineEntry) refAt(rel int) nodeRef {
 	return e.rows[rel].ref
 }
 
-// entries and scratch ping-pong so a rebuild compares shapes without allocating.
 type lineIndex struct {
 	entries []lineEntry
 	scratch []lineEntry
 	total   int
-	// rev is the windowRev this index was built from: the one authority on
-	// "the page set changed".
-	rev uint64
-	// An index whose stamp still holds does not need rebuilding.
-	stamp indexStamp
-	built bool
+	rev     uint64
+	stamp   indexStamp
+	built   bool
 }
 
-// indexShape is everything the index is a function of except the live message.
 type indexShape struct {
-	rev       uint64 // aria.Client.Revision: something was folded
-	windowRev uint64 // the window's floor moved
-	rowRev    uint64 // cached rows were dropped
+	rev       uint64
+	windowRev uint64
+	rowRev    uint64
 	w, h      int
 	from      aria.Anchor
 	tailWant  int
 	tailTuned bool
-	// resetting: whether this frame re-derives the tail; a walk into history
-	// does not.
 	resetting bool
 	openKey   sliceKey
 }
 
-// indexStamp is a shape plus the spinner of a live message.
 type indexStamp struct {
-	shape indexShape
-	// animTick is the frame counter only while the open message animates;
-	// every other tick leaves the index as it was.
+	shape    indexShape
 	animTick int
 }
 
-// Materializes nothing: the stamp must be cheaper than what it guards.
 func (t *transcript) indexStamp() indexStamp {
 	st := indexStamp{shape: indexShape{
 		rev:       t.client.Revision(),
@@ -127,7 +110,7 @@ func (x *lineIndex) entryAt(i int) int {
 		return -1
 	}
 	lo, hi := 0, len(x.entries)
-	for lo < hi { // first entry with start > i
+	for lo < hi {
 		mid := int(uint(lo+hi) >> 1)
 		if x.entries[mid].start <= i {
 			lo = mid + 1
@@ -138,16 +121,12 @@ func (x *lineIndex) entryAt(i int) int {
 	return lo - 1
 }
 
-// Idempotent and cheap: the stamp decides whether nothing, the live entry, or the
-// whole window is redone.
 func (t *transcript) buildIndex() {
 	st := t.indexStamp()
 	if t.index.built && st == t.index.stamp {
 		return
 	}
 	if t.index.built && st.shape == t.index.stamp.shape {
-		// Only the spinner moved; the live entry is the last, so redrawing
-		// it moves no other start.
 		if t.refreshOpenEntry(t.openMessage()) {
 			t.index.stamp = st
 			return
@@ -156,7 +135,6 @@ func (t *transcript) buildIndex() {
 	t.rebuildIndex(t.openMessage())
 }
 
-// Reports false when the last entry is not the open message: the full walk is needed.
 func (t *transcript) refreshOpenEntry(open *aria.Message) bool {
 	if open == nil || len(t.index.entries) == 0 {
 		return false
@@ -175,12 +153,8 @@ func (t *transcript) refreshOpenEntry(open *aria.Message) bool {
 }
 
 func (t *transcript) rebuildIndex(live *aria.Message) {
-	// A search or jump walks below the floor; resetting the tail here would
-	// raise it back and re-request the same page forever, with the keyboard
-	// dead. The tail is re-derived when the walk ends.
 	if t.follow && t.search == nil && t.jump == nil {
 		t.resetToTail()
-		// The raised floor decides which message is live.
 		live = t.openMessage()
 	}
 	t.swapWidthCaches()
@@ -220,9 +194,6 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 		entries = append(entries, e)
 		total += e.height()
 	}
-	// The only gap-aware consumer: the window is walked as segments and the
-	// holes between them; everything else is simply told less
-	// (forEachMessage).
 	t.client.ForEachSegment(t.from, windowEnd, func(m aria.Message) bool {
 		rows, ok := t.rowCache[keyOf(m)]
 		var pend *aria.Message
@@ -240,8 +211,6 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 		add(m.Turn, keyOf(m), rows.rows, false, nil, pend)
 		return true
 	}, func(g aria.Gap) bool {
-		// A gap's key is its first missing anchor, which no held message
-		// can carry.
 		hole := g
 		add(0, gapKey(g), nil, false, &hole, nil)
 		return true
@@ -252,8 +221,6 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 	if len(t.lazy.pending) == 0 {
 		t.lazy.on = false
 	}
-	// windowRev is the authority; the shape diff only catches what the page
-	// set cannot see.
 	changed := t.index.rev != t.windowRev
 	if !changed {
 		changed = len(entries) != len(t.index.entries) || total != t.index.total
@@ -270,15 +237,12 @@ func (t *transcript) rebuildIndex(live *aria.Message) {
 	}
 	t.index.scratch, t.index.entries, t.index.total = t.index.entries, entries, total
 	t.index.rev = t.windowRev
-	// Stamped from the state the walk landed on: resetToTail may have moved
-	// the floor.
 	t.index.stamp, t.index.built = t.indexStamp(), true
 	if changed {
 		t.rebuildLineLT()
 	}
 }
 
-// Separator rows carry the following message's slice.
 func (t *transcript) rebuildLineLT() {
 	if cap(t.lineKey) < t.index.total {
 		t.lineKey = make([]sliceKey, t.index.total)
@@ -286,16 +250,12 @@ func (t *transcript) rebuildLineLT() {
 	t.lineKey = t.lineKey[:t.index.total]
 	for k := range t.index.entries {
 		e := &t.index.entries[k]
-		// Driven by height(): counting e.rows leaves a gap entry with a
-		// lineKey hole.
 		for i := e.start; i < e.start+e.height(); i++ {
 			t.lineKey[i] = e.key
 		}
 	}
 }
 
-// A hole's key is its first missing anchor, packed like (Turn, From); it moves
-// when the hole shrinks, so the viewport anchor follows a fill.
 func gapKey(g aria.Gap) sliceKey {
 	return sliceKey(int64(g.From.Turn)<<sliceKeyFromBits | int64(g.From.Node&(1<<sliceKeyFromBits-1)))
 }
@@ -323,8 +283,6 @@ func (t *transcript) forEachWindowRow(a, b int, fn func(e *lineEntry, rel int)) 
 	}
 }
 
-// Rows come out of rowCache already clipped and gutter-prefixed; an undecorated
-// row costs a slice read.
 func (t *transcript) window(a, b int, dst []string) []string {
 	dst = dst[:0]
 	hl := t.activeHighlight()
@@ -343,8 +301,6 @@ func (t *transcript) window(a, b int, dst []string) []string {
 		line := e.start + rel
 		row := t.entryLine(e, rel, hl, sel)
 		if !e.refAt(rel).valid() && band.covers(line) {
-			// Chrome inside the band: a band with holes in it is not a
-			// band.
 			row = washRow(row, t.w, term.NodeWash(false))
 		}
 		row = t.washNotes(line, row, notes)
@@ -353,7 +309,7 @@ func (t *transcript) window(a, b int, dst []string) []string {
 		if hasCur && line == cur {
 			restore, washTo := "", 0
 			if from, to, ok := vis.cols(line, t.w); ok && curCol >= from && curCol < to {
-				restore, washTo = term.SelectWash(), to // the cursor sits inside the wash
+				restore, washTo = term.SelectWash(), to
 			}
 			row = cursorCell(row, curCol, restore, washTo)
 		}
@@ -362,16 +318,12 @@ func (t *transcript) window(a, b int, dst []string) []string {
 	return dst
 }
 
-// The band covers the selected blocks, the chrome between them and the chrome
-// closing it up to the fencing rule; it stops at the first row of a block that is
-// not selected.
 type lineBand struct{ lo, hi int }
 
 func (b lineBand) covers(line int) bool { return line >= b.lo && line <= b.hi }
 
-// A selection reaching past [a, b) is clamped to what is on screen.
 func (t *transcript) selectionBand(sel selectionSpan, a, b int) lineBand {
-	band := lineBand{lo: 1, hi: 0} // empty until a selected row is found
+	band := lineBand{lo: 1, hi: 0}
 	if !sel.active {
 		return band
 	}
@@ -414,8 +366,6 @@ func (t *transcript) bandEdge(from, step int) int {
 	return edge
 }
 
-// A rule may open on a corner (the adornment's snake closes into one), so the test
-// is the first or second cell.
 func isRuleRow(row string) bool {
 	rest, _ := firstVisible(row)
 	if strings.HasPrefix(rest, glyph.RuleSingle) {
@@ -425,7 +375,6 @@ func isRuleRow(row string) bool {
 	return n > 0 && strings.HasPrefix(rest[n:], glyph.RuleSingle)
 }
 
-// Applied at paint time: the region moves on every keystroke and the rows do not.
 func (t *transcript) washVisual(line int, row string, vis visualSpan) string {
 	from, to, ok := vis.cols(line, t.w)
 	if !ok {
@@ -441,7 +390,6 @@ func (t *transcript) rowRefs(a, b int, dst []nodeRef) []nodeRef {
 	return dst
 }
 
-// Search walks line space one candidate at a time through this.
 func (t *transcript) lineAt(i int) string {
 	k := t.index.entryAt(i)
 	if k < 0 {
@@ -451,8 +399,6 @@ func (t *transcript) lineAt(i int) string {
 	return t.entryLine(e, i-e.start, t.activeHighlight(), t.selectionSpan())
 }
 
-// Decoration happens at paint time, not into rowCache: the cue is a function of
-// the selection, which changes far more often than the rows.
 func (t *transcript) entryLine(e *lineEntry, rel int, hl string, sel selectionSpan) string {
 	if rel < e.sepHeight() {
 		if rel == 1 {
@@ -462,8 +408,6 @@ func (t *transcript) entryLine(e *lineEntry, rel int, hl string, sel selectionSp
 	}
 	rel -= e.sepHeight()
 	if e.isGap() {
-		// The separator pair above a gap is deliberate: the sentinel row
-		// plays the voice header of the block that is missing.
 		return t.gapRow(e.gap)
 	}
 	cur := -1
@@ -473,8 +417,6 @@ func (t *transcript) entryLine(e *lineEntry, rel int, hl string, sel selectionSp
 	return t.rowLine(e.rows[rel], hl, sel, cur)
 }
 
-// The right gutter is never painted over: the address stops one column short and
-// the adornment marker is put back after it.
 func (t *transcript) rowLine(r transcriptRow, hl string, sel selectionSpan, cur int) string {
 	line := r.text
 	if t.more() && (r.mark != "" || len(r.more) > 0) {
@@ -484,8 +426,6 @@ func (t *transcript) rowLine(r transcriptRow, hl string, sel selectionSpan, cur 
 		line = ldrender.OverlayRight(line, r.mark+" ", t.w-ldrender.GutterCols)
 		line = ldrender.OverlayGutter(line, r.gutter, t.w)
 	}
-	// The snake's head follows the cursor, so it is resolved here and not
-	// baked into the cache.
 	if r.spine.Kind != ldrender.SpineNone {
 		if c := spineCursor(r.ref, sel); c != 0 {
 			line = ldrender.OverlayColumn(line, r.spine.Col, spineGlyph(r.spine, r.ref.meta, c))
@@ -500,7 +440,6 @@ func (t *transcript) rowLine(r transcriptRow, hl string, sel selectionSpan, cur 
 	return line
 }
 
-// A block's snake knows one cursor: its own.
 func spineCursor(ref nodeRef, sel selectionSpan) int {
 	if !sel.active {
 		return 0
@@ -511,8 +450,6 @@ func spineCursor(ref nodeRef, sel selectionSpan) int {
 	return sel.focus.meta
 }
 
-// selectionSpan answers "is this ref selected" by comparison rather than a map
-// over every retained node.
 type selectionSpan struct {
 	active bool
 	lo, hi selectionPoint
@@ -547,7 +484,6 @@ func (s selectionSpan) mark(ref nodeRef) selectionMark {
 	return selectionMark{selected: true, active: active}
 }
 
-// Duplicated LTs (a held-open message shadowing a committed one) widen the span.
 func (t *transcript) nodeSpanOf(ref nodeRef) (nodeSpan, bool) {
 	return t.spanWhere(ref.turn, func(r nodeRef) bool { return r == ref })
 }

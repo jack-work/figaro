@@ -14,8 +14,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// portableAria carries the messages verbatim and no node ids, LTs or fork
-// bases: those belong to the store, not the aria.
 type portableAria struct {
 	Figaro    string            `json:"figaro"`
 	AriaID    string            `json:"aria_id,omitempty"`
@@ -28,7 +26,6 @@ type portableAria struct {
 	Messages  []message.Message `json:"messages"`
 }
 
-// UnmarshalJSON accepts the pre-rename "loadout" field; only "outfit" is written.
 func (d *portableAria) UnmarshalJSON(b []byte) error {
 	type alias portableAria
 	var wire struct {
@@ -104,9 +101,6 @@ func exportMessages(ctx context.Context, acli *sdk.Angelus, id string) ([]messag
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", id, err)
 	}
-	// An export is the only copy once the aria is deleted, so a short read is
-	// an error (#23). Short only: a live aria can grow between the count and
-	// the read.
 	if len(resp.Entries) < resp.Total {
 		return nil, fmt.Errorf("read %s: got %d of %d entries; refusing to write a partial export", id, len(resp.Entries), resp.Total)
 	}
@@ -116,8 +110,6 @@ func exportMessages(ctx context.Context, acli *sdk.Angelus, id string) ([]messag
 		if err := json.Unmarshal(e.Payload, &m); err != nil {
 			return nil, fmt.Errorf("parse LT=%d: %w", e.LT, err)
 		}
-		// Scaffolding does not travel: the genesis tic and a contentless input
-		// tic belong to the store's topology.
 		if m.Role == message.RoleGenesis || (m.Role == message.RoleInput && len(m.Content) == 0) {
 			continue
 		}
@@ -126,8 +118,6 @@ func exportMessages(ctx context.Context, acli *sdk.Angelus, id string) ([]messag
 	return msgs, nil
 }
 
-// exportAria goes through the angelus, so it works while the aria is live and
-// never touches the store's flock.
 func exportAria(ctx context.Context, acli *sdk.Angelus, loaded *config.Loaded, id string) (portableAria, error) {
 	msgs, err := exportMessages(ctx, acli, id)
 	if err != nil {
@@ -140,8 +130,6 @@ func exportAria(ctx context.Context, acli *sdk.Angelus, loaded *config.Loaded, i
 		Messages: msgs,
 	}
 
-	// The form lives on the aria socket, so this attaches and revives a
-	// dormant aria.
 	var bound form.Snapshot
 	var boundFormErr error
 	WithSessionFor(loaded, id, func(s *Session) error {
@@ -158,7 +146,6 @@ func exportAria(ctx context.Context, acli *sdk.Angelus, loaded *config.Loaded, i
 	}
 	keys := map[string]json.RawMessage{}
 	for k, v := range bound.All() {
-		// The destination stamps its own id.
 		if k == "aria_id" {
 			continue
 		}

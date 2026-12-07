@@ -1,7 +1,5 @@
 package cli
 
-// The daemon composes turns; this walks its pages until the selector is covered.
-
 import (
 	"context"
 	"github.com/jack-work/figaro/sdk"
@@ -11,13 +9,12 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// The daemon clamps this to its own ceiling.
 const showPageBytes = 512 << 10
 
 type showTurns struct {
 	turns  []aria.Turn
-	atHead bool // nothing older than turns[0]
-	atTail bool // nothing newer than the last turn
+	atHead bool
+	atTail bool
 	pages  int
 }
 
@@ -51,9 +48,6 @@ func gatherShowTurns(ctx context.Context, acli *sdk.Angelus, figaroID string, op
 			w.atHead = true
 			return w, nil
 		}
-		// A page is cut by a byte budget, so its oldest element is usually
-		// mid-turn; an anchor derived from the turn alone would drop the
-		// rest of it.
 		at = *page.Prev
 		if turnsSatisfy(w, opts) {
 			return w, nil
@@ -61,7 +55,6 @@ func gatherShowTurns(ctx context.Context, acli *sdk.Angelus, figaroID string, op
 	}
 }
 
-// prepend welds the turn a page boundary cut in half.
 func prepend(older, newer []aria.Turn) []aria.Turn {
 	if len(older) == 0 {
 		return newer
@@ -75,8 +68,6 @@ func prepend(older, newer []aria.Turn) []aria.Turn {
 	return append(older, newer...)
 }
 
-// --from names its oldest turn; a backward walk would have to reach the head to
-// find it.
 func gatherForward(ctx context.Context, acli *sdk.Angelus, figaroID string, opts showOpts) (showTurns, error) {
 	var w showTurns
 	at := aria.Anchor{Turn: uint64(max(opts.from, 0))}
@@ -110,13 +101,12 @@ func gatherForward(ctx context.Context, acli *sdk.Angelus, figaroID string, opts
 			return w, nil
 		}
 		if *page.Next == at {
-			return w, nil // no progress
+			return w, nil
 		}
 		at = *page.Next
 	}
 }
 
-// One turn can arrive as several parts (TurnPart.From); the renderer draws turns.
 func joinParts(p aria.Page) []aria.Turn {
 	var out []aria.Turn
 	for _, part := range p.Parts {
@@ -131,8 +121,6 @@ func joinParts(p aria.Page) []aria.Turn {
 	return out
 }
 
-// Each case asks for one more turn than it will show: the oldest may be the one
-// the next page completes.
 func turnsSatisfy(w showTurns, opts showOpts) bool {
 	if opts.all {
 		return w.atHead

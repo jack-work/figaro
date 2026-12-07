@@ -10,7 +10,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// composeCancelled is not a failure: callers exit quietly.
 type composeCancelled struct{}
 
 func (composeCancelled) Error() string { return "compose cancelled" }
@@ -42,15 +41,11 @@ func (m composeModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ta.SetHeight(h)
 		return m, nil
 	case tea.KeyMsg:
-		// String(), not Type: the Type constants shift across bubbletea
-		// versions.
 		switch msg.String() {
 		case "esc", "ctrl+c":
 			m.cancelled = true
 			return m, tea.Quit
 		case "alt+enter", "ctrl+enter", "ctrl+s":
-			// Not ^D: the textarea binds it to delete-forward. ^S is
-			// for terminals that eat both Enter chords.
 			return m, tea.Quit
 		}
 	}
@@ -74,7 +69,6 @@ func composePrompt(placeholder string) (string, error) {
 	ta.CharLimit = 0
 	ta.Focus()
 
-	// stderr keeps stdout clean for a piped reply.
 	m := composeModel{ta: ta, hint: "  M-enter / ^S send · esc cancel"}
 	out, err := tea.NewProgram(m, tea.WithOutput(os.Stderr)).Run()
 	if err != nil {

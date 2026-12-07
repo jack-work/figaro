@@ -7,10 +7,6 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// Parked arias: history is append-only below the live edge and a fork point is
-// sealed, so a parked store is always a true prefix of its aria, short but never
-// wrong; every path that adopts one reads forward and never reconciles.
-
 const parkedSubjects = 3
 
 type parkedSubject struct {
@@ -18,8 +14,6 @@ type parkedSubject struct {
 	client *aria.Client
 	rows   map[sliceKey]cachedMessage
 	sticky map[sliceKey]stickyQuestion
-	// Both fold states travel together, or a switch opens a block of the wrong
-	// aria.
 	expand map[nodeRef]bool
 	adorn  map[nodeRef]bool
 	from   aria.Anchor
@@ -36,9 +30,6 @@ func (p *parkedSubject) messages() int {
 	return p.client.Count()
 }
 
-// What is parked must be inert and must not be the live object: the switch clones
-// from it (Client.CloneBelow, transcript.retarget), and Detach drops callbacks so
-// a late fold cannot reach a renderer showing something else.
 func (t *transcript) park(id string) *parkedSubject {
 	if id == "" || t.client == nil || t.client.Count() == 0 {
 		return nil
@@ -52,8 +43,6 @@ func (t *transcript) park(id string) *parkedSubject {
 	}
 }
 
-// here: the window on screen already stands in the shared prefix, so the position
-// stays and the remembered one is discarded.
 func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, base int) {
 	t.client = p.client
 	t.setStatus(status)
@@ -79,7 +68,6 @@ func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, b
 	t.kept = here || !t.follow
 	t.tailTuned, t.tailWant = false, 0
 	t.openMemo = openMemo{}
-	// A cue in the shared prefix points at the same node here (see retarget).
 	if !here || !t.selection.below(base) {
 		t.selection = nodeSelection{}
 	}
@@ -101,7 +89,6 @@ func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, b
 	}
 }
 
-// Caller holds the render lock.
 func (in *interactiveInput) parkSubject(id string) {
 	p := in.lt.tr.park(id)
 	if p == nil {
@@ -115,7 +102,6 @@ func (in *interactiveInput) parkSubject(id string) {
 		in.parkOrder = append(in.parkOrder, id)
 	}
 	in.parked[id] = p
-	// The bound is a count of arias; the oldest visit goes first.
 	for len(in.parkOrder) > parkedSubjects {
 		oldest := in.parkOrder[0]
 		in.parkOrder = in.parkOrder[1:]
@@ -124,8 +110,6 @@ func (in *interactiveInput) parkSubject(id string) {
 		}
 		delete(in.parked, oldest)
 	}
-	// Only the newest parked aria keeps its rows: they cost several times the
-	// conversation and can be rebuilt from what is beside them.
 	for _, older := range in.parkOrder[:max(len(in.parkOrder)-1, 0)] {
 		if o := in.parked[older]; o != nil {
 			o.rows, o.sticky = nil, nil
@@ -134,7 +118,6 @@ func (in *interactiveInput) parkSubject(id string) {
 	mark.Mark("hop.park", "aria", id, "msgs", p.messages(), "held", len(in.parked))
 }
 
-// Caller holds the render lock.
 func (in *interactiveInput) takeParked(id string) *parkedSubject {
 	p := in.parked[id]
 	if p == nil {
@@ -150,7 +133,6 @@ func (in *interactiveInput) takeParked(id string) *parkedSubject {
 	return p
 }
 
-// A lineage epoch move is the one thing that makes a parked store's coordinates untrue.
 func (in *interactiveInput) dropParked() {
 	in.parked = nil
 	in.parkOrder = nil

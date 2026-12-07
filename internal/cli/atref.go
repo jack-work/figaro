@@ -1,6 +1,5 @@
 package cli
 
-// refSigil is only the completion side; `@key!` expansion runs on the daemon.
 var refSigil byte = '@'
 
 func SetRefSigil(s string) {

@@ -7,14 +7,14 @@ import (
 type keyMode uint8
 
 const (
-	modeIncipit    keyMode = iota // inline streaming; the pager is not up
-	modeTranscript                // the pager, no panel, not searching
-	modeSearch                    // typing into the '/' box: almost all keys are text
-	modeBox                       // typing into the ':' box: the same, for a coordinate
-	modePanel                     // a '?'/'!'/'Q' panel is showing
-	modeVisual                    // v/V: a visual selection is up and owns the motions
-	modeConfirm                   // a y/n question owns the keyboard until it is answered
-	modeComposer                  // the composer's NORMAL mode: motions over the draft
+	modeIncipit keyMode = iota
+	modeTranscript
+	modeSearch
+	modeBox
+	modePanel
+	modeVisual
+	modeConfirm
+	modeComposer
 	modeList
 	numKeyModes
 )
@@ -32,8 +32,6 @@ const (
 	inComposer   keyModeSet = 1 << modeComposer
 	inList       keyModeSet = 1 << modeList
 
-	// A transcript-mode row is also reachable with a panel up: the panel
-	// swallows only its own keys.
 	inPager  = inTranscript | inSearchBox | inBox | inPanel | inVisual | inConfirm | inComposer | inList
 	inAnyBox = inIncipit | inPager
 )
@@ -41,16 +39,16 @@ const (
 type chordKind uint8
 
 const (
-	chordByte       chordKind = iota // a plain byte (raw, or a CSI-u key that reduces to one)
-	chordNav                         // the arrow cluster: Up/Down/PgUp/PgDn/Home/End/Left/Right
-	chordCtrlLetter                  // a CSI-u Ctrl+<letter> report, modifiers intact
-	chordMeta                        // Alt/Meta + a byte: ESC-prefixed, or CSI-u with the Alt bit
+	chordByte chordKind = iota
+	chordNav
+	chordCtrlLetter
+	chordMeta
 )
 
 type chord struct {
 	kind chordKind
-	b    byte   // chordByte: the byte. chordCtrlLetter: the lowercase letter. chordMeta: the byte Alt was held for.
-	nav  navKey // chordNav
+	b    byte
+	nav  navKey
 }
 
 func byteChord(b byte) chord      { return chord{kind: chordByte, b: b} }
@@ -59,27 +57,26 @@ func ctrlChord(letter byte) chord { return chord{kind: chordCtrlLetter, b: lette
 
 func metaChord(b byte) chord { return chord{kind: chordMeta, b: b} }
 
-// openPolicy has no usable zero value: every row must say whether it opens the pager.
 type openPolicy uint8
 
 const (
-	openUnset   openPolicy = iota
-	opensPager             // pressing it in incipit yanks the pager up first
-	staysInline            // it does not open the pager; `why` says so
+	openUnset openPolicy = iota
+	opensPager
+	staysInline
 )
 
 type keyVerdict uint8
 
 const (
-	keyHandled keyVerdict = iota // consumed; go on to the next key
-	keyStop                      // the input loop is finished (interrupt/detach)
+	keyHandled keyVerdict = iota
+	keyStop
 )
 
 type keyEvent struct {
-	b    byte   // chordByte value (0 for the other kinds)
-	nav  navKey // chordNav value
-	ctrl byte   // chordCtrlLetter value (lowercase letter)
-	meta byte   // chordMeta value: the byte Alt was held for
+	b    byte
+	nav  navKey
+	ctrl byte
+	meta byte
 
 	shift bool
 	alt   bool
@@ -110,8 +107,6 @@ type keyBinding struct {
 	layer  string
 	prefix string
 
-	// Exactly one of pager/input is set. pager rows run inside the transcript
-	// under the render lock; input rows run on the read loop and may stop it.
 	pager pagerFunc
 	input inputFunc
 }
@@ -364,8 +359,6 @@ func (idx *keyIndex) lookup(mode keyMode, ev keyEvent) *keyBinding {
 	return &liveRows[i]
 }
 
-// ctrlChordLetter reports whether a CSI-u Ctrl report is a chord some row binds,
-// rather than one to reduce to its control byte.
 func ctrlChordLetter(key modifiedKey) (byte, bool) {
 	if !key.ctrl || key.nav != navNone {
 		return 0, false
@@ -377,8 +370,6 @@ func ctrlChordLetter(key modifiedKey) (byte, bool) {
 	return letter, ctrlChordLetters[letter-'a']
 }
 
-// Per mode: a chord bound only in the ':' box must still reduce to its control
-// byte elsewhere.
 func ctrlChordBoundIn(mode keyMode, letter byte) bool {
 	if letter < 'a' || letter > 'z' {
 		return false
@@ -387,14 +378,10 @@ func ctrlChordBoundIn(mode keyMode, letter byte) bool {
 		pagerIndex.byCtrl[mode][letter-'a'] != noBinding
 }
 
-// Alt-b arrives as ESC 'b', indistinguishable from Esc then b in one read. The
-// ':' box reads ESC as a prefix wholesale (an unbound M-x is swallowed, not
-// "close the box, type x"); everywhere else the prefix is claimed per chord.
 func metaBoundIn(mode keyMode, b byte) bool {
 	return mode == modeBox || (b < 128 && metaBound[mode][b])
 }
 
-// Alt+Shift+B folds to Alt+b; non-letters pass through so M-< and M-> stay addressable.
 func metaFold(b byte) byte {
 	if b >= 'A' && b <= 'Z' {
 		return b | 0x20
@@ -402,8 +389,6 @@ func metaFold(b byte) byte {
 	return b
 }
 
-// opensTranscript reports whether a key pressed during incipit yanks the pager up
-// first.
 func opensTranscript(ev keyEvent) bool {
 	switch {
 	case ev.nav != navNone:

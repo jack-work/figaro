@@ -13,7 +13,6 @@ func (t *transcript) footLines() []string {
 	if rows == nil {
 		return nil
 	}
-	// Fullscreen is the pit and nothing else: no rule, no page position.
 	if t.fullPit() {
 		return rows
 	}
@@ -78,28 +77,22 @@ func (t *transcript) floorRuleRunning() bool {
 type pitFocus uint8
 
 const (
-	focusPit        pitFocus = iota // a pit you opened is a pit you are in
-	focusTranscript                 // `T`: read the conversation, keep the pit
+	focusPit pitFocus = iota
+	focusTranscript
 	focusHead
 )
 
-// A fullscreen pit recedes when the transcript takes the keys.
 func (t *transcript) fullPit() bool {
 	return t.full && (t.pit.open() || t.box == boxComposer) && t.focused == focusPit
 }
 
-// The only place this arithmetic is done: the pane, minus the bar (one row, or
-// two when it wraps), the blank above it, the rule, and a row of conversation.
 func (t *transcript) pitRoom() int {
 	if t.fullPit() {
-		// Fullscreen: everything but the status bar and the blank above
-		// it; no rule is drawn.
 		return max(t.h-t.barRows()-1, 1)
 	}
 	return max(t.h-t.barRows()-5, 1)
 }
 
-// Without re-entering footLines, which calls transcriptRule, which would call this.
 func (t *transcript) layoutNow() (body, maxOff int) {
 	return t.layout(len(t.drawerLines()) + 1)
 }
@@ -150,8 +143,6 @@ func padTo(s string, n int) string {
 	return s
 }
 
-// The bar is not always one row: on a narrow pane it is two, and reserving one
-// while painting two pushes the conversation off the top.
 func (t *transcript) layout(foot int) (body, maxOff int) {
 	body = t.h - 1 - t.barRows() - foot - t.headPush()
 	if t.follow {
@@ -163,9 +154,6 @@ func (t *transcript) layout(foot int) (body, maxOff int) {
 	return body, max(t.index.total-body, 0)
 }
 
-// barRows is asked before the bar is drawn so the reservation and the painting
-// cannot disagree. The status bar is inviolable: search, command line and errors
-// live in the pit.
 func (t *transcript) barRows() int {
 	if t.status == nil {
 		return 1
@@ -186,12 +174,9 @@ func (t *transcript) footerRows(total, body int) (rule string, bar []string) {
 		}
 		pos = fmt.Sprintf("%d–%d/%d%s", t.offset+1, end, total, mark)
 	}
-	// The live marker does not ride on the range: a transcript that fits the
-	// pane is still either following or pinned.
 	if t.follow {
 		pos = strings.TrimSpace(pos + " live")
 	}
-	// One footer, shared with the incipit's bookend (footerStanza).
 	stanza := footerStanza(t.status, t.w, pos, t.openPit(), t.status.barVerbose(), t.floorRuleCells())
 	if len(stanza) == 0 {
 		return "", []string{""}
@@ -199,9 +184,6 @@ func (t *transcript) footerRows(total, body int) (rule string, bar []string) {
 	return stanza[0], stanza[1:]
 }
 
-// The prompt is the editor's: under ^R it reads `(reverse-i-search)`. The box
-// wraps on the pit's page; the drawer may take the pane (F), the command line
-// may not.
 func (t *transcript) boxLines(reserve int) []string {
 	e := t.shownEditor()
 	rows := t.composerTitle()
@@ -230,7 +212,6 @@ func (t *transcript) inputDrawerLines() []string {
 		if t.searchStep() < 0 {
 			sigil = "?"
 		}
-		// A search aimed at a drawer or list says so with one glyph.
 		if g := t.searchTarget(); g != "" {
 			sigil = g + sigil
 		}

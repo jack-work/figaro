@@ -58,7 +58,6 @@ func resolveShell(arg string) (cmdkit.CompletionShell, error) {
 	}
 }
 
-// The note is printed to stderr after install.
 func completionInstallPath(shell cmdkit.CompletionShell) (path, note string, err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {

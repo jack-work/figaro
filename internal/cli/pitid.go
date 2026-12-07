@@ -1,8 +1,5 @@
 package cli
 
-// The pit identity is the source of the keyMode; nothing else may derive one from
-// the screen.
-
 import (
 	"strings"
 
@@ -23,18 +20,15 @@ const (
 	pitNote          pitID = "message"
 	pitOutput        pitID = "output"
 	pitDropped       pitID = "dropped"
-	// "form listen", "form show", ...: matched by prefix in face().
-	pitForm    pitID = "form"
-	pitModels  pitID = "models"
-	pitReaped  pitID = "reaped"
-	pitTroupe  pitID = "troupe"
-	pitConfirm pitID = "confirm"
-	pitLogin   pitID = "login"
-	pitAsk     pitID = "answer"
-	pitSendTo  pitID = "send"
-	// Drawn inside the command pit, never opened as its own; the row exists
-	// for its selection marker.
-	pitCompletion pitID = "completion"
+	pitForm          pitID = "form"
+	pitModels        pitID = "models"
+	pitReaped        pitID = "reaped"
+	pitTroupe        pitID = "troupe"
+	pitConfirm       pitID = "confirm"
+	pitLogin         pitID = "login"
+	pitAsk           pitID = "answer"
+	pitSendTo        pitID = "send"
+	pitCompletion    pitID = "completion"
 )
 
 type pitFace struct {
@@ -44,8 +38,6 @@ type pitFace struct {
 	keys      keyMode
 }
 
-// Glyphs must not be ambiguous-width: the bar's layout would depend on the
-// reader's terminal.
 var pitFaces = map[pitID]pitFace{
 	pitNothing:       {"", "", "", modeTranscript},
 	pitQueue:         {glyph.PitQueue, "queue", glyph.MarkQueue, modePanel},
@@ -58,17 +50,16 @@ var pitFaces = map[pitID]pitFace{
 	pitNote:          {"", "", "", modePanel},
 	pitOutput:        {"", "", glyph.MarkQueue, modePanel},
 	pitDropped:       {glyph.PitDropped, "dropped", glyph.MarkQueue, modePanel},
-	// 웃 is East Asian Wide, not ambiguous: runewidth reports 2 everywhere.
-	pitForm:       {glyph.PitFolk, "form", glyph.MarkForm, modePanel},
-	pitModels:     {glyph.PitFolk, "models", glyph.MarkModels, modePanel},
-	pitReaped:     {glyph.PitFolk, "reaped", glyph.MarkReaped, modePanel},
-	pitTroupe:     {glyph.PitFolk, "troupe", glyph.MarkTroupe, modePanel},
-	pitConfirm:    {glyph.PitConfirm, "confirm", "", modeConfirm},
-	pitCompletion: {"", "completion", glyph.MarkCompletion, modeBox},
-	pitDecision:   {glyph.PitDecision, "decision", "", modePanel},
-	pitLogin:      {glyph.PitKey, "login", glyph.MarkLogin, modePanel},
-	pitAsk:        {glyph.PitKey, "answer", "", modeBox},
-	pitSendTo:     {glyph.Send, "send", "", modeBox},
+	pitForm:          {glyph.PitFolk, "form", glyph.MarkForm, modePanel},
+	pitModels:        {glyph.PitFolk, "models", glyph.MarkModels, modePanel},
+	pitReaped:        {glyph.PitFolk, "reaped", glyph.MarkReaped, modePanel},
+	pitTroupe:        {glyph.PitFolk, "troupe", glyph.MarkTroupe, modePanel},
+	pitConfirm:       {glyph.PitConfirm, "confirm", "", modeConfirm},
+	pitCompletion:    {"", "completion", glyph.MarkCompletion, modeBox},
+	pitDecision:      {glyph.PitDecision, "decision", "", modePanel},
+	pitLogin:         {glyph.PitKey, "login", glyph.MarkLogin, modePanel},
+	pitAsk:           {glyph.PitKey, "answer", "", modeBox},
+	pitSendTo:        {glyph.Send, "send", "", modeBox},
 }
 
 func (d pitID) face() pitFace {

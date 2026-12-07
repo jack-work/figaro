@@ -31,7 +31,6 @@ import (
 
 const spinnerFPS = 11
 
-// recentCursor is a beyond-the-end turn id: ReadBefore from it returns the newest page.
 const recentCursor = 1 << 60
 
 const (
@@ -68,7 +67,6 @@ func mustPromptFigaro(ctx context.Context, ep sdk.Addr, figaroID, prompt string,
 			die("record: %s", terr)
 		}
 		defer func() {
-			// To the log: the shell prompt is already back.
 			if cerr := rec.Close(); cerr != nil {
 				slog.Error("tape close", "err", cerr)
 			}
@@ -81,7 +79,6 @@ func mustPromptFigaro(ctx context.Context, ep sdk.Addr, figaroID, prompt string,
 	})
 }
 
-// An interrupted turn exits 130; Ctrl-C with nothing running is 0.
 func interruptExit(wasRunning bool) int {
 	if wasRunning {
 		return exitInterrupted
@@ -89,8 +86,6 @@ func interruptExit(wasRunning bool) int {
 	return 0
 }
 
-// interactiveInput is the input loop shared by send and listen; the keymap owns
-// every key from the keyEvent on.
 type interactiveInput struct {
 	tc     term.Client
 	readAt time.Time
@@ -99,76 +94,67 @@ type interactiveInput struct {
 
 	studies studiesPit
 
-	// subject is the connection fcli names, held concretely so a switch can
-	// close it and `:send` can Qua on it.
 	subject        *sdk.Aria
 	acli           *sdk.Angelus
 	loaded         *config.Loaded
 	tap            transport.Tap
 	seed           seedPlan
 	parked         map[string]*parkedSubject
-	parkOrder      []string // oldest first
+	parkOrder      []string
 	lineageEpoch   uint64
-	ownsSubject    bool   // a switch may only close a connection this loop dialled
-	subjectGen     uint64 // fences the old connection's handlers off the renderer the instant a switch begins
+	ownsSubject    bool
+	subjectGen     uint64
 	subjectDead    chan struct{}
 	replaying      bool
 	tape           sdk.Addr
 	recordedWindow int
 	held           heldSends
 	hopMu          sync.Mutex
-	queueEpoch     string               // the daemon refuses a queue mutation without the epoch it was read at
-	queueDebut     map[uint64]time.Time // guarded by in.mu
+	queueEpoch     string
+	queueDebut     map[uint64]time.Time
 	debutTimer     func() bool
 	intrinsics     *intrinsicMirrors
-	bound          *formMirror // the subject's form; guarded by in.mu, parked with the subject
-	catalog        *formMirror // @plan-usage, one follow per pager; guarded by in.mu
+	bound          *formMirror
+	catalog        *formMirror
 	draftQua       func(ctx context.Context, text string) (*rpc.QuaResponse, error)
 	login          *loginSession
-	interrupting   bool         // a second Ctrl-C leaves at once: a daemon that will not answer must not trap the user
-	hangup         hangupClient // nil leaves H inert
-	// The send half. ownTurn closes when a frame carries our question, noTurn
-	// when the agent errors instead; Qua's `active` is sampled before the
-	// prompt is queued and can race, the event cannot.
-	prompt       string
-	dress        dressing
-	sendCursor   int // set by Qua; a turn.done before it is not ours
-	doneCh       chan struct{}
-	turnFailed   bool // written on the notify pump under mu, read after the session's select returns
-	ownTurn      chan struct{}
-	noTurn       chan struct{}
-	ownOnce      sync.Once
-	noOnce       sync.Once
-	watchInquiry bool
-	startInline  bool
-	mu           *renderLock
-	set          *renderSettings
-	figaroID     string
-	cancel       context.CancelFunc
-	life         context.Context
-	disconnectCh chan struct{}
-	copyCancel   context.CancelFunc
-	copyGen      uint64
-	copyPlan     selectionCopyPlan
-	copyFailed   bool
-	copyFailedLo selectionPoint
-	copyFailedHi selectionPoint
-	searchCancel context.CancelFunc
-	searchGen    uint64
-	searchQuery  string
-	searchDone   chan struct{}
-	pageInFlight bool          // one background history fetch at a time
-	pageDone     chan struct{} // closed when the worker finishes; tests synchronize on it
-	// pageWanted defers the paging check to the end of the input chunk: it
-	// reads a viewport offset render clamps. Input goroutine only.
-	pageWanted bool
-	caughtUp   bool // guarded by mu; a failed read clears it
-	// gate parks the read loop while an external program owns the terminal;
-	// nil outside a raw TTY session.
-	gate        inputGate
-	suspendTerm func()
-	resumeTerm  func()
-	lastNL      byte // Windows conhost emits CR+LF for one Enter; the pair is coalesced
+	interrupting   bool
+	hangup         hangupClient
+	prompt         string
+	dress          dressing
+	sendCursor     int
+	doneCh         chan struct{}
+	turnFailed     bool
+	ownTurn        chan struct{}
+	noTurn         chan struct{}
+	ownOnce        sync.Once
+	noOnce         sync.Once
+	watchInquiry   bool
+	startInline    bool
+	mu             *renderLock
+	set            *renderSettings
+	figaroID       string
+	cancel         context.CancelFunc
+	life           context.Context
+	disconnectCh   chan struct{}
+	copyCancel     context.CancelFunc
+	copyGen        uint64
+	copyPlan       selectionCopyPlan
+	copyFailed     bool
+	copyFailedLo   selectionPoint
+	copyFailedHi   selectionPoint
+	searchCancel   context.CancelFunc
+	searchGen      uint64
+	searchQuery    string
+	searchDone     chan struct{}
+	pageInFlight   bool
+	pageDone       chan struct{}
+	pageWanted     bool
+	caughtUp       bool
+	gate           inputGate
+	suspendTerm    func()
+	resumeTerm     func()
+	lastNL         byte
 }
 
 type hangupClient interface {
@@ -181,16 +167,12 @@ type transcriptReadClient interface {
 	Queued(context.Context) (*rpc.QueuedResponse, error)
 }
 
-// tailReader is optional: without it a switch re-reads the prefix, which is slower
-// and never wrong.
 type tailReader interface {
 	ReadBeforeFloor(ctx context.Context, at, floor aria.Anchor, budget int) (aria.Page, error)
 }
 
 func (in *interactiveInput) enterTranscript() { in.enterPager(true) }
 
-// enterFormPager reads no conversation: a reader who came for the bound form may not be
-// permitted to read it.
 func (in *interactiveInput) enterFormPager() { in.enterPager(false) }
 
 func (in *interactiveInput) enterPager(history bool) {
@@ -198,7 +180,6 @@ func (in *interactiveInput) enterPager(history bool) {
 	already := in.lt.transcriptActive()
 	seeded := in.lt.hasSeed()
 	if !history {
-		// Claimed, so the automatic catch-up does not fire behind the pit.
 		in.caughtUp = true
 	}
 	in.mu.Unlock()
@@ -228,8 +209,6 @@ func (in *interactiveInput) enterPager(history bool) {
 	read("parts", len(r.Parts), "err", rerr != nil)
 	rcancel()
 	in.mu.Lock()
-	// Claimed before the pager opens, or enterPager fires the catch-up hook
-	// for a read just done.
 	in.caughtUp = rerr == nil
 	in.lt.enterTranscript()
 	in.lt.setQueuedFetch(in.refreshQueued)
@@ -260,7 +239,6 @@ func (in *interactiveInput) pagerCatchUp() {
 	goSettled(func() { in.readHistoryIntoPager() })
 }
 
-// reseedIfEmpty retries a failed catch-up from the pager's clock.
 func (in *interactiveInput) reseedIfEmpty() {
 	in.mu.Lock()
 	owed := in.lt.transcriptActive() && !in.caughtUp && in.fcli != nil
@@ -285,8 +263,6 @@ func (in *interactiveInput) readHistoryIntoPager() {
 		in.caughtUp = false
 		return
 	}
-	// Applying is safe only because the pager is up: inline, OnClosed would
-	// freeze this to scrollback.
 	in.lt.apply(r)
 	in.lt.setMoreBefore(r.More.Before)
 	in.lt.invalidateTranscriptWindow()
@@ -300,8 +276,6 @@ func (in *interactiveInput) chaseWantedLocked() bool {
 	return in.lt.transcriptWantsHistory()
 }
 
-// pageTranscript never blocks: one fetch runs at a time and chains into the next
-// while the pager still wants one.
 func (in *interactiveInput) pageTranscript() {
 	in.mu.Lock()
 	if query, searching := in.lt.transcriptHistorySearch(); searching {
@@ -434,8 +408,6 @@ func (in *interactiveInput) pageTranscriptSearch(ctx context.Context, cancel con
 
 const ownTurnDeadline = 300 * time.Millisecond
 
-// awaitOwnTurn: true means our question came back on the wire, so no preamble is
-// needed.
 func awaitOwnTurn(prompt string, own, none <-chan struct{}) bool {
 	if strings.TrimSpace(prompt) == "" {
 		return true
@@ -481,19 +453,15 @@ func recentContext(ctx context.Context, fcli transcriptReadClient, cursor int) a
 	return history
 }
 
-// The client counts messages; the wire spends bytes.
 const wireBytesPerMessage = 4096
 
 func wireBudget(messages int) int {
 	if messages <= 0 {
-		return 0 // the server's default
+		return 0
 	}
 	return messages * wireBytesPerMessage
 }
 
-// historyFetcher is fenced by the subject generation after the read as well as
-// before: a switch can land mid-flight, and the page carries the old aria's
-// coordinates.
 func (in *interactiveInput) historyFetcher() aria.Fetcher {
 	gen := atomic.LoadUint64(&in.subjectGen)
 	return func(ctx context.Context, before aria.Anchor, limit int) (aria.Page, error) {
@@ -559,9 +527,7 @@ func (in *interactiveInput) cancelTranscriptSearch() {
 	in.mu.Unlock()
 }
 
-// current is read under the render lock and returns nil until the input loop is wired.
 func startPagerClock(mu *renderLock, lt *livelogTurn, current func() *interactiveInput) func() {
-	// Metrics are still pulled: they are not yet an intrinsic form.
 	metricsEvery := max(spinnerFPS/metricsPollHz, 1) * 4
 	n := 0
 	tick := func() {
@@ -584,19 +550,15 @@ func startPagerClock(mu *renderLock, lt *livelogTurn, current func() *interactiv
 	return clk.Every(time.Second/spinnerFPS, tick)
 }
 
-// refreshQueued is the resync path; the last completion wins.
 func (in *interactiveInput) refreshQueued() {
 	goSettled(func() { in.resyncIntrinsic(intrinsicQueue) })
 }
 
-// inputGate parks the read loop between reads, the only point that neither loses
-// bytes nor waits on a keystroke. A pause is requested from the dispatch path, on
-// the loop's own goroutine.
 type inputGate struct {
 	mu     sync.Mutex
 	want   bool
-	paused chan struct{} // closed by the reader once it has stopped reading
-	resume chan struct{} // closed by the suspender to let it read again
+	paused chan struct{}
+	resume chan struct{}
 }
 
 func (g *inputGate) request() (paused <-chan struct{}, resume chan<- struct{}) {
@@ -621,15 +583,12 @@ func (g *inputGate) park() {
 	<-resume
 }
 
-// run needs a MakeRaw session so Ctrl-C and Ctrl-D arrive as bytes.
 func (in *interactiveInput) run() {
 	defer in.cancelSelectionCopy()
 	defer in.cancelTranscriptSearch()
-	// A debut wake-up outliving the session would paint onto a torn-down
-	// transcript.
 	defer in.forgetQueueDebuts()
 	buf := make([]byte, 4096)
-	var pending []byte // a mouse/escape sequence split across reads
+	var pending []byte
 	for {
 		in.gate.park()
 		n, err := in.tc.Read(buf)
@@ -648,8 +607,6 @@ func (in *interactiveInput) run() {
 	}
 }
 
-// consume dispatches one chunk as a single frame and returns the tail of an escape
-// sequence split across reads.
 func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 	in.mu.Lock()
 	in.lt.beginTranscriptBatch()
@@ -670,12 +627,8 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 	for i < len(data) {
 		in.mu.Lock()
 		mode := in.lt.transcriptMode()
-		// Mouse reporting is enabled only with the pager up; parsing for
-		// it otherwise swallows a bare Esc as a mouse prefix.
 		active := in.lt.transcriptActive()
 		in.mu.Unlock()
-		// A paste is read before the mouse and the decoder: its payload
-		// may contain the escapes both parse.
 		if active {
 			if text, consumed, ok, need := parseBracketedPaste(data[i:]); need {
 				pending = append(pending, data[i:]...)
@@ -707,9 +660,6 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 				case ldmouse.WheelDown:
 					delta = 3
 				case ldmouse.Left:
-					// Press only: the terminal reports the
-					// release too, and a toggle would flip
-					// twice.
 					if ev.Pressed {
 						in.clickTranscript(ev)
 					}
@@ -731,17 +681,10 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 		} else if ok {
 			i += consumed
 			if letter, isCtrl := ctrlChordLetter(key); isCtrl && ctrlChordBoundIn(mode, letter) {
-				// A Ctrl+letter this mode binds keeps its
-				// modifiers; every other CSI-u key reduces to the
-				// byte it would have arrived as.
 				ev = keyEvent{ctrl: letter, shift: key.shift, alt: key.alt, mode: mode}
 			} else if key.ctrl && key.code == 0x0d && metaBoundIn(mode, 0x0d) {
-				// Ctrl+Enter, which only a CSI-u terminal can
-				// report, folds onto Alt+Enter.
 				ev = keyEvent{meta: 0x0d, alt: true, mode: mode}
 			} else if m, isMeta := metaKey(key); isMeta && (metaBoundIn(mode, m) || metaOpens(m)) {
-				// Alt+<key> with the Alt bit set: what a legacy
-				// terminal spells ESC <byte>.
 				ev = keyEvent{meta: m, shift: key.shift, alt: true, mode: mode}
 			} else {
 				b, representable := key.asByte()
@@ -754,8 +697,6 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 				ev = keyEvent{b: b, mode: mode}
 			}
 		} else if data[i] == 0x1b {
-			// Delimit the sequence (arrows, SS3, OSC replies, CSI) so
-			// a prefix does not fire bare Esc.
 			if ec, en := consumeEscapeSequence(data[i:]); en {
 				pending = append(pending, data[i:]...)
 				break
@@ -768,15 +709,11 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 					continue
 				}
 				if m, isMeta := metaForCtrlArrow(key); isMeta && metaBoundIn(mode, m) {
-					// Ctrl+Left/Right are the word motions, as
-					// every inputrc binds them.
 					ev = keyEvent{meta: m, alt: true, mode: mode}
 				} else {
 					ev = keyEvent{nav: key.nav, shift: key.shift, alt: key.alt, mode: mode}
 				}
 			} else if m, isMeta := metaEscapePrefix(data[i:], mode); isMeta {
-				// ESC <byte> is Alt+<byte>, claimed only where a
-				// row binds it.
 				i += 2
 				in.lastNL = 0
 				ev = keyEvent{meta: m, alt: true, mode: mode}
@@ -846,11 +783,6 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 	return pending, false
 }
 
-// The input-level key actions run on the read goroutine and take the render lock
-// themselves.
-
-// inputInterrupt is Ctrl-C: a state machine over the selection and the clipboard,
-// in this order.
 func inputInterrupt(in *interactiveInput, ev keyEvent) keyVerdict {
 	if ev.mode != modeIncipit {
 		in.mu.Lock()
@@ -911,7 +843,6 @@ func inputInterrupt(in *interactiveInput, ev keyEvent) keyVerdict {
 		defer cancel()
 		resp, err := in.hangup.Hangup(ctx, rpc.QueueKeep)
 		if err == nil && !resp.Stopped {
-			// Nothing will close doneCh.
 			in.cancel()
 			return
 		}
@@ -933,7 +864,6 @@ func inputHangUpDrop(in *interactiveInput, _ keyEvent) keyVerdict {
 	return in.hangUp(rpc.QueueClear)
 }
 
-// hangUp stops the turn and stays.
 func (in *interactiveInput) hangUp(disposition rpc.QueueDisposition) keyVerdict {
 	if in.hangup == nil {
 		in.mu.Lock()
@@ -1056,7 +986,6 @@ func inputYank(in *interactiveInput, ev keyEvent) keyVerdict {
 				return keyHandled
 			}
 		}
-		// A visual selection is answered from the painted rows: no wire.
 		if in.lt.tr.visual.active() {
 			text := in.lt.tr.visualText()
 			if !in.lt.tr.visual.highlighted() || text == "" {
@@ -1133,8 +1062,6 @@ func inputYankCoordinate(in *interactiveInput, _ keyEvent) keyVerdict {
 	return keyHandled
 }
 
-// Input-level because only the CSI-u report carries the modifier; the raw
-// 0x0e/0x10 bytes go through the pager.
 func inputSelectNext(in *interactiveInput, ev keyEvent) keyVerdict {
 	return in.selectNodeKey(1, ev)
 }
@@ -1157,7 +1084,7 @@ func (in *interactiveInput) selectNodeKey(delta int, ev keyEvent) keyVerdict {
 }
 
 func (in *interactiveInput) clickTranscript(ev ldmouse.Event) {
-	row := ev.Y - 1 // the report is 1-based
+	row := ev.Y - 1
 	acted := false
 	in.mu.Lock()
 	if in.lt.transcriptClickable(row) {
@@ -1210,8 +1137,6 @@ func (in *interactiveInput) cancelSelectionCopy() {
 	in.mu.Unlock()
 }
 
-// coalesceNewline reports the second half of a CR+LF or LF+CR pair, which Windows
-// conhost emits for one Enter.
 func (in *interactiveInput) coalesceNewline(b byte) bool {
 	if (b == 0x0d || b == 0x0a) && in.lastNL != 0 && in.lastNL != b {
 		in.lastNL = 0
@@ -1227,8 +1152,6 @@ func (in *interactiveInput) coalesceNewline(b byte) bool {
 
 func dimRule() string { return term.Dim(strings.Repeat(glyph.RuleSingle, termWidth())) }
 
-// endSession is the last write: the shell prompts where the cursor is left, and a
-// lone CR adds no row.
 func endSession(w io.Writer) {
 	fmt.Fprint(w, "\r"+cursorShow+autowrapOn)
 }

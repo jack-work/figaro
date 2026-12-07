@@ -12,14 +12,8 @@ import (
 	"github.com/jack-work/hush/managed"
 )
 
-// File unlock: the passphrase is a random string in a 0600 file next to the
-// identity, for hosts with no keyring and no terminal (WSL cannot create a
-// Secret Service collection without a prompter). The security claim is exactly
-// the file's mode.
 const passphraseFileName = "passphrase"
 
-// setupFileUnlock returns the live passphrase bytes and updates the in-memory
-// config too: hush loaded it before this file existed.
 func setupFileUnlock(h *managed.Hush) ([]byte, string, error) {
 	cfg := h.Config()
 	if cfg == nil {
@@ -54,8 +48,6 @@ func setupFileUnlock(h *managed.Hush) ([]byte, string, error) {
 	return pp, path, nil
 }
 
-// The temp file is born 0600 in the destination directory, so the rename never
-// crosses a filesystem and the passphrase is never readable by anyone else.
 func writePrivateFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".tmp-"+filepath.Base(path)+"-*")
@@ -85,8 +77,6 @@ func writePrivateFile(path string, data []byte) error {
 	return nil
 }
 
-// writeHushUnlockFile rewrites only [unlock]: a blind overwrite would reset ttl
-// to hush's 30m default.
 func writeHushUnlockFile(configPath, passphrasePath string) error {
 	doc := map[string]any{}
 	data, err := os.ReadFile(configPath)

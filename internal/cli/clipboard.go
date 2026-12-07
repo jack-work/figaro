@@ -1,13 +1,10 @@
 package cli
 
-// Reading is a shell-out: most terminals refuse OSC 52 queries by default.
-
 import (
 	"os/exec"
 	"strings"
 )
 
-// The first tool that exists wins: a present-but-empty clipboard is an answer.
 var clipboardReaders = [][]string{
 	{"wl-paste", "--no-newline"},
 	{"xclip", "-selection", "clipboard", "-o"},
@@ -16,7 +13,6 @@ var clipboardReaders = [][]string{
 	{"powershell.exe", "-NoProfile", "-Command", "Get-Clipboard"},
 }
 
-// Tests stub this: a real shell-out reads the developer's clipboard.
 var clipboardRead = clipboardText
 
 func clipboardText() (string, error) {
@@ -45,7 +41,6 @@ func (e errNoClipboardTool) Error() string {
 	return "no clipboard tool: install one of " + strings.Join(e.tried, ", ")
 }
 
-// Newlines become spaces: truncating at the first would send half a prompt.
 func pasteIntoLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// castOutcome reports a partial as the described state it is.
 type castOutcome struct {
 	AriaID   string `json:"aria_id"`
 	RoleID   string `json:"role_id,omitempty"`
@@ -26,8 +25,6 @@ type castOutcome struct {
 	MintedBy string `json:"-"`
 }
 
-// autocast never dies: by the time it is called the figaro exists, and exiting
-// would strand it unreported.
 func autocast(loaded *config.Loaded, ariaID, formID string, role dressing) castOutcome {
 	out := castOutcome{AriaID: ariaID, RoleID: formID}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -40,8 +37,6 @@ func autocast(loaded *config.Loaded, ariaID, formID string, role dressing) castO
 			RolePatch: role.patch,
 		})
 		if cerr != nil {
-			// WithSessionFor's error path dies; a partial must be
-			// reported, not exited on.
 			out.Err = cerr.Error()
 			return nil
 		}
@@ -52,7 +47,6 @@ func autocast(loaded *config.Loaded, ariaID, formID string, role dressing) castO
 	return out
 }
 
-// A partial exits non-zero while still naming everything that landed.
 func reportCast(out castOutcome, asJSON bool) {
 	if asJSON {
 		_ = json.NewEncoder(stdout).Encode(out)
@@ -73,7 +67,6 @@ func reportCast(out castOutcome, asJSON bool) {
 		out.RoleID, out.AriaID)
 }
 
-// liftRoleArg removes the one bare `@`-sigiled word before the prompt boundary.
 func liftRoleArg(args []string) (string, []string, error) {
 	role := ""
 	kept := make([]string, 0, len(args))
@@ -94,7 +87,6 @@ func liftRoleArg(args []string) (string, []string, error) {
 	return role, kept, nil
 }
 
-// mintFigaroFor does not attend: attendAfterCast decides that once for the cast family.
 func mintFigaroFor(loaded *config.Loaded, d dressing) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -173,8 +165,6 @@ func runCastFromAttendedForm(loaded *config.Loaded, formID string, d dressing, a
 	fmt.Fprintf(stderrw, "attending %s: minted %s to play it\n", ariaName(formID), ariaName(ariaID))
 	out := autocast(loaded, ariaID, formID, dressing{})
 	out.Minted = true
-	// The shell stays on the form it was attending: the aria was minted to
-	// play the role.
 	_ = stay
 	reportCast(out, asJSON)
 }

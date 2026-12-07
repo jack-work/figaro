@@ -20,8 +20,6 @@ func updateCache() *update.Cache {
 	return update.NewCache(filepath.Join(boot.CacheDir(), "figaro"))
 }
 
-// helpVersionLine reads the cache only, never the network: it runs inside the live
-// pager.
 func helpVersionLine() string {
 	cur := update.CurrentVersion(boot.BuildRevision())
 	line := "figaro " + cur
@@ -35,12 +33,10 @@ func helpVersionLine() string {
 	return line
 }
 
-// runUpdateCheck is silent on every error path.
 func runUpdateCheck(loaded *config.Loaded) {
 	if loaded == nil || !loaded.CheckUpdates() {
 		return
 	}
-	// Only nudge when stderr is a real terminal.
 	if !isStderrTTY() {
 		return
 	}
@@ -64,8 +60,6 @@ func isStderrTTY() bool {
 	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
-// runUpdate is advisory by default: it prints versions, the channel and the
-// upgrade command.
 func runUpdate(loaded *config.Loaded, args []string) error {
 	var (
 		force  bool

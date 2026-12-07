@@ -11,16 +11,12 @@ import (
 
 const sgrStyleMax = 8
 
-// Replaying the list from a reset reproduces the state: apply keeps each sequence
-// at its last-applied position.
 type sgrStyle struct {
 	parts [sgrStyleMax]string
-	invis [sgrStyleMax]bool // parts[i] cannot show up on a blank cell
+	invis [sgrStyleMax]bool
 	n     int
-	over  bool // more than sgrStyleMax distinct sequences: bail out
+	over  bool
 
-	// One-entry memo for paramsInvisibleOnSpace: a row flips the same style
-	// dozens of times.
 	memoParams string
 	memoInvis  bool
 	memoValid  bool
@@ -37,7 +33,6 @@ func (s *sgrStyle) invisibleOn(params string) bool {
 
 func (s *sgrStyle) reset() { s.n = 0 }
 
-// A sequence that opens with a reset ("0;1;31") resets first and is then recorded.
 func (s *sgrStyle) apply(params string) {
 	if params == "" || params == "0" {
 		s.reset()
@@ -80,7 +75,6 @@ func (s *sgrStyle) adopt(o *sgrStyle) {
 	s.parts, s.invis, s.n = o.parts, o.invis, o.n
 }
 
-// Foreground, bold, dim and italic have nothing to paint on a blank cell.
 func (s *sgrStyle) spaceInvisible() bool {
 	for i := 0; i < s.n; i++ {
 		if !s.invis[i] {
@@ -90,8 +84,6 @@ func (s *sgrStyle) spaceInvisible() bool {
 	return true
 }
 
-// Anything unrecognized is visible, the conservative direction. Allocation-free:
-// runs per escape per painted row.
 func paramsInvisibleOnSpace(params string) bool {
 	for params != "" {
 		var field string
@@ -102,12 +94,10 @@ func paramsInvisibleOnSpace(params string) bool {
 		}
 		switch {
 		case n == 0, n == 1, n == 2, n == 3, n == 5, n == 6, n == 8:
-			// reset / bold / dim / italic / blink / rapid blink / conceal
 		case n == 22, n == 23, n == 25, n == 26, n == 28:
-			// the matching "off" codes
-		case n == 39: // default foreground
-		case n >= 30 && n <= 37, n >= 90 && n <= 97: // foreground colour
-		case n == 38: // extended foreground: step over its colour arguments
+		case n == 39:
+		case n >= 30 && n <= 37, n >= 90 && n <= 97:
+		case n == 38:
 			var sel string
 			sel, params = cutSGRField(params)
 			skip := 0
@@ -121,15 +111,12 @@ func paramsInvisibleOnSpace(params string) bool {
 				_, params = cutSGRField(params)
 			}
 		default:
-			// underline, reverse, strike and any background repaint
-			// the cell
 			return false
 		}
 	}
 	return true
 }
 
-// A colon sub-parameter group ("4:3") reduces to its leading number.
 func cutSGRField(params string) (field, rest string) {
 	field = params
 	if i := strings.IndexByte(params, ';'); i >= 0 {
@@ -158,8 +145,6 @@ func atoiSmall(s string) (int, bool) {
 	return n, true
 }
 
-// When from is a prefix of s only the new sequences are needed; otherwise a reset
-// comes first.
 func (s *sgrStyle) writeTransition(dst []byte, from *sgrStyle) []byte {
 	start := 0
 	if s.n >= from.n {
@@ -185,7 +170,6 @@ func (s *sgrStyle) writeTransition(dst []byte, from *sgrStyle) []byte {
 	return dst
 }
 
-// ok=false for any non-SGR escape: the row is then emitted verbatim.
 func sgrParams(seq string) (string, bool) {
 	if len(seq) < 3 || seq[0] != '\x1b' || seq[1] != '[' || seq[len(seq)-1] != 'm' {
 		return "", false
@@ -199,20 +183,17 @@ func sgrParams(seq string) (string, bool) {
 	return params, true
 }
 
-// Contract: default SGR in, default SGR out, same visible cells.
 func compactRow(dst []byte, row string) []byte {
 	return compactRowFrom(dst, row, sgrStyle{})
 }
 
-// pending is the style in effect at the fragment start: SGR is terminal state, not
-// cell state, and its escapes were emitted in an earlier frame.
 func compactRowFrom(dst []byte, row string, pending sgrStyle) []byte {
 	if pending.n == 0 && !strings.ContainsRune(row, '\x1b') {
 		return append(dst, trimTrailingSpaces(row)...)
 	}
 	start := len(dst)
-	visible := len(dst) // truncation point: everything after is blank-on-blank
-	entry := pending    // style in effect at column 0 of this fragment
+	visible := len(dst)
+	entry := pending
 	var emitted sgrStyle
 	for i := 0; i < len(row); {
 		if row[i] == '\x1b' {
@@ -235,9 +216,6 @@ func compactRowFrom(dst []byte, row string, pending sgrStyle) []byte {
 		text := row[i:j]
 		i = j
 		trailing := len(text) - len(trimTrailingSpaces(text))
-		// A blank run skips the transition only if both the pending style
-		// and the one the terminal still holds are invisible on a blank,
-		// or a background leaks onto it.
 		if trailing == len(text) && pending.spaceInvisible() && emitted.spaceInvisible() {
 			dst = append(dst, text...)
 			continue
@@ -260,8 +238,6 @@ func compactRowFrom(dst []byte, row string, pending sgrStyle) []byte {
 	return dst
 }
 
-// Bail-out: re-establish the entry style, emit untouched, force the default state
-// after.
 func verbatimRow(dst []byte, row string, entry *sgrStyle) []byte {
 	if entry.n > 0 {
 		dst = entry.writeTransition(dst, &sgrStyle{})
@@ -282,23 +258,18 @@ func trimTrailingSpaces(s string) string {
 }
 
 const (
-	// Beyond a half page a repaint of the exposed rows costs as much as the frame.
 	maxScrollShift = 32
 	minScrollRun   = 4
 	scrollCost     = 24
 )
 
 type scrollPlan struct {
-	n        int // rows the content moved: >0 up (SU), <0 down (SD)
-	top, bot int // scroll region, 0-based inclusive
+	n        int
+	top, bot int
 }
 
-// FIGARO_NO_SCROLL_REGION=1 switches DECSTBM + SU/SD off in the field: a terminal
-// that does not move rows would be visually wrong, not slow.
 var transcriptScrollRegions = os.Getenv("FIGARO_NO_SCROLL_REGION") == ""
 
-// rowKey only proposes a shift; the winner is re-verified by string equality, so a
-// collision costs a compare, never a wrong frame.
 func rowKey(s string) uint32 {
 	n := len(s)
 	if n == 0 {
@@ -312,8 +283,6 @@ func rowKey(s string) uint32 {
 	return h
 }
 
-// On success t.predBuf holds the grid the terminal will show after the scroll; the
-// caller diffs against it.
 func (t *transcript) planScroll(screen []string) (scrollPlan, bool) {
 	prev := t.prev
 	h := len(screen)
@@ -331,7 +300,7 @@ func (t *transcript) planScroll(screen []string) (scrollPlan, bool) {
 		}
 	}
 	if changed < minScrollRun {
-		return scrollPlan{}, false // a small local edit: the plain diff wins
+		return scrollPlan{}, false
 	}
 
 	bestN, bestLen, bestAt := 0, 0, 0
@@ -377,7 +346,7 @@ func (t *transcript) planScroll(screen []string) (scrollPlan, bool) {
 	for r := plan.top; r <= plan.bot; r++ {
 		src := r + plan.n
 		if src < plan.top || src > plan.bot {
-			t.predBuf[r] = "" // rolled in blank
+			t.predBuf[r] = ""
 		} else {
 			t.predBuf[r] = prev[src]
 		}
@@ -435,11 +404,8 @@ func growStrings(s []string, n int) []string {
 	return s[:n]
 }
 
-// Below this the escape costs about as much as the text it skips.
 const minPrefixColumns = 32
 
-// ok is false when the prefix cannot be trusted (non-SGR escape, invalid or
-// non-single-width rune) or is too short to pay.
 func commonRowPrefix(old, new string) (idx, col int, st sgrStyle, ok bool) {
 	i := 0
 	for i < len(old) && i < len(new) {
@@ -467,7 +433,7 @@ func commonRowPrefix(old, new string) (idx, col int, st sgrStyle, ok bool) {
 			break
 		}
 		if runewidth.RuneWidth(r) != 1 {
-			return 0, 0, st, false // not confidently one column
+			return 0, 0, st, false
 		}
 		col++
 		i += size
@@ -478,9 +444,6 @@ func commonRowPrefix(old, new string) (idx, col int, st sgrStyle, ok bool) {
 	return i, col, st, true
 }
 
-// Nothing is erased before it is rewritten: tmux parses ?2026 and re-emits its own
-// brackets on its own schedule, so an erase inside ours is not guaranteed
-// invisible, and resyncDue repaints every row.
 func appendRowUpdate(dst []byte, screenRow, screenW int, old, row string) []byte {
 	if idx, col, st, ok := commonRowPrefix(old, row); ok {
 		dst = appendCUPCol(dst, screenRow+1, col+1)
@@ -494,18 +457,13 @@ func appendRowUpdate(dst []byte, screenRow, screenW int, old, row string) []byte
 	return appendRowTailErase(dst, screenRow, screenW, 0, text)
 }
 
-// With autowrap off, text reaching the last column leaves the cursor on it, and
-// \x1b[K from there deletes the character just written. Every column costs at
-// least one byte, so emitted bytes bound the columns: under the width no cursor
-// address is needed; otherwise count the emitted bytes (not the source row, whose
-// trailing blanks compactRow threw away).
 func appendRowTailErase(dst []byte, screenRow, screenW, startCol, textStart int) []byte {
 	if startCol+(len(dst)-textStart) < screenW {
-		return append(dst, "\x1b[K"...) // cursor is at the end of the text
+		return append(dst, "\x1b[K"...)
 	}
 	cols := startCol + displayWidthBytesUpTo(dst[textStart:], screenW-startCol)
 	if cols >= screenW {
-		return dst // the text reached the margin
+		return dst
 	}
 	dst = appendCUPCol(dst, screenRow+1, cols+1)
 	return append(dst, "\x1b[K"...)
@@ -524,22 +482,13 @@ func appendCUPCol(dst []byte, row, col int) []byte {
 
 func (t *transcript) paint(screen []string) {
 	buf := append(t.paintBuf[:0], t.prefix...)
-	// The alt-screen switch has reached the terminal; leave() may switch back
-	// only if this happened.
 	if t.altPending && t.prefix != "" {
 		t.altOn, t.altPending = true, false
 	}
 	t.prefix = ""
 	buf = append(buf, "\x1b[?2026h"...)
-	// A frame that says nothing is not sent: writing the ?2026 brackets alone
-	// kept a remote terminal busy.
 	quiet := len(buf)
 	base := t.prev
-	// base == nil: the painter has no claim on the screen; a due resync
-	// upgrades a frame that has something to say, and a quiet frame leaves the
-	// debt owed, since re-earning the screen is a visible flash on terminals
-	// without synchronized update (WSL under remote desktop). Asked up front:
-	// folding it into the row loop builds a whole frame to throw away.
 	full := base == nil
 	if !full && !t.trustScreen && t.resyncDue() {
 		full = !screensEqual(screen, base)
@@ -556,7 +505,6 @@ func (t *transcript) paint(screen []string) {
 		base = t.predBuf
 	}
 	for r := 0; r < len(screen); r++ {
-		// A row with no record is unknown, not blank: it must be painted.
 		if r < len(base) && screen[r] == base[r] {
 			continue
 		}
@@ -567,7 +515,6 @@ func (t *transcript) paint(screen []string) {
 		buf = appendRowUpdate(buf, r, t.w, old, screen[r])
 	}
 	if len(buf) == quiet {
-		// Nothing to say: the resync debt stays owed until a frame differs.
 		t.paintBuf = buf[:0]
 		t.screenSpare, t.prev = t.prev, screen
 		t.answerKeys()
@@ -586,7 +533,6 @@ func (t *transcript) paint(screen []string) {
 	}
 }
 
-// Not fmt: the profile put 9% of paint in doPrintf for a two-digit number.
 func appendCUP(dst []byte, row int) []byte {
 	dst = append(dst, '\x1b', '[')
 	dst = appendUint(dst, row)

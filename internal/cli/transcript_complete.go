@@ -1,15 +1,5 @@
 package cli
 
-// Tab's menu. Candidates come from the same __complete dispatcher the shells call
-// (complete_sources.go); this file is only the face. Shell rules: first Tab
-// inserts the longest common prefix and opens the menu with nothing chosen; one
-// candidate is inserted outright; Tab/^N/Down and ^P/Up wrap and replace the word
-// in the line; typing narrows, a space closes, Backspace widens; Enter takes a
-// chosen candidate or runs the line; Esc restores the typed word; with no prefix
-// match, candidates containing the text are offered. The completer runs under the
-// render lock and may cost a daemon round trip, so the pool is fetched once per
-// context and filtered in memory after.
-
 import (
 	"github.com/jack-work/figaro/internal/fuzzy"
 	"strings"
@@ -24,16 +14,11 @@ type completionCand struct {
 }
 
 type completionMenu struct {
-	// rune index where the word being completed starts
-	at int
-	// what was typed before the menu chose anything: Esc restores it, the
-	// filter matches it
-	typed string
-	// the context the pool was fetched for
-	key   string
-	pool  []completionCand
-	shown []completionCand
-	// nothing matched as a prefix; shown holds candidates containing typed
+	at         int
+	typed      string
+	key        string
+	pool       []completionCand
+	shown      []completionCand
 	loose      bool
 	list       *picker
 	valueWidth int
@@ -113,7 +98,6 @@ func (t *transcript) openCompletion(insertPrefix bool) {
 	t.menu.show(shown, loose)
 }
 
-// No space after a directory or a list still being built: the next Tab keeps going.
 func (t *transcript) finishWord(value string) {
 	if strings.HasSuffix(value, "/") || strings.HasSuffix(value, ",") {
 		return
@@ -134,7 +118,6 @@ func (t *transcript) cycleCompletion(dir int) {
 	t.replaceWord(m.at, row.id)
 }
 
-// The text from at to the cursor is cut, so cycling never concatenates candidates.
 func (t *transcript) replaceWord(at int, value string) {
 	e := t.editor()
 	for e.cursor > at {
@@ -143,7 +126,6 @@ func (t *transcript) replaceWord(at int, value string) {
 	e.insert(value)
 }
 
-// The pool is reused while the context holds; a new context fetches again.
 func (t *transcript) refilterCompletion() {
 	m := t.menu
 	if m == nil {
@@ -175,7 +157,6 @@ func (t *transcript) refilterCompletion() {
 	m.show(shown, loose)
 }
 
-// Reports whether Enter was spent on a chosen candidate.
 func (t *transcript) acceptCompletion() bool {
 	m := t.menu
 	if m == nil {
@@ -203,7 +184,6 @@ func (t *transcript) dismissCompletion() {
 
 func (t *transcript) clearCompletions() { t.menu = nil }
 
-// Only text before the cursor counts.
 func (t *transcript) wordAtCursor() (before, word string) {
 	e := t.editor()
 	runes := []rune(e.String())
@@ -213,8 +193,6 @@ func (t *transcript) wordAtCursor() (before, word string) {
 	return head[:len(head)-len(word)], word
 }
 
-// The word is cut back to its stem so the pool does not depend on the letters
-// still being typed.
 func (t *transcript) candidates() func(string) []string {
 	if t.box == boxAsk {
 		return nil
@@ -272,9 +250,6 @@ func (t *transcript) fetchCompletions(before, word string) []completionCand {
 	return candsOf(ask(before + completionStem(word)))
 }
 
-// The part of a word a completer interprets itself: a path's directory, a list's
-// earlier items, an aria before its colon, a flag before its =; a bare ~ is a
-// whole stem.
 func completionStem(word string) string {
 	if i := strings.LastIndexAny(word, "/,:="); i >= 0 {
 		return word[:i+1]
@@ -282,7 +257,6 @@ func completionStem(word string) string {
 	if strings.HasPrefix(word, "~") {
 		return "~"
 	}
-	// A dash makes the dispatcher answer with flags rather than positionals.
 	if strings.HasPrefix(word, "-") {
 		return "-"
 	}
@@ -332,14 +306,11 @@ func (m *completionMenu) show(shown []completionCand, loose bool) {
 	m.valueWidth = width
 }
 
-// A value wider than the column keeps its tail (clipHead): the end of a path is
-// what tells candidates apart.
 func (m *completionMenu) lines(w, room int) []string {
 	if m == nil || m.list == nil || room < 1 {
 		return nil
 	}
 	col := min(m.valueWidth, max(w/2, 12))
-	// Room left for a description: marker gutter, value column, two-space gap.
 	room4note := w - 2 - col - 2
 	for i := range m.list.rows {
 		r := &m.list.rows[i]
@@ -367,8 +338,6 @@ func lastWord(line string) string {
 	return line
 }
 
-// clipHead keeps the tail: candidates share beginnings and differ at the end. Wide
-// runes are measured, never split.
 func clipHead(s string, width int) string {
 	if width <= 0 {
 		return ""

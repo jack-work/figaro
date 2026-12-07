@@ -5,8 +5,6 @@ import (
 	"fmt"
 )
 
-// Progress rides the request: a verb that wrote to stderr would paint over a pager
-// owning the pane.
 type progressKey struct{}
 
 func withProgress(ctx context.Context, fn func(string)) context.Context {

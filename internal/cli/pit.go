@@ -1,8 +1,5 @@
 package cli
 
-// The pit is the pager's one transient region: one at a time, Esc closes it, and
-// none of them may touch the status bar.
-
 import (
 	"math"
 	"strings"
@@ -25,7 +22,6 @@ func (s screen) lines(_ pitID, w, h int) []string {
 	return rows
 }
 
-// A row with neither yank nor id is chrome and cannot be selected.
 type pitRow struct {
 	text     string
 	textFrom interface{ rowText() string }
@@ -34,16 +30,13 @@ type pitRow struct {
 	id       string
 	aria     string
 	to       string
-	// note is drawn at full strength on the selected row: dim on a wash would
-	// not read.
-	note string
-	hint string
-	// tone cannot ride in the text: pitText strips escapes, and must.
-	tone    pitTone
-	marks   []int
-	dimLead int
-	spans   rowSpans
-	aside   string
+	note     string
+	hint     string
+	tone     pitTone
+	marks    []int
+	dimLead  int
+	spans    rowSpans
+	aside    string
 }
 
 type pitTone uint8
@@ -93,8 +86,6 @@ type pit struct {
 
 	body act
 	live cmdkit.LiveView
-	// full is the pager's disposition (transcript.full), handed down on every
-	// paint.
 	full bool
 }
 
@@ -127,7 +118,6 @@ func (d *pit) fit(w int) int {
 	return d.tall
 }
 
-// A live view holds a subscription and a socket.
 func (d *pit) close() {
 	if d.live != nil {
 		d.live.Close()
@@ -247,8 +237,6 @@ func (d *pit) findRow(q string, dir int) bool {
 	return p.find(q, dir)
 }
 
-// room comes from transcript.pitRoom; the pit must not compute it, since the bar
-// is three rows when it wraps.
 func (d *pit) visible(room int) int {
 	if d.title != "" {
 		room--
@@ -269,7 +257,6 @@ func (d *pit) halfPage(dir int) { d.motion(func(p *picker) { p.half(dir) }) }
 func (d *pit) toTop()    { d.motion((*picker).home) }
 func (d *pit) toBottom() { d.motion((*picker).end) }
 
-// The height is the picker's own: it measures itself when it draws.
 func (d *pit) motion(f func(*picker)) {
 	if p := d.list(); p != nil {
 		f(p)
@@ -406,7 +393,6 @@ func holderFg(selected bool) string {
 	return term.HolderBody()
 }
 
-// The selected row is full strength over the wash; a toned row keeps its colour.
 func pitSelected(s string, tone pitTone, w int) string {
 	if !term.Enabled() {
 		return s
@@ -448,7 +434,6 @@ func (t pitTone) fg(selected bool) string {
 	return "\x1b[39m"
 }
 
-// An untoned row is returned untouched.
 func (t pitTone) paint(s string) string {
 	body := ""
 	switch t {
@@ -463,7 +448,6 @@ func (t pitTone) paint(s string) string {
 	return body + s + "\x1b[0m"
 }
 
-// The palette's own red on the mid-grey wash is 1.9:1, so the tone is lifted.
 func (t pitTone) washBody() string {
 	switch t {
 	case toneError:
@@ -474,8 +458,6 @@ func (t pitTone) washBody() string {
 	return ""
 }
 
-// The pit paints text, never control: rows carry tool output, and "\x1b[2J" in one
-// cleared the pane. Escapes, C0 and DEL go; tab becomes a space.
 func pitText(s string) string {
 	if !strings.ContainsFunc(s, isControl) {
 		return s
@@ -489,7 +471,6 @@ func pitText(s string) string {
 			case c == '\t':
 				b.WriteByte(' ')
 			case c < 0x20 || c == 0x7f:
-				// dropped: a newline inside a row is not a row break
 			case c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f:
 				i++
 			default:
@@ -507,7 +488,6 @@ func isControl(r rune) bool {
 	return r == 0x1b || r == '\t' || r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f)
 }
 
-// CSI and OSC are skipped whole; anything else is ESC and one byte.
 func skipEscape(s string, i int) int {
 	j := i + 1
 	if j >= len(s) {

@@ -1,9 +1,5 @@
 package cli
 
-// Handing the terminal to an editor: the input loop must stop reading stdin,
-// the terminal must go back to cooked/normal screen/no mouse and be retaken,
-// and the editor must be the foreground process group or the tty's Ctrl-C lands
-// on figaro too.
 import (
 	"cmp"
 	"context"
@@ -19,8 +15,6 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// editorTarget: a `:LINE` or `:LINE:COL` suffix is stripped only when the text
-// with it kept is not a file, since a colon is legal in a filename.
 func editorTarget(text, cwd, home string, isFile func(string) bool) (path string, line int, ok bool) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -88,7 +82,6 @@ func isRegularFile(p string) bool {
 	return err == nil && st.Mode().IsRegular()
 }
 
-// The line number travels only to editors that understand `+N`.
 func editorArgv(spec, path string, line int) []string {
 	argv := tokenize(spec)
 	if len(argv) == 0 {
@@ -108,9 +101,6 @@ func takesPlusLine(cmd string) bool {
 	return false
 }
 
-// openPath runs on the input goroutine with the render lock held: it decides
-// here (a stat), requests the pause here so it orders before the next Read, and
-// works on its own goroutine.
 func (in *interactiveInput) openPath(text string) {
 	if node := foreignNode(in.figaroID); node != "" {
 		go in.note(text + ": the path is on another node (" + node + ")")
@@ -273,8 +263,6 @@ func writeTempText(text string) (string, error) {
 	return f.Name(), nil
 }
 
-// Exceeding editorParkWait means there is no read loop to park: the terminal is
-// not ours to give away.
 const editorParkWait = 2 * time.Second
 
 func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan struct{}, resume chan<- struct{}) {
@@ -291,8 +279,6 @@ func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan 
 		in.note("editor: this session does not own a terminal")
 		return
 	}
-	// Hold the frame: every renderer entry point returns while a batch is open,
-	// so nothing paints over the editor.
 	in.mu.Lock()
 	in.lt.tr.beginBatch()
 	in.mu.Unlock()
@@ -318,8 +304,6 @@ func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan 
 
 var runEditorCommand = runEditorForeground
 
-// The editor runs as its own foreground process group; a non-zero exit is
-// reported, not raised.
 func runEditorForeground(argv []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -328,8 +312,6 @@ func runEditorForeground(argv []string) error {
 		return err
 	}
 	err := cmd.Wait()
-	// Without reclaiming the foreground group, the next read from stdin raises
-	// SIGTTIN and stops figaro.
 	reclaimTerminal()
 	return err
 }

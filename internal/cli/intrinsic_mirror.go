@@ -17,7 +17,7 @@ type intrinsicMirrors struct {
 	mu      sync.Mutex
 	runtime *formMirror
 	queue   *formMirror
-	gen     uint64 // fences a dead connection's deltas off a live subject's mirrors
+	gen     uint64
 }
 
 func newIntrinsicMirrors() *intrinsicMirrors {
@@ -48,7 +48,7 @@ type runtimeView struct {
 	Reason   string
 	Inflight int
 	Model    string
-	Known    bool // false until a patch or a seed has landed
+	Known    bool
 }
 
 func readRuntime(snap form.Snapshot) runtimeView {
@@ -71,8 +71,6 @@ type queueRow struct {
 	Turn   uint64
 }
 
-// A committed row is already in the transcript: runTurn emits the frame before it
-// marks the message committed.
 func (r queueRow) live() bool {
 	switch r.State {
 	case rpc.QueueStateQueued, rpc.QueueStateCommitting:
@@ -81,8 +79,6 @@ func (r queueRow) live() bool {
 	return false
 }
 
-// `order` carries FIFO; rows it does not name follow, sorted by id, since a
-// departed message is still in the form.
 func readQueue(snap form.Snapshot) []queueRow {
 	byID := map[uint64]*queueRow{}
 	for key := range snap.All() {
@@ -184,7 +180,6 @@ func lookupInt(snap form.Snapshot, key string) (int, bool) {
 	return n, true
 }
 
-// A delta for an intrinsic this build does not follow is ignored, not an error.
 func (in *interactiveInput) applyFormDelta(gen uint64, params json.RawMessage) {
 	var d rpc.FormDelta
 	if json.Unmarshal(params, &d) != nil {
@@ -208,8 +203,6 @@ func (in *interactiveInput) applyFormDelta(gen uint64, params json.RawMessage) {
 	in.onIntrinsicChanged(d.Intrinsic)
 }
 
-// resyncIntrinsic is an RPC: never call it on the notify goroutine, which must not
-// block on the wire it reads.
 func (in *interactiveInput) resyncIntrinsic(name string) {
 	cli := in.aria()
 	if cli == nil {
@@ -235,8 +228,6 @@ func (in *interactiveInput) seedIntrinsics() {
 	}
 }
 
-// onIntrinsicChanged takes the render lock: a delta lands on the notifier's
-// goroutine mid-keystroke.
 func (in *interactiveInput) onIntrinsicChanged(name string) {
 	switch name {
 	case intrinsicQueue:
@@ -253,8 +244,6 @@ func (in *interactiveInput) onIntrinsicChanged(name string) {
 	}
 }
 
-// A row that arrives while the aria is idle is lifted again within a few frames;
-// it is drawn only if it outlives the grace.
 const queueDebutGrace = 150 * time.Millisecond
 
 func queueDebutGraceNow() time.Duration {
@@ -264,8 +253,6 @@ func queueDebutGraceNow() time.Duration {
 	return queueDebutGrace
 }
 
-// debut carries each row's deadline across calls so a second mutation inside the
-// grace does not restart it; the caller owes next a wake-up.
 func queueDebut(rows []queueRow, busy bool, now time.Time, debut map[uint64]time.Time) (items []queuedItem, next time.Time) {
 	live := make(map[uint64]bool, len(rows))
 	items = make([]queuedItem, 0, len(rows))
@@ -306,11 +293,7 @@ func (in *interactiveInput) projectQueue() {
 			mark.Mark("queue.row", "id", r.ID, "state", string(r.State))
 		}
 	}
-	// Every queue mutation is a compare-and-set against the epoch of the
-	// snapshot its rows came from; no test covers this assignment.
 	epoch, _ := lookupString(snap, "epoch")
-	// Busy comes from the runtime mirror, not our own send's reply; unseeded
-	// counts as idle.
 	rtSnap, _, _ := in.intrinsics.runtime.state()
 	busy := readRuntime(rtSnap).State.Busy()
 
@@ -335,7 +318,6 @@ func (in *interactiveInput) projectQueue() {
 	in.mu.Unlock()
 }
 
-// Queue ids are per aria: a subject change invalidates every deadline.
 func (in *interactiveInput) forgetQueueDebuts() {
 	in.mu.Lock()
 	defer in.mu.Unlock()

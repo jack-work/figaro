@@ -11,7 +11,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// hangupJSON carries the queue verbatim, so `figaro cut -j > lost.json` is a save.
 type hangupJSON struct {
 	Aria    string             `json:"aria"`
 	Cleared bool               `json:"cleared"`
@@ -61,8 +60,6 @@ func runHangup(loaded *config.Loaded, ariaID string, disposition rpc.QueueDispos
 	}
 
 	fmt.Fprintf(stdout, "%s %s\n", verbFor(disposition), ariaName(resolvedID))
-	// Say what happened to the queue even when empty: it is the only visible
-	// difference between the verbs.
 	switch {
 	case resp.Cleared && len(queue) == 0:
 		fmt.Fprintln(stdout, "  queue: nothing was waiting")

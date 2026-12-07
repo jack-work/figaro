@@ -17,17 +17,12 @@ const (
 	snakeElbow = glyph.SnakeElbow
 )
 
-// adorner is what differs between a tool, a line of prose and a turn's question.
 type adorner interface {
 	spineCol() int
 	textCol() int
-	// anchorRow is false when the snake hangs from the block's first row instead.
 	anchorRow() (string, bool)
-	// tail closes an enclosed adornment, drawn into the chrome beneath it.
 	tail() string
-	// liftFork moves a fork out of the list onto the block's chrome.
 	liftFork() bool
-	// gutterLast puts the collapsed marker on the block's last row.
 	gutterLast() bool
 }
 
@@ -40,8 +35,6 @@ func (proseAdorner) tail() string              { return "" }
 func (proseAdorner) liftFork() bool            { return false }
 func (proseAdorner) gutterLast() bool          { return true }
 
-// Thinking already has a gutter at column 2; the connector joins it rather than
-// adding a second spine.
 type thinkingAdorner struct{ proseAdorner }
 
 func (thinkingAdorner) anchorRow() (string, bool) { return " " + glyph.RuleSingle + snakeElbow, true }
@@ -204,5 +197,4 @@ func spineGlyph(slot ldrender.SpineSlot, delta, cursor int) string {
 	return ""
 }
 
-// adornLift is the one derivation shared by the selection's refs and the screen's rows.
 func adornLift(index int) bool { return index == inquiryNode }

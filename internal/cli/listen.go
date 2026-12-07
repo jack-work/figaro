@@ -16,8 +16,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// runListen stays open past turn-done; Ctrl-C interrupts the turn, Ctrl-D only
-// disconnects.
 type targetResolver func(ctx context.Context, loaded *config.Loaded, acli *sdk.Angelus, explicitID string, autoCreate bool, d dressing) (string, sdk.Addr, error)
 
 func runListen(loaded *config.Loaded, ariaID, recordPath, note string) {
@@ -59,8 +57,6 @@ func runListenIntrinsic(loaded *config.Loaded, ariaID, recordPath, note string, 
 
 	var rec *tape.Writer
 	if recordPath != "" {
-		// Before the dial: Started is the zero of every frame offset, the
-		// catch-up read included.
 		rec, err = tape.Create(recordPath, tape.Header{
 			Aria:    resolvedID,
 			Cols:    term.Width(),
@@ -75,7 +71,6 @@ func runListenIntrinsic(loaded *config.Loaded, ariaID, recordPath, note string, 
 			die("record: %s", err)
 		}
 		defer func() {
-			// To the log: the shell prompt is already back.
 			if cerr := rec.Close(); cerr != nil {
 				slog.Error("tape close", "err", cerr)
 			}
@@ -86,15 +81,14 @@ func runListenIntrinsic(loaded *config.Loaded, ariaID, recordPath, note string, 
 		tailOpts{acli: acli, tape: rec, formPit: formPit, formIntrinsic: intrinsic})
 }
 
-// tailOpts' zero value is `figaro listen` exactly.
 type tailOpts struct {
-	acli          *sdk.Angelus    // nil leaves the aria-changing command verbs inert (a replay)
-	tape          *tape.Writer    // nil records nothing
-	end           <-chan struct{} // the caller's own end of stream (a replayed tape); exits cleanly
-	startedAt     time.Time       // a replay passes the recording's start; zero is time.Now
+	acli          *sdk.Angelus
+	tape          *tape.Writer
+	end           <-chan struct{}
+	startedAt     time.Time
 	formPit       bool
-	formIntrinsic string // "" is the host's own form
-	window        int    // a replay's recorded context window; 0 reads the live catalog
+	formIntrinsic string
+	window        int
 }
 
 func tailFigaro(ctx context.Context, cancel context.CancelFunc, ep sdk.Addr, figaroID string, loaded *config.Loaded, opt tailOpts) {

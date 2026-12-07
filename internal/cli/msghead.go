@@ -11,7 +11,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// messageHeader is the one source of the speaker label for every view; "" disables it.
 func messageHeader(role string) string {
 	switch role {
 	case livedoc.RoleInput:

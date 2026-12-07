@@ -20,9 +20,6 @@ import (
 	"github.com/jack-work/figaro/internal/tui"
 )
 
-// The vault is figaro's embedded hush: its own identity, agent and keyring
-// entry (service "figaro"). The hush binary on PATH addresses a different
-// instance.
 func runVaultStatus() error {
 	h := MustHush()
 	fmt.Fprintf(stdout, "mode       %s\n", h.Mode())
@@ -51,7 +48,6 @@ func runVaultStatus() error {
 		fmt.Fprintf(stdout, "unlock     %s\n", method)
 	}
 
-	// A file- or exec-unlocked vault never reads the keyring.
 	if method == "file" || method == "exec" {
 		fmt.Fprintln(stdout, "keyring    not used by this unlock method")
 		return nil
@@ -121,8 +117,6 @@ func runVaultUnlock() error {
 			pp[i] = 0
 		}
 	}()
-	// A file- or exec-unlocked vault must not get a keyring entry: a second
-	// copy of the passphrase.
 	if method := h.Config().Unlock.Method; method == "" || method == "auto" || method == "keyring" {
 		svc, acct := h.KeyringTarget()
 		if svc != "" && acct != "" {
@@ -166,8 +160,6 @@ const (
 	unlockKindAuto       vaultUnlockKind = ""
 )
 
-// With no keyring to remember a passphrase, asking for one means asking
-// forever, so the file is the default.
 func resolveUnlockKind(kind vaultUnlockKind, h *managed.Hush) vaultUnlockKind {
 	if kind != unlockKindAuto {
 		return kind
@@ -238,8 +230,6 @@ func initVault(h *managed.Hush, kind vaultUnlockKind) error {
 	return nil
 }
 
-// runVaultReset archives the identity and its tokens (renamed, never deleted),
-// makes a new one, and walks the provider logins again.
 func runVaultReset(loaded *config.Loaded, kind vaultUnlockKind, yes bool) error {
 	h := MustHush()
 	providers := vaultOAuthProviders(h)
@@ -265,7 +255,6 @@ func runVaultReset(loaded *config.Loaded, kind vaultUnlockKind, yes bool) error 
 		}
 	}
 
-	// Stop the agent first: it would go on serving the old identity from memory.
 	if err := h.Client().Ping(); err == nil {
 		if err := h.Client().Shutdown(); err != nil {
 			fmt.Fprintf(stderrw, "warning: couldn't stop the vault agent (%v)\n", err)
@@ -304,7 +293,6 @@ func runVaultReset(loaded *config.Loaded, kind vaultUnlockKind, yes bool) error 
 	return reloginProviders(loaded, providers)
 }
 
-// Read before anything is moved: after the rename there is nothing left to ask.
 func vaultOAuthProviders(h *managed.Hush) []string {
 	cfg := h.Config()
 	if cfg == nil {
@@ -345,7 +333,6 @@ func archiveVaultFiles(h *managed.Hush, providers []string, stamp string) ([]str
 	return moved, nil
 }
 
-// One failure does not stop the rest.
 func reloginProviders(loaded *config.Loaded, providers []string) error {
 	var ok, failed []string
 	for _, name := range providers {
@@ -381,7 +368,6 @@ func wipeBytes(b []byte) {
 	}
 }
 
-// Neither flag means "decide for me"; both is a contradiction.
 func vaultUnlockKindFromFlags(file, passphrase bool) (vaultUnlockKind, error) {
 	switch {
 	case file && passphrase:

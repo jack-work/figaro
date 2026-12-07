@@ -142,7 +142,6 @@ func runFormSet(loaded *config.Loaded, ariaID string, args []string) error {
 	return nil
 }
 
-// runFormDelete takes key paths, comma-separated; `unset` is the same verb.
 func runFormDelete(loaded *config.Loaded, ariaID string, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: form delete <path>[,<path>…]")
@@ -205,7 +204,6 @@ func runUnsetArgs(loaded *config.Loaded, ariaID string, args []string) {
 		fmt.Fprintln(stderrw, "unset: nothing to do")
 		return
 	}
-	// An absent key is a refusal, not a silent success.
 	resp := mustCallSetAsserting(loaded, ariaID, form.Build(form.Snapshot{}, keys, drops), ifVersion)
 	fmt.Fprintf(stderrw, "%s %s (figaro %s)%s\n",
 		resp.verb("unset"), strings.Join(args, ", "), ariaName(resp.figaroID), resp.at())
@@ -216,7 +214,6 @@ func runForm(loaded *config.Loaded, ariaID string) {
 }
 
 func runFormShow(loaded *config.Loaded, ariaID string, versionOnly bool) {
-	// `<host>/<intrinsic>`: "" is the identity segment, the host's own form.
 	spec, intrinsic := splitIntrinsic(ariaID)
 	if !knownIntrinsic(intrinsic) {
 		die("no intrinsic %q (have: %s; %s is the host's own form, and is implied)",
@@ -327,7 +324,6 @@ func deepSetJSON(current json.RawMessage, path []string, value json.RawMessage) 
 	return out, nil
 }
 
-// Returns nil if the top-level key should be removed.
 func deepDeleteJSON(current json.RawMessage, path []string) (json.RawMessage, bool, error) {
 	if len(path) == 0 {
 		return nil, true, nil
@@ -375,7 +371,6 @@ func deepDeleteWalk(obj map[string]any, path []string) bool {
 	return changed
 }
 
-// fetchFormSnapshot is best-effort: an empty snapshot on failure.
 func fetchFormSnapshot(loaded *config.Loaded, ariaID string) form.Snapshot {
 	var snap form.Snapshot
 	WithSessionFor(loaded, ariaID, func(s *Session) error {
@@ -389,7 +384,6 @@ func fetchFormSnapshot(loaded *config.Loaded, ariaID string) form.Snapshot {
 	return snap
 }
 
-// mustFetchFormKey reads the version too, so the write that follows can be conditional.
 func mustFetchFormKey(loaded *config.Loaded, ariaID, key string) (json.RawMessage, uint64) {
 	var result json.RawMessage
 	var version uint64
@@ -429,7 +423,6 @@ type setResult struct {
 	resp     *rpc.SetResponse
 }
 
-// verb reports what happened: a set of the value already held reduces to nothing.
 func (r setResult) verb(did string) string {
 	if r.resp == nil {
 		return did

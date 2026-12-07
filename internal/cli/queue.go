@@ -14,8 +14,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// CRUD on the queue: the messages an aria has accepted but not yet answered.
-
 type queueJSON struct {
 	Aria  string             `json:"aria"`
 	Epoch string             `json:"epoch"`
@@ -118,7 +116,6 @@ func runQueueRemove(loaded *config.Loaded, ariaID string, ids []uint64, all, asJ
 
 	req := rpc.QueueDeleteRequest{IDs: ids, All: all}
 	if !all {
-		// The mutation must name the epoch its ids came from.
 		listed, err := s.cli.QueuedAll(ctx)
 		if err != nil {
 			die("queue rm %s: %s", s.id, err)
@@ -179,8 +176,6 @@ func reportQueueResults(ariaID, epoch string, results []rpc.QueueResult, asJSON 
 	}
 	for _, r := range results {
 		if r.Outcome == rpc.QueueRejected {
-			// exitNow, not exitProcess: the terminal-restore hooks
-			// must run.
 			exitNow(1)
 			return
 		}

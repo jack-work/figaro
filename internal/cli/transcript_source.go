@@ -1,12 +1,5 @@
 package cli
 
-// render.Row carries no provenance, so the mapping from a rendered row to the
-// source is recovered by walking source and rows together rune by rune: a row rune
-// matching the next source rune (within a short lookahead) consumes it; one
-// matching nothing nearby was inserted by the renderer; skipped source runes were
-// syntax. Where alignment is lost the coordinate widens to the nearest aligned
-// boundary and says so.
-
 import (
 	"strings"
 	"unicode"
@@ -19,26 +12,17 @@ import (
 )
 
 type sourceRow struct {
-	// cols[c] is the source rune index for visible column c, or -1 for an
-	// inserted cell; wide runes repeat.
-	cols []int
-	// start and end are not to be trusted when aligned is false.
+	cols       []int
 	start, end int
 	aligned    bool
 }
 
-// Markdown syntax between two visible runes is short; further than this is an
-// insertion, not a skip.
 const alignLookahead = 48
 
 const alignFloor = 0.6
 
-// Single-rune hits are how a chrome row finds its letters scattered through a
-// paragraph.
 const alignRun = 4
 
-// A row that does not align does not move the cursor, so chrome cannot push the
-// next text row off its place.
 func alignRows(source string, rows []string) []sourceRow {
 	src := []rune(source)
 	out := make([]sourceRow, len(rows))
@@ -61,8 +45,6 @@ func alignRow(src []rune, cursor int, plain string) (sourceRow, int) {
 		hit := -1
 		if !unicode.IsSpace(r) {
 			tried++
-			// Source whitespace between two visible runes is folded,
-			// not deleted: not a break in the run.
 			next := cursor
 			for next < len(src) && unicode.IsSpace(src[next]) {
 				next++
@@ -114,8 +96,6 @@ func runeCells(r rune) int {
 	return 1
 }
 
-// base is the rune offset of text within the block (a clamped tool tail starts
-// partway in).
 func (t *transcript) nodeQuoteSource(ref nodeRef) (text string, at quote.Coord, base int, why string) {
 	if ref.meta > 0 {
 		return "", quote.Coord{}, 0, "metadata is not quotable: it is about the log, not something anyone said"
@@ -145,8 +125,6 @@ func (t *transcript) nodeQuoteSource(ref nodeRef) (text string, at quote.Coord, 
 		if n.BodyArg != "" {
 			return "", quote.Coord{}, 0, "this tool shows an argument, not its result, and arguments are not quotable yet"
 		}
-		// The rows are the output's tail when folded, and the producer
-		// already cut its own head: base is both distances.
 		src := n.Src[len(n.Src)-1]
 		raw := strings.TrimRight(n.Output, "\n")
 		shown, _ := tailOutput(raw, t.toolCap(ref))
@@ -160,7 +138,6 @@ func (t *transcript) nodeQuoteSource(ref nodeRef) (text string, at quote.Coord, 
 	}
 }
 
-// Walks from the turn's anchor, not the window's start.
 func (t *transcript) messageOf(turn int) (aria.Message, bool) {
 	var found aria.Message
 	ok := false
@@ -245,13 +222,10 @@ func (t *transcript) nodeRows(ref nodeRef) []string {
 	return out
 }
 
-// note is set when the range was widened past an unaligned row.
 func (t *transcript) visualRange() (r quote.Range, note string, err string) {
 	if !t.visual.highlighted() {
 		return quote.Range{}, "", "no highlight (v or V at the cursor to start one)"
 	}
-	// An end evicted from the retained window is a refusal, not a guess;
-	// scrolling up pages it back in.
 	if _, ok := t.visualLineOf(t.visual.anchor); !ok {
 		return quote.Range{}, "", "the start of the selection is no longer in memory (scroll up to page it back in)"
 	}
@@ -295,8 +269,6 @@ func (t *transcript) visualRange() (r quote.Range, note string, err string) {
 	return r, note, ""
 }
 
-// Start: the first rune the cell stands for; end: one past the last. widened: the
-// offset came from a neighbour row.
 func (t *transcript) resolveEnd(p visualPoint, s visualSpan, isStart bool) (quote.Coord, int, bool, string) {
 	text, at, base, why := t.nodeQuoteSource(p.ref)
 	if why != "" {
@@ -316,8 +288,6 @@ func (t *transcript) resolveEnd(p visualPoint, s visualSpan, isStart bool) (quot
 			}
 			return at, base + row.end, false, ""
 		}
-		// Char mode: an inserted cell snaps to the next (start) or
-		// previous (end) real rune.
 		if off, inclusive, ok := colToRune(row, p.col, isStart); ok {
 			if isStart || !inclusive {
 				return at, base + off, false, ""
@@ -341,8 +311,6 @@ func (t *transcript) resolveEnd(p visualPoint, s visualSpan, isStart bool) (quot
 	return at, base + total, true, ""
 }
 
-// An end in the indent before a row's first rune names that rune as the exclusive
-// bound, so the row contributes nothing rather than everything.
 func colToRune(row sourceRow, col int, isStart bool) (off int, inclusive, ok bool) {
 	if len(row.cols) == 0 {
 		return 0, false, false
@@ -382,13 +350,10 @@ func (t *transcript) visualCoordinate() (token, note, err string) {
 	return quote.Format(r), note, ""
 }
 
-// A visualPoint is (node, row, column) at one width; across a resize it is pinned
-// to a source rune and found again.
-
 type visualPin struct {
 	p   visualPoint
-	off int  // source rune offset the cell stood for
-	ok  bool // false: the node could not be aligned; keep (row, col)
+	off int
+	ok  bool
 }
 
 func (t *transcript) visualPin(p visualPoint) visualPin {

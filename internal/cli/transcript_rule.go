@@ -41,8 +41,6 @@ func dimRuleOf(w int, double func(i int) bool) string {
 	return b.String()
 }
 
-// A stroke only where the line goes on past the rule; a gutter that merely begins
-// or ends there is already whole.
 func joinRule(rule string, above, below gutterCut) string {
 	up, upOK := above.column()
 	down, downOK := below.column()

@@ -38,8 +38,6 @@ type showOpts struct {
 	maxBytes int
 }
 
-// renderAria: the default view renders the daemon's composed units; --json
-// emits them verbatim; --verbose and --literal use the raw IR path.
 func renderAria(loaded *config.Loaded, id string, args []string) {
 	opts := parseShowArgs(args)
 	defer mark.Span("show", "n", opts.last)()
@@ -67,7 +65,6 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 		defer fenceStdout()()
 	}
 
-	// --verbose / --literal are the raw IR view: records, not turns.
 	if opts.verbose || opts.literal {
 		w, err := gatherShowWindow(ctx, acli, figaroID, opts)
 		if err != nil {
@@ -84,8 +81,6 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 		return
 	}
 
-	// The daemon composes; a client that built turns from raw IR would be a
-	// third composition of the same data.
 	w, err := gatherShowTurns(ctx, acli, figaroID, opts)
 	if err != nil {
 		die("read %s: %s", figaroID, err)
@@ -93,9 +88,6 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 	if logged {
 		disarmLogTurns(w.turns)
 	}
-	// A selector past the end selects nothing and still prints the empty page;
-	// only an aria with no turns is empty, and prose on stdout would break a
-	// json pipe.
 	if len(w.turns) == 0 && opts.from < 0 && opts.before < 0 {
 		fmt.Fprintln(stderrw, "(empty aria)")
 		return
@@ -110,7 +102,6 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 	}
 
 	if opts.jsonOut {
-		// The wire shape verbatim: the same bytes the pager folds.
 		page := aria.Page{Parts: make([]aria.TurnPart, 0, hi-lo)}
 		for _, t := range turns[lo:hi] {
 			page.Parts = append(page.Parts, aria.TurnPart{Turn: t, From: 0})
@@ -126,13 +117,10 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 
 	width := termWidth()
 	failure, failed := failureOf(snap)
-	// The window is labelled by turn id, not slice position.
 	if lo >= hi {
 		if w.atHead {
 			fmt.Fprintf(stdout, "# aria %s: %d turns (no turn in range)\n\n", ariaName(figaroID), len(turns))
 		} else {
-			// The count is not known: the walk stopped once the
-			// selector was covered.
 			fmt.Fprintf(stdout, "# aria %s: no turn in that range within the %d turns walked back from the tail\n\n", ariaName(figaroID), len(turns))
 		}
 		return
@@ -235,15 +223,11 @@ func mustAtoi(s string) int {
 	return v
 }
 
-// selectTurnRange: every selector speaks turn ids, the coordinate `fig send
-// <aria>:<turn>` takes.
 func selectTurnRange(turns []aria.Turn, o showOpts) (int, int) {
 	total := len(turns)
 	if o.all {
 		return 0, total
 	}
-	// Turns are in order; a scan tolerates gaps (a forked trunk need not start
-	// at turn 1).
 	indexOf := func(id uint64) int {
 		for i := range turns {
 			if turns[i].ID >= id {
@@ -299,7 +283,6 @@ func renderAriaIR(loaded *config.Loaded, figaroID string, win showWindow, opts s
 		flush = func() { sw.Flush() }
 	}
 
-	// The denominator is the aria's message count, not the window's.
 	fmt.Fprintf(w, "# aria %s: showing %d of %d messages\n\n", ariaName(figaroID), len(entries)-start, win.total)
 	for _, e := range entries[start:] {
 		renderMessage(w, e.Payload, e.LT, opts.verbose)
@@ -313,10 +296,8 @@ func renderAriaIR(loaded *config.Loaded, figaroID string, win showWindow, opts s
 	fmt.Fprintln(stdout, "---")
 	fmt.Fprintln(stdout, "## credo")
 	fmt.Fprintln(stdout)
-	// The form snapshot is best-effort: credo and form sections degrade to empty.
 	snap := fetchFormSnapshot(loaded, figaroID)
 	if raw, ok := snap.Get("system.credo"); ok {
-		// system.credo may be a bare string or a ContentEnvelope object.
 		var env struct {
 			Content     string `json:"content,omitempty"`
 			Frontmatter string `json:"frontmatter,omitempty"`

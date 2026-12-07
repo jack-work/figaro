@@ -31,10 +31,9 @@ type renderSettings struct {
 	sticky      bool
 	jsonMode    bool
 	listen      bool
-	record      string // wire tape path; empty opens nothing
+	record      string
 }
 
-// renderNode is the one dispatch on node kind shared by every view.
 func renderNode(n livedoc.Node, width, bashCap int, tick uint64, expanded bool) []string {
 	switch {
 	case n.Type == livedoc.NodeTool:
@@ -48,13 +47,10 @@ func renderNode(n livedoc.Node, width, bashCap int, tick uint64, expanded bool) 
 	}
 }
 
-// nodeExpandable reports whether toggling would reveal anything; only a tool has a
-// second form.
 func nodeExpandable(n livedoc.Node) bool {
 	if n.Type != livedoc.NodeTool {
 		return false
 	}
-	// Arguments count: a tool still streaming them has no output yet.
 	return strings.TrimSpace(n.Output) != "" ||
 		strings.TrimSpace(n.Input) != "" || len(n.Args) > 0
 }
@@ -100,12 +96,8 @@ func turnComposer(m aria.Message, width int, tick uint64, set renderSettings) ld
 	return c
 }
 
-// proseIndent matches the inset render.Prose gives a paragraph.
 const proseIndent = "  "
 
-// clipToWidth passes escapes through uncounted, appends a reset after a cut, and
-// flattens control characters to spaces: a row must be exactly one physical line
-// or the painter's cursor math desyncs.
 func clipToWidth(s string, width int) string {
 	if clipFits(s, width) {
 		return s
@@ -113,7 +105,6 @@ func clipToWidth(s string, width int) string {
 	return clipToWidthRewrite(s, width)
 }
 
-// clipFits reports whether clipToWidthRewrite(s, width) == s, without allocating.
 func clipFits(s string, width int) bool {
 	col := 0
 	for i := 0; i < len(s); {
@@ -149,9 +140,6 @@ func clipFits(s string, width int) bool {
 	return true
 }
 
-// escapeEnd returns the index past the escape at s[i] and whether the span was
-// pure ASCII, which lets the caller skip the UTF-8 check. The grammar lives in
-// render.SkipEscape only.
 func escapeEnd(s string, i int) (int, bool) {
 	end := render.SkipEscape(s, i)
 	ascii := true
@@ -164,8 +152,6 @@ func escapeEnd(s string, i int) (int, bool) {
 	return end, ascii
 }
 
-// displayWidth excludes escapes; runewidth.StringWidth would count an SGR run as
-// characters.
 func displayWidth(s string) int {
 	col := 0
 	for i := 0; i < len(s); {
@@ -191,12 +177,8 @@ func displayWidth(s string) int {
 	return col
 }
 
-// displayWidthBytes is displayWidth without the string conversion the paint path
-// may not allocate.
 func displayWidthBytes(b []byte) int { return displayWidthBytesUpTo(b, -1) }
 
-// displayWidthBytesUpTo returns stop once reached; a negative stop counts the
-// whole buffer.
 func displayWidthBytesUpTo(b []byte, stop int) int {
 	col := 0
 	for i := 0; i < len(b); {
@@ -221,14 +203,12 @@ func displayWidthBytesUpTo(b []byte, stop int) int {
 		}
 		i += size
 	}
-	// A double-width glyph can straddle the stop; the contract is at most stop.
 	if stop >= 0 && col > stop {
 		return stop
 	}
 	return col
 }
 
-// clipToWidthEllipsis spends one column on an ellipsis when it cuts.
 func clipToWidthEllipsis(s string, width int) string {
 	if width <= 0 {
 		return ""
@@ -265,7 +245,6 @@ func clipRewrite(s string, width int) (string, bool) {
 			j := render.SkipEscape(s, i)
 			seq := s[i:j]
 			if !utf8.ValidString(seq) {
-				// Never put invalid UTF-8 on the wire.
 				seq = string([]rune(seq))
 			}
 			b.WriteString(seq)
@@ -309,15 +288,12 @@ func renderSteeringNode(n livedoc.Node, width int) []string {
 
 func nodeMarkdown(n livedoc.Node) string { return n.Markdown }
 
-// quoteGutter is drawn on every rendered row; glamour prefixes markdown lines, not
-// rows.
 const quoteGutter = "  " + glyph.Gutter + " "
 
 func quoted(t livedoc.NodeType) bool {
 	return t == livedoc.NodeThinking || t == livedoc.NodeSteering
 }
 
-// proseWidth is shared by nodeExpandable and the renderers, or the predicate lies.
 func proseWidth(n livedoc.Node, width int) int {
 	if w := width - quoteGutterCells; quoted(n.Type) && w > 0 {
 		return w
@@ -325,7 +301,6 @@ func proseWidth(n livedoc.Node, width int) int {
 	return width
 }
 
-// quoteGutterCells is columns, not bytes: the rule is a three-byte rune.
 const quoteGutterCells = 4
 
 func nodeProseRows(n livedoc.Node, width int) []string {
@@ -336,15 +311,11 @@ func nodeProseRows(n livedoc.Node, width int) []string {
 	dim := term.Dim(quoteGutter)
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
-		// The rule stands in glamour's paragraph margin rather than on top
-		// of it.
 		out = append(out, dim+dedentProse(r))
 	}
 	return out
 }
 
-// dedentProse removes one proseIndent, looking past the SGR runs before the first
-// visible column.
 func dedentProse(row string) string {
 	var keep strings.Builder
 	i, dropped := 0, 0
@@ -387,7 +358,6 @@ func tailOutput(output string, limit int) (string, int) {
 
 var sessionNow = func() time.Time { return clk.Now() }
 
-// toolElapsed counts from the model opening the call, not from the tool starting.
 func toolElapsed(n livedoc.Node) string {
 	from := n.OpenedAt
 	if from == 0 {
@@ -417,7 +387,6 @@ func formatDuration(ms int64) string {
 	return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
 }
 
-// timeLocation is indirected so the golden can pin the zone.
 var timeLocation = func() *time.Location { return time.Local }
 
 func formatToolTime(ms int64) string {
@@ -458,8 +427,6 @@ func truncCols(s string, w int) string {
 	return runewidth.Truncate(s, w, "")
 }
 
-// pagerSettings is the one place config-derived render settings are born; flags
-// are laid on top by the caller.
 func pagerSettings(loaded *config.Loaded) renderSettings {
 	return renderSettings{
 		coordFormat: loaded.CoordFormat(),

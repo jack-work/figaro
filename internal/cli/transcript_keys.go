@@ -16,19 +16,13 @@ func focusTranscriptKey(t *transcript) {
 	}
 }
 
-// mode is derived from the pit identity (pitid.go); the dispatch order is the
-// order here.
 func (t *transcript) mode() keyMode {
 	if !t.active {
 		return modeIncipit
 	}
-	// A box outranks the selection: the line owns the keyboard while the
-	// highlight stays.
 	if t.visual.active() && !t.inSearch && !t.boxOpen() {
 		return modeVisual
 	}
-	// The drawer's sub-mode is asked after openPit: a search box or ':' line
-	// over it outranks it.
 	open := t.openPit()
 	if open == pitComposer && t.composerMode == composerNormal {
 		return modeComposer
@@ -63,11 +57,8 @@ func (t *transcript) openPit() pitID {
 	}
 }
 
-// The pager never self-exits: Ctrl-D / Ctrl-C are handled at the input loop; q and
-// Ctrl-T are inert here.
 func (t *transcript) key(b byte) { t.dispatch(keyEvent{b: b}) }
 
-// Up and k are one action bound twice; a nav key is never translated back into a byte.
 func (t *transcript) navMotion(n navKey) { t.dispatch(keyEvent{nav: n}) }
 
 func (t *transcript) dispatch(ev keyEvent) {
@@ -88,8 +79,6 @@ func (t *transcript) dispatch(ev keyEvent) {
 	}
 	switch t.mode() {
 	case modeConfirm:
-		// The question owns the keyboard: a key with no row must not reach
-		// the pager underneath.
 		if act := pagerAct.pager(modeConfirm, ev); act != nil {
 			act(t)
 		}
@@ -106,8 +95,6 @@ func (t *transcript) dispatch(ev keyEvent) {
 		t.render()
 		return
 	case modeBox:
-		// Arrows are live here (history, motions); one with no row is
-		// swallowed rather than scrolling the transcript.
 		if ev.nav != navNone {
 			if act := pagerAct.pager(modeBox, ev); act != nil {
 				act(t)
@@ -123,14 +110,12 @@ func (t *transcript) dispatch(ev keyEvent) {
 		t.render()
 		return
 	case modeComposer:
-		// The drawer owns the keyboard: a key with no row is inert.
 		if act := pagerAct.pager(modeComposer, ev); act != nil {
 			act(t)
 			t.render()
 		}
 		return
 	case modeVisual:
-		// The selection owns the keyboard: a key with no row is inert.
 		if act := pagerAct.pager(modeVisual, ev); act != nil {
 			act(t)
 			t.render()
@@ -195,8 +180,6 @@ func pagerTail(t *transcript) {
 	t.resetToTail()
 }
 
-// note is the bar's notice, not jumpNote, which the dispatcher's epilogue wipes on
-// every key.
 func (t *transcript) note(s string) { t.setCommandNote(s) }
 
 func pagerTop(t *transcript) {
@@ -260,7 +243,6 @@ func pitCancels(ev keyEvent) bool {
 	return bd != nil && bd.action == "cancel"
 }
 
-// ^N/^P move the selection of a focused pit, the node selection otherwise.
 func pagerSelectNext(t *transcript) { t.selectDown(1) }
 func pagerSelectPrev(t *transcript) { t.selectDown(-1) }
 
@@ -313,7 +295,6 @@ func pagerVisualScreenBot(t *transcript) { t.visualScreen(1) }
 func pagerVisualParaNext(t *transcript)  { t.visualParagraph(1) }
 func pagerVisualParaPrev(t *transcript)  { t.visualParagraph(-1) }
 
-// With a highlight up the box opens holding the range placeholder; the highlight stays.
 func pagerVisualCommand(t *transcript) {
 	pagerCommandBox(t)
 	if _, onComment := t.selectedCommentAddr(); t.visual.highlighted() || onComment {
@@ -321,7 +302,6 @@ func pagerVisualCommand(t *transcript) {
 	}
 }
 
-// vim's '<,'> without the marks; expanded to the qualified coordinate at submit.
 const visualRangePlaceholder = "<,>"
 
 func panelToggleHelp(t *transcript) {
@@ -343,7 +323,6 @@ func panelToggleStatus(t *transcript) { t.togglePit(pitStatus, t.openStatusPit) 
 
 func panelToggleQueued(t *transcript) { t.togglePit(pitQueue, t.openQueueFromKey) }
 
-// Esc's other meaning (clear the selection) is not reached from here.
 func panelDismiss(t *transcript) {
 	if t.headFocused() {
 		t.collapseHead()
@@ -363,8 +342,6 @@ func (t *transcript) prefixed(ev keyEvent) *keyBinding {
 
 func pagerClearNote(t *transcript) { t.note("") }
 
-// The transcript does not know what dropping means; it hands the id up, as the ':'
-// box hands a line up.
 func pagerPitDrop(t *transcript) { t.dropSelected(true) }
 
 func pagerPitDropNow(t *transcript) { t.dropSelected(false) }

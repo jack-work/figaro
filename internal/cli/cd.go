@@ -12,7 +12,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// No path is the home directory, as in a shell.
 func runCd(loaded *config.Loaded, ariaID, path string) error {
 	dir, err := resolveCdPath(path)
 	if err != nil {

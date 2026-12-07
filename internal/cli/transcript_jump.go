@@ -13,15 +13,12 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// Not an aria.Anchor: Anchor{Turn: 0} means unset on the wire, and `:0` means the
-// beginning; a zero anchor handed to a backward read returns the tail.
 type jumpTarget struct {
-	start   bool // ":0": the lowest turn that exists
+	start   bool
 	turn    int
 	node    int
 	hasNode bool
-	// travel is -1 for the previous turn, +1 for the next.
-	travel int
+	travel  int
 }
 
 func (tg jumpTarget) String() string {
@@ -40,7 +37,6 @@ func (tg jumpTarget) String() string {
 	return "turn " + strconv.Itoa(tg.turn)
 }
 
-// The beginning is the zero anchor, which a forward read answers with the head.
 func (tg jumpTarget) anchor() aria.Anchor {
 	if tg.start {
 		return aria.Anchor{}
@@ -49,7 +45,6 @@ func (tg jumpTarget) anchor() aria.Anchor {
 		return aria.Anchor{Turn: uint64(tg.turn + 1)}
 	}
 	if tg.travel < 0 {
-		// A backward read excludes its anchor.
 		return aria.Anchor{Turn: uint64(tg.turn)}
 	}
 	a := aria.Anchor{Turn: uint64(tg.turn)}
@@ -66,8 +61,6 @@ func (tg jumpTarget) missing() string {
 	return "no " + tg.String() + " in this aria"
 }
 
-// Accepts `<turn>` and `<turn>.<node>` (node may be the inquiry sentinel -1); a
-// coordinate is not an expression.
 func parseJumpTarget(s string) (jumpTarget, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -79,7 +72,6 @@ func parseJumpTarget(s string) (jumpTarget, error) {
 		return jumpTarget{}, fmt.Errorf("%q is not a turn", turnText)
 	}
 	if turn == 0 {
-		// Turn 0 is never an address, so ":0.n" is named as a mistake.
 		if hasNode {
 			return jumpTarget{}, fmt.Errorf("turn 0 is not an address; :0 alone means the beginning")
 		}
@@ -98,9 +90,9 @@ func parseJumpTarget(s string) (jumpTarget, error) {
 type jumpReach uint8
 
 const (
-	jumpHere   jumpReach = iota // loaded: land on it
-	jumpRead                    // fetch the target page
-	jumpAbsent                  // cannot exist
+	jumpHere jumpReach = iota
+	jumpRead
+	jumpAbsent
 )
 
 type transcriptJump struct {
@@ -117,8 +109,6 @@ func pagerCommandBox(t *transcript) {
 }
 
 func boxCancel(t *transcript) {
-	// Esc takes back the most recent thing first: history search, then the
-	// menu, then the box.
 	if t.editor().searching() {
 		t.editor().endSearch()
 		return
@@ -131,8 +121,6 @@ func boxCancel(t *transcript) {
 		t.closeOptions()
 		return
 	}
-	// The drawer has one more rung: insert drops into normal mode, where Esc
-	// puts it away.
 	if t.box == boxComposer {
 		composerNormalEnter(t)
 		return
@@ -144,7 +132,6 @@ func boxCancel(t *transcript) {
 	boxClose(t)
 }
 
-// A command line goes with the box; a draft stays (cmdAbort spends it).
 func boxClose(t *transcript) {
 	if t.box == boxComposer {
 		t.composerClose(false)
@@ -153,12 +140,10 @@ func boxClose(t *transcript) {
 	t.box = boxNone
 	t.cmdline.reset()
 	t.clearCompletions()
-	// A command line opened from the drawer goes back to it.
 	t.composerResume()
 }
 
 func boxBackspace(t *transcript) {
-	// During a history search Backspace shortens the needle.
 	if t.editor().searching() {
 		t.editor().searchBackspace()
 		return
@@ -172,8 +157,6 @@ func boxBackspace(t *transcript) {
 	t.edit(func(e *lineEditor) { e.backspace() })
 }
 
-// edit ends a history search (readline: a key outside the search accepts the line,
-// then acts) and drops the completion list.
 func (t *transcript) edit(fn func(*lineEditor)) {
 	e := t.editor()
 	e.endSearch()
@@ -208,7 +191,6 @@ func cmdPrefixPrev(t *transcript)    { t.edit(func(e *lineEditor) { e.historyPre
 func cmdPrefixNext(t *transcript)    { t.edit(func(e *lineEditor) { e.historyPrefix(1) }) }
 func cmdYankLastArg(t *transcript)   { t.edit(func(e *lineEditor) { e.yankLastArg() }) }
 
-// Not through edit(): only the editor knows whether the last action was a yank.
 func cmdYankPop(t *transcript) {
 	if !t.editor().yankPop() {
 		return
@@ -216,7 +198,6 @@ func cmdYankPop(t *transcript) {
 	t.clearCompletions()
 }
 
-// Says so when nothing is left: a silent key is indistinguishable from an unbound one.
 func cmdUndo(t *transcript) {
 	t.editor().endSearch()
 	t.clearCompletions()
@@ -225,8 +206,6 @@ func cmdUndo(t *transcript) {
 	}
 }
 
-// bash's ^D: delete under the cursor, or close the box when the line is empty; the
-// next ^D detaches.
 func cmdDeleteFwd(t *transcript) {
 	if t.editor().searching() {
 		t.editor().endSearch()
@@ -239,13 +218,11 @@ func cmdDeleteFwd(t *transcript) {
 	t.edit(func(e *lineEditor) { e.deleteForward() })
 }
 
-// readline's ^G: inside a search it restores the line the search started from.
 func cmdAbort(t *transcript) {
 	if t.editor().searching() {
 		t.editor().abortSearch()
 		return
 	}
-	// ^C and ^G spend the draft; Esc only puts the drawer away.
 	if t.box == boxComposer {
 		t.composerClose(true)
 		return
@@ -257,7 +234,6 @@ func cmdAbort(t *transcript) {
 	boxClose(t)
 }
 
-// Repaints from nothing: the repair for a screen another program scribbled on.
 func cmdRedraw(t *transcript) {
 	t.prev = nil
 	t.render()
@@ -268,9 +244,6 @@ func cmdSearchPrev(t *transcript) {
 	t.editor().searchAgain(-1)
 }
 
-// In the composer ^S submits: Alt+Enter never arrives on Windows (conhost and
-// Windows Terminal claim it for fullscreen). Safe in raw mode: IXON is off, so the
-// byte arrives instead of pausing the tty.
 func cmdSearchNext(t *transcript) {
 	if t.box == boxComposer {
 		composerSubmit(t)
@@ -284,13 +257,11 @@ func cmdSearchNext(t *transcript) {
 	t.editor().searchAgain(1)
 }
 
-// ^P/^N move the menu while it is up, and walk history when it is not.
 func cmdHistPrev(t *transcript) {
 	if t.menu != nil {
 		t.cycleCompletion(-1)
 		return
 	}
-	// In a draft they are line motions.
 	if t.box == boxComposer {
 		t.edit(func(e *lineEditor) { e.lineUp() })
 		return
@@ -310,8 +281,6 @@ func cmdHistNext(t *transcript) {
 	t.edit(func(e *lineEditor) { e.historyNext() })
 }
 
-// A printable key is text, not a binding; during a history search the same bytes
-// grow the needle instead (mirrors searchLiteral).
 func (t *transcript) boxLiteral(b byte) {
 	e := t.editor()
 	if e.searching() {
@@ -323,7 +292,6 @@ func (t *transcript) boxLiteral(b byte) {
 	if !e.insertByte(b) {
 		return
 	}
-	// Typing narrows the open menu; a space finishes the word and the menu.
 	if t.menu != nil && b != ' ' {
 		t.refilterCompletion()
 		return
@@ -331,8 +299,6 @@ func (t *transcript) boxLiteral(b byte) {
 	t.clearCompletions()
 }
 
-// A needle built one byte at a time from a multi-byte rune would search for half a
-// character.
 func searchRune(b byte) (rune, bool) {
 	if b < 0x20 || b >= 0x7f {
 		return 0, false
@@ -340,11 +306,8 @@ func searchRune(b byte) (rune, bool) {
 	return rune(b), true
 }
 
-// A bare coordinate is handled here; anything else goes to the owner of the
-// transcript, which holds the RPC client.
 func boxAccept(t *transcript) { boxEnter(t) }
 
-// Submit, then leave visual mode and re-follow the live tail.
 func boxAcceptSnap(t *transcript) {
 	if t.box == boxComposer {
 		composerSubmit(t)
@@ -357,11 +320,8 @@ func boxAcceptSnap(t *transcript) {
 	t.boxSubmit(true)
 }
 
-// Submitting leaves visual mode and keeps the place: viewport and last search
-// survive. A coordinate jump leaves the mode alone.
 func (t *transcript) boxSubmit(snap bool) {
 	t.cmdline.endSearch()
-	// Enter on a chosen candidate takes it and leaves the line to be finished.
 	if t.acceptCompletion() {
 		return
 	}
@@ -391,8 +351,6 @@ func (t *transcript) boxSubmit(snap bool) {
 		t.noteOrClear("commands need a live session")
 		return
 	}
-	// The range is expanded here, under the render lock: the coordinate is
-	// read off the index and the selection, which the next keystroke may move.
 	expanded, note, err := t.expandRange(text)
 	if err != "" {
 		t.noteOrClear(err)
@@ -401,7 +359,7 @@ func (t *transcript) boxSubmit(snap bool) {
 	if note != "" {
 		t.setCommandNoteAt(note, alertInfo)
 	} else {
-		t.jumpNote = "" // the runner owns the row from here; see setCommandNote
+		t.jumpNote = ""
 	}
 	t.leaveVisual()
 	if snap {
@@ -418,8 +376,6 @@ func (t *transcript) boxSubmit(snap bool) {
 	t.command(expanded)
 }
 
-// expandRange rewrites `<,>verb ... -- text` into `verb ... -- <lt.block:a-b>!
-// text`; a qualified token typed by hand is moved the same way.
 func (t *transcript) expandRange(text string) (string, string, string) {
 	var token, note string
 	rest := text
@@ -461,8 +417,6 @@ func (t *transcript) expandRange(text string) (string, string, string) {
 	if rest == "" {
 		return "", "", "range: a verb must follow it (send, fork, comment)"
 	}
-	// The prompt is the reader's bytes: the token is spliced in front, never
-	// re-joined through Fields, which collapsed quoted spaces.
 	head, tail, ok := cutVerbBoundary(rest)
 	if !ok {
 		return "", "", "range: the prompt must follow `--` (" + strings.Fields(rest)[0] + " -- <text>)"
@@ -470,7 +424,6 @@ func (t *transcript) expandRange(text string) (string, string, string) {
 	return head + " " + token + tail, note, ""
 }
 
-// The tail keeps its leading space.
 func cutVerbBoundary(line string) (head, tail string, ok bool) {
 	for i := 0; i+1 < len(line); i++ {
 		if line[i] != '-' || line[i+1] != '-' {
@@ -636,7 +589,6 @@ func (t *transcript) selectRef(ref nodeRef, extend bool) bool {
 	return true
 }
 
-// An empty note clears the walk silently.
 func (t *transcript) abandonJump(note string) {
 	if t.jump == nil {
 		t.noteOrClear(note)
@@ -664,14 +616,12 @@ func (t *transcript) jumpFooter() (string, bool) {
 	return "", false
 }
 
-// ^V: the system clipboard, folded onto one line in a command box.
 func cmdPaste(t *transcript) {
 	text, err := clipboardRead()
 	if err != nil {
 		t.noteOrClear("paste: " + err.Error())
 		return
 	}
-	// A draft keeps the lines.
 	if t.box == boxComposer {
 		t.editor().endSearch()
 		t.clearCompletions()

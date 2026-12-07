@@ -14,18 +14,16 @@ import (
 )
 
 type toolStyle struct {
-	Label    string // replaces the tool's name on the minimized header
-	Headline string // the argument that rides the header, in the call colour
-	Body     string // the argument drawn in place of the tool's output
-	Diff     bool   // declared, never guessed from the shape of a line
+	Label    string
+	Headline string
+	Body     string
+	Diff     bool
 }
 
 func toolStyleOf(n livedoc.Node) toolStyle {
 	return toolStyle{Label: n.Label, Headline: n.HeadArg, Body: n.BodyArg, Diff: n.Diff}
 }
 
-// toolArgFields sorts by name in both phases, or the block reshuffles the instant
-// the arguments land.
 func toolArgFields(n livedoc.Node) []partialjson.Field {
 	if strings.TrimSpace(n.Input) != "" {
 		f := partialjson.Fields([]byte(n.Input))
@@ -44,7 +42,6 @@ func toolArgFields(n livedoc.Node) []partialjson.Field {
 	return out
 }
 
-// flattenArg names nested arguments by path: `edits[0].new_text`.
 func flattenArg(out []partialjson.Field, name string, v any, depth int) []partialjson.Field {
 	const maxDepth = 4
 	switch t := v.(type) {
@@ -79,7 +76,6 @@ func flattenArg(out []partialjson.Field, name string, v any, depth int) []partia
 	return append(out, partialjson.Field{Name: name, Value: string(b), Done: true})
 }
 
-// pick falls back to the first argument when the tool has no such name.
 func pick(fields []partialjson.Field, name string, settled bool) (partialjson.Field, bool) {
 	for _, f := range fields {
 		if f.Name == name {
@@ -97,8 +93,6 @@ const (
 	toolGutterCells = 4
 )
 
-// toolBody: clamp -1 keeps every row. Only output is scanned for diff fences,
-// never a declared body argument, which is a file.
 func toolBody(n livedoc.Node, st toolStyle, fields []partialjson.Field, clamp int) []bodyLine {
 	text, fenced := n.Output, true
 	if st.Body != "" {
@@ -156,8 +150,6 @@ func renderToolNode(n livedoc.Node, width, bashCap int, tick uint64, expand bool
 		dur = " " + term.Dim("["+d+"]")
 	}
 
-	// Minimized, the header carries the call; expanded, the tool's name, since
-	// the call follows in full.
 	name := n.Name
 	if name == "" {
 		name = "tool"
@@ -187,8 +179,6 @@ func renderToolNode(n livedoc.Node, width, bashCap int, tick uint64, expand bool
 			if f.Name == headline.Name || f.Name == st.Body {
 				continue
 			}
-			// A multi-line argument is a block only until the result
-			// lands; a yank still gives it whole.
 			if !settledResult && strings.ContainsRune(f.Value, '\n') {
 				row(term.Label(f.Name))
 				for _, l := range argBlock(f.Value, content, bashCap) {
@@ -206,7 +196,6 @@ func renderToolNode(n livedoc.Node, width, bashCap int, tick uint64, expand bool
 		}
 	}
 
-	// Minimized, body rows are cut rather than wrapped.
 	clamp := bashCap
 	if expand {
 		clamp = nodeOutputUnlimited
@@ -275,7 +264,6 @@ func headOutput(text string, limit int) (string, int) {
 	return text[:at], total
 }
 
-// oneLine: a header row with a newline desyncs the painter's cursor math.
 func oneLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return strings.TrimRight(s[:i], " \t") + " " + glyph.Newline

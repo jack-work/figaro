@@ -1,8 +1,5 @@
 package cli
 
-// One session body for send and listen: a send submits a prompt and exits when the
-// turn settles, unless the pager is up, in which case it has listen semantics.
-
 import (
 	"context"
 	"encoding/json"
@@ -29,18 +26,18 @@ type sessionOpts struct {
 	loaded   *config.Loaded
 	set      renderSettings
 
-	prompt string   // non-empty makes this a send
-	dress  dressing // rides the submission, so two sends in flight cannot wear each other's
+	prompt string
+	dress  dressing
 
-	acli          *sdk.Angelus    // nil leaves the subject-switching verbs inert (a replay)
-	tape          *tape.Writer    // nil records nothing
-	end           <-chan struct{} // the caller's own end of stream (a replayed tape)
-	startedAt     time.Time       // a replay passes the recording's start
-	formPit       bool            // open the form in the pit fullscreen; reads no history
+	acli          *sdk.Angelus
+	tape          *tape.Writer
+	end           <-chan struct{}
+	startedAt     time.Time
+	formPit       bool
 	formIntrinsic string
-	ownsSubject   bool // may close the connection it holds
-	signals       bool // wrap the context so SIGINT interrupts the turn
-	window        int  // a replay's recorded context window; 0 reads the live catalog
+	ownsSubject   bool
+	signals       bool
+	window        int
 }
 
 func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts) {
@@ -65,8 +62,6 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	if width <= 0 {
 		width = 80
 	}
-	// The bookend reads the live status through lt: retarget swaps in a fresh
-	// sessionStatus.
 	var lt *livelogTurn
 	var bookendFn func() []string
 	if opt.loaded.StatusLine() {
@@ -80,10 +75,8 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	}
 	tc := term.NewClient()
 
-	// The renderer assumes one row per line: a full-width row must not wrap.
 	fmt.Fprint(os.Stdout, autowrapOff+cursorHide)
 	defer endSession(os.Stdout)
-	// OnceFunc: the defer and the exit hook both fire.
 	restoreWrap := sync.OnceFunc(term.ArmDeferredWrap())
 	defer restoreWrap()
 	atExit(restoreWrap)
@@ -92,12 +85,9 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 
 	var mu renderLock
 	doneCh := make(chan struct{}, 1)
-	disconnectCh := make(chan struct{}, 1) // Ctrl-D: leave the turn running
+	disconnectCh := make(chan struct{}, 1)
 
-	// The defers above do not run on exit; without this the shell is left on
-	// the alt screen with the cursor hidden.
 	atExit(func() {
-		// TryLock: the hook must never be the reason a dying process hangs.
 		if mu.TryLock() {
 			defer mu.Unlock()
 		}
@@ -107,16 +97,12 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	defer armTermination()()
 
 	lt.setRenderLock(&mu)
-	// The watchdog dumps every goroutine when the render lock is held for
-	// seconds; SIGUSR1/SIGUSR2 on demand.
 	if activeLockstep == nil {
 		defer watchRenderLock(&mu)()
 	}
 	defer armFreezeSignals()()
 	defer markMemory(&mu, lt, time.Second)()
 
-	// A subscription pushes the moment it is made; the question must paint
-	// under the history it follows.
 	if opt.prompt != "" {
 		lt.holdFrames()
 	}
@@ -145,7 +131,6 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	}()
 
 	in.lt.setCatchUp(in.pagerCatchUp)
-	// The startup path is the switch path: `:listen` calls the same retarget.
 	if err := in.retarget(ctx, opt.figaroID, opt.ep); err != nil {
 		die("%s", err)
 	}
@@ -174,12 +159,8 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 		defer tc.OnResize(quiet.Event)()
 	}
 
-	// Raw mode: Ctrl-C and Ctrl-D arrive as input bytes, owned by the input
-	// loop, not a signal.
 	if tc.Interactive() {
 		if restore, err := tc.MakeRaw(); err == nil {
-			// The restore must survive an exit hook as well as a
-			// normal return.
 			restoreOnce := sync.OnceFunc(restore)
 			defer restoreOnce()
 			pagerHoldsTerminal.Store(true)
@@ -187,11 +168,7 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 			atExit(restoreOnce)
 			fmt.Fprint(os.Stdout, enableModifiedKeyReporting+enableBracketedPaste)
 			defer fmt.Fprint(os.Stdout, disableModifiedKeyReporting+disableBracketedPaste)
-			// A crash mid-pager must not leave the shell spewing mouse
-			// reports.
 			defer os.Stdout.WriteString(ldmouse.Disable)
-			// restore, not restoreOnce: the once is the teardown's,
-			// and spending it here leaves the shell raw at exit.
 			in.suspendTerm = func() {
 				fmt.Fprint(os.Stdout, ldmouse.Disable+disableModifiedKeyReporting+disableBracketedPaste+altScreenOff+cursorShow+autowrapOn)
 				restore()
@@ -203,7 +180,6 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 				fmt.Fprint(os.Stdout, autowrapOff+cursorHide+altScreenOn+ldmouse.Enable+enableModifiedKeyReporting+enableBracketedPaste)
 			}
 			if opt.formPit {
-				// Off this goroutine: entering takes the render lock.
 				go func() {
 					in.enterFormPager()
 					in.openLive("form show", formAddress(opt.figaroID, opt.formIntrinsic), true)
@@ -226,8 +202,6 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 	}
 
 	locked := func(fn func()) {
-		// The clock, the notify pump and the pacer are still live here:
-		// every renderer entry stays under mu.
 		mu.Lock()
 		defer mu.Unlock()
 		fn()
@@ -237,12 +211,11 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 		var failed bool
 		locked(func() { failed = in.turnFailed })
 		if failed {
-			exitNow(exitTurnFailed) // through the hooks: the terminal is still raw
+			exitNow(exitTurnFailed)
 		}
 	case <-opt.end:
 		locked(func() { lt.finishTurn("") })
 	case <-disconnectCh:
-		// Leaving the pager does not make a failed turn of ours a success.
 		var failed bool
 		locked(func() { lt.abandon(turnStatusDisconnected); failed = in.turnFailed })
 		if failed {
@@ -259,7 +232,6 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 }
 
 func (in *interactiveInput) sendPrompt(ctx context.Context) {
-	// The preamble is the inline renderer's only: the pager reads its own history.
 	catchUp := in.tc.Interactive() && !in.set.listen
 
 	qua := mark.Span("submit.qua", "to", in.figaroID, "len", len(in.prompt))
@@ -273,7 +245,6 @@ func (in *interactiveInput) sendPrompt(ctx context.Context) {
 	in.lt.status.beginTurn()
 	in.mu.Unlock()
 
-	// The inline renderer cannot paint a turn mid-stream: join through the pager.
 	joined := active && in.tc.Interactive()
 	if joined {
 		in.enterTranscript()
@@ -289,7 +260,6 @@ func (in *interactiveInput) sendPrompt(ctx context.Context) {
 	in.mu.Unlock()
 }
 
-// interruptAndLeave exits 130 only if a turn was running.
 func (in *interactiveInput) interruptAndLeave(mu *renderLock, doneCh <-chan struct{}) {
 	mu.Lock()
 	wasRunning := in.lt.status.turnRunning()
@@ -352,8 +322,6 @@ func (in *interactiveInput) turnDone(params json.RawMessage) {
 	var d rpc.DoneEntry
 	_ = json.Unmarshal(params, &d)
 
-	// Report before finishTurn: it commits the bar to scrollback, so the
-	// reason must already be on it.
 	failed := strings.HasPrefix(d.Reason, "error:")
 	if failed {
 		in.noOnce.Do(func() { close(in.noTurn) })
@@ -373,8 +341,6 @@ func (in *interactiveInput) turnDone(params json.RawMessage) {
 	if in.prompt == "" {
 		return
 	}
-	// Settle on idle, not on the cursor advancing: the final commit can arrive
-	// by desync recovery after this one-shot turn.done.
 	idle := d.Idle == nil || *d.Idle
 	if in.sendCursor < 0 || !idle {
 		return

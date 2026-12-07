@@ -47,14 +47,10 @@ func replyRefOf(entry nodeRef, k int) nodeRef {
 
 func (r nodeRef) pseudo() bool { return r.meta > 0 }
 
-// m.From is the positional id of m.Nodes[0] (the wire guarantees Nodes[i].ID ==
-// From+i), so a turn delivered in slices yields one ref per node.
 func nodeRefAt(m aria.Message, i int) nodeRef {
 	return nodeRef{turn: m.Turn, index: int(m.From) + i}
 }
 
-// The question is text on the turn and occupies no node index, so it takes the
-// inquiry sentinel.
 func blockRef(m aria.Message, block int) nodeRef {
 	if block == ldrender.BlockInquiry {
 		return nodeRef{turn: m.Turn, index: inquiryNode}
@@ -62,12 +58,8 @@ func blockRef(m aria.Message, block int) nodeRef {
 	return nodeRefAt(m, block)
 }
 
-// Node indices are positional and never negative, so -1 cannot collide, and
-// pointLess orders the question ahead of every node of its turn.
 const inquiryNode = -1
 
-// Only the slice with From == 0 carries the question; the hash is over a prose
-// node bearing it, so the copy path verifies it like a node.
 func inquiryPoint(m aria.Message) (selectionPoint, bool) {
 	if m.Inquiry == "" {
 		return selectionPoint{}, false
@@ -96,14 +88,10 @@ type selectionPoint struct {
 }
 
 type selectionCopyPlan struct {
-	lo   selectionPoint
-	hi   selectionPoint
-	open *aria.Message
-	// held is the window's copy of what the selection covers: a yank of what
-	// is on screen touches no wire.
-	held []aria.Message
-	// expanded is snapshotted: the copier may page history in the background
-	// and must not read the live map from another goroutine.
+	lo        selectionPoint
+	hi        selectionPoint
+	open      *aria.Message
+	held      []aria.Message
 	expanded  map[nodeRef]bool
 	metaOpen  map[nodeRef]bool
 	meta      metaSource
@@ -111,16 +99,11 @@ type selectionCopyPlan struct {
 }
 
 type transcriptRow struct {
-	text string
-	ref  nodeRef
-	mark string
-	// gutter is the collapsed adornment marker, riding the row for the same reason.
+	text   string
+	ref    nodeRef
+	mark   string
 	gutter string
-	// spine is re-resolved at paint time because the snake's head follows the
-	// selection.
-	spine ldrender.SpineSlot
-	// chrome: carries the block's ref but none of its content
-	// (ldrender.Row.Chrome).
+	spine  ldrender.SpineSlot
 	chrome bool
 	more   []ldrender.Spot
 	sender string
@@ -144,8 +127,6 @@ type selectionMark struct {
 	active   bool
 }
 
-// nodeRefs is every selection stop in reading order: each block, then the rows of
-// its open adornment.
 func (t *transcript) nodeRefs() []selectionPoint {
 	refs := make([]selectionPoint, 0)
 	appendMessage := func(m aria.Message) {
@@ -217,7 +198,7 @@ func (t *transcript) selectNode(delta int, extend bool) {
 	if len(refs) == 0 {
 		return
 	}
-	t.wantTop = false // selecting is a deliberate move; see transcript.wantTop
+	t.wantTop = false
 	index := -1
 	if t.selection.active {
 		for i, ref := range refs {
@@ -229,8 +210,6 @@ func (t *transcript) selectNode(delta int, extend bool) {
 	}
 	cold := index < 0
 	if cold {
-		// Cold entry seeds from the viewport, not the window, and must not
-		// move the page.
 		t.stopFollowing()
 		t.buildIndex()
 		if ref, ok := t.viewportSeedRef(delta); ok {
@@ -243,7 +222,6 @@ func (t *transcript) selectNode(delta int, extend bool) {
 		}
 	}
 	if index < 0 {
-		// Nothing on screen to seed from: fall back to the ends of the window.
 		if delta < 0 {
 			index = len(refs) - 1
 		} else {
@@ -251,8 +229,6 @@ func (t *transcript) selectNode(delta int, extend bool) {
 		}
 	} else if !cold {
 		next := index + delta
-		// Clamped at the ends of the window; the older-history fetch is
-		// asked for by geometry (wantOlder).
 		if next < 0 {
 			next = 0
 		} else if next >= len(refs) {
@@ -266,16 +242,12 @@ func (t *transcript) selectNode(delta int, extend bool) {
 	t.selection.focus = refs[index]
 	t.selection.active = true
 	if cold {
-		// Seeded from the screen: visible by construction, and
-		// ensureSelectionVisible would drag the page to a tall block's
-		// tail.
 		return
 	}
 	t.stopFollowing()
 	t.ensureSelectionVisible()
 }
 
-// clearSelection re-anchors the viewport on the line it was showing.
 func (t *transcript) clearSelection() {
 	anchor, within := t.viewportAnchor()
 	t.selection = nodeSelection{}
@@ -298,7 +270,6 @@ func (t *transcript) selectionPlan() (selectionCopyPlan, bool) {
 		copy.Nodes = append([]livedoc.Node(nil), m.Nodes...)
 		open = &copy
 	}
-	// The window holds what is on screen: copy it now and the yank needs no wire.
 	var held []aria.Message
 	t.forEachMessage(func(m aria.Message) {
 		if m.Turn < lo.turn || m.Turn > hi.turn {
@@ -323,8 +294,6 @@ func (t *transcript) selectionPlan() (selectionCopyPlan, bool) {
 	}, true
 }
 
-// The yank follows the eye: a folded tool yanks its output, an expanded one the
-// call and result in full.
 func nodeClipboardText(n livedoc.Node, expanded bool) string {
 	switch n.Type {
 	case livedoc.NodeTool:
@@ -348,7 +317,6 @@ func nodeClipboardText(n livedoc.Node, expanded bool) string {
 	}
 }
 
-// anchorAbove: a backward walk at a still has ground to cover before b.
 func anchorAbove(a, b aria.Anchor) bool {
 	return a.Turn > b.Turn || a.Turn == b.Turn && a.Node > b.Node
 }
@@ -367,8 +335,6 @@ func selectionText(plan selectionCopyPlan, pageSize int, read func(aria.Anchor, 
 	if foundLo && foundHi {
 		return strings.Join(newest, "\n\n"), nil
 	}
-	// The window first: the question is text on the turn that only the slice
-	// starting it carries.
 	var fromWindow []string
 	for _, m := range plan.held {
 		text, lo, hi, err := selectedMessageText(m, plan, plan.expanded)
@@ -382,8 +348,6 @@ func selectionText(plan selectionCopyPlan, pageSize int, read func(aria.Anchor, 
 		return strings.Join(append(fromWindow, newest...), "\n\n"), nil
 	}
 	newest = append(fromWindow, newest...)
-	// Anchored on (turn, node): a turn-granular step lands on the turn before,
-	// skipping the head slice that carries the inquiry.
 	at := aria.Anchor{Turn: uint64(plan.hi.turn + 1)}
 	if plan.open != nil && plan.open.Turn == plan.hi.turn {
 		at = aria.Anchor{Turn: uint64(plan.open.Turn), Node: plan.open.From}
@@ -415,7 +379,7 @@ func selectionText(plan selectionCopyPlan, pageSize int, read func(aria.Anchor, 
 		pages = append(pages, page)
 		next := aria.Anchor{Turn: uint64(messages[0].Turn), Node: messages[0].From}
 		if !anchorAbove(at, next) {
-			break // no progress
+			break
 		}
 		at = next
 	}
@@ -433,8 +397,6 @@ func selectionText(plan selectionCopyPlan, pageSize int, read func(aria.Anchor, 
 func selectedMessageText(m aria.Message, plan selectionCopyPlan, expanded map[nodeRef]bool) ([]string, bool, bool, error) {
 	var out []string
 	foundLo, foundHi := false, false
-	// The hash is checked only at an endpoint; the text is taken whenever the
-	// point falls inside the range.
 	take := func(ref nodeRef, hash uint64, text string) error {
 		if ref == plan.lo.nodeRef || ref == plan.hi.nodeRef {
 			if ref == plan.lo.nodeRef {
@@ -507,8 +469,6 @@ func selectedMessageText(m aria.Message, plan selectionCopyPlan, expanded map[no
 	return out, foundLo, foundHi, nil
 }
 
-// Arguments come from the decoded map when it exists, else the streamed prefix, so
-// a call still being written yields what has arrived.
 func toolClipboardFull(n livedoc.Node) string {
 	var b strings.Builder
 	b.WriteString(n.Name)
@@ -572,7 +532,6 @@ func (t *transcript) foldSubjects() (tools, adorned, entries []nodeRef) {
 	if len(marks) == 0 {
 		return nil, nil, nil
 	}
-	// blockOf answers both cases in one pass.
 	blocks := make(map[nodeRef]bool, len(marks))
 	for ref, m := range marks {
 		if !m.selected {
@@ -682,8 +641,6 @@ func (t *transcript) toggleFolds(sets ...[]foldTarget) bool {
 		t.dropTurnsRows(dirty)
 		t.repairSelection()
 	}
-	// Expanding grows upward: anchorBelow pins the tail of the change so every
-	// node at or after it keeps its screen row.
 	if t.follow {
 		toggle()
 		t.ensureSelectionVisible()
@@ -691,12 +648,9 @@ func (t *transcript) toggleFolds(sets ...[]foldTarget) bool {
 		return true
 	}
 	if !t.anchorBelow(targets[len(targets)-1].ref, toggle) {
-		// No span on one side of the change: no honest delta to apply.
 		t.ensureSelectionVisible()
 	}
 	markFold(targets, open, started)
-	// Not ensureSelectionVisible on the anchored path: revealing the far end
-	// of a 200-line expansion is the downward growth this replaced.
 	return true
 }
 
@@ -716,8 +670,6 @@ func markFold(targets []foldTarget, open bool, started time.Time) {
 		"ms", float64(time.Since(started).Microseconds())/1000)
 }
 
-// A list closed under the cursor collapses the selection onto its block,
-// re-derived through selectRef so the hash guard stays honest.
 func (t *transcript) repairSelection() {
 	if !t.selection.active {
 		return
@@ -744,7 +696,6 @@ func (t *transcript) repairSelection() {
 	t.selectRef(blockOf(focus), false)
 }
 
-// The sticky header covers rows, so the floor is the offset plus what the header hides.
 func (t *transcript) ensureSelectionVisible() {
 	if !t.selection.active {
 		return
@@ -756,14 +707,12 @@ func (t *transcript) ensureSelectionVisible() {
 	}
 	body, _ := t.layout(len(t.footLines()))
 	if head := t.headRows(); span.first < t.offset+head {
-		// One pass: scrolling up can only move the row further from the chrome.
 		t.offset = max(span.first-head, 0)
 	} else if span.last >= t.offset+body {
 		t.offset = span.last - body + 1
 	}
 }
 
-// Clipped to the pane width and nothing else.
 func plainNodeRow(row string, width int) string {
 	if width < 1 {
 		width = 1
@@ -771,7 +720,6 @@ func plainNodeRow(row string, width int) string {
 	return clipToWidth(row, width)
 }
 
-// A wash and nothing else; a chrome row of a selected block is washed like any other.
 func decorateNodeRow(plain string, mark selectionMark, width int) string {
 	if !mark.selected && !mark.active {
 		return plain
@@ -817,8 +765,6 @@ func clearsBackground(params string) bool {
 	return after.bgKn && after.bg.kind == colorDefault
 }
 
-// below: every end sits in the prefix a fork shares with its ancestor, where a ref
-// means the same node in both.
 func (s nodeSelection) below(base int) bool {
 	if !s.active {
 		return true

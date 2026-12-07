@@ -11,11 +11,6 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// The sticky question floats: the header covers the rows it stands on rather than
-// pushing them down, so the geometry never changes when it appears or goes, and it
-// goes exactly when the block draws the same rows in the same place.
-
-// Rows 0 and 1 of the block itself: the heading and the first line of the question.
 const stickyText = 2
 
 const stickyEllipsis = " .."
@@ -25,16 +20,13 @@ func (t *transcript) sticky() bool {
 	return ok && view.settings != nil && view.settings.sticky
 }
 
-// The body is not shortened by the header: see renderFrame.
 func (t *transcript) headRows() int { return t.headCovers() }
 
-// stickyQuestion is the whole inline block plus the rows that are the question's
-// own text.
 type stickyQuestion struct {
 	gutter   string
 	rows     []transcriptRow
-	textLo   int // first row of the question's own text
-	textHigh int // one past its last row of text
+	textLo   int
+	textHigh int
 	ownWords int
 }
 
@@ -57,8 +49,6 @@ func (t *transcript) stickyBlockOf(turn int) stickyQuestion {
 	sec := t.section(m, ldrender.BlockInquiry, livedoc.Node{}, inq.FormDeltas)
 	sec.open = false
 	q.gutter = buildAdornment(inquiryAdorner{}, sec, t.w).Gutter
-	// The question's text stops where the adornment starts; its closing blank
-	// row is not text either.
 	q.textHigh = len(q.rows)
 	for i, r := range q.rows {
 		if r.spine.Kind != ldrender.SpineNone {
@@ -86,8 +76,6 @@ func (t *transcript) stickyBlockOf(turn int) stickyQuestion {
 	return q
 }
 
-// Reads the entry the body starts in: a live turn's open suffix shadows the
-// committed copy, so the turn's first entry would count the wrong rows.
 func (t *transcript) stickyTurn() (turn, above int) {
 	k := t.index.entryAt(t.offset)
 	for k >= 0 && t.index.entries[k].isGap() {
@@ -109,8 +97,6 @@ func (t *transcript) stickyTurn() (turn, above int) {
 	return turn, above
 }
 
-// The block's own rows 0 and 1, so when the header lets go the block draws the
-// same rows in the same place.
 func (t *transcript) stickyRows() []transcriptRow {
 	if !t.sticky() {
 		return nil
@@ -123,7 +109,7 @@ func (t *transcript) stickyRows() []transcriptRow {
 	rows := make([]transcriptRow, 0, stickyText)
 	for _, r := range q.rows[:min(stickyText, q.textHigh)] {
 		if len(rows) > 0 {
-			r.mark = "" // the turn number lives on the heading row
+			r.mark = ""
 		}
 		rows = append(rows, r)
 	}
@@ -135,8 +121,6 @@ func (t *transcript) stickyRows() []transcriptRow {
 	return rows[:min(len(rows), t.stickyRoom())]
 }
 
-// The header, its rule included, never covers more of the body than it leaves
-// showing: on a short pane the question's text goes first, then the heading.
 func (t *transcript) stickyRoom() int {
 	body := t.frameBody
 	if body == 0 {
@@ -175,8 +159,6 @@ func (q stickyQuestion) shownThrough(rows int) int {
 	return rows
 }
 
-// The rule is dropped while the block itself is still on screen, or it would cut
-// the question in two.
 func (t *transcript) stickyLines(hl string, sel selectionSpan) []string {
 	rows := t.stickyRows()
 	if len(rows) == 0 {
@@ -199,8 +181,6 @@ func (t *transcript) stickyLines(hl string, sel selectionSpan) []string {
 	out[0] = ldrender.OverlayRight(out[0], term.Dim(coordLabel(turn, inquiryNode, 0, t.coordFormat())+" "), t.w-ldrender.GutterCols)
 	out[0] = ldrender.OverlayGutter(out[0], q.gutter, t.w)
 	if above >= len(q.rows) {
-		// The header covers rows, so a gutter may run under it on either
-		// side; the rule says which (joinRule).
 		seen := len(out)
 		out = append(out, joinRule(t.edgeRule(),
 			t.stickyCut(q, rows, seen),
@@ -211,7 +191,6 @@ func (t *transcript) stickyLines(hl string, sel selectionSpan) []string {
 	return out
 }
 
-// The gutter meeting the header's rule from above.
 func (t *transcript) stickyCut(q stickyQuestion, rows []transcriptRow, seen int) gutterCut {
 	cut := gutterCut{row: t.rowLine(rows[len(rows)-1], "", selectionSpan{}, -1)}
 	if next := q.shownThrough(seen); next < len(q.rows) {
@@ -221,8 +200,6 @@ func (t *transcript) stickyCut(q stickyQuestion, rows []transcriptRow, seen int)
 	return cut
 }
 
-// seen is the visible row's absolute line, hidden the line the chrome covers
-// beyond the rule.
 func (t *transcript) lineCut(seen, hidden int) gutterCut {
 	ref := t.refAtLine(seen)
 	return gutterCut{
@@ -247,8 +224,6 @@ type gutterCut struct {
 	sameBlock bool
 }
 
-// A tool block's header row carries no gutter but the body under it is the same
-// block, so sameBlock counts as going on.
 func (c gutterCut) column() (int, bool) {
 	col, ok := gutterColumn(c.row)
 	if !ok {
@@ -261,7 +236,6 @@ func (c gutterCut) column() (int, bool) {
 	return col, ok && other == col
 }
 
-// Only indentation may precede it: a vertical line inside the text is content.
 func gutterColumn(row string) (int, bool) {
 	rest, col := firstVisible(row)
 	for _, glyph := range []string{glyph.Gutter, quoteOpen, quoteClose} {
@@ -272,7 +246,6 @@ func gutterColumn(row string) (int, bool) {
 	return 0, false
 }
 
-// Leading escapes cost nothing, leading blanks one column each.
 func firstVisible(row string) (string, int) {
 	col := 0
 	for i := 0; i < len(row); {

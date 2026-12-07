@@ -2,15 +2,12 @@ package cli
 
 import "strings"
 
-// Form address `<host>/<intrinsic>`: `state` is the host's own form and is implied;
-// for a role that is the role form's own state, not its target's.
 const (
 	intrinsicState   = "state"
 	intrinsicRuntime = "runtime"
 	intrinsicQueue   = "queue"
 )
 
-// splitIntrinsic returns "" for the identity segment.
 func splitIntrinsic(spec string) (host, intrinsic string) {
 	i := strings.LastIndexByte(spec, '/')
 	if i < 0 {

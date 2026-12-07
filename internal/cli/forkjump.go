@@ -7,14 +7,11 @@ import (
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-// forkAt refs the block the fork rides on (the inquiry for a fork on the
-// question), not a row of its state.
 type forkAt struct {
 	ref    nodeRef
 	parent string
 }
 
-// A fork older than the retained floor is not found; the note says so.
 func (t *transcript) forkPoints() []forkAt {
 	var out []forkAt
 	collect := func(m aria.Message) {
@@ -78,8 +75,6 @@ func (t *transcript) jumpFork(dir int) {
 
 func pagerAttendFork(t *transcript) {
 	if t.attendAria == nil {
-		// An unarmed hook must say so, or the key is indistinguishable
-		// from an unbound one.
 		t.note("this session cannot attend (no shell to bind)")
 		return
 	}
@@ -99,7 +94,6 @@ func pagerAttendFork(t *transcript) {
 		t.note("no fork point on the selection")
 		return
 	}
-	// No selection: the fork on screen wins, else the nearest.
 	t.buildIndex()
 	top, bottom := t.viewportLines()
 	best, bestDist := "", -1
@@ -254,5 +248,3 @@ func (t *transcript) hopAria(dir int) {
 	}
 	t.ariaHop(dir)
 }
-
-// Swallows the key: Esc must not clear a selection the reader did not mean to touch.

@@ -7,7 +7,6 @@ type confirmAsk struct {
 	yes    func()
 }
 
-// yes runs on the input goroutine: it must hand off anything that dials.
 func (t *transcript) askConfirm(prompt string, yes func()) {
 	t.confirm = &confirmAsk{prompt: prompt, yes: yes}
 	t.status.pinNotice(prompt)

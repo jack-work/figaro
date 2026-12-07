@@ -1,4 +1,3 @@
-// Package figtree renders a tree of records as an indented table.
 package figtree
 
 import (
@@ -10,41 +9,33 @@ import (
 )
 
 type Node struct {
-	// Marker is an optional glyph between the branch glyphs and the label.
 	Marker string
 
-	// Label survives every width fallback.
 	Label string
 
 	Badge string
 
-	// Fields is keyed as Columns and FieldColors name them; a missing field
-	// reads as "".
 	Fields map[string]string
 
 	Children []*Node
 }
 
-// ColorRule paints Color when the watched field equals Value.
 type ColorRule struct {
 	Value string
 	Color string
 }
 
-// FieldColor paints the label by one field's value; first matching rule wins.
 type FieldColor struct {
 	FieldName string
 	Rules     []ColorRule
 }
 
-// Column with an empty Field is the tree cell itself; Max 0 leaves the value whole.
 type Column struct {
 	Header string
 	Field  string
 	Max    int
 }
 
-// Tree with nil Columns renders the bare tree with no header.
 type Tree struct {
 	Roots       []*Node
 	Columns     []Column
@@ -52,15 +43,12 @@ type Tree struct {
 	Backgrounds []RowBackground
 }
 
-// RowBackground washes the whole row to the right edge with a raw SGR sequence
-// when the field holds Value.
 type RowBackground struct {
 	Field string
 	Value string
 	Seq   string
 }
 
-// Row keeps Branch/Marker/Label apart so a caller can lay them out itself.
 type Row struct {
 	Branch string
 	Marker string
@@ -72,7 +60,6 @@ type Row struct {
 	Background string
 }
 
-// Cell paints only the label, never the branch glyphs.
 func (r Row) Cell() string {
 	label := r.Label
 	if r.Color != "" {
@@ -155,7 +142,6 @@ func (t Tree) colorOf(n *Node) string {
 	return ""
 }
 
-// Render clips each line to width; 0 leaves lines unclipped.
 func (t Tree) Render(width int) string {
 	return RenderRows(t.Rows(), t.Columns, width)
 }
@@ -201,7 +187,6 @@ func RenderRows(rows []Row, columns []Column, width int) string {
 		var line strings.Builder
 		for i, cell := range cells {
 			line.WriteString(cell)
-			// The final column is not padded.
 			if i < len(cells)-1 {
 				line.WriteString(strings.Repeat(" ", widths[i]-term.VisibleLen(cell)+padding))
 			}
@@ -215,8 +200,6 @@ func RenderRows(rows []Row, columns []Column, width int) string {
 	return out.String()
 }
 
-// washRow re-arms the wash after every embedded reset and paints to the right edge
-// with EL.
 func washRow(line, bg string) string {
 	if bg == "" || line == "" {
 		return line
@@ -226,7 +209,6 @@ func washRow(line, bg string) string {
 	return bg + line + "\x1b[K" + reset
 }
 
-// padding matches text/tabwriter's gap, which `figaro ls` printed before.
 const padding = 2
 
 func clip(s string, width int) string {

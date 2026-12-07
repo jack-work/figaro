@@ -17,17 +17,13 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// formMirror is a client's own copy of an aria's form, kept live by the server's
-// patches.
 type formMirror struct {
 	mu          sync.Mutex
 	snap        form.Snapshot
 	incarnation uint64
 	version     uint64
 	gaps        int
-	// schema is non-zero once a peer sent an envelope version we cannot read:
-	// the mirror has stopped tracking.
-	schema int
+	schema      int
 
 	failureShown string
 }
@@ -36,9 +32,7 @@ type formApply int
 
 const (
 	formApplied formApply = iota
-	// formResync: a delta was missed; re-read the snapshot.
 	formResync
-	// formIncompatible: the peer speaks a shape we do not.
 	formIncompatible
 )
 
@@ -92,7 +86,6 @@ func (m *formMirror) Version() uint64 {
 	return m.version
 }
 
-// The expansion set is keyed by path, so a row keeps its state across a reorder.
 type formNode struct {
 	path     string
 	label    string
@@ -491,7 +484,6 @@ func renderFormRow(n *formNode, width int, selected bool) string {
 	} else {
 		line += fmt.Sprintf(" (%d)", n.size())
 	}
-	// Columns, not bytes.
 	line = clipToWidthEllipsis(line, width)
 	if selected {
 		return "\x1b[7m" + line + strings.Repeat(" ", max(0, width-displayWidth(line))) + "\x1b[0m"
@@ -547,7 +539,6 @@ func openBranch(n *formNode, open map[string]bool) {
 	open[n.path] = !open[n.path]
 }
 
-// A JSON string that itself parses as JSON is unwrapped and indented.
 func formValueLines(raw json.RawMessage, width int) []string {
 	var out []string
 	if lines, ok := prettyJSON(raw); ok {
@@ -562,8 +553,6 @@ func formValueLines(raw json.RawMessage, width int) []string {
 			out = strings.Split(s, "\n")
 		}
 	}
-	// Escapes are stripped at the source as well as at the paint; the yank is
-	// untouched.
 	wrapped := make([]string, 0, len(out))
 	for _, l := range out {
 		wrapped = append(wrapped, wrapPlain(pitText(strings.TrimRight(l, "\r")), max(width, 20))...)
@@ -583,7 +572,6 @@ func prettyJSON(b []byte) ([]string, bool) {
 	return strings.Split(buf.String(), "\n"), true
 }
 
-// wrapPlain breaks at display width, one pass; wrappedValue caches it.
 func wrapPlain(s string, width int) []string {
 	if s == "" {
 		return []string{""}
@@ -613,7 +601,6 @@ func wrapPlain(s string, width int) []string {
 	return append(out, s[start:])
 }
 
-// A branch yanks as the object it stands for, so a yank is always valid JSON.
 func yankFormNode(n *formNode) string {
 	if n.leaf() {
 		return string(n.value)
@@ -648,7 +635,6 @@ func encodeFormChildren(n *formNode) json.RawMessage {
 	return b
 }
 
-// OSC 52 works over ssh and in tmux without a helper binary; a terminal may refuse.
 func copyToClipboard(w *os.File, text string) {
 	fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
 }

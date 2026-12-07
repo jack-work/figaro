@@ -10,20 +10,16 @@ import (
 
 type lineEditor struct {
 	runes  []rune
-	cursor int // rune index in [0, len(runes)]
+	cursor int
 
-	// A terminal may split a multi-byte rune across reads.
 	pending []byte
 
-	// hindex == len(history) means not browsing; stash holds the line being typed.
 	history []string
 	hindex  int
 	stash   string
 
-	// origin is the line as fetched: what M-r reverts to.
 	origin string
 
-	// yankAt/yankLen mark the last yank, which yank-pop replaces.
 	kills   []string
 	killIdx int
 	yankAt  int
@@ -31,11 +27,8 @@ type lineEditor struct {
 
 	undo []lineSnapshot
 
-	// Consecutive kills accumulate, M-y only follows a yank, and a run of typing is
-	// one undo step: all three are defined against lastOp.
 	lastOp lineOp
 
-	// yankArg is how far back the last M-. reached.
 	yankArg int
 
 	search *histSearch
@@ -76,7 +69,6 @@ func (e *lineEditor) reset() {
 	e.lastOp = opOther
 	e.yankArg = 0
 	e.search = nil
-	// The kill ring survives the box closing.
 }
 
 func (e *lineEditor) String() string { return string(e.runes) }
@@ -88,7 +80,6 @@ func (e *lineEditor) set(s string) {
 	e.pending = e.pending[:0]
 }
 
-// A run of typing collapses into one undo step.
 func (e *lineEditor) snapshot() {
 	if len(e.undo) == lineEditorUndoMax {
 		copy(e.undo, e.undo[1:])
@@ -100,8 +91,6 @@ func (e *lineEditor) snapshot() {
 	})
 }
 
-// mark snapshots unless this continues a run of the same collapsible op, then sets
-// lastOp.
 func (e *lineEditor) mark(op lineOp) {
 	if !(op == opInsert && e.lastOp == opInsert) {
 		e.snapshot()
@@ -127,15 +116,14 @@ func (e *lineEditor) revert() {
 	e.lastOp = opOther
 }
 
-// insertByte returns false for a byte that is not text.
 func (e *lineEditor) insertByte(b byte) bool {
 	if len(e.pending) > 0 || b >= utf8.RuneSelf {
 		e.pending = append(e.pending, b)
 		if !utf8.FullRune(e.pending) {
 			if len(e.pending) >= utf8.UTFMax {
-				e.pending = e.pending[:0] // malformed: drop rather than grow
+				e.pending = e.pending[:0]
 			}
-			return true // consumed, waiting for the rest
+			return true
 		}
 		r, _ := utf8.DecodeRune(e.pending)
 		e.pending = e.pending[:0]
@@ -160,9 +148,7 @@ func (e *lineEditor) insertRune(r rune) {
 	e.cursor++
 }
 
-// Control runes other than newline are dropped: a stray escape would paint as geometry.
 func (e *lineEditor) insertPasted(s string, lines bool) {
-	// CRLF is one line break.
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	for _, r := range s {
 		switch {
@@ -187,8 +173,6 @@ func (e *lineEditor) insert(s string) {
 	}
 }
 
-// A motion ends a run of typing and never snapshots.
-
 func (e *lineEditor) left() {
 	e.lastOp = opOther
 	if e.cursor > 0 {
@@ -203,7 +187,6 @@ func (e *lineEditor) right() {
 	}
 }
 
-// home/end are the ends of the cursor's line, not the buffer.
 func (e *lineEditor) home() { e.lastOp = opOther; e.cursor = e.lineStart(e.cursor) }
 func (e *lineEditor) end()  { e.lastOp = opOther; e.cursor = e.lineEnd(e.cursor) }
 
@@ -236,7 +219,6 @@ func (e *lineEditor) lineEnd(at int) int {
 
 func (e *lineEditor) insertNewline() { e.insertRune('\n') }
 
-// The cursor keeps its column and does not wrap.
 func (e *lineEditor) lineUp()   { e.lineStep(-1) }
 func (e *lineEditor) lineDown() { e.lineStep(1) }
 
@@ -279,10 +261,6 @@ func (e *lineEditor) deleteForward() {
 	e.runes = append(e.runes[:e.cursor], e.runes[e.cursor+1:]...)
 }
 
-// Every kill goes through kill(), which owns the ring.
-
-// backward: an accumulating kill grows the top entry at the front, so ^W ^W reads
-// in order.
 func (e *lineEditor) kill(lo, hi int, backward bool) {
 	if lo < 0 {
 		lo = 0
@@ -316,7 +294,6 @@ func (e *lineEditor) kill(lo, hi int, backward bool) {
 	e.killIdx = 0
 }
 
-// At the end of a line ^K takes the newline.
 func (e *lineEditor) killToEnd() {
 	if end := e.lineEnd(e.cursor); end > e.cursor {
 		e.kill(e.cursor, end, false)
@@ -327,7 +304,6 @@ func (e *lineEditor) killToEnd() {
 
 func (e *lineEditor) killToStart() { e.kill(e.lineStart(e.cursor), e.cursor, true) }
 
-// ^W is whitespace-delimited; M-DEL is word-character-delimited, as in readline.
 func (e *lineEditor) killWordBack() { e.kill(e.backKillStart(e.shellWordStart()), e.cursor, true) }
 
 func (e *lineEditor) killWordBackAlpha() { e.kill(e.backKillStart(e.wordStart()), e.cursor, true) }
@@ -353,7 +329,6 @@ func (e *lineEditor) deleteHorizontalSpace() {
 	if lo == hi {
 		return
 	}
-	// Not a kill: readline keeps horizontal space off the ring.
 	e.mark(opOther)
 	e.runes = append(e.runes[:lo], e.runes[hi:]...)
 	e.cursor = lo
@@ -372,7 +347,6 @@ func (e *lineEditor) yank() bool {
 	return true
 }
 
-// yankPop replaces what the last yank inserted; only directly after a yank.
 func (e *lineEditor) yankPop() bool {
 	if e.lastOp != opYank || len(e.kills) < 2 {
 		return false
@@ -388,7 +362,6 @@ func (e *lineEditor) yankPop() bool {
 	return true
 }
 
-// Bypasses lastOp: the yanks own their op memory.
 func (e *lineEditor) insertText(s string) {
 	add := []rune(s)
 	e.runes = append(e.runes, add...)
@@ -396,9 +369,6 @@ func (e *lineEditor) insertText(s string) {
 	copy(e.runes[e.cursor:], add)
 	e.cursor += len(add)
 }
-
-// Two word definitions, as readline has: ^W cuts shell words, M-b/M-f/M-d/M-DEL
-// walk alphanumeric runs.
 
 func isLineSpace(r rune) bool { return r == ' ' || r == '\t' }
 
@@ -444,7 +414,6 @@ func (e *lineEditor) wordEndAfter(i int) int {
 func (e *lineEditor) wordLeft()  { e.lastOp = opOther; e.cursor = e.wordStart() }
 func (e *lineEditor) wordRight() { e.lastOp = opOther; e.cursor = e.wordEnd() }
 
-// At the end of the line ^T swaps the last two runes.
 func (e *lineEditor) transposeChars() {
 	if len(e.runes) < 2 {
 		return
@@ -461,7 +430,6 @@ func (e *lineEditor) transposeChars() {
 	e.cursor = min(i+1, len(e.runes))
 }
 
-// At the end of the line M-t swaps the last two words.
 func (e *lineEditor) transposeWords() {
 	end2 := e.wordEndAfter(e.cursor)
 	start2 := e.wordStartBefore(end2)
@@ -515,7 +483,6 @@ func (e *lineEditor) caseWord(mode rune) {
 	e.cursor = end
 }
 
-// Consecutive duplicates collapse.
 func (e *lineEditor) remember(line string) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -532,8 +499,6 @@ func (e *lineEditor) remember(line string) {
 	e.stash = ""
 }
 
-// Every history motion goes through fetch: stash the typed line, record origin for
-// M-r, end the op run.
 func (e *lineEditor) fetch(idx int) {
 	if e.hindex == len(e.history) && idx != e.hindex {
 		e.stash = e.String()
@@ -545,7 +510,7 @@ func (e *lineEditor) fetch(idx int) {
 		e.set(e.history[idx])
 	}
 	e.origin = e.String()
-	e.undo = e.undo[:0] // a different line has a different past
+	e.undo = e.undo[:0]
 	e.lastOp = opOther
 }
 
@@ -572,21 +537,19 @@ func (e *lineEditor) historyFirst() {
 
 func (e *lineEditor) historyLast() { e.fetch(len(e.history)) }
 
-// The text left of the cursor is the pattern.
 func (e *lineEditor) historyPrefix(dir int) bool {
 	prefix := string(e.runes[:e.cursor])
 	for i := e.hindex + dir; i >= 0 && i < len(e.history); i += dir {
 		if strings.HasPrefix(e.history[i], prefix) {
 			at := e.cursor
 			e.fetch(i)
-			e.cursor = min(at, len(e.runes)) // the pattern stays under the cursor
+			e.cursor = min(at, len(e.runes))
 			return true
 		}
 	}
 	return false
 }
 
-// A repeat replaces the inserted word with the last word of the entry before.
 func (e *lineEditor) yankLastArg() bool {
 	if len(e.history) == 0 {
 		return false
@@ -603,7 +566,7 @@ func (e *lineEditor) yankLastArg() bool {
 		return false
 	}
 	word := fields[len(fields)-1]
-	repeat := e.lastOp == opYankArg // mark() clears it: ask first
+	repeat := e.lastOp == opYankArg
 	e.mark(opOther)
 	if repeat {
 		e.runes = append(e.runes[:e.lastArgAt], e.runes[e.lastArgAt+e.lastArgLen:]...)
@@ -617,15 +580,12 @@ func (e *lineEditor) yankLastArg() bool {
 	return true
 }
 
-// The i-search is a mode inside the box; any editing key ends it keeping what it found.
-
 type histSearch struct {
 	needle []rune
-	dir    int // -1 backward (^R), +1 forward (^S)
-	idx    int // history index of the current match; len(history) = the held line
+	dir    int
+	idx    int
 	failed bool
 
-	// held is the line as it was when the search began: what ^G restores.
 	held   string
 	cursor int
 	hindex int
@@ -644,7 +604,6 @@ func (e *lineEditor) beginSearch(dir int) {
 	}
 }
 
-// An empty needle reuses the last accepted one, as readline does.
 func (e *lineEditor) searchAgain(dir int) {
 	if e.search == nil {
 		e.beginSearch(dir)
@@ -662,7 +621,6 @@ func (e *lineEditor) searchType(r rune) {
 	e.step(0)
 }
 
-// Re-runs from the held position so shortening can undo a failure.
 func (e *lineEditor) searchBackspace() {
 	if e.search == nil || len(e.search.needle) == 0 {
 		return
@@ -672,7 +630,6 @@ func (e *lineEditor) searchBackspace() {
 	e.step(0)
 }
 
-// dir 0: from here (the needle changed); otherwise the next match past this one.
 func (e *lineEditor) step(dir int) {
 	s := e.search
 	needle := string(s.needle)
@@ -706,8 +663,6 @@ func sign(d int) int {
 	return 1
 }
 
-// Esc or any editing key ends the search keeping what it found; the history cursor
-// follows.
 func (e *lineEditor) endSearch() {
 	if e.search == nil {
 		return
@@ -732,7 +687,6 @@ func (e *lineEditor) abortSearch() {
 	e.lastOp = opOther
 }
 
-// Reads readline's i-search prompt while a search runs.
 func (e *lineEditor) prompt(base string) string {
 	if e.search == nil {
 		return base
@@ -747,7 +701,6 @@ func (e *lineEditor) prompt(base string) string {
 	return "(" + name + ")`" + string(e.search.needle) + "': "
 }
 
-// Clipped to w columns with the cursor kept in view.
 func (e *lineEditor) render(prefix string, w int) string {
 	if w <= 0 {
 		return ""
@@ -757,7 +710,6 @@ func (e *lineEditor) render(prefix string, w int) string {
 	if avail < 4 {
 		return clipToWidth(prefix, w)
 	}
-	// One column is reserved so the cursor can sit past the end.
 	lo := 0
 	for {
 		width := 0
@@ -773,7 +725,6 @@ func (e *lineEditor) render(prefix string, w int) string {
 	}
 }
 
-// Past `rows` the window follows the cursor.
 func (e *lineEditor) wrap(prefix string, w, rows int) []string {
 	return e.wrapWash(prefix, w, rows, -1, -1)
 }
@@ -809,8 +760,6 @@ func (e *lineEditor) wrapWash(prefix string, w, rows, lo, hi int) []string {
 	return out
 }
 
-// The index is carried, not recomputed: a row break on a newline consumes a rune
-// in no row.
 type visualRow struct {
 	runes []rune
 	start int
@@ -864,7 +813,6 @@ func wordCarry(row []rune) []rune {
 	return row
 }
 
-// A newline drawn into a one-row view would desync the painter.
 func flattenNewlines(runes []rune) []rune {
 	out := make([]rune, len(runes))
 	for i, r := range runes {
@@ -876,7 +824,6 @@ func flattenNewlines(runes []rune) []rune {
 	return out
 }
 
-// The pager hides the real cursor, so the caret is drawn in reverse video.
 func renderWithCursor(runes []rune, at int, washFrom, washTo int) string {
 	var b strings.Builder
 	washing := false
@@ -904,7 +851,7 @@ func renderWithCursor(runes []rune, at int, washFrom, washTo int) string {
 		b.WriteString("\x1b[27m")
 	}
 	if at >= len(runes) {
-		b.WriteString("\x1b[7m \x1b[27m") // the cursor past the end of the line
+		b.WriteString("\x1b[7m \x1b[27m")
 	}
 	return b.String()
 }
@@ -936,7 +883,6 @@ func (e *lineEditor) paragraph(dir int) {
 	}
 }
 
-// Searches from the cursor, wrapping once; leaves the cursor on the match.
 func (e *lineEditor) findRune(q string, dir int) bool {
 	if q == "" || len(e.runes) == 0 {
 		return false

@@ -25,9 +25,6 @@ func completeAriaIDsPositionalOrFlag(c *cmdkit.CompleteContext) []string {
 	if len(c.Args) > 0 && c.Args[len(c.Args)-1] == "--id" {
 		return ariaCandidates(c)
 	}
-	// The first positional slot is empty when only flags precede the cursor; a
-	// value-taking flag's value reads as a positional, erring toward offering
-	// nothing.
 	for _, a := range c.Args {
 		if !strings.HasPrefix(a, "-") {
 			return nil

@@ -23,22 +23,21 @@ import (
 )
 
 type sendOpts struct {
-	id       string
-	target   string
-	stay     bool
-	noStudy  bool
-	raw      bool
-	verbatim bool
-	verbose  bool
-	exec     bool
-	dryRun   bool
-	skipYes  bool
-	forget   bool
-	json     bool
-	listen   bool
-	log      bool
-	outfit   dressing
-	// -O is outfit names only; -S carries k=v and JSON literals; -D key paths.
+	id         string
+	target     string
+	stay       bool
+	noStudy    bool
+	raw        bool
+	verbatim   bool
+	verbose    bool
+	exec       bool
+	dryRun     bool
+	skipYes    bool
+	forget     bool
+	json       bool
+	listen     bool
+	log        bool
+	outfit     dressing
 	outfitText string
 	setText    string
 	delText    string
@@ -48,19 +47,14 @@ type sendOpts struct {
 	images     []string
 }
 
-// extractSendFlags returns the parsed opts and the residual args, `--` boundary
-// and prompt included.
 func extractSendFlags(args []string) (sendOpts, []string, error) {
 	return extractPromptFlags(args, false)
 }
 
-// extractForkFlags: the prompt is optional, so a bare positional is the target
-// without a `--`.
 func extractForkFlags(args []string) (sendOpts, []string, error) {
 	return extractPromptFlags(args, true)
 }
 
-// bareTarget allows a positional without a `--` boundary.
 func extractPromptFlags(args []string, bareTarget bool) (sendOpts, []string, error) {
 	var opts sendOpts
 	rest := make([]string, 0, len(args))
@@ -73,8 +67,6 @@ func extractPromptFlags(args []string, bareTarget bool) (sendOpts, []string, err
 		}
 	}
 
-	// The letters come from sendFlagDefs, so a short cannot be documented and
-	// un-gangable at once.
 	expanded := cmdkit.ExpandBundled(argsBeforeBoundary(args), sendFlagDefs)
 	expanded = append(expanded, argsFromBoundary(args)...)
 
@@ -251,7 +243,6 @@ func extractPromptFlags(args []string, bareTarget bool) (sendOpts, []string, err
 			i++
 			continue
 		}
-		// Unconsumed argv is never dropped.
 		switch {
 		case strings.HasPrefix(a, "-"):
 			return opts, nil, fmt.Errorf("unknown flag %q (flags go before `--`; everything after `--` is the prompt)", a)
@@ -271,7 +262,6 @@ func (o sendOpts) forkStudies() rpc.ForkStudies {
 	return rpc.ForkStudiesAtCut
 }
 
-// Repeats compose: `-O a -O b` means `-O a,b`.
 func (o *sendOpts) addOutfit(text string) error {
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("--outfit requires a value")
@@ -297,7 +287,6 @@ func (o *sendOpts) armOutfit() error {
 	return nil
 }
 
-// sendFlagDefs is what keeps the PassRaw scan and the router's parser in agreement.
 var sendFlagDefs = []cmdkit.FlagDef{
 	{Long: "id", Description: "Target aria id"},
 	{Long: "raw", Short: "r", IsBool: true, Description: "Raw stream: no ANSI, no markdown"},
@@ -318,7 +307,6 @@ var sendFlagDefs = []cmdkit.FlagDef{
 	{Long: "log", IsBool: true, Description: "new: mint an aria log, no model; each send appends one entry"},
 }
 
-// Everything after the first bare `--` is the prompt and is never touched.
 func argsBeforeBoundary(args []string) []string {
 	for i, a := range args {
 		if a == "--" {
@@ -337,14 +325,10 @@ func argsFromBoundary(args []string) []string {
 	return nil
 }
 
-// forkPoint is where a fork lands; zero value is the head. `:19` is a turn,
-// `:19.10` a node of that turn (a rendering coordinate, resolved by
-// resolveForkPoint), `.326` an LT.
 type forkPoint struct {
 	turn uint64
 	lt   uint64
 
-	// node 0 and -1 are both real addresses, so hasNode carries presence.
 	node    int
 	hasNode bool
 }
@@ -406,7 +390,6 @@ func parseTurnCoord(spec, coord string) (forkPoint, error) {
 	if !hasNode {
 		return forkPoint{turn: turn}, nil
 	}
-	// -1 is the turn's opening question; nothing below -1 addresses anything.
 	node, err := strconv.Atoi(nodeText)
 	if err != nil || node < inquiryNode {
 		return forkPoint{}, fmt.Errorf("bad :<turn>.<node> in %q (want [<trunk>]:<n>.<k>, nodes start at 0; -1 is the question)", spec)
@@ -421,13 +404,10 @@ func validateSendID(id string) error {
 	return nil
 }
 
-// runSend: --exec runs the bash wrapper (--raw ignored); --raw streams
-// unformatted; otherwise interactive.
 func runSend(loaded *config.Loaded, rawArgs []string) {
 	runSendAs(loaded, "send", rawArgs)
 }
 
-// The bare `figaro [flags] -- <prompt>` form dispatches here too, labelled with verb.
 func runSendAs(loaded *config.Loaded, verb string, rawArgs []string) {
 	opts, rest, err := extractSendFlags(rawArgs)
 	if err != nil {
@@ -445,7 +425,6 @@ func runSendAs(loaded *config.Loaded, verb string, rawArgs []string) {
 		die("%s: %s", verb, err)
 	}
 	if prompt == "" && !opts.stdin {
-		// A boundary with nothing after it opens the editor.
 		if hasDashBoundary(rest) {
 			text, cerr := composePrompt("Write a prompt. Markdown is fine.")
 			if cerr != nil {
@@ -483,8 +462,6 @@ func runSendAs(loaded *config.Loaded, verb string, rawArgs []string) {
 	set := pagerSettings(loaded)
 	set.more, set.listen, set.record = opts.verbose, opts.listen, opts.record
 
-	// `send <trunk>:<turn>` forks at that turn, then sends to whichever trunk
-	// is attended afterwards.
 	if !at.isHead() {
 		runSendForkAt(loaded, trunkID, at, opts.stay, opts.json, prompt, set, opts.outfit)
 		return
@@ -513,8 +490,6 @@ func runSendAs(loaded *config.Loaded, verb string, rawArgs []string) {
 	}
 }
 
-// validateSendOpts is pure: a dispatcher past its guard reaches
-// mustConnectAngelus, which in a test binary is a fork bomb.
 func validateSendOpts(opts sendOpts, hasTurn bool) error {
 	if (opts.dryRun || opts.skipYes) && !opts.exec {
 		return fmt.Errorf("-n / -y only meaningful with --exec")
@@ -585,7 +560,6 @@ func runSendRaw(loaded *config.Loaded, ariaID string, d dressing, prompt string)
 	}
 }
 
-// runSendVerbatim dumps the wire frames, one JSON object per line.
 func runSendVerbatim(loaded *config.Loaded, opts sendOpts, prompt string) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -675,10 +649,7 @@ func runSendExec(loaded *config.Loaded, opts sendOpts, instruction string) {
 	}
 }
 
-// runSendForget submits and exits; the daemon keeps the turn alive.
 func runSendForget(loaded *config.Loaded, opts sendOpts, prompt string) {
-	// 30s: this call may mint the aria first, and a cold daemon plus a
-	// first-run outfit render does not fit in ten.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

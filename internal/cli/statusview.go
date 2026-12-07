@@ -1,8 +1,5 @@
 package cli
 
-// The status bar is a value and a pure function over it: clocks, locks and the
-// daemon are read where viewOf builds it, never in render.
-
 import (
 	"strconv"
 	"strings"
@@ -19,13 +16,13 @@ type statusView struct {
 	Aria        string
 	AriaMore    string
 	Mantra      string
-	Ctx         string // already formatted
+	Ctx         string
 	Alerts      []barAlert
 	Unread      int
 	UnreadLevel alertLevel
-	LastAt      time.Time // verbose only; absolute, since a relative string is true only when painted
-	Model       string    // verbose only
-	Hints       string    // verbose only
+	LastAt      time.Time
+	Model       string
+	Hints       string
 	Verbose     bool
 }
 
@@ -44,11 +41,8 @@ func (a barAlert) paint(text string) string {
 	return text
 }
 
-// A full date: a pager left open across midnight makes a bare clock ambiguous.
 const lastAtFormat = "01/02/06 15:04:05"
 
-// render returns one row when both groups fit, else the left group over the right
-// one, still flush right; the caller reserves height from the same count.
 func (v statusView) render(w int) []string {
 	if w <= 0 {
 		return nil
@@ -97,7 +91,7 @@ func (v statusView) fitAlerts(rest []string, w, rightW int) []string {
 	sep := displayWidth(" · ")
 	room := w - rightW
 	if rightW > 0 {
-		room -= 2 // the gutter between the groups
+		room -= 2
 	}
 	for _, f := range rest {
 		room -= displayWidth(f) + sep
@@ -135,13 +129,11 @@ func (v statusView) withMantra(left []string, at, room int) []string {
 	return append(left[:at:at], append([]string{m}, left[at:]...)...)
 }
 
-// mantraGap is the " · " joiner plus the gutter between the groups.
 const (
 	mantraGap = 5
 	mantraMin = 8
 )
 
-// groups leaves the mantra out; at is where render puts it.
 func (v statusView) groups() (left, right []string, at int) {
 	if v.Unread > 0 {
 		mark := pitNotifications.face().glyph + " " + strconv.Itoa(v.Unread)
@@ -192,17 +184,12 @@ func (v statusView) stateToken() string {
 	return v.State.paint(sym)
 }
 
-// `·` joins fields on a row, which is why wrapping is by group: no joiner may
-// dangle at a break.
 func joinFields(fields []string) string { return strings.Join(fields, " · ") }
 
-// viewOf takes the lock and reads the clock; render does neither.
 func (s *sessionStatus) viewOf(pit pitID, verbose bool, now time.Time) statusView {
 	if s == nil {
 		return statusView{}
 	}
-	// The ticker runs only while something animates: an idle pager retires
-	// alerts here.
 	s.retireAlert(now)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -224,8 +211,6 @@ func (s *sessionStatus) viewOf(pit pitID, verbose bool, now time.Time) statusVie
 	if ctx := formatContextUsage(s.metrics.ContextTokens, s.limit, s.metrics.ContextExact); ctx != "-" {
 		v.Ctx = ctx
 	}
-	// Lock order is status, then store, everywhere; the store never takes the
-	// status's.
 	v.Unread, v.UnreadLevel = s.notes.unread()
 	if verbose {
 		v.Model = s.model
@@ -235,8 +220,6 @@ func (s *sessionStatus) viewOf(pit pitID, verbose bool, now time.Time) statusVie
 
 func (v statusView) height(w int) int { return len(v.render(w)) }
 
-// footerStanza is the one footer the pager and the incipit share: the rule, then
-// the bar, dimmed here.
 func footerStanza(s *sessionStatus, w int, pos string, pit pitID, verbose bool, double func(int) bool) []string {
 	if s == nil || w <= 0 {
 		return nil

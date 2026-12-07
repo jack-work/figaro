@@ -28,7 +28,6 @@ func completePromptContext(c *cmdkit.CompleteContext) []string {
 	return out
 }
 
-// listCWD filters hidden entries and names with shell-unsafe characters.
 func listCWD() []string {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -51,8 +50,6 @@ func listCWD() []string {
 	return out
 }
 
-// containsShellUnsafe: anything that would break round-tripping through compgen
-// -W in the bash/zsh scripts.
 func containsShellUnsafe(s string) bool {
 	const bad = " \t\n\"'`$\\*?[]|&;<>()!{}"
 	return strings.ContainsAny(s, bad)
@@ -62,8 +59,6 @@ func completePromptOrIDFlag(c *cmdkit.CompleteContext) []string {
 	if c == nil {
 		return nil
 	}
-	// Past the boundary first: after a typed "--", "--id" and "-O" are words
-	// in a prompt.
 	if c.PastSeparator {
 		return completePromptContext(c)
 	}

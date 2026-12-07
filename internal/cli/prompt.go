@@ -16,8 +16,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// d is the birth outfit when this mints an aria, and rides the prompt as a form
-// patch when the shell is already bound.
 func runPrompt(loaded *config.Loaded, d dressing, prompt string, set renderSettings) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -36,15 +34,12 @@ func runPrompt(loaded *config.Loaded, d dressing, prompt string, set renderSetti
 	var figaroEP sdk.Addr
 
 	if resp.Found {
-		// A pending fork-point binding (attend <id>:<LT>) is one-shot: the
-		// rebind clears it.
 		if resp.AtMainLT > 0 {
 			runSendForkAt(loaded, resp.FigaroID, forkPoint{lt: resp.AtMainLT}, false, false, prompt, set, d)
 			return
 		}
 		figaroID = resp.FigaroID
 		figaroEP = ariaAddr(figaroID)
-		// Attending a role resolves the holder per call.
 		var rerr error
 		figaroID, figaroEP, rerr = redirectRole(ctx, loaded, acli, figaroID, figaroEP)
 		if rerr != nil {
@@ -57,8 +52,6 @@ func runPrompt(loaded *config.Loaded, d dressing, prompt string, set renderSetti
 	mustPromptFigaro(ctx, figaroEP, figaroID, prompt, loaded, set, d)
 }
 
-// Under jsonMode the aria is created, prompted fire-and-forget, and one JSON line
-// is printed.
 func runNewPrompt(loaded *config.Loaded, prompt string, d dressing, set renderSettings) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -93,7 +86,6 @@ func runNewPrompt(loaded *config.Loaded, prompt string, d dressing, set renderSe
 		return
 	}
 
-	// Nothing was bound, so the id goes to stderr for callers to capture.
 	if bindingDisabled() {
 		fmt.Fprintf(stderrw, "created %s\n", ariaName(figaroID))
 	}
@@ -117,7 +109,6 @@ func quaAnswered(ctx context.Context, a *sdk.Aria, req rpc.QuaRequest) (rpc.QuaR
 	return resp, err
 }
 
-// submitAndExit is the tail of every --json path.
 func submitAndExit(ctx context.Context, loaded *config.Loaded, ariaID, prompt string, d dressing) {
 	acli := mustConnectAngelus(loaded)
 	defer acli.Close()
@@ -140,8 +131,6 @@ func submitAndExit(ctx context.Context, loaded *config.Loaded, ariaID, prompt st
 	}
 }
 
-// Forks the trunk at the turn, then sends to the alternative (rebinding the shell)
-// or, with stay, to the original trunk.
 func runSendForkAt(loaded *config.Loaded, trunkID string, at forkPoint, stay, asJSON bool, prompt string, set renderSettings, d dressing) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -165,8 +154,6 @@ func runSendForkAt(loaded *config.Loaded, trunkID string, at forkPoint, stay, as
 		}
 	}
 
-	// The coordinate goes on the wire as named; the server owns the turn-to-LT
-	// translation.
 	fr, err := waitForFork(ctx, acli, trunkID, at, dressing{}, rpc.ForkStudiesAtCut, prompt)
 	if err != nil {
 		die("send: fork %s at %s: %s", trunkID, at, err)
@@ -182,7 +169,6 @@ func runSendForkAt(loaded *config.Loaded, trunkID string, at forkPoint, stay, as
 			fmt.Fprintf(stderrw, "forked %s at %s -> %s (parked; staying on %s)\n", ariaName(trunkID), at, ariaName(fr.Alternative), ariaName(trunkID))
 		}
 	} else {
-		// Registry.Bind rebinds in place; no Unbind needed first.
 		if err := bindBinding(ctx, acli, ppid, fr.Alternative, 0); err != nil {
 			fmt.Fprintf(stderrw, "warning: could not attend %s: %s\n", fr.Alternative, err)
 		}
@@ -212,7 +198,6 @@ func runSendForkAt(loaded *config.Loaded, trunkID string, at forkPoint, stay, as
 			Node:         at.nodeJSON(),
 			Mode:         "fork-send",
 		})
-		// --json prints the object and nothing else.
 		submitAndExit(ctx, loaded, target, prompt, d)
 		return
 	}
@@ -244,7 +229,6 @@ func promptAria(loaded *config.Loaded, ariaID, prompt string, set renderSettings
 	mustPromptFigaro(ctx, ep, ep.ID, prompt, loaded, set, d)
 }
 
-// Aria ids are system-minted: an unknown id is an error, not a new conversation.
 func resolveAria(ctx context.Context, acli *sdk.Angelus, ariaID string) (sdk.Addr, error) {
 	ep, _, err := resolveAriaFor(ctx, acli, ariaID)
 	return ep, err
@@ -263,7 +247,6 @@ func resolveAriaFor(ctx context.Context, acli *sdk.Angelus, ariaID string) (sdk.
 	return sdk.Addr{}, rpc.AttachResponse{}, fmt.Errorf("attach %q: %w", ariaID, err)
 }
 
-// An empty dressing is the configured default_outfit, resolved server-side.
 func runNewFromOutfit(loaded *config.Loaded, d dressing, set renderSettings) {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()

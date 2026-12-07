@@ -7,9 +7,6 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-// Every keyring call is bounded: on a locked Secret Service collection with no
-// prompter (WSL), keyring.Get blocks forever inside dbus. The blocked goroutine
-// cannot be cancelled and is abandoned to process exit.
 const keyringTimeout = 5 * time.Second
 
 var errKeyringTimeout = errors.New("keyring did not answer")
@@ -51,8 +48,6 @@ func keyringDelete(service, account string) error {
 	return err
 }
 
-// "Not found" is an answer and counts as reachable; a timeout, a dbus error, or
-// a missing provider count as no keyring.
 func keyringReachable(service, account string) bool {
 	if service == "" || account == "" {
 		return false

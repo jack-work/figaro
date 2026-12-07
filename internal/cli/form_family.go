@@ -13,15 +13,11 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// Dressing is required: `fig form new` never touches the default outfit; k=v
-// positionals fold on top of -S.
 func runFormNew(loaded *config.Loaded, outfits, set, del string, kvs []string, asJSON bool) {
 	d := mustFormDress(outfits, set, del, kvs, "form new -O <names> [-S k=v] [k=v …]")
 	createFormAndReport(loaded, "", d, asJSON)
 }
 
-// A fork nobody can name is refused by the store, so at least one of -O / k=v
-// must be present.
 func runFormFork(loaded *config.Loaded, parent, outfits, set, del string, kvs []string, asJSON bool) {
 	if parent == "" {
 		die("usage: form fork <@form-id> [-O <names>] [-S k=v] [k=v …]")
@@ -70,13 +66,10 @@ func createFormAndReport(loaded *config.Loaded, parent string, d dressing, asJSO
 	} else {
 		fmt.Fprintf(stdout, "forked %s from %s (version %d)\n", ariaName(resp.FormID), ariaName(parent), resp.Version)
 	}
-	// A form you just minted is created for you, so the shell moves onto it.
 	attendNew(ctx, acli, resp.FormID)
 	fmt.Fprintf(stderrw, "attending %s (it binds with `fig bind %s`)\n", ariaName(resp.FormID), ariaName(resp.FormID))
 }
 
-// runFormLs scopes by attendance: a form shows its subtree, a figaro its
-// nearest unbound ancestor's tree, else the top level.
 func runFormLs(loaded *config.Loaded, asJSON bool) {
 	acli := mustConnectAngelus(loaded)
 	defer acli.Close()
@@ -131,7 +124,6 @@ func runFormLs(loaded *config.Loaded, asJSON bool) {
 	}
 }
 
-// "" means unscoped.
 func attendedFormScope(ctx context.Context, acli *sdk.Angelus, byID map[string]rpc.FigaroInfoResponse) string {
 	r, err := resolveBinding(ctx, acli, shellPID)
 	if err != nil || r == nil || !r.Found {
@@ -170,8 +162,6 @@ func formDescendsFrom(byID map[string]rpc.FigaroInfoResponse, id, scope string) 
 	return false
 }
 
-// runBind: no positional means the attended form; "null" births the naked
-// figaro. Never rebinds this shell.
 func runBind(loaded *config.Loaded, target, outfits, set, del string, asJSON bool) {
 	acli := mustConnectAngelus(loaded)
 	defer acli.Close()

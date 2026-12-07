@@ -77,7 +77,6 @@ func plainPrompt(ctx context.Context, ep sdk.Addr, prompt string, out io.Writer,
 	}
 }
 
-// verbatimPrompt writes the wire frames as JSON lines, with no delta application.
 func verbatimPrompt(ctx context.Context, ep sdk.Addr, prompt string, out io.Writer, d dressing) int {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -153,7 +152,6 @@ func (s *verbatimSink) handle(method string, params json.RawMessage) {
 	}
 }
 
-// plainSink writes the new tail of the assistant unit's flattened text on each update.
 type plainSink struct {
 	out      io.Writer
 	client   *aria.Client
@@ -203,8 +201,6 @@ func (s *plainSink) handle(method string, params json.RawMessage) {
 	}
 }
 
-// emit writes only monotonic growth; a rewrite of printed text is swallowed, not
-// reprinted.
 func (s *plainSink) emit(text string) {
 	b := strings.TrimRight(text, "\n")
 	if strings.HasPrefix(b, s.written) {
@@ -218,7 +214,6 @@ func plainText(nodes []livedoc.Node) string {
 	for _, n := range nodes {
 		switch n.Type {
 		case livedoc.NodeThinking:
-			// Omitted from raw output.
 		case livedoc.NodeTool:
 			if strings.TrimSpace(n.Output) != "" {
 				parts = append(parts, n.Output)

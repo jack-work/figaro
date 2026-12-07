@@ -12,7 +12,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// Decides whether ambiguous-width runes (─ │) are two cells, by asking the terminal.
 func applyAmbiguousWidth() {
 	if v := strings.TrimSpace(os.Getenv("FIGARO_AMBIGUOUS_WIDE")); v != "" {
 		runewidth.DefaultCondition.EastAsianWidth = envTruthy(v)
@@ -30,7 +29,6 @@ func applyAmbiguousWidth() {
 	storeAmbiguousWide(wide)
 }
 
-// Per-$TERM: the answer is a property of the terminal program.
 func ambiWidthCachePath() string {
 	t := strings.TrimSpace(os.Getenv("TERM"))
 	if t == "" {

@@ -9,8 +9,6 @@ import (
 	"github.com/jack-work/figaro/internal/cmdkit"
 )
 
-// A row is selectable because its verb said what it names, not because its text
-// looks aria-shaped.
 func (t *transcript) setCmdOut(title string, rows []pitRow) {
 	t.held = false
 	t.queuedByKey = false
@@ -101,7 +99,7 @@ func (t *transcript) closePanels() {
 	}
 	t.pit.close()
 	t.queuedByKey = false
-	t.focused = focusPit // the next pit opens focused
+	t.focused = focusPit
 	if t.head.open {
 		t.focused = focusHead
 	}
@@ -169,7 +167,6 @@ func (t *transcript) statusPitRows() []pitRow {
 	return rows
 }
 
-// Opening it is reading it, so the unread mark goes.
 func (t *transcript) openNotificationsPit() {
 	t.pit.showLive(pitNotifications, &notificationsView{store: t.notes})
 	t.focused = focusPit
@@ -188,11 +185,8 @@ func (t *transcript) showLivePit(name string, v cmdkit.LiveView, full bool) {
 	t.render()
 }
 
-// A one-line result is an alert on the bar, retiring after cli.notice_ttl;
-// anything longer is a pit. A note must never replace an open list.
 func (t *transcript) setCommandNote(note string) { t.setCommandNoteAt(note, alertInfo) }
 
-// The bar alone, not posted to the history: the result follows and replaces it.
 func (t *transcript) setProgressNote(note string) {
 	if note == "" || strings.Contains(note, "\n") {
 		return
@@ -204,7 +198,6 @@ func (t *transcript) setProgressNote(note string) {
 
 func (t *transcript) setCommandNoteAt(note string, level alertLevel) {
 	t.held = false
-	// Every note is posted to the history, whatever the bar does with it.
 	t.notes.post(level, "cli", note)
 	if note == "" {
 		t.status.setNotice("")
@@ -224,8 +217,6 @@ func (t *transcript) setCommandNoteAt(note string, level alertLevel) {
 	t.render()
 }
 
-// In the bar, never a pit: a confirmation must not replace the list it was yanking
-// from.
 func (t *transcript) noteYank(text string) {
 	one := firstLineTrim(text)
 	if displayWidth(one) > 24 {
@@ -271,17 +262,14 @@ func (t *transcript) dropSelected(ask bool) {
 		return
 	}
 	pit, id := string(t.pit.id), row.id
-	// Where the reader stands afterwards is a fact about this list, not the daemon.
 	next := ""
 	if n, ok := t.pit.neighbour(); ok {
 		next = n.id
 	}
 	drop := func() {
 		t.dropRowAt(pit, id, next)
-		t.pit.removeSelected() // optimistic: the refresh confirms it
+		t.pit.removeSelected()
 	}
-	// Only an aria is worth a question: a queued message is reprinted on the
-	// way out, an aria is gone.
 	if ask && rpc.ValidateAriaID(id) == nil {
 		t.askConfirm(killPrompt(id), drop)
 		return

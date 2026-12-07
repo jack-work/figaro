@@ -1,7 +1,5 @@
 package cli
 
-// Every pit is a picker; a cursor is a property of the rows, not a mode.
-
 import (
 	"fmt"
 	"strings"
@@ -9,27 +7,22 @@ import (
 
 type picker struct {
 	rows   []pitRow
-	cursor int // the selected row, or -1 when this list only scrolls
+	cursor int
 	top    int
-	height int // the height last drawn at: a motion between paints pages against it
-	// dir: a marker never says "1 more", so some tops are unrepresentable and
-	// a motion must round away from where it came.
+	height int
 	dir    int
 	span   int
 	spanOf string
 }
 
-// Fixed, so a position means the same thing on every screen.
 const pickerRows = 12
 
-// A cursor is the rows' answer, asked afresh every time they change; a flag went stale.
 func newPicker(rows []pitRow) *picker {
 	p := &picker{cursor: -1}
 	p.setRows(rows, "")
 	return p
 }
 
-// The selection is restored by row id, not index: a queue re-sorts under the cursor.
 func (p *picker) setRows(rows []pitRow, keepID string) {
 	prev, was := "", p.cursor
 	if p.hasCursor() && p.cursor < len(p.rows) {
@@ -49,8 +42,6 @@ func (p *picker) setRows(rows []pitRow, keepID string) {
 			}
 		}
 	}
-	// The row is gone: walk the old list outward from the cursor and take the
-	// first row still here.
 	if p.cursor < 0 && was >= 0 {
 		alive := make(map[string]int, len(rows))
 		for i, r := range rows {
@@ -120,7 +111,6 @@ func (p *picker) find(q string, dir int) bool {
 		if !p.rows[n].selectable() {
 			continue
 		}
-		// The note is drawn, so it is searched.
 		if searchContains(p.rows[n].str(), q) || searchContains(p.rows[n].note, q) {
 			p.cursor = n
 			p.follow()
@@ -143,8 +133,6 @@ func (p *picker) nextSelectable(i, d int) int {
 	}
 	return -1
 }
-
-// step moves the window (reading), pick moves the cursor (choosing).
 
 func (p *picker) step(d int) {
 	if len(p.rows) == 0 {
@@ -175,7 +163,6 @@ func (p *picker) pick(d int) {
 	p.follow()
 }
 
-// cycle wraps (a completion menu); pick stops at the ends (a list being read).
 func (p *picker) cycle(d int) {
 	n := len(p.rows)
 	if n == 0 || d == 0 {
@@ -224,7 +211,6 @@ func (p *picker) scroll(d int) {
 	p.top = clampInt(p.top+d, 0, p.maxTop())
 }
 
-// Moves the cursor, or the next ^N snaps back.
 func (p *picker) half(d int) { p.pick(d * max(p.visible()/2, 1)) }
 
 func (p *picker) home() {
@@ -295,16 +281,11 @@ func (p *picker) remove() {
 	p.follow()
 }
 
-// A list that overflows always draws exactly h rows, so the transcript above it
-// never jumps.
 func (p *picker) lines(id pitID, w, h int) []string {
 	budget := clampInt(h, 1, max(h, pickerRows))
-	// Motions run against the height last drawn at, so only the draw can
-	// guarantee the cursor is inside the window.
 	markAbove, markBelow := p.window(budget)
 	end := min(p.top+p.height, len(p.rows))
 
-	// Rows plus markers is always the budget.
 	out := make([]string, 0, budget)
 	if markAbove {
 		out = append(out, pitGray(clipToWidth("  "+AndMore(p.top, "above"), w)))
@@ -315,7 +296,6 @@ func (p *picker) lines(id pitID, w, h int) []string {
 		if i == p.cursor {
 			prefix = mark + " "
 		}
-		// Every row passes pitText once.
 		body := p.rows[i].str()
 		clean := pitText(body)
 		if clean == body {
@@ -359,11 +339,6 @@ func boolToInt(b bool) int {
 	return 0
 }
 
-// window picks markers, height and top inside a budget. A marker never says "1
-// more", so each side hides nothing or at least two: no marker above means top =
-// 0, a marker above means top >= 2; no marker below means top = len-height, a
-// marker below means top <= len-height-2. Nearest top to where the reader is,
-// cursor inside, fewer markers on ties.
 func (p *picker) window(budget int) (above, below bool) {
 	if row, ok := p.selected(); !ok || row.id != p.spanOf {
 		p.span, p.spanOf = 0, ""
@@ -377,7 +352,6 @@ func (p *picker) window(budget int) (above, below bool) {
 		if height < 1 {
 			continue
 		}
-		// bottom is 0 when the list fits.
 		bottom := max(len(p.rows)-height, 0)
 		lo, hi := 0, bottom
 		if a {
@@ -412,8 +386,6 @@ func (p *picker) window(budget int) (above, below bool) {
 		if p.span > 0 && p.cursor+p.span >= top+height {
 			cost += 4 * len(p.rows)
 		}
-		// Round away from where the reader came from, or the motion looks
-		// like a dead key.
 		if (p.dir > 0 && top < want) || (p.dir < 0 && top > want) {
 			cost += 2
 		}

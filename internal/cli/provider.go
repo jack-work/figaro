@@ -35,8 +35,6 @@ func providerSetupHint() string {
 	return b.String()
 }
 
-// sessionExchangeHint keeps the provider's own words: the status code and body
-// are the whole diagnosis.
 func sessionExchangeHint(reason string) string {
 	var b strings.Builder
 	b.WriteString(reason)
@@ -60,14 +58,11 @@ func authFailureHint(reason string) (string, bool) {
 	return "", false
 }
 
-// buildProvider is a one-off provider for read-only flows.
 func buildProvider(loaded *config.Loaded, name string) (providerPkg.Provider, int) {
 	reg := providerPkg.Lookup(name)
 	if reg == nil {
 		return nil, 0
 	}
-	// The registry's defaults: this needs a model to authenticate with, not the
-	// model an aria would use.
 	knobs := providerPkg.Knobs{Model: reg.DefaultModel, MaxTokens: 8192}
 	resolver, err := boot.BuildResolver(loaded, name)
 	if err != nil {

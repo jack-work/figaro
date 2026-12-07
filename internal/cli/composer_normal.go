@@ -1,8 +1,5 @@
 package cli
 
-// The composer's normal mode: motions, marks and search over the draft; no editing
-// verbs.
-
 import (
 	"strings"
 
@@ -31,8 +28,6 @@ const (
 func composerNormalEnter(t *transcript) {
 	t.composerMode = composerNormal
 	t.composerDropMark()
-	// The cursor sits on a rune in normal mode, so one parked past the end
-	// steps back.
 	if t.draft.cursor > 0 && t.draft.cursor == len(t.draft.runes) {
 		t.draft.left()
 	}
@@ -55,7 +50,6 @@ func (t *transcript) composerHighlighted() bool {
 	return t.composerKind != visualNone && t.composerMark >= 0
 }
 
-// A line-wise mark covers whole lines.
 func (t *transcript) composerSpan() (int, int, bool) {
 	if !t.composerHighlighted() {
 		return 0, 0, false
@@ -70,7 +64,6 @@ func (t *transcript) composerSpan() (int, int, bool) {
 	return lo, min(hi+1, len(t.draft.runes)), true
 }
 
-// The same kind again drops the mark; the other kind switches in place.
 func composerMarkChar(t *transcript) { t.composerPressMark(visualChar) }
 func composerMarkLine(t *transcript) { t.composerPressMark(visualLine) }
 
@@ -85,7 +78,6 @@ func (t *transcript) composerPressMark(kind visualKind) {
 	}
 }
 
-// With nothing marked 'y' copies the whole draft. The input loop owns the clipboard.
 func (t *transcript) composerYankText() (string, bool) {
 	text := t.draft.String()
 	if lo, hi, ok := t.composerSpan(); ok {
@@ -114,13 +106,11 @@ func composerBottom(t *transcript)      { t.draft.bufferEnd() }
 func composerParaNext(t *transcript)    { t.draft.paragraph(1) }
 func composerParaPrev(t *transcript)    { t.draft.paragraph(-1) }
 
-// t.full is shared with every pit.
 func composerFullscreen(t *transcript) {
 	t.full = !t.full
 	t.focused = focusPit
 }
 
-// composerHeld brings the command line back here on close.
 func composerCommand(t *transcript) {
 	t.composerHeld = true
 	t.box = boxCommand
@@ -137,7 +127,6 @@ func composerEscape(t *transcript) {
 	t.composerClose(false)
 }
 
-// One search box; searchAccept decides by what is open.
 func composerSearchFwd(t *transcript)  { pagerSearchPrompt(t) }
 func composerSearchBack(t *transcript) { pagerSearchPromptBack(t) }
 
@@ -145,7 +134,6 @@ func composerFindNext(t *transcript) { t.composerFind(t.searchStep()) }
 func composerFindPrev(t *transcript) { t.composerFind(-t.searchStep()) }
 
 func (t *transcript) composerFind(dir int) {
-	// The bar, not a note pit: a note would take the drawer's region.
 	if t.matchQuery == "" {
 		t.setCommandNoteAt("no search yet", alertError)
 		return

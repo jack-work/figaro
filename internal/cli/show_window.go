@@ -17,20 +17,17 @@ type irEntry struct {
 	Payload message.Message
 }
 
-// showPage matches the angelus per-call ceiling; more is silently clamped.
 const showPage = 1000
 
 type showWindow struct {
 	entries  []irEntry
-	deltas   map[uint64]map[string]livedoc.FormDelta // keyed by LT
+	deltas   map[uint64]map[string]livedoc.FormDelta
 	total    int
 	atHead   bool
 	pages    int
-	fromHead bool // read forward from LT 0; may stop short of the tail
+	fromHead bool
 }
 
-// gatherShowWindow walks the raw IR backward for the two record views, --verbose
-// and --literal.
 func gatherShowWindow(ctx context.Context, acli *sdk.Angelus, figaroID string, opts showOpts) (showWindow, error) {
 	var w showWindow
 	before := uint64(math.MaxUint64)
@@ -64,7 +61,6 @@ func gatherShowWindow(ctx context.Context, acli *sdk.Angelus, figaroID string, o
 			w.atHead = true
 			return w, nil
 		}
-		// -n N here means N records, not N turns.
 		if !opts.all && len(w.entries) > opts.last {
 			return w, nil
 		}
@@ -72,7 +68,6 @@ func gatherShowWindow(ctx context.Context, acli *sdk.Angelus, figaroID string, o
 	}
 }
 
-// clipToBudget drops from the oldest end; maxBytes 0 means no budget.
 func clipToBudget(ts []aria.Turn, maxBytes int) ([]aria.Turn, int) {
 	if maxBytes <= 0 || len(ts) == 0 {
 		return ts, 0
@@ -96,7 +91,6 @@ func clipToBudget(ts []aria.Turn, maxBytes int) ([]aria.Turn, int) {
 	return ts[drop:], drop
 }
 
-// showNote goes to stderr so a redirected `show` stays clean.
 func showNote(format string, args ...any) {
 	fmt.Fprintf(stderrw, "show: "+format+"\n", args...)
 }

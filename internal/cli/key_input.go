@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// Every nav key arrives as an escape sequence, never a byte.
 type navKey uint8
 
 const (
@@ -16,7 +15,6 @@ const (
 	navPageDown
 	navHome
 	navEnd
-	// Left/Right exist for the ':' box; modes that do not bind them ignore them.
 	navLeft
 	navRight
 )
@@ -26,12 +24,12 @@ type modifiedKey struct {
 	ctrl  bool
 	shift bool
 	alt   bool
-	nav   navKey // non-zero for the arrow cluster; code is then meaningless
+	nav   navKey
 }
 
 func (k modifiedKey) asByte() (byte, bool) {
 	if k.nav != navNone {
-		return 0, false // a motion, not a character
+		return 0, false
 	}
 	if k.ctrl {
 		switch {
@@ -40,8 +38,6 @@ func (k modifiedKey) asByte() (byte, bool) {
 		case k.code >= 'A' && k.code <= 'Z':
 			return k.code & 0x1f, true
 		}
-		// Ctrl+punctuation: a CSI-u terminal reports it, a legacy one
-		// sends the bare byte. Ctrl-[ is Escape.
 		if b, ok := ctrlPunctuation[k.code]; ok {
 			return b, true
 		}
@@ -52,25 +48,22 @@ func (k modifiedKey) asByte() (byte, bool) {
 	return 0, false
 }
 
-// C0 codes 0x00 and 0x1b-0x1f, plus DEL.
 var ctrlPunctuation = map[byte]byte{
 	'@':  0x00,
-	' ':  0x00, // Ctrl-Space is Ctrl-@ on every terminal that reports either
-	'[':  0x1b, // Escape
+	' ':  0x00,
+	'[':  0x1b,
 	'\\': 0x1c,
 	']':  0x1d,
 	'^':  0x1e,
 	'_':  0x1f,
-	'-':  0x1f, // Ctrl-- is how a keyboard without a shifted _ sends Ctrl-_
-	'?':  0x7f, // DEL
+	'-':  0x1f,
+	'?':  0x7f,
 }
 
 const (
 	enableModifiedKeyReporting  = "\x1b[>1u"
 	disableModifiedKeyReporting = "\x1b[<u"
 
-	// Without bracketed paste every bound byte in a paste acts: Tab completes,
-	// CR submits.
 	enableBracketedPaste  = "\x1b[?2004h"
 	disableBracketedPaste = "\x1b[?2004l"
 
@@ -78,15 +71,11 @@ const (
 	pasteEnd   = "\x1b[201~"
 )
 
-// need is true for a paste that has begun and not ended: the caller holds the
-// bytes and asks again.
 func parseBracketedPaste(data []byte) (text string, consumed int, ok, need bool) {
 	if len(data) == 0 || data[0] != 0x1b {
 		return "", 0, false, false
 	}
 	if len(data) < len(pasteStart) {
-		// A bare ESC is a key: only a sequence already past the ESC can be
-		// an unfinished paste.
 		if len(data) >= 2 && strings.HasPrefix(pasteStart, string(data)) {
 			return "", 0, false, true
 		}
@@ -103,7 +92,6 @@ func parseBracketedPaste(data []byte) (text string, consumed int, ok, need bool)
 	return string(rest[:end]), len(pasteStart) + end + len(pasteEnd), true, false
 }
 
-// Ordinary bytes are left to the raw path, so legacy terminals are unchanged.
 func parseModifiedKey(buf []byte) (key modifiedKey, consumed int, ok, need bool) {
 	if len(buf) < 2 || buf[0] != 0x1b {
 		return modifiedKey{}, 0, false, false
@@ -178,7 +166,6 @@ func parseKeyNumber(buf []byte) (value, consumed int, complete bool) {
 	return value, consumed, consumed < len(buf)
 }
 
-// Alt held, Ctrl not: reducing a Ctrl+Alt report to Meta would drop the Ctrl.
 func metaKey(key modifiedKey) (byte, bool) {
 	if !key.alt || key.ctrl || key.nav != navNone {
 		return 0, false
@@ -189,8 +176,6 @@ func metaKey(key modifiedKey) (byte, bool) {
 	return metaFold(key.code), true
 }
 
-// ESC <byte> is what a terminal without CSI-u sends for Alt+<byte>; claimed only
-// in a mode that binds Meta (metaBoundIn). ESC ESC is two Escapes.
 func metaEscapePrefix(data []byte, mode keyMode) (byte, bool) {
 	if len(data) < 2 || data[0] != 0x1b {
 		return 0, false
@@ -199,8 +184,6 @@ func metaEscapePrefix(data []byte, mode keyMode) (byte, bool) {
 	if b == 0x1b || b > 0x7f {
 		return 0, false
 	}
-	// Control bytes are left alone (ESC ^C must not eat an interrupt), except
-	// Enter: Alt+Enter is ESC CR, or ESC LF from tmux.
 	if b == 0x0a {
 		b = 0x0d
 	}
@@ -208,14 +191,12 @@ func metaEscapePrefix(data []byte, mode keyMode) (byte, bool) {
 		return 0, false
 	}
 	folded := metaFold(b)
-	// Chords that open the pager are claimed in every mode.
 	if !metaBoundIn(mode, folded) && !metaOpens(folded) {
 		return 0, false
 	}
 	return folded, true
 }
 
-// Ctrl+Left/Right as M-b/M-f is the /etc/inputrc line every distribution ships.
 func metaForCtrlArrow(key modifiedKey) (byte, bool) {
 	if !key.ctrl {
 		return 0, false
@@ -229,29 +210,27 @@ func metaForCtrlArrow(key modifiedKey) (byte, bool) {
 	return 0, false
 }
 
-// Distinguishes a bare Esc from the prefix of a CSI (\x1b[A), SS3 (\x1bOP) or OSC
-// (\x1b]…ST) sequence.
 func consumeEscapeSequence(data []byte) (consumed int, need bool) {
 	if len(data) == 0 || data[0] != 0x1b {
 		return 0, false
 	}
 	if len(data) == 1 {
-		return 0, false // bare Esc (or the trailing byte of a split read)
+		return 0, false
 	}
 	switch data[1] {
-	case '[': // CSI: params (0x30-0x3f)* intermediates (0x20-0x2f)* final (0x40-0x7e)
+	case '[':
 		for i := 2; i < len(data); i++ {
 			if c := data[i]; c >= 0x40 && c <= 0x7e {
 				return i + 1, false
 			}
 		}
 		return 0, true
-	case 'O': // SS3: exactly one following byte
+	case 'O':
 		if len(data) < 3 {
 			return 0, true
 		}
 		return 3, false
-	case ']': // OSC: terminated by BEL (0x07) or ST (0x1b\)
+	case ']':
 		for i := 2; i < len(data); i++ {
 			if data[i] == 0x07 {
 				return i + 1, false
@@ -263,22 +242,21 @@ func consumeEscapeSequence(data []byte) (consumed int, need bool) {
 				if data[i+1] == '\\' {
 					return i + 2, false
 				}
-				return 0, false // malformed; let caller re-enter
+				return 0, false
 			}
 		}
 		return 0, true
 	default:
-		return 0, false // unknown; treat leading 0x1b as bare Esc
+		return 0, false
 	}
 }
 
-// Classifies a sequence consumeEscapeSequence has already delimited.
 func navKeyFor(seq []byte) (modifiedKey, bool) {
 	if len(seq) < 3 || seq[0] != 0x1b {
 		return modifiedKey{}, false
 	}
 	switch seq[1] {
-	case 'O': // SS3: exactly one final byte, never parameterized
+	case 'O':
 		if len(seq) != 3 {
 			return modifiedKey{}, false
 		}
@@ -304,7 +282,6 @@ func navKeyFor(seq []byte) (modifiedKey, bool) {
 		key.nav = nav
 		return key, true
 	}
-	// The letter finals take no parameter, or xterm's "1;<mods>" form.
 	if first > 1 {
 		return modifiedKey{}, false
 	}
@@ -336,9 +313,9 @@ func navForFinal(final byte) (navKey, bool) {
 
 func navForTilde(code int) (navKey, bool) {
 	switch code {
-	case 1, 7: // VT220 Find / rxvt Home
+	case 1, 7:
 		return navHome, true
-	case 4, 8: // VT220 Select / rxvt End
+	case 4, 8:
 		return navEnd, true
 	case 5:
 		return navPageUp, true
@@ -348,8 +325,6 @@ func navForTilde(code int) (navKey, bool) {
 	return navNone, false
 }
 
-// Absent parameters read as 0; a private introducer, a non-numeric body or a third
-// parameter is not a nav key.
 func navParams(params []byte) (first, second int, ok bool) {
 	if len(params) == 0 {
 		return 0, 0, true
@@ -372,7 +347,7 @@ func navParams(params []byte) (first, second int, ok bool) {
 				return 0, 0, false
 			}
 			i++
-			if i == len(params) { // trailing ';' with no value
+			if i == len(params) {
 				return 0, 0, false
 			}
 		}
@@ -380,7 +355,6 @@ func navParams(params []byte) (first, second int, ok bool) {
 	return values[0], values[1], true
 }
 
-// navModifiers decodes the xterm 1-based modifier parameter.
 func navModifiers(param int) modifiedKey {
 	if param <= 1 {
 		return modifiedKey{}

@@ -1,9 +1,5 @@
 package cli
 
-// Every alert is posted to the store first; the bar's alert, its unread mark and
-// the pit are views of it. The store lives on the transcript, not the session
-// status, which a subject switch replaces.
-
 import (
 	"context"
 	"fmt"
@@ -21,22 +17,20 @@ import (
 const notificationHistory = 500
 
 type notification struct {
-	seq    uint64 // order and the pit's row id; bumped when it repeats
+	seq    uint64
 	at     time.Time
 	last   time.Time
 	count  int
 	level  alertLevel
-	source string // "cli", or the aria it concerns
-	text   string // the first line
-	detail string // everything, when there was more than a line
-	key    string // coalescing key
+	source string
+	text   string
+	detail string
+	key    string
 }
 
-// notificationStore has its own lock: posts arrive from slog on any goroutine and
-// must never take the render lock.
 type notificationStore struct {
 	mu          sync.Mutex
-	items       []notification // oldest first
+	items       []notification
 	seq         uint64
 	readThrough uint64
 }
@@ -45,12 +39,10 @@ func newNotificationStore() *notificationStore { return &notificationStore{} }
 
 var digitRun = regexp.MustCompile(`[0-9]+`)
 
-// Digits fold, so "retry 1 of 3" and "retry 2 of 3" are one row.
 func coalesceKey(source string, level alertLevel, text string) string {
 	return source + "\x00" + strconv.Itoa(int(level)) + "\x00" + digitRun.ReplaceAllString(text, "#")
 }
 
-// A repeat moves to the top and is unread again.
 func (s *notificationStore) post(level alertLevel, source, text string) {
 	if s == nil {
 		return
@@ -102,7 +94,6 @@ func (s *notificationStore) newestFirst() []notification {
 	return out
 }
 
-// unread never counts info.
 func (s *notificationStore) unread() (n int, worst alertLevel) {
 	if s == nil {
 		return 0, alertInfo
@@ -167,7 +158,6 @@ func (f notificationFilter) String() string {
 	return "all"
 }
 
-// Every render marks what is on show as seen.
 type notificationsView struct {
 	store    *notificationStore
 	filter   notificationFilter
@@ -199,7 +189,6 @@ func (v *notificationsView) Items(width int) []pitRow {
 		if !v.expanded[id] {
 			continue
 		}
-		// The 2 is the picker's selection column.
 		for i, l := range n.fullLines(width - len(notificationIndent) - 2) {
 			rows = append(rows, pitRow{
 				text: notificationIndent + l,
@@ -253,7 +242,6 @@ func (v *notificationsView) AriaOf(id string) string {
 	return ""
 }
 
-// All three glyphs are single-width.
 func (l alertLevel) glyph() string {
 	switch l {
 	case alertError:
@@ -296,8 +284,6 @@ func (n notification) fullLines(width int) []string {
 	}
 	var out []string
 	for _, l := range strings.Split(body, "\n") {
-		// Stripped here as well as at the paint: a provider's refusal can
-		// carry anything.
 		out = append(out, wrapPlain(pitText(strings.TrimRight(l, "\r")), max(width, 20))...)
 	}
 	if len(out) > notificationLinesMax {
@@ -317,8 +303,6 @@ func (n notification) yank() string {
 	return fmt.Sprintf("%s %s %s: %s", n.last.Format(time.RFC3339), n.level.glyph(), n.source, body)
 }
 
-// notifyHandler tees WARN and ERROR records into the store, skipping reportAt's
-// echo of bar alerts.
 type notifyHandler struct {
 	inner slog.Handler
 	store *notificationStore

@@ -1,9 +1,5 @@
 package cli
 
-// A ':' line is tokenized into argv and dispatched through the same
-// cmdkit.Router the shell uses. Verbs that take over the terminal are overlaid
-// instead.
-
 import (
 	"context"
 	"fmt"
@@ -21,8 +17,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// tokenize splits like a shell: whitespace separates, quotes group, backslash
-// escapes. No expansion.
 func tokenize(line string) []string {
 	var (
 		out  []string
@@ -133,7 +127,6 @@ func stateSubverb(word string) bool {
 	return false
 }
 
-// liveForm decides whether argv is a form read; an empty spec means the aria on screen.
 func liveForm(argv []string) (name, spec string, ok bool) {
 	if len(argv) == 0 || (argv[0] != "form" && argv[0] != "state") {
 		return "", "", false
@@ -158,8 +151,6 @@ func liveForm(argv []string) (name, spec string, ok bool) {
 		case strings.HasPrefix(a, "--id="):
 			return name, strings.TrimPrefix(a, "--id="), true
 		case strings.HasPrefix(a, "-"):
-			// A flag the pit cannot honour (-j wants a stdout) is a
-			// command, not a view.
 			return "", "", false
 		default:
 			return name, a, true
@@ -168,8 +159,6 @@ func liveForm(argv []string) (name, spec string, ok bool) {
 	return name, "", true
 }
 
-// runCommand is called with the render lock held: it may not take the lock or
-// block, so it hands off.
 func (in *interactiveInput) runCommand(line string) {
 	var switchID uint64
 	if switchesSubject(line) {
@@ -351,12 +340,8 @@ func (p formPit) keep(in *interactiveInput) func(*formView) bool {
 	return func(v *formView) bool { p.ready(in, v); return true }
 }
 
-// routerMu serializes in-process router runs: the router's writers are
-// package-level, and commands run on their own goroutines.
 var routerMu sync.Mutex
 
-// withSubject gives a command that accepts --id and was given no target the
-// aria on screen; it never overrides a typed target.
 func (in *interactiveInput) withSubject(argv []string) []string {
 	if len(argv) == 0 {
 		return argv
@@ -391,8 +376,6 @@ func (in *interactiveInput) withSubject(argv []string) []string {
 	return append(append([]string{}, argv...), "--id", id)
 }
 
-// pagerUncapped drops `list`'s row cap inside the pager; an explicit -a, -n or
-// -j is left alone.
 func pagerUncapped(argv []string) []string {
 	if len(argv) == 0 {
 		return argv
@@ -436,8 +419,6 @@ func (in *interactiveInput) runThroughRouter(argv []string) {
 	}()
 }
 
-// routeCaptured runs one command with the writers pointed at a buffer and die()
-// turned into a recovered panic.
 func (in *interactiveInput) routeCaptured(argv []string) (captured, int) {
 	routerMu.Lock()
 	defer routerMu.Unlock()
@@ -450,8 +431,6 @@ func (in *interactiveInput) routeCaptured(argv []string) (captured, int) {
 	code := 0
 	func() {
 		prevOut, prevErr := stdout, stderrw
-		// The package's ordinary-output writer is swapped too: the router's
-		// Stdout field only catches what the router itself prints.
 		stdout, stderrw = &buf, &buf
 		defer func() {
 			stdout, stderrw = prevOut, prevErr
@@ -469,14 +448,11 @@ func (in *interactiveInput) routeCaptured(argv []string) (captured, int) {
 	return buf.captured(), code
 }
 
-// captured is what a command printed, plus the id each line is about, declared
-// by the verb at write time (emitRow): never parsed back out of rendered text.
 type captured struct {
 	text  string
 	arias map[int]listedAria
 }
 
-// A line with no id is chrome: not selectable.
 func (c captured) rows(lines []string) []pitRow {
 	out := make([]pitRow, 0, len(lines))
 	for i, line := range lines {
@@ -486,7 +462,6 @@ func (c captured) rows(lines []string) []pitRow {
 	return out
 }
 
-// lockedBuffer is safe for a verb that writes from a goroutine of its own.
 type lockedBuffer struct {
 	mu    sync.Mutex
 	b     strings.Builder
@@ -529,8 +504,6 @@ func splitOutputLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// complete calls the same hidden `__complete` verb the shell scripts call,
-// adding the aria on screen and a path fallback.
 func (in *interactiveInput) complete(line string) []string {
 	argv := tokenize(line)
 	atBoundary := line == "" || strings.HasSuffix(line, " ")
@@ -555,8 +528,6 @@ func (in *interactiveInput) complete(line string) []string {
 		return matchPrefix(append(verbs, actionCandidates()...), current)
 	}
 	req := append([]string{"__complete", argv[0], "--describe", "--current", current, "--"}, argv[1:]...)
-	// in.figaroID, not in.currentID(): the completer runs from dispatch, which
-	// holds in.mu.
 	completionSubject = in.figaroID
 	out, _ := in.routeCaptured(req)
 	completionSubject = ""
@@ -604,8 +575,6 @@ func commonPrefix(ss []string) string {
 	return p
 }
 
-// oneSpec takes exactly one positional; joining words would make `:attend a b`
-// an aria called "a b".
 func oneSpec(verb string, args []string) (string, error) {
 	switch len(args) {
 	case 0:
@@ -618,7 +587,6 @@ func oneSpec(verb string, args []string) (string, error) {
 
 func (in *interactiveInput) runLive(name, spec string) { in.openLive(name, spec, false) }
 
-// openLive dials off the input goroutine and installs under the render lock.
 func (in *interactiveInput) openLive(name, spec string, full bool) {
 	in.openLiveIf(name, spec, full, nil)
 }

@@ -10,8 +10,6 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// The LT lives on the store entry, not in the payload: stitch it back on or
-// messages claim LT 0.
 func ariaMessages(ctx context.Context, acli *sdk.Angelus, ariaID string) ([]message.Message, error) {
 	resp, err := acli.IRAll(ctx, ariaID, 0)
 	if err != nil {

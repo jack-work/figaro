@@ -1,9 +1,5 @@
 package cli
 
-// Freeze forensics: SIGUSR1 dumps goroutines, SIGUSR2 profiles CPU, and the
-// watchdog dumps by itself when one render-lock acquisition outlives any honest
-// frame.
-
 import (
 	"github.com/jack-work/figaro/internal/boot"
 
@@ -20,24 +16,18 @@ import (
 	"time"
 )
 
-// One acquisition, not contention: a frame is milliseconds.
 const freezeStuckAfter = 5 * time.Second
 
 const freezePollEvery = 500 * time.Millisecond
 
-// Every dump stops the world; the first describes a wedged pager.
 const freezeDumpCap = 8
 
 const freezeKeep = 200
 
 const freezeProfileFor = 10 * time.Second
 
-// renderLock remembers when the acquisition in force began. The watchdog must not
-// poll TryLock: it fails on a merely busy mutex (and outright in starvation mode),
-// which at the spinner's duty cycle reports freezes that never happened.
 type renderLock struct {
-	mu sync.Mutex
-	// since is written by the holder and read by the watchdog; 0 when free.
+	mu    sync.Mutex
 	since atomic.Int64
 }
 
@@ -51,7 +41,6 @@ func (l *renderLock) Unlock() {
 	l.mu.Unlock()
 }
 
-// For callers that must never block (the exit hook, the memory mark).
 func (l *renderLock) TryLock() bool {
 	if !l.mu.TryLock() {
 		return false
@@ -60,7 +49,6 @@ func (l *renderLock) TryLock() bool {
 	return true
 }
 
-// A zero duration means the lock was free at the instant it was read.
 func (l *renderLock) heldFor(now time.Time) (time.Duration, int64) {
 	since := l.since.Load()
 	if since == 0 {
@@ -80,7 +68,6 @@ func freezeDir() string {
 
 var freezeTrim sync.Once
 
-// The names are timestamps, so sorting them is sorting by age.
 func trimFreezeDir(dir string, keep int) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -103,7 +90,6 @@ func trimFreezeDir(dir string, keep int) {
 	}
 }
 
-// Never fails loudly: a diagnostic that panics is worse than none.
 func dumpGoroutines(why string) string {
 	buf := make([]byte, 1<<20)
 	for {
@@ -146,9 +132,6 @@ func profileCPU(d time.Duration) string {
 	return path
 }
 
-// An episode is one holder, identified by its stamp; a changed or zero stamp means
-// it finished. Only the first episode profiles: the profiler slows every frame it
-// watches.
 func watchRenderLock(l *renderLock) func() {
 	done := make(chan struct{})
 	go func() {
@@ -181,8 +164,6 @@ func watchRenderLock(l *renderLock) func() {
 	return func() { close(done) }
 }
 
-// ProfileEnv names a directory for a CPU profile of the session and a heap profile
-// at exit.
 const ProfileEnv = "FIGARO_CLI_PPROF"
 
 func profileSession() func() {

@@ -1,11 +1,5 @@
 package cli
 
-// Visual mode: v/V put a cursor on the rows, the next press anchors a highlight.
-// Node selection and the cursor are exclusive. A point is held as (node, row
-// within node, column), never a line number: line space is rebuilt every frame and
-// a page landing above shifts every absolute line. Chrome rows belong to no node
-// and cannot hold the cursor.
-
 import (
 	"github.com/jack-work/figaro/api/handle"
 	"strings"
@@ -21,22 +15,22 @@ import (
 type visualKind uint8
 
 const (
-	visualNone visualKind = iota // no highlight: the cursor alone
-	visualChar                   // v: column to column
-	visualLine                   // V: whole rows
+	visualNone visualKind = iota
+	visualChar
+	visualLine
 )
 
 type visualPoint struct {
 	ref nodeRef
-	row int // index among the rows that belong to ref, at this width
-	col int // display column; only visualChar reads it
+	row int
+	col int
 }
 
 type visualSelection struct {
 	on     bool
 	cursor visualPoint
 	kind   visualKind
-	anchor visualPoint // the other end, when kind != visualNone
+	anchor visualPoint
 }
 
 func (s visualSelection) active() bool { return s.on }
@@ -53,8 +47,6 @@ type visualSpan struct {
 
 func (s visualSpan) active() bool { return s.kind != visualNone }
 
-// Line mode washes the whole row; char mode from loCol on the first line to hiCol
-// inclusive on the last.
 func (s visualSpan) cols(i, width int) (from, to int, ok bool) {
 	if !s.active() || i < s.loLine || i > s.hiLine {
 		return 0, 0, false
@@ -73,7 +65,6 @@ func (s visualSpan) cols(i, width int) (from, to int, ok bool) {
 		to = width
 	}
 	if from >= to {
-		// The focus is past the row's end: one cell still marks the cursor.
 		to = from + 1
 	}
 	return from, to, true
@@ -102,7 +93,6 @@ func (t *transcript) visualLineOf(p visualPoint) (int, bool) {
 	return 0, false
 }
 
-// Binary search: entries are in turn order.
 func (t *transcript) entriesOfTurn(turn int) int {
 	es := t.index.entries
 	lo, hi := 0, len(es)
@@ -143,8 +133,6 @@ func (t *transcript) visualPointAt(i, col int) (visualPoint, bool) {
 	return visualPoint{ref: ref, row: n, col: col}, true
 }
 
-// An endpoint whose node left the window resolves to the window's edge, so the
-// wash never vanishes while the other end is on screen.
 func (t *transcript) visualSpan() visualSpan {
 	if !t.visual.highlighted() {
 		return visualSpan{}
@@ -178,8 +166,6 @@ func (t *transcript) edgeToward(p visualPoint, other int) (int, int) {
 
 func (t *transcript) visualCursorLine() (int, bool) { return t.visualLineOf(t.visual.cursor) }
 
-// First press: cursor; next: anchor a highlight of that kind; same kind again:
-// drop it; other kind: switch.
 func (t *transcript) pressVisual(kind visualKind) {
 	if !t.visual.on {
 		t.enterVisual()
@@ -195,7 +181,6 @@ func (t *transcript) pressVisual(kind visualKind) {
 	}
 }
 
-// Starts on the node selection when there is one, else the bottommost node on screen.
 func (t *transcript) enterVisual() {
 	seed, ok := t.visualSeed()
 	if t.selection.active {
@@ -244,8 +229,6 @@ func (t *transcript) visualSeed() (visualPoint, bool) {
 
 func (t *transcript) leaveVisual() { t.visual = visualSelection{} }
 
-// Steps over rows that belong to no node; the column is kept and clamped to the
-// landing row.
 func (t *transcript) visualMove(delta int) {
 	if !t.visual.active() || delta == 0 {
 		return
@@ -266,8 +249,6 @@ func (t *transcript) visualMove(delta int) {
 	if target >= t.index.total {
 		target = t.index.total - 1
 	}
-	// Land on a node row: past the target in the direction of travel, then
-	// back toward it.
 	land := -1
 	for i := target; i >= 0 && i < t.index.total; i += step {
 		if _, ok := t.visualPointAt(i, 0); ok {
@@ -292,8 +273,6 @@ func (t *transcript) visualMove(delta int) {
 	t.visualEnsureVisible(land)
 }
 
-// The column moves in every kind: a line-wise highlight ignores it, but the cursor
-// is still somewhere.
 func (t *transcript) visualMoveCol(delta int) {
 	if !t.visual.active() {
 		return
@@ -310,7 +289,6 @@ func (t *transcript) visualClampCol() {
 	if !ok {
 		return
 	}
-	// The row's text, not its padding.
 	w := runewidth.StringWidth(strings.TrimRight(render.StripEscapes(t.lineText(i)), " "))
 	if w == 0 {
 		t.visual.cursor.col = 0
@@ -333,7 +311,6 @@ func (t *transcript) visualJump(toEnd bool) {
 
 func (t *transcript) visualEnsureVisible(i int) {
 	body, _ := t.layout(len(t.footLines()))
-	// The sticky header covers rows: the floor is the offset plus what it hides.
 	if i >= t.offset+body {
 		t.offset = i - body + 1
 	}
@@ -402,11 +379,6 @@ func sliceColumns(plain string, from, to int) string {
 	return plain[start:end]
 }
 
-// The wash is re-emitted after every reset inside the range; with colour off the
-// row is returned untouched.
-
-// restore re-arms the wash after the cell (the cell's close is a full reset);
-// washTo bounds it so a cursor on the wash's last cell does not re-open it.
 func cursorCell(row string, col int, restore string, washTo int) string {
 	return paintColumns(row, col, col+1, term.Cursor(), restore, washTo)
 }
@@ -420,13 +392,9 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 	if from >= to || body == "" {
 		return row
 	}
-	// under is the row's own rendition since its last reset: closing with a
-	// bare reset would leave the rest of a coloured line default.
 	var under []string
 	closeAt := func(col int) string {
 		out := strings.Join(under, "")
-		// After washColumns the wash is one of the row's own sequences: do
-		// not emit it twice.
 		if restore != "" && col < restoreUntil && !strings.HasSuffix(out, restore) {
 			out += restore
 		}
@@ -444,8 +412,6 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 				isReset := row[i:j] == reset || row[i:j] == "\x1b[m"
 				switch {
 				case col < to:
-					// Re-arm after every escape while the
-					// range continues.
 					b.WriteString(body)
 				case isReset:
 					if restore != "" && col < restoreUntil {
@@ -459,8 +425,6 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 		}
 		r, size := utf8.DecodeRuneInString(row[i:])
 		w := runewidth.RuneWidth(r)
-		// A rune whose cells intersect the range is painted whole: a wide
-		// rune cannot be half painted.
 		if !inside && col+w > from && col < to {
 			b.WriteString(body)
 			inside = true
@@ -479,8 +443,6 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 			inside = true
 		}
 		if pad := from; pad > col {
-			// Nothing of the row reaches the range: pad up to it and
-			// paint one cell.
 			b.WriteString(reset)
 			b.WriteString(strings.Repeat(" ", pad-col))
 			b.WriteString(body)
@@ -489,7 +451,6 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 		b.WriteString(strings.Repeat(" ", to-col))
 	}
 	if inside {
-		// Every painted row must finish in the default rendition (compactRow).
 		b.WriteString(reset)
 		if restore != "" && col < restoreUntil {
 			b.WriteString(restore)
@@ -498,7 +459,6 @@ func paintColumns(row string, from, to int, body, restore string, restoreUntil i
 	return b.String()
 }
 
-// A non-SGR escape is not a rendition; a full reset clears what came before.
 func foldSGR(under []string, esc string) []string {
 	if len(esc) < 3 || esc[1] != '[' || esc[len(esc)-1] != 'm' {
 		return under
@@ -508,9 +468,6 @@ func foldSGR(under []string, esc string) []string {
 	}
 	return append(under, esc)
 }
-
-// The vim motions: a word is a run of word characters or of other non-blanks, and
-// w/b cross rows as vim crosses lines.
 
 func (t *transcript) visualRowPlain(line int) []rune {
 	return []rune(strings.TrimRight(render.StripEscapes(t.lineText(line)), " "))
@@ -536,7 +493,6 @@ func runeOfCol(row []rune, col int) int {
 	return len(row)
 }
 
-// vim's: 0 blank, 1 word (letters, digits, _), 2 other.
 func wordClass(r rune) int {
 	switch {
 	case r == ' ' || r == '\t':
@@ -599,7 +555,6 @@ func (t *transcript) visualWord(dir int, toEnd bool) {
 			i++
 		}
 	default:
-		// b: nothing but blanks behind the cursor hops to the previous row.
 		j := i - 1
 		for j > 0 && wordClass(row[j]) == 0 {
 			j--
@@ -628,7 +583,6 @@ func (t *transcript) visualWord(dir int, toEnd bool) {
 	t.visualClampCol()
 }
 
-// A word motion has nothing to land on in a blank row.
 func (t *transcript) visualNextRow(line, dir int) (int, bool) {
 	for i := line + dir; i >= 0 && i < t.index.total; i += dir {
 		if _, ok := t.visualPointAt(i, 0); ok && len(t.visualRowPlain(i)) > 0 {
@@ -757,7 +711,6 @@ func (t *transcript) visualParagraph(dir int) {
 	t.visualEnsureVisible(i)
 }
 
-// With a highlight up, landing on a hit extends the wash to it.
 func (t *transcript) visualLandSearch(h searchHit) {
 	if !t.visual.active() {
 		return
@@ -778,7 +731,6 @@ func (s visualSelection) below(base int) bool {
 	return base > 0 && s.cursor.ref.turn < base && (s.kind == visualNone || s.anchor.ref.turn < base)
 }
 
-// Enter hands off from the cursor to the node selection; the two are exclusive.
 func pagerVisualSelect(t *transcript) {
 	ref := t.visual.cursor.ref
 	note, onNote := t.commentAtCursor()
@@ -802,8 +754,6 @@ func pagerVisualSelect(t *transcript) {
 	t.ensureSelectionVisible()
 }
 
-// An aria id attends; anything else goes to the path hook, which decides whether
-// it is a file.
 func pagerVisualAttend(t *transcript) {
 	if id := t.visualNametag(); id != "" {
 		if t.attendAria == nil {
@@ -848,7 +798,6 @@ func pagerVisualOpenPath(t *transcript) {
 	t.openPath(text)
 }
 
-// n/N from the transcript land the cursor on the hit.
 func pagerFindNextVisual(t *transcript) { t.findRepeatVisual(1) }
 func pagerFindPrevVisual(t *transcript) { t.findRepeatVisual(-1) }
 
@@ -858,8 +807,6 @@ func (t *transcript) findRepeatVisual(delta int) {
 	}
 	if !t.visual.on {
 		t.enterVisual()
-		// The search walks from the match it last landed on, else from the
-		// offset, where the reader was reading.
 		at := searchHit{line: t.offset}
 		if h := t.matchAt; h.query == t.matchQuery {
 			at = h

@@ -20,11 +20,9 @@ func (t *transcript) invalidateRows() {
 	t.rowCache = map[sliceKey]cachedMessage{}
 	t.resetLazy()
 	t.dropWidthStash()
-	// Whatever voided the committed rows voided the open message's blocks too.
 	t.openMemo = openMemo{}
 }
 
-// screenMoved: something else wrote to the screen, so the next frame repaints in full.
 func (t *transcript) screenMoved() { t.prev = nil }
 
 func (t *transcript) resyncDue() bool {
@@ -37,8 +35,6 @@ func (t *transcript) resyncDue() bool {
 	return t.now().Sub(t.lastFull) >= transcriptResyncInterval
 }
 
-// Unchanged rows are usually the same string values, so most comparisons are a
-// pointer and a length.
 func screensEqual(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -57,7 +53,6 @@ func (t *transcript) lines() []string {
 	return t.lineBuf
 }
 
-// Memoized: strings.Repeat per message per frame is 16 KB/frame of identical strings.
 func (t *transcript) transRule() string {
 	if t.ruleStr == "" || t.ruleW != t.w {
 		t.ruleStr, t.ruleW = dimTransRule(t.w), t.w
@@ -69,8 +64,6 @@ func (t *transcript) renderMsgBase(m aria.Message) cachedMessage {
 	return t.renderMsg(m, nil)
 }
 
-// Markdown layout is the most expensive thing the pager does and the open message
-// is redrawn every frame: the memo makes a frame cost what the stream changed.
 func (t *transcript) renderOpenMsg(m aria.Message) cachedMessage {
 	if t.openMemo.key != keyOf(m) || t.openMemo.w != t.w || t.openMemo.blocks == nil {
 		t.openMemo = openMemo{key: keyOf(m), w: t.w, blocks: map[int]*memoBlock{}}
@@ -129,9 +122,6 @@ func (t *transcript) pagerRow(m aria.Message, r ldrender.Row) transcriptRow {
 	if r.Meta > 0 {
 		ref = replyRefOf(metaRefOf(ref, r.Meta), r.Reply)
 	}
-	// Stored clipped (plainNodeRow) so an untouched frame allocates nothing;
-	// sgrCollapse strips the per-cell rendition churn glamour emits, 3/4 of
-	// the row bytes.
 	return transcriptRow{
 		text:   sgrCollapse(plainNodeRow(r.Text, t.w)),
 		ref:    ref,
@@ -146,8 +136,6 @@ func (t *transcript) pagerRow(m aria.Message, r ldrender.Row) transcriptRow {
 
 func (t *transcript) rowComposer(m aria.Message) ldrender.Composer {
 	c := ldrender.Composer{
-		// The pager view may open arguments as well as output
-		// (ariaView.gesture).
 		View: pagerView(t.view), Header: messageHeader, Rule: t.transRule, InputHeader: inputHeader, HeadMore: headMore, Tick: t.tick,
 		Expanded: func(block int) bool { return t.expanded[blockRef(m, block)] },
 		Adorn: func(block int, n livedoc.Node, deltas map[string]livedoc.FormDelta, w int) ldrender.Adornment {
@@ -170,9 +158,6 @@ func (t *transcript) render() {
 	if !t.active {
 		return
 	}
-	// Clamp the low side before the gate: the offset is read off the frame
-	// path too (viewportAnchor, the search wrap-around), and a negative index
-	// panics.
 	if t.offset < 0 {
 		t.offset = 0
 	}
@@ -241,7 +226,6 @@ func (t *transcript) gapOnScreen(body int) bool {
 	return false
 }
 
-// beginBatch/endBatch bracket state changes that must produce one frame.
 func (t *transcript) beginBatch() { t.batch++ }
 
 func (t *transcript) endBatch() {
@@ -250,11 +234,10 @@ func (t *transcript) endBatch() {
 	}
 	if t.batch == 0 && t.dirty {
 		t.dirty = false
-		t.render() // re-checks the gate, which may defer once more
+		t.render()
 	}
 }
 
-// Whoever refuses a frame owes a later flush, so the final state is always on screen.
 func (t *transcript) flush() {
 	if !t.active || !t.dirty || t.batch > 0 || t.held {
 		return
@@ -266,8 +249,6 @@ func (t *transcript) flush() {
 	}
 }
 
-// The ceiling is for a stream, not for an answer: a subject switch is one discrete
-// thing and appears at once. A batch still holds it.
 func (t *transcript) renderNow() {
 	t.held = false
 	if !t.active || t.batch > 0 {
@@ -285,12 +266,9 @@ func (t *transcript) renderNow() {
 }
 
 func (t *transcript) renderFrame() {
-	// A pane under four rows has nowhere to draw the footer and would index
-	// screen[-2]: skip the frame.
 	if t.h < 4 {
 		return
 	}
-	// settle reads the index, never a full materialization of the window.
 	t.settle()
 	foot := t.footLines()
 	body, maxOff := t.layout(len(foot))
@@ -314,12 +292,7 @@ func (t *transcript) renderFrame() {
 	}
 	screen := t.nextScreen()
 	push := t.headPush()
-	// Only the rows about to be painted are materialized, decorated and
-	// highlighted.
 	t.rowBuf = t.window(t.offset, t.offset+body, t.rowBuf)
-	// The row->node map is recorded from the geometry actually painted:
-	// re-deriving it at click time would consult an offset a live token may
-	// have moved.
 	t.frameRefs = t.frameRefs[:0]
 	for range push {
 		t.frameRefs = append(t.frameRefs, nodeRef{})
@@ -331,7 +304,6 @@ func (t *transcript) renderFrame() {
 	}
 	t.noteHandoff()
 	t.releasedRule(screen, push, body)
-	// The header covers rows: they address nothing while they cannot be seen.
 	head := t.headLines(t.activeHighlight(), t.selectionSpan())
 	copy(screen, head)
 	for i := range min(len(head), len(t.frameRefs)) {
@@ -342,20 +314,14 @@ func (t *transcript) renderFrame() {
 			screen[r] = ""
 		}
 	}
-	// Bottom-aligned: the live padding row belongs above the transcript rule,
-	// not between the pit and its rule.
 	if t.fullPit() {
-		// Fullscreen obscures the conversation rather than dimming it.
 		for r := range screen {
 			if r < t.h-2 {
 				screen[r] = ""
 			}
 		}
 	}
-	// The row above the rule is blank while following (layout reserved it).
 	rule, bar := t.footerRows(total, body)
-	// A stanza taller than the pane keeps its tail: the rows nearest the bar
-	// are the ones being read.
 	start := t.h - 1 - len(bar) - len(foot)
 	clipped := false
 	if start < 0 {
@@ -363,9 +329,6 @@ func (t *transcript) renderFrame() {
 		start = 0
 		clipped = true
 	}
-	// The closing rule carries the gutter junction (joinRule): the pit's own
-	// when a panel is up, the footer's otherwise; a clipped stanza has lost
-	// its rule, a fullscreen pit has no conversation under it.
 	floor := t.lineCut(t.offset+body-1, t.offset+body)
 	if len(foot) > 0 && !clipped && !t.fullPit() && !t.fullHead() && start > 0 {
 		foot[0] = joinRule(foot[0], floor, gutterCut{})
@@ -376,8 +339,6 @@ func (t *transcript) renderFrame() {
 		}
 	}
 	if t.pit.open() || t.inSearch || t.boxOpen() {
-		// No closing rule and no key hints under an open pit: one rule
-		// above, the rows, a blank, the bar.
 		rule = ""
 	}
 	if top := t.h - 1 - len(bar); top >= 0 {
@@ -395,8 +356,6 @@ func (t *transcript) renderFrame() {
 	t.wakeForHandoff()
 }
 
-// Two frame buffers are swapped so a frame does not allocate a []string of screen
-// height.
 func (t *transcript) nextScreen() []string {
 	screen := t.screenSpare
 	if cap(screen) < t.h {
@@ -436,12 +395,10 @@ func (t *transcript) gapRow(g *aria.Gap) string {
 		strings.Repeat(glyph.RuleSingle, w-lead-runewidth.StringWidth(label)) + "\x1b[0m"
 }
 
-// A tall turn is several slices, so one toggle can touch more than one.
 func (t *transcript) dropTurnRows(lt int) {
 	t.dropTurnsRows(map[int]struct{}{lt: {}})
 }
 
-// The cache is keyed by slice, so a per-turn call is a full scan; batch.
 func (t *transcript) dropTurnsRows(lts map[int]struct{}) {
 	if len(lts) == 0 {
 		return
@@ -472,13 +429,11 @@ type memoBlock struct {
 	node   livedoc.Node
 	state  ldrender.BlockState
 	rows   []ldrender.Row
-	out    []transcriptRow // clipped, collapsed, addressed
+	out    []transcriptRow
 	reused bool
 }
 
 func (mo *openMemo) compose(block int, n livedoc.Node, state ldrender.BlockState, draw func() []ldrender.Row) []ldrender.Row {
-	// A running tool is drawn against the clock: its spinner is a function of
-	// the frame counter, so it is recomposed every frame.
 	animating := n.Type == livedoc.NodeTool && n.Status != livedoc.StatusOK && n.Status != livedoc.StatusError
 	if b, ok := mo.blocks[block]; ok {
 		if !animating && b.state == state && reflect.DeepEqual(b.node, n) {
@@ -491,8 +446,6 @@ func (mo *openMemo) compose(block int, n livedoc.Node, state ldrender.BlockState
 	return rows
 }
 
-// The clip/collapse/address pass costs as much as the composition did, so it is
-// memoized too.
 func (mo *openMemo) kept(block int) ([]transcriptRow, bool) {
 	b, ok := mo.blocks[block]
 	if !ok || !b.reused || b.out == nil {

@@ -1,9 +1,5 @@
 package cli
 
-// The ':' line is a command box; the '>' drawer is the composer, a draft that is
-// not parsed: `:send -- <text>` is tokenized like a shell line, so a newline ends
-// it and a quote changes the words.
-
 import (
 	"github.com/jack-work/figaro/api/decide"
 	"strings"
@@ -60,8 +56,6 @@ func (t *transcript) composerHints() string {
 
 func (t *transcript) boxOpen() bool { return t.box != boxNone }
 
-// Every readline action goes through editor, so a chord works in both boxes by
-// construction.
 func (t *transcript) editor() *lineEditor {
 	if t.box == boxComposer {
 		if t.askOptions {
@@ -84,18 +78,14 @@ func (t *transcript) boxRows() int {
 
 const composerDrawerRows = 12
 
-// The draft is not cleared: a box put away with Esc comes back as it was.
 func pagerComposerBox(t *transcript) {
 	t.box, t.jumpNote = boxComposer, ""
 	t.menu = nil
-	// '>' opens in insert mode however the drawer was last left.
 	t.composerMode = composerInsert
 	t.composerDropMark()
 	t.draft.end()
 }
 
-// The draft opens holding the range placeholder; the submit expands it. The
-// highlight stays.
 func pagerVisualComposer(t *transcript) {
 	pagerComposerBox(t)
 	if t.visual.highlighted() && !strings.HasPrefix(t.draft.String(), visualRangePlaceholder) {
@@ -104,8 +94,6 @@ func pagerVisualComposer(t *transcript) {
 	}
 }
 
-// In a draft Enter is a newline: a paste arrives with CRs, and a submitting Enter
-// would send the first line and drop the rest.
 func boxEnter(t *transcript) {
 	if t.box == boxComposer {
 		if t.askOptions {
@@ -125,8 +113,6 @@ func boxEnter(t *transcript) {
 	t.boxSubmit(false)
 }
 
-// The placeholder is expanded here, under the render lock: it reads the index and
-// the selection, and the next keystroke may move either.
 func composerSubmit(t *transcript) {
 	if t.askOptions {
 		t.optline.endSearch()
@@ -151,8 +137,6 @@ func (t *transcript) sendDraft(text string) {
 	}
 	expanded, note, err := t.expandComposerRange(text)
 	if err != "" {
-		// The bar, not a note: a note is a pit, and the composer outranks
-		// it (see openPit).
 		t.setCommandNoteAt(err, alertError)
 		return
 	}
@@ -172,7 +156,6 @@ func (t *transcript) sendDraft(text string) {
 	t.sendComposer(expanded)
 }
 
-// A prompt quotes by beginning with the token: only the first word is replaced.
 func (t *transcript) expandComposerRange(text string) (string, string, string) {
 	if !strings.HasPrefix(text, visualRangePlaceholder) {
 		return text, "", ""
@@ -199,7 +182,6 @@ func (t *transcript) composerResume() {
 	t.box = boxComposer
 }
 
-// Esc keeps the draft (a paste is expensive to lose); ^C and a send spend it.
 func (t *transcript) composerClose(clear bool) {
 	t.box = boxNone
 	t.clearCompletions()
@@ -216,7 +198,6 @@ func composerFirstLine(s string) string {
 	return s
 }
 
-// With no box open a paste opens the draft.
 func (t *transcript) pasteText(text string) {
 	if text == "" {
 		return
@@ -242,7 +223,6 @@ func (t *transcript) pasteText(text string) {
 	t.render()
 }
 
-// Tab in a draft offers form references and paths, not verbs and flags.
 func (t *transcript) draftCompleter() func(string) []string {
 	if t.composerCompleter == nil || t.askOptions {
 		return nil
@@ -250,8 +230,6 @@ func (t *transcript) draftCompleter() func(string) []string {
 	return t.composerCompleter
 }
 
-// Default pool: paths and form keys are local questions, so a fixture answers like
-// a live pager.
 func composerCandidates(line string) []string {
 	return completePromptContext(&cmdkit.CompleteContext{Describe: true, Current: lastWord(line)})
 }

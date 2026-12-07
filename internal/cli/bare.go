@@ -10,8 +10,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// The bare prompt form: `figaro [send-flags] -- <prompt>`.
-
 func bareOpensPager() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
@@ -43,7 +41,5 @@ func unknownBareCommand(progName string, router *cmdkit.Router, word string) {
 	}
 	fmt.Fprintf(stderrw, "  to prompt an aria:  %s --id %s -- <prompt>\n", progName, word)
 	fmt.Fprintf(stderrw, "  or the explicit verb: %s send %s -- <prompt>\n", progName, word)
-	// exitNow, not exitProcess: the abort unwinds so hooks run and an
-	// in-process caller survives.
 	exitNow(2)
 }

@@ -24,11 +24,8 @@ const (
 	transcriptTailLimit   = 2 * transcriptPageSize
 )
 
-// A var so the geometry sweep in transcript_geometry_bench_test.go can measure the
-// tradeoff.
 var transcriptWindowRows = 2400
 
-// heldWindow reads the line index, which already computes both counts per frame.
 func (t *transcript) heldWindow() (rows, messages int) {
 	for k := range t.index.entries {
 		e := &t.index.entries[k]
@@ -69,9 +66,6 @@ func (t *transcript) pageMessages() int {
 	return n
 }
 
-// Cold, it starts at the floor rather than the ceiling: tuneTail grows the window
-// into the budget, invisibly, since the added rows are above a viewport pinned to
-// the tail.
 func (t *transcript) tailKeep() int {
 	if t.tailWant > 0 {
 		return t.tailWant
@@ -79,8 +73,6 @@ func (t *transcript) tailKeep() int {
 	return transcriptMinPageSize
 }
 
-// Two screens of runway: at wheel speed a few hundred milliseconds, enough for a
-// local daemon round trip.
 const transcriptPrefetchScreens = 2
 
 func (t *transcript) wantOlder() bool { return t.wantOlderAt(t.offset) }
@@ -135,7 +127,6 @@ func (t *transcript) growWindow(n int) []aria.Message {
 	return gained
 }
 
-// Never raises the floor: that is resetToTail's job, and only while following.
 func (t *transcript) lowerFloor(a aria.Anchor) {
 	if !a.Less(t.from) {
 		return
@@ -144,8 +135,6 @@ func (t *transcript) lowerFloor(a aria.Anchor) {
 	t.invalidateWindow()
 }
 
-// At the floor a search that found nothing goes home and a jump resolves against
-// the beginning.
 func (t *transcript) reachedFloor() {
 	t.wantTop = false
 	t.finishSearch(false)
@@ -198,7 +187,6 @@ func (t *transcript) absorbOlder(gained []aria.Message, anchor sliceKey, within 
 	}
 	t.buildIndex()
 	if t.wantTop {
-		// Hold at the top of what is now held; the floor clears wantTop.
 		t.offset = 0
 		if t.atAriaFloor() {
 			t.wantTop = false
@@ -224,14 +212,10 @@ func (t *transcript) applyPage(req transcriptPageRequest, page aria.Page) {
 	t.client.SetMoreBefore(page.More.Before)
 	msgs := t.client.Apply(page, aria.Quiet)
 	if len(msgs) == 0 {
-		// Nothing on the wire reports where an aria begins: a read that
-		// hands back nothing new is the floor.
 		t.client.SetMoreBefore(false)
 		t.reachedFloor()
 		return
 	}
-	// A page that does not lower the floor ends the walk, whatever the wire
-	// says about more.
 	before := t.from
 	t.lowerFloor(anchorOf(msgs[0]))
 	if t.from == before {
@@ -241,7 +225,7 @@ func (t *transcript) applyPage(req transcriptPageRequest, page aria.Page) {
 	}
 	t.absorbOlder(msgs, anchor, within)
 	if t.search != nil {
-		return // still walking
+		return
 	}
 	t.render()
 }
@@ -302,9 +286,6 @@ func pageMessages(p aria.Page) []aria.Message {
 	return aria.NewClient().Apply(p, aria.Quiet)
 }
 
-// sliceKey packs turn (high bits) and node offset (low 20) into one integer: a
-// two-word key measurably slowed the per-frame row cache. 2^20 nodes in a turn is
-// not reachable.
 type sliceKey int64
 
 const sliceKeyFromBits = 20
@@ -319,8 +300,6 @@ func (k sliceKey) turn() int { return int(k >> sliceKeyFromBits) }
 
 func (k sliceKey) from() uint64 { return uint64(k) & (1<<sliceKeyFromBits - 1) }
 
-// Recomputes one anchor; Store.TailFrom walks backward, so this costs the window's
-// size, not the aria's.
 func (t *transcript) resetToTail() {
 	t.wantTop = false
 	keep := t.tailKeep()
@@ -330,9 +309,6 @@ func (t *transcript) resetToTail() {
 	}
 	from, held := t.client.TailFrom(keep)
 	if !held {
-		// Nothing closed is retained (a cold join to a long turn): the
-		// zero anchor would read as the tail, so anchor on the open
-		// message.
 		if open := t.openMessage(); open != nil {
 			from = anchorOf(*open)
 		}
@@ -347,11 +323,8 @@ func (t *transcript) resetToTail() {
 	t.pruneCaches()
 }
 
-// transcriptRetainRows bounds what the store holds behind the window: the return
-// trip's worth, four windows.
 var transcriptRetainRows = 4 * transcriptWindowRows
 
-// A message is anywhere from 4 rows to 400, so a message count is not a memory bound.
 func (t *transcript) retainMessages() int {
 	avg := t.avgRowsPerMessage()
 	if avg <= 0 {
@@ -367,7 +340,6 @@ func (t *transcript) retainMessages() int {
 	return n
 }
 
-// evictStale never evicts what the window shows.
 func (t *transcript) evictStale() {
 	floor, ok := t.client.TailFrom(t.retainMessages())
 	if !ok {
@@ -379,8 +351,6 @@ func (t *transcript) evictStale() {
 	t.client.EvictBefore(floor)
 }
 
-// tuneTail grows a window that does not fill its budget (or the viewport) and
-// shrinks one that overshot; reports whether the window changed.
 func (t *transcript) tuneTail() bool {
 	if t.tailTuned || !t.follow {
 		return false
@@ -392,19 +362,15 @@ func (t *transcript) tuneTail() bool {
 	budget := pageRowBudget()
 	fits, rows := t.tailFit(budget)
 
-	// Overshot: the cut is a fact about measured heights, not a prediction
-	// from an average, so re-deriving it converges.
 	if fits < have {
 		t.tailWant = fits
-		t.tailTuned = true // the cut is the fixed point
+		t.tailTuned = true
 		before := t.from
 		t.resetToTail()
-		t.tailTuned = true // resetToTail cleared it; the cut still stands
+		t.tailTuned = true
 		return t.from != before
 	}
 
-	// Under budget: the average is a hint for how far to jump, and nowhere
-	// else the control law.
 	full := rows >= budget || have >= transcriptPageSize
 	if full && t.index.total >= t.h {
 		t.tailWant = have
@@ -416,7 +382,7 @@ func (t *transcript) tuneTail() bool {
 	t.tailWant = want
 	t.resetToTail()
 	if t.from == before {
-		t.tailTuned = true // the whole aria is held
+		t.tailTuned = true
 		return false
 	}
 	return true
@@ -438,11 +404,9 @@ func (t *transcript) tailFit(budget int) (messages, rows int) {
 	return messages, rows
 }
 
-// The one authority on "the retained window changed".
 func (t *transcript) invalidateWindow() { t.windowRev++ }
 
 func (t *transcript) pruneCaches() {
-	// Once per frame while following: the turn set is reused.
 	keep := t.keepBuf
 	if keep == nil {
 		keep = make(map[int]bool, transcriptPageSize*transcriptPageLimit)
@@ -450,14 +414,10 @@ func (t *transcript) pruneCaches() {
 	} else {
 		clear(keep)
 	}
-	// Rows follow the store, not the window: scrolling back over a message the
-	// store still holds must cost neither I/O nor a re-render.
 	t.client.ForEachIn(aria.Anchor{}, windowEnd, func(m aria.Message) bool {
 		keep[m.Turn] = true
 		return true
 	})
-	// The open turn is the live suffix, not in the store's window; pruning it
-	// loses `expanded`, which is user state, on every following frame.
 	if open := t.openMessage(); open != nil {
 		keep[open.Turn] = true
 	}
@@ -475,11 +435,9 @@ func (t *transcript) pruneCaches() {
 			}
 		}
 	}
-	// Counting what was deleted would cost as much as the bump.
 	t.rowRev++
 }
 
-// On the frame path: no slice of the window is materialized.
 func (t *transcript) forEachMessage(fn func(aria.Message)) {
 	t.client.ForEachIn(t.from, windowEnd, func(m aria.Message) bool {
 		fn(m)
@@ -499,8 +457,6 @@ func (t *transcript) retained() (msgs, rows int) {
 	return msgs, rows
 }
 
-// settle converges the tail window on the row budget; stopFollowing must not
-// freeze an unconverged window.
 func (t *transcript) settle() {
 	t.buildIndex()
 	for range 3 {
@@ -511,8 +467,6 @@ func (t *transcript) settle() {
 	}
 }
 
-// A sentinel about to come on screen is a fetch already late: the same prefetch
-// distance the floor uses.
 func (t *transcript) gapNear() *aria.Gap {
 	t.buildIndex()
 	body, _ := t.layout(len(t.footLines()))
@@ -530,8 +484,6 @@ func (t *transcript) gapNear() *aria.Gap {
 	return nil
 }
 
-// whole: no hole inside the window and nothing below its floor; the footer's total
-// must not claim to be the conversation's size.
 func (t *transcript) whole() bool {
 	for k := range t.index.entries {
 		if t.index.entries[k].isGap() {

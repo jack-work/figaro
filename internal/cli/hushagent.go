@@ -16,8 +16,6 @@ import (
 	"github.com/jack-work/figaro/internal/boot"
 )
 
-// retireHushAgent shuts down the claimed agent and drops the claim. Call it
-// only once the daemon is confirmed gone: keepHushAlive respawns the agent.
 func retireHushAgent() (sock string, stopped bool, heldBy []string, err error) {
 	raw, readErr := os.ReadFile(boot.HushClaimPath())
 	if readErr != nil {
@@ -32,13 +30,11 @@ func retireHushAgent() (sock string, stopped bool, heldBy []string, err error) {
 		return "", false, nil, nil
 	}
 
-	// Deregister first, so the question below is whether anyone else uses it.
 	os.Remove(filepath.Join(boot.HushUsersDir(sock), boot.HushUserKey(boot.AngelusRuntimeDir())))
 	defer os.Remove(boot.HushClaimPath())
 
 	heldBy, err = otherLiveHushUsers(sock)
 	if err != nil {
-		// Not provably alone: a leaked agent costs memory, a stolen one a turn.
 		return sock, false, nil, err
 	}
 	if len(heldBy) > 0 {
@@ -87,9 +83,6 @@ func looksLikeHushAgent(pid int) bool {
 	return name == "figaro" || name == "hush"
 }
 
-// otherLiveHushUsers prunes dead registrations. A recycled pid reads as
-// alive, which is the safe direction: the agent lingers rather than being
-// taken from a daemon using it.
 func otherLiveHushUsers(sock string) ([]string, error) {
 	dir := boot.HushUsersDir(sock)
 	entries, err := os.ReadDir(dir)
@@ -131,12 +124,10 @@ func daemonAliveAt(runtimeDir string) bool {
 	return pidAlive(pid)
 }
 
-// hushAgentAlreadyGone: hush/managed keeps the same judgement unexported.
 func hushAgentAlreadyGone(err error) bool {
 	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-// reportRetiredHushAgent is silent when there was no claim.
 func reportRetiredHushAgent() {
 	sock, stopped, heldBy, err := retireHushAgent()
 	switch {

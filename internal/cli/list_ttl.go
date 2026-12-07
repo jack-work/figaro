@@ -79,9 +79,6 @@ func withLifeNote(label string, width int, f rpc.FigaroInfoResponse, now time.Ti
 	return truncRunes(label, room) + " " + note
 }
 
-// A withheld row takes its subtree with it, except an expired ancestor of a
-// surviving row, which is drawn uncounted so the survivor keeps its path to a
-// root.
 func dropExpired(figs []rpc.FigaroInfoResponse, nowMS int64) ([]rpc.FigaroInfoResponse, int) {
 	doomed := map[string]bool{}
 	for _, f := range figs {
@@ -96,7 +93,6 @@ func dropExpired(figs []rpc.FigaroInfoResponse, nowMS int64) ([]rpc.FigaroInfoRe
 	for _, f := range figs {
 		byID[f.ID] = f
 	}
-	// The seen set bounds the walk on a cycle.
 	for _, f := range figs {
 		if doomed[f.ID] {
 			continue

@@ -1,7 +1,5 @@
 package cli
 
-// study/cast grammar: the form is always the last positional; -O occupies the
-// form slot (cast only); with one positional the aria comes from attendance.
 import (
 	"context"
 	"encoding/json"
@@ -22,8 +20,6 @@ func resolveStudyArgs(ctx context.Context, acli *sdk.Angelus, args []string, for
 	case len(args) == 1 && formInFlags:
 		ariaID = args[0]
 	case len(args) == 1 && verb == "study" && !filtered && !strings.HasPrefix(args[0], "@"):
-		// A lone positional that cannot be a form is the aria; the sigil makes
-		// this lexical.
 		ariaID = args[0]
 	case len(args) == 1:
 		formID = args[0]
@@ -122,8 +118,6 @@ func verbPast(v string) string {
 	return "studies"
 }
 
-// runCast: with -O the role is minted by the figaro's actor loop; with no aria
-// available the figaro is minted first, unattended.
 func runCast(loaded *config.Loaded, args []string, outfits, set, del, under string, asJSON, stay bool) {
 	acli := mustConnectAngelus(loaded)
 	defer acli.Close()
@@ -133,8 +127,6 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 	under = strings.TrimSpace(under)
 	minting := under != "" || strings.TrimSpace(outfits) != "" || strings.TrimSpace(set) != "" || strings.TrimSpace(del) != ""
 
-	// Attending a form with no aria named: mint one and cast it; the dressing
-	// dresses the aria.
 	if len(args) == 0 && under == "" {
 		if attended := attendedForm(ctx, acli); attended != "" {
 			d := mustDress(outfits, set, del)
@@ -197,8 +189,6 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 				"minted_figaro": minted != "",
 			})
 		}
-		// A role this call minted is what the shell ends up in front of; an
-		// existing role leaves attendance alone.
 		attendAfterCast(loaded, resp.RoleID, minting, stay)
 		fmt.Fprintf(stdout, "cast %s into %s", ariaName(ariaID), ariaName(resp.RoleID))
 		if resp.Studied {

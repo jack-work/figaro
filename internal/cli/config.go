@@ -40,9 +40,6 @@ func MustHush() *managed.Hush {
 
 var pagerHoldsTerminal atomic.Bool
 
-// With no identity on disk: choose one, twice, and the keyring promise only
-// where there is a keyring, else a key file. With an identity: ask once,
-// bounded retry.
 func promptVaultPassphrase(h *managed.Hush, appName string) ([]byte, error) {
 	if pagerHoldsTerminal.Load() {
 		if h == nil || !h.HasIdentity() {
@@ -71,9 +68,6 @@ func promptVaultPassphrase(h *managed.Hush, appName string) ([]byte, error) {
 	return promptFirstRunWithoutKeyring(h, appName)
 }
 
-// On a host with no keyring a passphrase is a question asked forever, so the
-// key file is offered first; the returned bytes are what hush encrypts the new
-// identity with.
 func promptFirstRunWithoutKeyring(h *managed.Hush, appName string) ([]byte, error) {
 	choice := string(unlockKindFile)
 	if tui.Available() || isStdinTTY() {
@@ -103,7 +97,6 @@ func promptFirstRunWithoutKeyring(h *managed.Hush, appName string) ([]byte, erro
 	return pp, nil
 }
 
-// ensureHush must be called from the CLI process.
 func ensureHush() {
 	if err := MustHush().EnsureReady(); err != nil {
 		dieHush(err)
@@ -141,11 +134,7 @@ func explainHushFailure(w io.Writer, err error) bool {
 	return false
 }
 
-// The dressing is carried down from the plan: a package-global meant two
-// commands in flight swapped each other's -S, -D and -O.
 func buildPromptForm(d dressing) *rpc.FormInput {
-	// `cwd` is not sent: system.cwd is written by the harness at create time
-	// through the privileged path.
 	snap := map[string]json.RawMessage{}
 	dt := time.Now().Format("Monday, January 2, 2006, 3PM MST")
 	if b, err := json.Marshal(dt); err == nil {

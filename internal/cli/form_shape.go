@@ -163,8 +163,6 @@ func (s *viewShape) note(c *formNode, segs []string, under *viewRowKey) *viewRow
 	return under
 }
 
-// A figaro's row is named by its handle: the row's handle leaf, else its key,
-// which a listing spells as the handle when there is one.
 func figaroRowName(n *formNode, id string) string {
 	if h := leafText(n, "handle"); h != "" {
 		return h

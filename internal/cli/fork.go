@@ -13,9 +13,6 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// forkPlan is `figaro fork [flags] [<id>[:<turn>]] [-- <prompt>]`, parsed and
-// validated purely. The prompt always lands on the alternative; --stay governs
-// the shell, not the prompt.
 type forkPlan struct {
 	spec    string
 	opts    sendOpts
@@ -23,13 +20,10 @@ type forkPlan struct {
 	compose bool
 }
 
-// The composer form counts: the prompt is merely not typed yet.
 func (p forkPlan) hasPrompt() bool { return p.prompt != "" || p.compose }
 
-// planFork never touches the daemon.
 func planFork(args []string) (forkPlan, error) { return planForkOn(args, shellSurface) }
 
-// Where nothing streams to forget, -f keeps attendance where it is: --stay.
 func planForkOn(args []string, s surface) (forkPlan, error) {
 	opts, rest, err := extractForkFlags(args)
 	if err != nil {
@@ -60,7 +54,6 @@ func planForkOn(args []string, s surface) (forkPlan, error) {
 		}
 		return plan, nil
 	}
-	// The same contradictions `send` enforces, from the same function.
 	if err := validateSendOpts(opts, false); err != nil {
 		return forkPlan{}, err
 	}
@@ -92,8 +85,6 @@ func runForkCmd(loaded *config.Loaded, rawArgs []string) {
 	runForkPrompt(loaded, plan)
 }
 
-// forkPromptOnlyFlags names the first flag that only means something once a
-// prompt follows `--`.
 func forkPromptOnlyFlags(opts sendOpts) string {
 	for _, f := range []struct {
 		set  bool
@@ -122,8 +113,6 @@ func forkTargetHint(spec string) string {
 	return spec + " "
 }
 
-// runForkPrompt presents the reply through the same dispatch `send` uses; the
-// fork itself is forkVerb's.
 func runForkPrompt(loaded *config.Loaded, plan forkPlan) {
 	opts, prompt := plan.opts, plan.prompt
 	var out forkOutcome
@@ -139,7 +128,6 @@ func runForkPrompt(loaded *config.Loaded, plan forkPlan) {
 			fmt.Fprintf(stderrw, "warning: %s\n", out.BindNote)
 		}
 		if opts.json {
-			// aria_id is always the branch.
 			enc := json.NewEncoder(stdout)
 			_ = enc.Encode(struct {
 				AriaID       string `json:"aria_id"`
@@ -173,8 +161,6 @@ func runForkPrompt(loaded *config.Loaded, plan forkPlan) {
 		if out.Rebound {
 			altNote = "(prompting; this shell)"
 		}
-		// A head fork seals nothing; only an interior fork seals the node it
-		// cuts at. Both branches stay live.
 		atNote := "(fork point sealed; both branches live)"
 		if out.At.isHead() {
 			atNote = "(new branch; both live)"
@@ -190,7 +176,6 @@ func runForkPrompt(loaded *config.Loaded, plan forkPlan) {
 		die("fork: no alternative branch to prompt")
 	}
 	if opts.json {
-		// --json submits and exits: the object printed above is the output.
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer cancel()
 		submitAndExit(ctx, loaded, branch, prompt, opts.outfit)
@@ -214,7 +199,6 @@ func forkPromptRoute(opts sendOpts) string {
 	}
 }
 
-// promptForkedAria is never reached under --json.
 func promptForkedAria(loaded *config.Loaded, ariaID string, opts sendOpts, prompt string) {
 	opts.id = ariaID
 	opts.target = ""
