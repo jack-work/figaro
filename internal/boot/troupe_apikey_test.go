@@ -140,3 +140,34 @@ func TestAKeyAlreadyInTheStateDirWinsOverAStaleOne(t *testing.T) {
 		t.Fatalf("a stale key overwrote the moved one: %q", got)
 	}
 }
+
+func TestTwoLoadsRacingToMoveTheKeyBothSucceedAndTheKeyLandsOnce(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	writeFile(t, filepath.Join(l.TroupesDir(), "ci.key"), "AGE-ENC[sealed]\n")
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { _, err := LoadTroupe(l, "ci"); errs <- err }()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("a racing load failed: %v", err)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(StateDir(), "troupe", "ci", "api.key"))
+	if err != nil || string(got) != "AGE-ENC[sealed]\n" {
+		t.Fatalf("got %q %v", got, err)
+	}
+}
+
+func TestAReadOnlyLoadNeverMovesAKey(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	legacy := filepath.Join(l.TroupesDir(), "ci.key")
+	writeFile(t, legacy, "AGE-ENC[sealed]\n")
+	l.ReadOnly = true
+	if _, err := LoadTroupe(l, "ci"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatal("a read-only load moved the key out of its base")
+	}
+}
