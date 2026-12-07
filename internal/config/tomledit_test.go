@@ -15,7 +15,7 @@ func editedFile(t *testing.T, src string, edits ...Edit) string {
 			t.Fatal(err)
 		}
 	}
-	if err := EditTOMLFile(p, 0o600, edits...); err != nil {
+	if err := (&Loaded{}).EditTOMLFile(p, 0o600, edits...); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(p)

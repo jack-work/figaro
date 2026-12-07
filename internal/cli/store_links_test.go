@@ -53,3 +53,22 @@ func TestWritersRefuseAStoreLinkedOverlayFileWithoutABaseAndLeaveTheLink(t *test
 	requireLinkIntact(t, filepath.Join(overlay, "keys.toml"), store, "keys.toml", keys)
 	requireLinkIntact(t, filepath.Join(overlay, "providers", "azure.toml"), store, "azure.toml", provider)
 }
+
+func TestKeysEditWritesThroughALinkToAWritableFileAndKeepsTheLink(t *testing.T) {
+	t.Setenv(config.BaseEnv, "")
+	target := filepath.Join(t.TempDir(), "dotfiles", "keys.toml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o700))
+	require.NoError(t, os.WriteFile(target, []byte("[bind.leader]\nw = \"status-pit\"\n"), 0o600))
+	overlay := t.TempDir()
+	link := filepath.Join(overlay, "keys.toml")
+	require.NoError(t, os.Symlink(target, link))
+	loaded, err := config.Load(overlay)
+	require.NoError(t, err)
+	require.NoError(t, keysEdit(loaded, func(f *keyconf.File) error { f.Set("leader", "q", "queue-pit"); return nil }))
+	got, err := os.Readlink(link)
+	require.NoError(t, err)
+	require.Equal(t, target, got)
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Contains(t, string(data), "queue-pit")
+}

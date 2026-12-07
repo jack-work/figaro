@@ -60,7 +60,7 @@ func TestAStoreLinkedOverlayWithNoBaseLoadsAsItDidBefore(t *testing.T) {
 func TestAnEditOfAStoreLinkedFileNeitherWritesThroughNorReplacesTheLink(t *testing.T) {
 	overlay, store := storeLinkedOverlay(t)
 	path := filepath.Join(overlay, "config.toml")
-	err := EditTOMLFile(path, 0o600, SetKey("other", "default_outfit"))
+	err := (&Loaded{}).EditTOMLFile(path, 0o600, SetKey("other", "default_outfit"))
 	if err == nil || !strings.Contains(err.Error(), "change it at its source") || strings.Contains(err.Error(), "base") {
 		t.Fatalf("an edit of a link: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestAnEditOfAStoreLinkedFileNeitherWritesThroughNorReplacesTheLink(t *testi
 	if data, _ := os.ReadFile(filepath.Join(store, "config.toml")); string(data) != "default_outfit = \"seat\"\n" {
 		t.Fatalf("the store file changed: %q", data)
 	}
-	if err := SetDefaultOutfit(path, "other"); err == nil {
+	if err := (&Loaded{ConfigPath: path}).SetDefaultOutfit("other"); err == nil {
 		t.Fatal("default_outfit through a link succeeded")
 	}
 }
@@ -103,7 +103,7 @@ func TestAnEditThroughALinkToAWritableFileWritesTheTargetAndKeepsTheLink(t *test
 	if err := os.Chmod(target, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetDefaultOutfit(link, "other"); err != nil {
+	if err := (&Loaded{ConfigPath: link}).SetDefaultOutfit("other"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.Readlink(link); err != nil || got != target {
@@ -125,7 +125,7 @@ func TestAnEditThroughALinkIntoTheStoreIsRefusedEvenWhenTheTargetIsWritable(t *t
 	t.Cleanup(func() { nixStore = was })
 	target := filepath.Join(store, "config.toml")
 	link := linkTo(t, target, "default_outfit = \"seat\"\n")
-	err := SetDefaultOutfit(link, "other")
+	err := (&Loaded{ConfigPath: link}).SetDefaultOutfit("other")
 	if err == nil || !strings.Contains(err.Error(), "Nix store") {
 		t.Fatalf("got %v", err)
 	}
@@ -140,7 +140,7 @@ func TestAnEditThroughALinkToAReadOnlyFileIsRefused(t *testing.T) {
 	if err := os.Chmod(target, 0o444); err != nil {
 		t.Fatal(err)
 	}
-	err := SetDefaultOutfit(link, "other")
+	err := (&Loaded{ConfigPath: link}).SetDefaultOutfit("other")
 	if err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("got %v", err)
 	}

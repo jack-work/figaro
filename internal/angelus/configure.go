@@ -118,7 +118,7 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		resp.OutfitPath = path
 	}
 	if req.DefaultOutfit != "" {
-		if err := config.SetDefaultOutfit(loaded.ConfigPath, req.DefaultOutfit); err != nil {
+		if err := loaded.SetDefaultOutfit(req.DefaultOutfit); err != nil {
 			return nil, fmt.Errorf("configure: %w", err)
 		}
 		resp.DefaultOutfit = req.DefaultOutfit

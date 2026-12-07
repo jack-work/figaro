@@ -1,0 +1,57 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAFileLinkFromTheOverlayIntoAWritableBaseIsRefused(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "config.toml"), "default_outfit = \"seat\"\n")
+	if err := os.Symlink(filepath.Join(r.b1, "config.toml"), filepath.Join(r.overlay, "config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	l := r.load(t)
+	err := l.SetDefaultOutfit("other")
+	if err == nil || !strings.Contains(err.Error(), "config base") {
+		t.Fatalf("a write through a link into a base: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(r.b1, "config.toml")); string(data) != "default_outfit = \"seat\"\n" {
+		t.Fatalf("the base changed: %q", data)
+	}
+}
+
+func TestADirectoryLinkFromTheOverlayIntoAWritableBaseIsRefused(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "base_url = \"http://base\"\n")
+	if err := os.Symlink(filepath.Join(r.b1, "providers"), filepath.Join(r.overlay, "providers")); err != nil {
+		t.Fatal(err)
+	}
+	l := r.load(t)
+	err := l.EditTOMLFile(l.ProviderAuthPath("gw"), 0o600, SetKey("AGE-ENC[x]", "api_key"))
+	if err == nil || !strings.Contains(err.Error(), "config base") {
+		t.Fatalf("a write through a directory link into a base: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(r.b1, "providers", "gw.toml")); string(data) != "base_url = \"http://base\"\n" {
+		t.Fatalf("the base changed: %q", data)
+	}
+}
+
+func TestADirectoryLinkIntoTheStoreSaysToChangeItAtItsSource(t *testing.T) {
+	store := t.TempDir()
+	was := nixStore
+	nixStore = store + string(filepath.Separator)
+	t.Cleanup(func() { nixStore = was })
+	put(t, filepath.Join(store, "providers", "gw.toml"), "base_url = \"x\"\n")
+	overlay := t.TempDir()
+	if err := os.Symlink(filepath.Join(store, "providers"), filepath.Join(overlay, "providers")); err != nil {
+		t.Fatal(err)
+	}
+	l := &Loaded{ConfigDir: overlay}
+	err := l.EditTOMLFile(l.ProviderAuthPath("gw"), 0o600, SetKey("y", "base_url"))
+	if err == nil || !strings.Contains(err.Error(), "change it at its source") {
+		t.Fatalf("got %v", err)
+	}
+}

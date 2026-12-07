@@ -114,7 +114,7 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 				return err
 			}
 		}
-		if err := setPolicyPath(loaded.ConfigPath, "policy.toml"); err != nil {
+		if err := setPolicyPath(loaded, "policy.toml"); err != nil {
 			return err
 		}
 	}
@@ -160,6 +160,6 @@ func policyBinds(policy []byte, principal string) bool {
 	return false
 }
 
-func setPolicyPath(configPath, rel string) error {
-	return config.EditTOMLFile(configPath, 0o600, config.SetKey(rel, "authz", "policy"))
+func setPolicyPath(loaded *config.Loaded, rel string) error {
+	return loaded.EditTOMLFile(loaded.ConfigPath, 0o600, config.SetKey(rel, "authz", "policy"))
 }

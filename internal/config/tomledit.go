@@ -32,8 +32,8 @@ func DeleteTable(path ...string) Edit {
 	return Edit{Table: path, Delete: true}
 }
 
-func EditTOMLFile(path string, mode os.FileMode, edits ...Edit) error {
-	path, err := WriteTarget(path)
+func (l *Loaded) EditTOMLFile(path string, mode os.FileMode, edits ...Edit) error {
+	path, err := l.WriteTarget(path)
 	if err != nil {
 		return err
 	}

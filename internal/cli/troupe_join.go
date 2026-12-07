@@ -216,7 +216,7 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 	if err := dir.WriteJoined(l.Entries()); err != nil {
 		return err
 	}
-	snippet, err := joinConfig(site.loaded.ConfigPath, name, listen, door, o.UID, id.Principal)
+	snippet, err := joinConfig(site.loaded, name, listen, door, o.UID, id.Principal)
 	fmt.Fprintf(o.Out, "joined troupe %s as node %s, admitted by %s; certificate until %s\n",
 		name, site.node, me.AdmittedBy, leaf.NotAfter.UTC().Format("2006-01-02 15:04Z"))
 	if granted := time.Duration(resp.TTLMillis) * time.Millisecond; granted > 0 && granted < ttl {
@@ -252,7 +252,7 @@ func peercredFor(uid int, p rpc.Principal) string {
 	return text
 }
 
-func joinConfig(path, name, listen, door string, uid int, p rpc.Principal) (string, error) {
+func joinConfig(loaded *config.Loaded, name, listen, door string, uid int, p rpc.Principal) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[troupe]\nname = %q\nprovider = %q\n\n[door.tls]\nlisten = %q\n", name, config.ProviderFigaro, listen)
 	if door != listen {
@@ -277,7 +277,7 @@ func joinConfig(path, name, listen, door string, uid int, p rpc.Principal) (stri
 	if principal != "" {
 		edits = append(edits, config.SetKey(principal, "authz", "peercred", "uids", strconv.Itoa(uid)))
 	}
-	return snippet, config.EditTOMLFile(path, 0o600, edits...)
+	return snippet, loaded.EditTOMLFile(loaded.ConfigPath, 0o600, edits...)
 }
 
 func troupeEndpoint(tr boot.Troupe) (transport.Endpoint, error) {

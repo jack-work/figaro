@@ -327,7 +327,7 @@ func writeCopilotDomain(loaded *config.Loaded, domain string) error {
 	if domain == "" {
 		edit = config.DeleteKey("enterprise_domain")
 	}
-	return config.EditTOMLFile(path, 0o600, edit)
+	return loaded.EditTOMLFile(path, 0o600, edit)
 }
 
 func runAPIKeyInline(ctx context.Context, loaded *config.Loaded, providerName string, c auth.Console) error {
@@ -367,7 +367,7 @@ func storeEncryptedAPIKey(loaded *config.Loaded, providerName, key string, c aut
 	}
 
 	path := loaded.ProviderAuthPath(providerName)
-	if err := config.EditTOMLFile(path, 0o600, config.SetKey(enc, "api_key")); err != nil {
+	if err := loaded.EditTOMLFile(path, 0o600, config.SetKey(enc, "api_key")); err != nil {
 		return err
 	}
 	c.Done("stored encrypted api key → " + path)

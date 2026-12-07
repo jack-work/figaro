@@ -45,7 +45,7 @@ func persistLoginHeaders(loaded *config.Loaded, name string, headers map[string]
 		}
 		edits = append(edits, config.SetKey(v, "headers", k))
 	}
-	if config.EditTOMLFile(path, 0o600, edits...) != nil {
+	if loaded.EditTOMLFile(path, 0o600, edits...) != nil {
 		return refuse
 	}
 	return nil

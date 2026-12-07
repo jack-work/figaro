@@ -131,5 +131,5 @@ func mergeProviderFile(loaded *config.Loaded, provider string, kv map[string]str
 	if err := loaded.RefuseProviderKeys(provider, keys...); err != nil {
 		return err
 	}
-	return config.EditTOMLFile(loaded.ProviderAuthPath(provider), 0o600, edits...)
+	return loaded.EditTOMLFile(loaded.ProviderAuthPath(provider), 0o600, edits...)
 }
