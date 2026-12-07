@@ -25,5 +25,8 @@ func refuseConfigWrite(loaded *config.Loaded, what string) error {
 	case "unknown":
 		return fmt.Errorf("%s: whose daemon this is cannot be told (%s), so figaro will not write config it may never read; start your daemon first", what, r.Detail)
 	}
+	if err := refuseConfigSkew(cliConfigEnv()); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
 	return nil
 }

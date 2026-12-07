@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bytes"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -15,67 +13,39 @@ func persistLoginHeaders(loaded *config.Loaded, name string, headers map[string]
 	if len(headers) == 0 {
 		return nil
 	}
+	names := make([]string, 0, len(headers))
+	for k := range headers {
+		names = append(names, k)
+	}
+	if err := loaded.RefuseProviderHeaders(name, names); err != nil {
+		return err
+	}
 	refuse := errors.New("oauth: could not save login account metadata; login is not complete")
-	if err := loaded.RefuseLocked("provider:" + name); err != nil {
-		return err
-	}
-	if err := loaded.RefuseProviderKeys(name, "headers"); err != nil {
-		return err
-	}
 	path := loaded.ProviderAuthPath(name)
+	var doc map[string]any
 	data, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return refuse
 	}
-	var doc map[string]any
-	if _, err = toml.Decode(string(data), &doc); err != nil {
+	if _, err := toml.Decode(string(data), &doc); err != nil {
 		return refuse
 	}
-	table, ok := doc["headers"].(map[string]any)
-	if !ok {
-		if _, exists := doc["headers"]; exists {
+	if v, exists := doc["headers"]; exists {
+		if _, ok := v.(map[string]any); !ok {
 			return refuse
 		}
-		table = map[string]any{}
 	}
+	existing, _ := doc["headers"].(map[string]any)
+	var edits []config.Edit
 	for k, v := range headers {
-		for existing := range table {
-			if strings.EqualFold(existing, k) {
-				delete(table, existing)
+		for have := range existing {
+			if strings.EqualFold(have, k) && have != k {
+				edits = append(edits, config.DeleteKey("headers", have))
 			}
 		}
-		table[k] = v
+		edits = append(edits, config.SetKey(v, "headers", k))
 	}
-	doc["headers"] = table
-	var encoded bytes.Buffer
-	if toml.NewEncoder(&encoded).Encode(doc) != nil {
-		return refuse
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".login-metadata-*")
-	if err != nil {
-		return refuse
-	}
-	temporary := file.Name()
-	defer os.Remove(temporary)
-	if err = file.Chmod(0600); err == nil {
-		_, err = file.Write(encoded.Bytes())
-	}
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil || closeErr != nil {
-		return refuse
-	}
-	if os.Rename(temporary, path) != nil {
-		return refuse
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return refuse
-	}
-	defer dir.Close()
-	if dir.Sync() != nil {
+	if config.EditTOMLFile(path, 0o600, edits...) != nil {
 		return refuse
 	}
 	return nil

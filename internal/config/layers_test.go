@@ -407,3 +407,22 @@ func TestBaseFileAndProviderKeyRefusalsUseTheirEffectiveOrigins(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestABaseNeverShipsASecretHeader(t *testing.T) {
+	for _, body := range []string{
+		"[headers]\nAuthorization = \"Bearer x\"\n",
+		"[headers]\ncookie = \"s=1\"\n",
+		"[transport_headers]\nX-Api-Key = \"k\"\n",
+	} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.b1, "providers", "gw.toml"), body)
+		if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil || !strings.Contains(err.Error(), "never holds a secret") {
+			t.Errorf("%q in a base was accepted: %v", body, err)
+		}
+	}
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[headers]\nX-Org = \"fleet\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
+		t.Fatalf("a plain header in a base was refused: %v", err)
+	}
+}
