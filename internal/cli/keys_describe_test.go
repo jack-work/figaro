@@ -107,23 +107,35 @@ func TestKeysDescribeNamesTheLayerTheActionAndWhatFollowsAPrefix(t *testing.T) {
 }
 
 func TestKeysModesAreTheWordsKeysTomlUses(t *testing.T) {
-	for _, word := range []string{"command", "pit"} {
+	effective := func(word string) []string {
+		t.Helper()
 		out, err := runKeysCaptured(t, true, "effective", word)
 		if err != nil {
 			t.Fatalf("effective %s: %v", word, err)
 		}
 		var modes []keyEffectiveJSON
-		if err := json.Unmarshal([]byte(out), &modes); err != nil || len(modes) != 1 || modes[0].Mode != word {
+		if err := json.Unmarshal([]byte(out), &modes); err != nil {
 			t.Fatalf("effective %s: %v\n%s", word, err, out)
+		}
+		var names []string
+		for _, m := range modes {
+			names = append(names, m.Mode)
+		}
+		return names
+	}
+	for _, word := range []string{"command", "panel"} {
+		if got := effective(word); len(got) != 1 || got[0] != word {
+			t.Errorf("effective %s printed modes %v", word, got)
 		}
 		if _, err := runKeysCaptured(t, false, "describe", "j", word); err != nil && strings.Contains(err.Error(), "no mode named") {
 			t.Errorf("describe j %s: %v", word, err)
 		}
 	}
-	for _, word := range []string{"jump", "panel"} {
-		if _, err := runKeysCaptured(t, true, "effective", word); err == nil {
-			t.Errorf("effective %s accepted a name keys.toml does not use", word)
-		}
+	if got := effective("pit"); strings.Join(got, ",") != "panel,list" && strings.Join(got, ",") != "list,panel" {
+		t.Errorf("effective pit = %v, want the panel and list modes keymap.toml's pit set names", got)
+	}
+	if _, err := runKeysCaptured(t, true, "effective", "jump"); err == nil {
+		t.Error("effective jump accepted a name keymap.toml does not use")
 	}
 	out, err := runKeysCaptured(t, true, "actions")
 	if err != nil {
@@ -135,8 +147,8 @@ func TestKeysModesAreTheWordsKeysTomlUses(t *testing.T) {
 	}
 	for _, a := range actions {
 		for _, m := range a.Modes {
-			if m == "jump" || m == "panel" {
-				t.Errorf("%s lists mode %q, which effective and describe refuse", a.Name, m)
+			if m == "jump" {
+				t.Errorf("%s lists mode jump, which keymap.toml calls command", a.Name)
 			}
 		}
 	}

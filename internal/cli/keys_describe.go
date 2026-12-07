@@ -48,7 +48,7 @@ func modeNamesOf(set keyModeSet) []string {
 	var out []string
 	for m := keyMode(0); m < numKeyModes; m++ {
 		if set&(1<<m) != 0 {
-			out = append(out, userModeName(m))
+			out = append(out, keymapModeName(m))
 		}
 	}
 	return out
@@ -88,17 +88,33 @@ func keyActionsJSON() []keyActionJSON {
 	return out
 }
 
-func modeByWord(word string) (keyMode, error) {
+func keymapModeName(m keyMode) string {
+	if m == modeBox {
+		return "command"
+	}
+	return modeName(m)
+}
+
+func modesByWord(word string) ([]keyMode, error) {
 	for m := keyMode(0); m < numKeyModes; m++ {
-		if userModeName(m) == word {
-			return m, nil
+		if keymapModeName(m) == word {
+			return []keyMode{m}, nil
 		}
+	}
+	if set, ok := modeNames[word]; ok {
+		var out []keyMode
+		for m := keyMode(0); m < numKeyModes; m++ {
+			if set&(1<<m) != 0 {
+				out = append(out, m)
+			}
+		}
+		return out, nil
 	}
 	names := make([]string, 0, numKeyModes)
 	for m := keyMode(0); m < numKeyModes; m++ {
-		names = append(names, userModeName(m))
+		names = append(names, keymapModeName(m))
 	}
-	return 0, fmt.Errorf("no mode named %q (%s)", word, strings.Join(names, ", "))
+	return nil, fmt.Errorf("no mode named %q (%s; or pit, pager, all)", word, strings.Join(names, ", "))
 }
 
 func effectiveRows(mode keyMode) []keyEffectiveRow {
@@ -123,11 +139,11 @@ func effectiveRows(mode keyMode) []keyEffectiveRow {
 func keysEffective(args []string, asJSON bool) error {
 	modes := []keyMode{}
 	if len(args) > 0 {
-		m, err := modeByWord(args[0])
+		ms, err := modesByWord(args[0])
 		if err != nil {
 			return err
 		}
-		modes = append(modes, m)
+		modes = ms
 	} else {
 		for m := keyMode(0); m < numKeyModes; m++ {
 			modes = append(modes, m)
@@ -135,7 +151,7 @@ func keysEffective(args []string, asJSON bool) error {
 	}
 	var all []keyEffectiveJSON
 	for _, m := range modes {
-		all = append(all, keyEffectiveJSON{Mode: userModeName(m), Keys: effectiveRows(m)})
+		all = append(all, keyEffectiveJSON{Mode: keymapModeName(m), Keys: effectiveRows(m)})
 	}
 	if asJSON {
 		return printJSON(all)
@@ -172,11 +188,11 @@ func keysDescribe(args []string, asJSON bool) error {
 	}
 	modes := []keyMode{}
 	if len(args) > 1 {
-		m, err := modeByWord(args[1])
+		ms, err := modesByWord(args[1])
 		if err != nil {
 			return err
 		}
-		modes = append(modes, m)
+		modes = ms
 	} else {
 		for m := keyMode(0); m < numKeyModes; m++ {
 			modes = append(modes, m)
@@ -189,7 +205,7 @@ func keysDescribe(args []string, asJSON bool) error {
 			if bd.prefix != "" || bd.modes&(1<<m) == 0 || !chordIn(spec.chords, bd.chord) {
 				continue
 			}
-			d := keyDescribeJSON{Key: args[0], Mode: userModeName(m), Layer: bd.layer, Action: bd.action, Summary: actionSummary(bd.action, m, true)}
+			d := keyDescribeJSON{Key: args[0], Mode: keymapModeName(m), Layer: bd.layer, Action: bd.action, Summary: actionSummary(bd.action, m, true)}
 			if name, ok := strings.CutPrefix(bd.action, prefixAction); ok {
 				d.Then = prefixRowsIn(name, m)
 			}
