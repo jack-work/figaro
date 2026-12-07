@@ -687,6 +687,9 @@ func (b *XwalBackend) ApplyFormWrite(ariaID string, w FormWrite) (FormVerdict, e
 	if err != nil {
 		return FormVerdict{}, err
 	}
+	if w.Origin.Aria != "" && w.Origin.Roles == nil {
+		w.Origin.Roles = b.RolesHeldBy(w.Origin.Aria)
+	}
 	v, err := f.ApplyWrite(w)
 	if errors.Is(err, ErrFormSealed) {
 		if mirrored, ok, merr := b.applySealedLifetimeWrite(ariaID, v.Version, w, false); ok {

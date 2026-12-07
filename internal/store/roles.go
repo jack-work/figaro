@@ -230,3 +230,19 @@ func (b *XwalBackend) SeedRoles(ctx context.Context, pace time.Duration) {
 	b.rolesMu.Unlock()
 	slog.Info("role index seeded", "forms", len(forms), "roles", n, "took", time.Since(start).Round(time.Millisecond))
 }
+
+func (b *XwalBackend) RolesHeldBy(aria string) []string {
+	if aria == "" {
+		return nil
+	}
+	b.rolesMu.Lock()
+	var out []string
+	for formID, target := range b.roles.byForm {
+		if target == aria {
+			out = append(out, formID)
+		}
+	}
+	b.rolesMu.Unlock()
+	sort.Strings(out)
+	return out
+}

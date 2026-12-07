@@ -164,7 +164,7 @@ func (h *handlers) writeForHub(ctx context.Context, id, method string, params js
 	if req.Assert {
 		intent = store.Assert
 	}
-	origin := store.Origin{Principal: authz.PrincipalText(authz.PrincipalOf(ctx)), Client: req.Client, Seq: req.Seq}
+	origin := store.Origin{Principal: authz.PrincipalText(authz.PrincipalOf(ctx)), Client: req.Client, Seq: req.Seq, Aria: authz.FigaroOf(ctx)}
 	v, err := h.angelus.Backend.ApplyFormWrite(id, store.FormWrite{
 		Patch: req.Patch, IfVersion: req.IfVersion, Intent: intent,
 		Origin: origin,

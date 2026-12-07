@@ -117,7 +117,7 @@ func (f *Form) editMarks(cl checkpointLog, maxMarks int, edit func(map[uint64]Ma
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := f.applyEffect(p, 0, Ensure, true); err != nil {
+	if _, _, err := f.applyPrivilegedBy(p, "checkpoint"); err != nil {
 		return nil, err
 	}
 	return dedupe(evicted), nil

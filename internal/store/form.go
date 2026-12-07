@@ -71,9 +71,11 @@ type formState struct {
 }
 
 type Origin struct {
-	Principal string `json:"principal,omitempty"`
-	Client    string `json:"client,omitempty"`
-	Seq       uint64 `json:"seq,omitempty"`
+	Principal string   `json:"principal,omitempty"`
+	Client    string   `json:"client,omitempty"`
+	Seq       uint64   `json:"seq,omitempty"`
+	Aria      string   `json:"aria,omitempty"`
+	Roles     []string `json:"roles,omitempty"`
 }
 
 func (o Origin) key() string {
@@ -96,13 +98,19 @@ type Commit struct {
 
 type formRecord struct {
 	message.Patch
-	Principal string `json:"principal,omitempty"`
-	Client    string `json:"client,omitempty"`
-	Seq       uint64 `json:"seq,omitempty"`
+	Principal string   `json:"principal,omitempty"`
+	Client    string   `json:"client,omitempty"`
+	Seq       uint64   `json:"seq,omitempty"`
+	Aria      string   `json:"aria,omitempty"`
+	Roles     []string `json:"roles,omitempty"`
 }
 
 func (r formRecord) origin() Origin {
-	return Origin{Principal: r.Principal, Client: r.Client, Seq: r.Seq}
+	return Origin{Principal: r.Principal, Client: r.Client, Seq: r.Seq, Aria: r.Aria, Roles: r.Roles}
+}
+
+func recordOf(patch message.Patch, o Origin) formRecord {
+	return formRecord{Patch: patch, Principal: o.Principal, Client: o.Client, Seq: o.Seq, Aria: o.Aria, Roles: o.Roles}
 }
 
 type formWrite struct {
@@ -507,6 +515,16 @@ func (f *Form) ApplyEffectPrivileged(patch message.Patch, ifVersion uint64) (uin
 	return f.applyEffect(patch, ifVersion, Ensure, true)
 }
 
+func SystemPrincipal(cause string) Origin { return Origin{Principal: "system:" + cause} }
+
+func (f *Form) applyPrivilegedBy(patch message.Patch, cause string) (uint64, message.Patch, error) {
+	t, err := f.submit(&formWrite{patch: patch, intent: Ensure, priv: true, origin: SystemPrincipal(cause)})
+	if err != nil {
+		return 0, message.Patch{}, err
+	}
+	return f.Await(context.Background(), t)
+}
+
 func (f *Form) applyDerivedPrivileged(patch message.Patch, ifVersion uint64) (uint64, message.Patch, error) {
 	t, err := f.submit(&formWrite{patch: patch, ifVersion: ifVersion, intent: Ensure, priv: true, unsynced: true})
 	if err != nil {
@@ -689,7 +707,7 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 		}
 		return st.answered(w.origin), res, false
 	}
-	payload, err := json.Marshal(formRecord{Patch: res.applied, Principal: w.origin.Principal, Client: w.origin.Client, Seq: w.origin.Seq})
+	payload, err := json.Marshal(recordOf(res.applied, w.origin))
 	if err != nil {
 		return nil, formResult{err: err}, false
 	}

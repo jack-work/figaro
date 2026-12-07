@@ -63,7 +63,11 @@ func (b *XwalBackend) SweepQueueEntries(now time.Time, grace time.Duration) (int
 		if len(stale) == 0 {
 			continue
 		}
-		if _, err := b.ApplyFormPrivileged(id, form.Build(snap, nil, stale)); err != nil {
+		f, err := b.form(id)
+		if err != nil {
+			return removed, err
+		}
+		if _, _, err := f.applyPrivilegedBy(form.Build(snap, nil, stale), "queue-sweep"); err != nil {
 			return removed, err
 		}
 		removed += len(stale)
