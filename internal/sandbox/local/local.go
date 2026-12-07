@@ -18,6 +18,8 @@ var DaemonEnvDenylist = []string{
 	"HUSH_MANAGED_RUNTIME_DIR",
 	"FIGARO_ARIA",
 	"FIGARO_CALLER",
+	"FIGARO_CONFIG_BASE",
+	"FIGARO_CONFIG_DIR",
 }
 
 func Environ() []string {

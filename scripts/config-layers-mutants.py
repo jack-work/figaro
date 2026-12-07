@@ -49,6 +49,7 @@ mutants = [
     ("F3-fence-clears-helper-dir", "internal/testfence/testfence.go", "	if os.Getenv(\"FIGARO_CONFIG_BASE\") != \"\" {\n		inherited = append(inherited, inheritedLayers...)\n	}", "	inherited = append(inherited, inheritedLayers...)", "TestInstallKeepsAConfigDirSetWithoutABase"),
     ("K-move-needs-write-bit", "internal/boot/troupe.go", "from, err := loaded.ResolveOutsideBases(from)", "from, err := loaded.WriteTarget(from)", "TestALegacyKeyWithNoOwnerWriteBitStillMoves"),
     ("K-dangling-moved", "internal/boot/troupe.go", "	if _, err := os.Stat(from); err != nil {\n		slog.Warn(", "	if _, err := os.Stat(from); false && err != nil {\n		slog.Warn(", "TestADanglingLegacyKeyLinkIsLeftAndTheTroupeStillLoads"),
+    ("T-tool-sees-layers", "internal/sandbox/local/local.go", "	\"FIGARO_CONFIG_BASE\",\n	\"FIGARO_CONFIG_DIR\",\n", "", "TestAToolDoesNotInheritTheDaemonsConfigLayers"),
     ("W3-link-replaced", "internal/config/write_target.go", "change it at its source\", path, dir)\n\t}\n\treturn target, nil\n}", "change it at its source\", path, dir)\n\t}\n\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
