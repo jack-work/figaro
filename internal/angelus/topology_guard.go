@@ -134,8 +134,21 @@ func (a *Angelus) forkDescends(id, ancestor string) bool {
 	return false
 }
 
+func (a *Angelus) bornOf(id, pred string) bool {
+	if a.forkDescends(id, pred) {
+		return true
+	}
+	snap, err := a.Backend.FormState(id)
+	if err != nil {
+		return false
+	}
+	var from string
+	raw, ok := form.RuntimeGet(snap, form.ForkedFromKey)
+	return ok && json.Unmarshal(raw, &from) == nil && from == pred && id != pred
+}
+
 func (a *Angelus) swapLimit(pred, succ string) (int, bool, bool) {
-	if !a.forkDescends(succ, pred) {
+	if !a.bornOf(succ, pred) {
 		return 0, false, false
 	}
 	max, ok, err := a.fanoutLimitHeld(pred, pred, succ)
@@ -155,7 +168,7 @@ func (a *Angelus) moveSwappedLimit(p hierarchy.Plan) {
 		return
 	}
 	for _, m := range p.Moves {
-		if m.Node != p.Node || m.Tree != hierarchy.Drawn || !a.forkDescends(m.To, p.Node) {
+		if m.Node != p.Node || m.Tree != hierarchy.Drawn || !a.bornOf(m.To, p.Node) {
 			continue
 		}
 		if err := a.swapFanoutKeys(p.Node, m.To); err != nil {

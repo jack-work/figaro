@@ -443,6 +443,19 @@ func (h *handlers) carriedScopes(old string, snap form.Snapshot) (json.RawMessag
 	return raw, ok, err
 }
 
+func (h *handlers) carriedToSuccessor(old string, snap form.Snapshot) (map[string]json.RawMessage, error) {
+	keys := map[string]json.RawMessage{}
+	copied(snap, keys, store.SystemRetirementKey, "system.sandbox", "system.tools", form.FanoutMaxChildrenKey, form.FanoutMintKey, form.ChildPolicyKey)
+	scopes, narrowed, err := h.carriedScopes(old, snap)
+	if err != nil {
+		return nil, errors.New("read the predecessor's scopes: " + err.Error())
+	}
+	if narrowed {
+		keys[form.ScopesKey] = scopes
+	}
+	return keys, nil
+}
+
 func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 	if h.pausedByTheStop(rec, "mint") {
 		return
@@ -464,16 +477,12 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 		h.failSuccession(ctx, rec, err.Error())
 		return
 	}
-	keys := map[string]json.RawMessage{store.SystemTTLKey: json.RawMessage(`"0"`)}
-	copied(snap, keys, store.SystemRetirementKey, "system.sandbox", "system.tools", form.FanoutMaxChildrenKey, form.FanoutMintKey, form.ChildPolicyKey)
-	scopes, narrowed, err := h.carriedScopes(rec.Old, snap)
+	keys, err := h.carriedToSuccessor(rec.Old, snap)
 	if err != nil {
-		h.failSuccession(ctx, rec, "read the predecessor's scopes: "+err.Error())
+		h.failSuccession(ctx, rec, err.Error())
 		return
 	}
-	if narrowed {
-		keys[form.ScopesKey] = scopes
-	}
+	keys[store.SystemTTLKey] = json.RawMessage(`"0"`)
 	if outfit == "" {
 		if v := snap.Lookup("system.outfit_name"); v != nil {
 			outfit = *v

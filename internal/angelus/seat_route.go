@@ -9,7 +9,6 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	providerPkg "github.com/jack-work/figaro/internal/provider"
-	"github.com/jack-work/figaro/internal/store"
 )
 
 var seatRouteKeys = []string{
@@ -196,19 +195,4 @@ func (h *handlers) dressForSeat(req rpc.ForkRequest) (rpc.ForkRequest, string, e
 	req.Patch = &patch
 	req.Outfits = append(seatOutfits(snap), req.Outfits...)
 	return req, deferred, nil
-}
-
-func withHolderLifetime(dress form.Patch, holder form.Snapshot) form.Patch {
-	ttl, ok := holder.Get(store.SystemTTLKey)
-	if !ok {
-		ttl = json.RawMessage(`"0"`)
-	}
-	set := map[string]json.RawMessage{store.SystemTTLKey: ttl}
-	var drop []string
-	if ka, ok := holder.Get(store.SystemKeepaliveKey); ok {
-		set[store.SystemKeepaliveKey] = ka
-	} else {
-		drop = append(drop, store.SystemKeepaliveKey)
-	}
-	return form.Merge(dress, form.Build(form.Snapshot{}, set, drop))
 }

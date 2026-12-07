@@ -60,6 +60,7 @@ type ForkRequest struct {
 	Outfits   []string      `json:"outfits,omitempty"`
 	Studies   ForkStudies   `json:"studies,omitempty"`
 	Seat      string        `json:"seat,omitempty"`
+	Fresh     bool          `json:"fresh,omitempty"`
 	Abdicates bool          `json:"abdicates,omitempty"`
 	RetireTTL time.Duration `json:"retire_ttl,omitempty"`
 }
@@ -80,6 +81,7 @@ const (
 	CapForkStudies Capability = "fork.studies"
 	CapForkSeat    Capability = "fork.seat"
 	CapForkSucceed Capability = "fork.succeed"
+	CapForkFresh   Capability = "fork.fresh"
 	CapSeat        Capability = "seat"
 	CapPlace       Capability = "place"
 )

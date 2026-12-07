@@ -80,3 +80,120 @@ func TestASeatForkByAnotherFigaroKeepsItsOwnLifetime(t *testing.T) {
 		t.Fatalf("a stranger's seat fork took system.ttl %s, want its own \"1h\"", got)
 	}
 }
+
+func seatOwner() context.Context {
+	ctx := authz.WithPrincipal(inProcess(context.Background()), rpc.Principal{Kind: rpc.PrincipalUser, ID: "1000"})
+	return authz.WithDoor(ctx, authz.DoorLocal)
+}
+
+func ownerSeatFor(t *testing.T, hs *Handlers, ctx context.Context, holder, parent, ttl string) string {
+	t.Helper()
+	keys := map[string]json.RawMessage{"name": json.RawMessage(`"seat"`)}
+	if holder != "" {
+		keys["target-aria"], _ = json.Marshal(holder)
+	}
+	if ttl != "" {
+		keys[store.SystemTTLKey], _ = json.Marshal(ttl)
+	}
+	patch := form.Build(form.Snapshot{}, keys, nil)
+	raw, _ := json.Marshal(rpc.FormCreateRequest{Parent: parent, Patch: &patch})
+	out, err := hs.Map[rpc.MethodFormCreate](ctx, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.(rpc.FormCreateResponse).FormID
+}
+
+func seatForkAs(t *testing.T, hs *Handlers, caller, pred, role string) (form.Snapshot, error) {
+	t.Helper()
+	raw, _ := json.Marshal(rpc.ForkRequest{FigaroID: pred, Seat: role})
+	ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), caller)
+	out, err := hs.Map[rpc.MethodFork](ctx, raw)
+	if err != nil {
+		return form.Snapshot{}, err
+	}
+	return hs.h.angelus.Backend.FormState(out.(rpc.ForkResponse).Alternative)
+}
+
+// A seat's own system.ttl is the owner's word on how long its holders live:
+// 0 makes the holder's successor endless even when the holder was not, and a
+// finite one only ever shortens the holder's.
+func TestASeatsSuccessorTakesTheRolesLifetime(t *testing.T) {
+	for name, tc := range map[string]struct{ holder, role, want string }{
+		"endless seat, finite holder":    {"48h", "0", `"0"`},
+		"shorter seat":                   {"48h", "1h", `"1h"`},
+		"longer seat keeps the holder's": {"48h", "100d", `"48h"`},
+		"finite seat, endless holder":    {"0", "2h", `"2h"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hs, b, outfit := fanoutHandlers(t)
+			pred, _ := b.CreateConversation(outfit)
+			applyKeys(t, b, pred, map[string]any{store.SystemTTLKey: tc.holder})
+			role := ownerSeatFor(t, hs, seatOwner(), pred, "", tc.role)
+			snap, err := seatForkAs(t, hs, pred, pred, role)
+			if err != nil {
+				t.Fatalf("the holder's tool shell forking its successor: %v", err)
+			}
+			if got, _ := snap.Get(store.SystemTTLKey); string(got) != tc.want {
+				t.Fatalf("the successor's system.ttl = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// Only the holder takes the seat's lifetime: another figaro forking with the
+// seat named is a lane and stays held to the holder's.
+func TestAnEndlessSeatIsNotAnotherFigarosToTake(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	pred, _ := b.CreateConversation(outfit)
+	stranger, _ := b.CreateConversation(outfit)
+	applyKeys(t, b, pred, map[string]any{store.SystemTTLKey: "48h"})
+	role := ownerSeatFor(t, hs, seatOwner(), pred, "", "0")
+	snap, err := seatForkAs(t, hs, stranger, pred, role)
+	if err != nil {
+		return
+	}
+	if got, _ := snap.Get(store.SystemTTLKey); string(got) == `"0"` {
+		t.Fatal("a stranger's seat fork took the seat's endless lifetime")
+	}
+}
+
+// The seat's lifetime is trusted because no figaro writes it: a holder may
+// not make its own seat endless and then succeed into it.
+func TestAHolderMayNotMakeItsSeatEndless(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	pred, _ := b.CreateConversation(outfit)
+	applyKeys(t, b, pred, map[string]any{store.SystemTTLKey: "48h"})
+	role := mintRoleFor(t, hs, pred)
+	raw, _ := json.Marshal(rpc.SetRequest{Patch: form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: json.RawMessage(`"0"`)}, nil)})
+	raw, err := rpc.WithAria(raw, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), pred)
+	if _, err := hs.Map[rpc.MethodSet](ctx, raw); err == nil {
+		t.Fatal("the holder's tools set system.ttl 0 on its own seat")
+	}
+}
+
+// A copy of an endless seat carries its system.ttl, but no figaro wrote it
+// there for the copy, so it is not the owner's word and gives nothing.
+func TestACopiedSeatsLifetimeIsNotHonoured(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	pred, _ := b.CreateConversation(outfit)
+	applyKeys(t, b, pred, map[string]any{store.SystemTTLKey: "48h"})
+	seat := ownerSeatFor(t, hs, seatOwner(), "elsewhere", "", "0")
+	tools := authz.WithToolOf(seatOwner(), pred)
+	copied := ownerSeatFor(t, hs, tools, "", seat, "")
+	applyKeys(t, b, copied, map[string]any{"target-aria": pred})
+	if got := leaf(t, hs.h, copied, store.SystemTTLKey); got != `"0"` {
+		t.Fatalf("the copy's system.ttl = %s; the test needs it to inherit 0", got)
+	}
+	snap, err := seatForkAs(t, hs, pred, pred, copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := snap.Get(store.SystemTTLKey); string(got) != `"48h"` {
+		t.Fatalf("the successor's system.ttl = %s, want the holder's 48h: a copied seat is no grant", got)
+	}
+}

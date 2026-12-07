@@ -331,6 +331,9 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
+	if err := refuseFreshFork(req); err != nil {
+		return nil, err
+	}
 	markPre := mark.Span("fork.part", "part", "pre")
 	judged, err := h.angelus.Backend.FormAt(req.FigaroID)
 	if err != nil {
@@ -436,9 +439,13 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		return nil, err
 	}
 	if heir {
-		dress = withHolderLifetime(dress, holder)
+		seat, err := h.seatLifetimeBoard(req.Seat)
+		if err != nil {
+			return nil, err
+		}
+		dress = withSeatLifetime(dress, holder, seat)
 	}
-	if !byOwner {
+	if !byOwner && !heir {
 		if err := h.refuseLongerLifetimeAtFork(forkOf(req.FigaroID), inherited.Apply(dress)); err != nil {
 			return nil, err
 		}
@@ -446,6 +453,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 	// interior is read off the coordinate, not the LT: forking at turn 1 has
 	// LT 0, which is also the head-fork sentinel.
 	interior := req.AtTurn > 0 || req.AtLT > 0
+	fresh := req.Fresh
 	where := fmt.Sprintf("turn %d", req.AtTurn)
 	if req.AtLT > 0 {
 		where = fmt.Sprintf("LT %d", req.AtLT)
@@ -482,7 +490,13 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		reapedBefore := h.angelus.isReaped(req.FigaroID)
 		markStore := mark.Span("fork.store", "interior", interior)
-		alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, mintedBy(ctx), ariaIDStamp())
+		if fresh {
+			if birth, err = h.freshBirth(req.FigaroID, holder, birth); err == nil {
+				alt, err = h.bearFresh(ctx, req.FigaroID, holder, req.Outfits, birth)
+			}
+		} else {
+			alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, mintedBy(ctx), ariaIDStamp())
+		}
 		markStore()
 		release()
 		if err != nil {
@@ -495,7 +509,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			alt = ""
 			return cerr
 		}
-		if interior && !byOwner {
+		if (interior || fresh) && !byOwner && !heir {
 			if cerr := h.clampToHolderLifetime(alt, holder); cerr != nil {
 				h.discardBirth(alt)
 				alt = ""
@@ -543,7 +557,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		markStep()
 		markStep = mark.Span("fork.step", "step", "meta")
 		cont = req.FigaroID
-		h.seedForkMeta(parentMeta, req.FigaroID, alt, atMainLT, interior, forkOwner)
+		h.seedForkMeta(parentMeta, req.FigaroID, alt, atMainLT, interior, fresh, forkOwner)
 		markStep()
 		return nil
 	}
@@ -623,7 +637,7 @@ func (h *handlers) admitMaxChildren(parent string) error {
 }
 
 func (h *handlers) headForkOfAConversation(req rpc.ForkRequest) bool {
-	if req.AtTurn > 0 || req.AtLT > 0 {
+	if req.AtTurn > 0 || req.AtLT > 0 || req.Fresh {
 		return false
 	}
 	n, ok := h.angelus.Backend.NodeLink(req.FigaroID)
@@ -661,7 +675,7 @@ func (h *handlers) forkMetaSnapshot(parent string) *store.AriaMeta {
 	return &copy
 }
 
-func (h *handlers) seedForkMeta(meta *store.AriaMeta, parent, child string, atMainLT uint64, interior bool, owner store.OwnerInfo) {
+func (h *handlers) seedForkMeta(meta *store.AriaMeta, parent, child string, atMainLT uint64, interior, fresh bool, owner store.OwnerInfo) {
 	if meta == nil {
 		return
 	}
@@ -678,6 +692,17 @@ func (h *handlers) seedForkMeta(meta *store.AriaMeta, parent, child string, atMa
 	copy.SetLifetime(own.Lifetime())
 	copy.LastAccessMS = 0
 	copy.Refold = copy.Refold || copy.Kind != meta.Kind
+	if fresh {
+		copy.MessageCount, copy.TurnCount = 0, 0
+		copy.TokensIn, copy.TokensOut, copy.CacheReadTokens, copy.CacheWriteTokens = 0, 0, 0, 0
+		copy.ContextTokens, copy.ContextExact = 0, false
+		copy.LastFigaroLT = 0
+		copy.Provider, copy.Model, copy.Mantra, copy.Cwd = h.dressedAs(child)
+		copy.OutfitName, copy.OutfitVersion = "", ""
+		if outfit, ok := h.angelus.Backend.Node(h.outfitAncestor(child)); ok && outfit.Kind == string(outfitKind) {
+			copy.OutfitName, copy.OutfitVersion = outfit.Outfit, outfit.Version
+		}
+	}
 	if interior {
 		held := h.heldBy(parent, child, atMainLT)
 		copy.MessageCount = held.MessageCount
@@ -1086,7 +1111,7 @@ func (h *handlers) seatInPlaceOf(ctx context.Context, successor, pred string, re
 		return r
 	}
 	r.Placed = len(p.Moves) > 0
-	if r.Placed && !h.angelus.forkDescends(successor, pred) {
+	if r.Placed && !h.angelus.bornOf(successor, pred) {
 		if qerr := h.angelus.moveQuota(pred, successor); qerr != nil {
 			slog.Error("fanout: the seat moved the figaro but not its quota", "pred", pred, "succ", successor, "err", qerr)
 		}
