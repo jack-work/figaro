@@ -17,8 +17,6 @@ func rowRole(raw json.RawMessage) string {
 	return m.Role
 }
 
-// resultsFirst stably hoists tool_result blocks to the head of a user turn:
-// the API refuses a text block in front of them.
 func resultsFirst(blocks []nativeBlock) []nativeBlock {
 	first := -1
 	for i, b := range blocks {
@@ -54,8 +52,6 @@ func joinRows(held, row json.RawMessage, role string) (json.RawMessage, bool) {
 	return nil, false
 }
 
-// mergeRows reports false when either row does not parse; the caller then
-// leaves both alone.
 func mergeRows(a, b json.RawMessage) (json.RawMessage, bool) {
 	var ma, mb nativeMessage
 	if json.Unmarshal(a, &ma) != nil || json.Unmarshal(b, &mb) != nil {

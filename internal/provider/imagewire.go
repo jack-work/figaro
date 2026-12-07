@@ -7,10 +7,6 @@ import (
 	"github.com/jack-work/figaro/internal/tool"
 )
 
-// SendableImages shrinks or textualizes image blocks on the way to an encoder:
-// Anthropic allows 8000px per image, 2000px once a request carries more than
-// twenty, and rejects the whole request. A shrunk image says by how much; a
-// textualized one keeps its block index.
 func SendableImages(msg message.Message) (message.Message, bool) {
 	lim := tool.DefaultImageLimits()
 	changed := false

@@ -8,8 +8,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-// ForkReminderTexts renders the fork incantation on the message carrying a
-// branch's birth mark.
 func ForkReminderTexts(msg message.Message, bound form.Snapshot) []string {
 	parent, forked := forkedFrom(msg.Patches, bound)
 	if !forked {

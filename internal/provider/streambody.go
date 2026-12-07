@@ -8,7 +8,6 @@ import (
 
 type BodyFunc func(io.Writer) error
 
-// RequestBody runs the same BodyFunc under either framing.
 type RequestBody struct {
 	fn     BodyFunc
 	buffer []byte
@@ -25,8 +24,6 @@ func NewRequestBody(fn BodyFunc, streamed bool) (*RequestBody, error) {
 	return &RequestBody{buffer: buf.Bytes()}, nil
 }
 
-// Attach sets GetBody on a streamed body so a replay (GOAWAY, 307) works; a
-// writer fault closes the pipe with its error so the transport aborts.
 func (b *RequestBody) Attach(req *http.Request) {
 	if b.fn == nil {
 		req.Body = io.NopCloser(bytes.NewReader(b.buffer))
@@ -47,7 +44,6 @@ func (b *RequestBody) Attach(req *http.Request) {
 	req.ContentLength = -1
 }
 
-// Len is -1 when streamed.
 func (b *RequestBody) Len() int {
 	if b.fn != nil {
 		return -1

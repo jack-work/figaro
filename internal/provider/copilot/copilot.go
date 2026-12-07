@@ -106,8 +106,6 @@ func newTokenSource(resolver auth.TokenResolver, cfg Config) *CopilotTokenSource
 	}
 }
 
-// BaseURL: explicit override, then the routing hush minted with the token,
-// then the derivation from the token body.
 func (s *CopilotTokenSource) BaseURL() string {
 	if s.baseOverride != "" {
 		return s.baseOverride
@@ -121,7 +119,6 @@ func (s *CopilotTokenSource) BaseURL() string {
 			return api
 		}
 	}
-	// Resolving the token fetches the routing alongside it.
 	tok, err := s.resolver.Resolve()
 	if err != nil {
 		return defaultBaseURL

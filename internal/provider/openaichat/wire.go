@@ -1,5 +1,3 @@
-// Package openaichat implements the Provider for OpenAI-compatible Chat
-// Completions endpoints.
 package openaichat
 
 import (
@@ -12,22 +10,15 @@ import (
 )
 
 type chatRequest struct {
-	Model string `json:"model"`
-	// Messages are translator rows spliced verbatim; the system message is
-	// prepended per request, so it is at index 0 or nowhere.
-	Messages []json.RawMessage `json:"messages"`
-	Tools    []chatTool        `json:"tools,omitempty"`
-	Stream   bool              `json:"stream"`
-	// StreamOptions asks for a usage block on the final chunk.
-	StreamOptions *streamOptions `json:"stream_options,omitempty"`
-	MaxTokens     int            `json:"max_completion_tokens,omitempty"`
+	Model         string            `json:"model"`
+	Messages      []json.RawMessage `json:"messages"`
+	Tools         []chatTool        `json:"tools,omitempty"`
+	Stream        bool              `json:"stream"`
+	StreamOptions *streamOptions    `json:"stream_options,omitempty"`
+	MaxTokens     int               `json:"max_completion_tokens,omitempty"`
 
-	// CacheControl is the request-level directive; the endpoint advances
-	// the breakpoint itself.
 	CacheControl *cacheControl `json:"cache_control,omitempty"`
 
-	// SessionID and PromptCacheKey carry the same value under OpenRouter's
-	// and OpenAI's names.
 	SessionID      string `json:"session_id,omitempty"`
 	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 }
@@ -41,8 +32,6 @@ type cacheControl struct {
 	TTL  string `json:"ttl,omitempty"`
 }
 
-// chatMessage keeps Content raw: the dialect accepts a bare string or a
-// part list, and only the latter carries a cache marker.
 type chatMessage struct {
 	Role       string          `json:"role"`
 	Content    json.RawMessage `json:"content,omitempty"`
@@ -110,7 +99,6 @@ func (u chatUsage) toIR() *message.Usage {
 	}
 }
 
-// textContent's shape is uniform for the whole aria (baked into Fingerprint).
 func textContent(text string, blocks bool) (json.RawMessage, error) {
 	if !blocks {
 		return json.Marshal(text)
@@ -118,8 +106,6 @@ func textContent(text string, blocks bool) (json.RawMessage, error) {
 	return json.Marshal([]contentPart{{Type: "text", Text: text}})
 }
 
-// stampLeafCache fails closed on bare-string content: rewriting it into a
-// block list would change cached prefix bytes.
 func stampLeafCache(m *chatMessage, cc *cacheControl) bool {
 	if m == nil || len(m.Content) == 0 {
 		return false
@@ -137,7 +123,6 @@ func stampLeafCache(m *chatMessage, cc *cacheControl) bool {
 	return true
 }
 
-// encodeMessage never writes markers: its output is cached per-LT.
 func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chatMessage, error) {
 	switch msg.Role {
 	case message.RoleInput:
@@ -181,8 +166,6 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 				results = append(results, chatMessage{Role: "user", Content: raw})
 			}
 		}
-		// In a results-only round the reminders ride inside the last tool
-		// message: a `user` message of their own reads as an empty prompt.
 		if !spoke && lastResult >= 0 && len(reminders) > 0 {
 			body := lastBody
 			for _, r := range reminders {
@@ -230,7 +213,6 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 					Function: functionCall{Name: c.ToolName, Arguments: args},
 				})
 			}
-			// This dialect has no replayable thinking block.
 		}
 		if text == "" && len(calls) == 0 {
 			return nil, nil
@@ -246,7 +228,6 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 		return []chatMessage{m}, nil
 
 	case message.RoleSystemInterrupt:
-		// Every dangling call needs an answer.
 		var out []chatMessage
 		for _, c := range msg.Content {
 			if c.Type != message.ContentInterrupt {
@@ -300,7 +281,6 @@ func dataURL(mime, data string) string {
 	return "data:" + mime + ";base64," + data
 }
 
-// systemMessage is rebuilt every turn and never cached per-LT.
 func systemMessage(snapshot form.Snapshot, blocks bool) (*chatMessage, error) {
 	text := readCredo(snapshot)
 	if text == "" {
@@ -371,7 +351,6 @@ func markRequest(req *chatRequest, policy provider.CachePolicy, plan provider.Ma
 		budget = provider.AutoCacheBreakpoints
 	}
 	marks := 0
-	// The system message is at index 0 or nowhere.
 	if budget > 0 && len(req.Messages) > 0 {
 		if m := rowChat(req.Messages[0]); m.Role == "system" && stampLeafRow(&req.Messages[0], cc) {
 			budget--
@@ -389,7 +368,6 @@ func markRequest(req *chatRequest, policy provider.CachePolicy, plan provider.Ma
 	return marks
 }
 
-// rowChat decodes one row; not for the assembly path.
 func rowChat(row json.RawMessage) chatMessage {
 	var m chatMessage
 	_ = json.Unmarshal(row, &m)
@@ -409,7 +387,6 @@ func stampLeafRow(row *json.RawMessage, cc *cacheControl) bool {
 	return true
 }
 
-// countCacheMarkers counts the request-level directive too; five is a 400.
 func countCacheMarkers(req chatRequest) int {
 	n := 0
 	if req.CacheControl != nil {

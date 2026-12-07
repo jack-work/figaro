@@ -7,12 +7,8 @@ import (
 	"github.com/jack-work/figaro/api/form"
 )
 
-// Published model-shape rules, checked before a request is built. Only
-// models with published rules are constrained; an unknown id passes through
-// and the server's own 400 is the teacher.
 type modelCapabilities struct {
-	family string
-	// nil means unconstrained.
+	family           string
 	reasoningEfforts []string
 	effortAdvice     map[string]string
 	rejectsSampling  bool
@@ -38,7 +34,6 @@ func capabilitiesFor(model string) (modelCapabilities, bool) {
 		name = name[slash+1:]
 	}
 	for _, caps := range knownCapabilities {
-		// Dated snapshots carry the family's rules.
 		if name == caps.family || strings.HasPrefix(name, caps.family+"-") {
 			return caps, true
 		}
@@ -46,8 +41,6 @@ func capabilitiesFor(model string) (modelCapabilities, bool) {
 	return modelCapabilities{}, false
 }
 
-// validateCapabilities refuses, naming the form key and the fix; a setting
-// the user wrote either goes on the wire or errors.
 func validateCapabilities(model string, options responseRequestOptions) error {
 	var problems []string
 

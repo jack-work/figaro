@@ -1,4 +1,3 @@
-// Package provider defines the LLM provider interface.
 package provider
 
 import (
@@ -33,47 +32,34 @@ type Tool struct {
 	Parameters  interface{} `json:"parameters"`
 }
 
-// Knobs are provider settings from the outfit's system.* keys; the model
-// never sees them.
 type Knobs struct {
 	Model            string
 	MaxTokens        int
-	ReminderRenderer string // "tag" (default) or "tool"
+	ReminderRenderer string
 	Lease            string
 }
 
-// Bus is the sink for per-turn provider output.
 type Bus interface {
 	PushDelta(content message.Content)
 	PushFigaro(msg message.Message, cache ...AssistantCache)
 	PushToolInvokeStart(toolCallID, toolName string)
-	// PushToolInvokeDelta is best-effort.
 	PushToolInvokeDelta(toolCallID, partialJSON string)
-	// PushToolReady lets the harness dispatch a tool before PushFigaro.
 	PushToolReady(call message.Content)
-	// PushMessageEnd fires at message_stop, before PushFigaro.
 	PushMessageEnd(stopReason string)
 }
 
-// AssistantCache is the input-ready native payload of an assistant message;
-// the actor commits IR then cache before acknowledging PushFigaro.
 type AssistantCache struct {
 	Namespace   string
 	Payload     []json.RawMessage
 	Fingerprint string
 }
 
-// Form is the per-LT bound form patch accessor; the encoder folds a message's
-// patches into its wire bytes so per-LT caching stays sound.
 type Form interface {
 	PatchesBetween(after, upTo uint64) ([]message.Patch, error)
 }
 
-// EntryEncoder lets a provider's translations be written when an entry
-// lands; the catch-up calls the same function.
 type EntryEncoder interface {
 	TranslatorChannel() string
-	// EncodeMessage renders against the bound form as it stood before the message.
 	EncodeMessage(msg message.Message, prev form.Snapshot) ([]json.RawMessage, error)
 	Fingerprint() string
 }
@@ -83,11 +69,10 @@ type SendInput struct {
 	AriaID       string
 	FigLog       arialog.Log[message.Message]
 	Snapshot     form.Snapshot
-	Form         Form // inline transitions; nil = none (ephemeral)
-	// Studies are the observed forms' accessors, keyed by form id.
-	Studies   map[string]Form
-	Tools     []Tool
-	MaxTokens int
+	Form         Form
+	Studies      map[string]Form
+	Tools        []Tool
+	MaxTokens    int
 
 	TextOnly string
 	Images   ImageLimits
@@ -103,7 +88,6 @@ type ImageLimits struct {
 type Provider interface {
 	Name() string
 
-	// Fingerprint hashes the encoder config; a change clears the translator cache.
 	Fingerprint() string
 
 	Models(ctx context.Context) ([]ModelInfo, error)
@@ -120,7 +104,6 @@ type CatalogStatus interface {
 	CatalogOff() bool
 }
 
-// StreamRequestBodyKey, default on; false buffers the whole conversation.
 const StreamRequestBodyKey = "system.stream_request_body"
 
 func StreamsRequestBody(snapshot form.Snapshot) bool {

@@ -15,9 +15,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// CatchUp translates the untranslated fig IR records into the translator
-// log. The watermark and cursors are read from the log's newest row; nothing
-// is held between calls.
 type CatchUpConfig struct {
 	Context     context.Context
 	Log         arialog.Log[message.Message]
@@ -69,16 +66,13 @@ func (cfg CatchUpConfig) phase(name string) {
 }
 
 type CatchUpStats struct {
-	Entries   int // fig IR records in the log
-	Visited   int // records at or after the watermark
-	Encoded   int // records translated and written
-	Unwritten int // records that encoded to nothing; each owns an empty row
-	// RepairedAt is the LT of a hole found below the watermark; zero when none.
+	Entries    int
+	Visited    int
+	Encoded    int
+	Unwritten  int
 	RepairedAt uint64
 }
 
-// ErrNoTranslator fails the send: encoding a second copy in memory would show
-// the model a conversation other than the one on disk.
 var ErrNoTranslator = errors.New("provider: no translator log")
 
 func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
@@ -103,8 +97,6 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 	var watermark uint64
 	if tail, ok := cfg.Translator.PeekTail(); ok {
 		watermark = tail.FigaroLT
-		// Only the newest row can describe a record that never landed; a
-		// reissued position adopts it.
 		if tail.FigaroHash != "" {
 			if at, ok := cfg.Log.Lookup(watermark); ok {
 				if have, err := arialog.FigaroHash(at.Payload); err == nil && have != tail.FigaroHash {
@@ -214,8 +206,6 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			failed = fmt.Errorf("encode at %d: %w", entry.LT, err)
 			break
 		}
-		// An empty row commits no cursor: its window rides the next entry
-		// that carries bytes, and SeedLT resumes from there.
 		empty := len(encoded) == 0
 		if empty {
 			stats.Unwritten++
@@ -256,8 +246,6 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 	return stats, failed
 }
 
-// SeedLT is the FigaroLT the deriver resumes from: the newest row that
-// carries bytes, zero when none does.
 func SeedLT(rows arialog.Log[[]json.RawMessage]) uint64 {
 	tail, ok := rows.PeekTail()
 	if !ok {
@@ -281,7 +269,6 @@ func SeedLT(rows arialog.Log[[]json.RawMessage]) uint64 {
 	}
 }
 
-// Genesis is written once, at LT 1 of the root, so the count is a lookup.
 func genesisBelow(log arialog.Log[message.Message], watermark uint64) int {
 	if watermark < 1 {
 		return 0
@@ -292,7 +279,6 @@ func genesisBelow(log arialog.Log[message.Message], watermark uint64) int {
 	return 0
 }
 
-// firstGap decodes both logs once, in order, and stops at the gap.
 func firstGap(cfg CatchUpConfig, watermark uint64) (gap, cut uint64, found bool) {
 	type rowKey struct{ lt, figaroLT uint64 }
 	var rows []rowKey
@@ -325,10 +311,6 @@ func firstGap(cfg CatchUpConfig, watermark uint64) (gap, cut uint64, found bool)
 	return gap, cut, found
 }
 
-// TranslationRows streams the translator log one row resident at a time; a
-// whole-history slice on the send path is the design failure of invariant
-// #14. to bounds the read so an http replay sends the same conversation;
-// zero means the tail.
 func TranslationRows(rows arialog.Log[[]json.RawMessage], to uint64) RowSeq {
 	return func(yield func(json.RawMessage, uint64) bool) {
 		if rows == nil {
@@ -348,7 +330,6 @@ func TranslationRows(rows arialog.Log[[]json.RawMessage], to uint64) RowSeq {
 	}
 }
 
-// TranslationTail is the bound for TranslationRows; false when the log is empty.
 func TranslationTail(rows arialog.Log[[]json.RawMessage]) (uint64, bool) {
 	if rows == nil {
 		return 0, false
@@ -362,7 +343,6 @@ func TranslationTail(rows arialog.Log[[]json.RawMessage]) (uint64, bool) {
 
 func carriesBlocks(msg message.Message) bool { return msg.Role == message.RoleInput }
 
-// ClearStaleTranslationCache empties a log written under another fingerprint.
 func ClearStaleTranslationCache(rows arialog.Log[[]json.RawMessage], fingerprint string) (string, bool, error) {
 	entry, ok := rows.PeekTail()
 	if !ok || entry.Fingerprint == "" || entry.Fingerprint == fingerprint {

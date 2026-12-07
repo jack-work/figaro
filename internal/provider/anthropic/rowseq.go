@@ -8,13 +8,8 @@ import (
 	"github.com/jack-work/figaro/internal/provider"
 )
 
-// The assembler's passes hold one row, never the history.
-
 var toolResultToken = []byte(`"tool_result"`)
 
-// dropDuplicateResultsSeq removes a tool_result whose call an earlier block
-// already answered; the wire refuses a second. Rows without the token are
-// not decoded.
 func dropDuplicateResultsSeq(in provider.RowSeq) provider.RowSeq {
 	return func(yield func(json.RawMessage, uint64) bool) {
 		seen := map[string]bool{}
@@ -64,16 +59,11 @@ func dropDuplicateResultsSeq(in provider.RowSeq) provider.RowSeq {
 
 var toolUseToken = []byte(`"tool_use"`)
 
-// pairToolCallsSeq enforces the wire's pairing law: a tool_result is carried
-// only when the message before it made the call, and an unanswered call is
-// closed with an error result. Either half unpaired is a 400 on every later
-// request. Adjacency is judged on coalesced rows: the IR appends one record
-// per result, so a parallel batch arrives as several user records.
 func pairToolCallsSeq(in provider.RowSeq) provider.RowSeq {
 	in = coalesceRowsSeq(in)
 	return func(yield func(json.RawMessage, uint64) bool) {
 		var (
-			open    []string // calls the held row made, still unanswered
+			open    []string
 			held    json.RawMessage
 			heldLT  uint64
 			have    bool
@@ -122,8 +112,6 @@ func pairToolCallsSeq(in provider.RowSeq) provider.RowSeq {
 	}
 }
 
-// pairRow reports which open calls a row answers, which it makes, and the
-// row with unpaired results removed (nil when untouched; skip when emptied).
 func pairRow(row json.RawMessage, open []string) (answered, calls []string, rewritten json.RawMessage, skip bool) {
 	if !bytes.Contains(row, toolResultToken) && !bytes.Contains(row, toolUseToken) {
 		return nil, nil, nil, false
@@ -230,7 +218,6 @@ func remaining(open, answered []string) []string {
 	return out
 }
 
-// coalesceRowsSeq merges adjacent same-role rows; the later LT wins.
 func coalesceRowsSeq(in provider.RowSeq) provider.RowSeq {
 	return func(yield func(json.RawMessage, uint64) bool) {
 		var (
@@ -261,9 +248,6 @@ func coalesceRowsSeq(in provider.RowSeq) provider.RowSeq {
 	}
 }
 
-// markRowsSeq marks the tail row and the last row of each tagged LT with one
-// row of lookahead; rows arrive in non-decreasing LT order. A per-LT tag on
-// the tail row overwrites the tail breakpoint.
 func markRowsSeq(in provider.RowSeq, tail *cacheControl, tags map[uint64]*cacheControl) provider.RowSeq {
 	if tail == nil && len(tags) == 0 {
 		return in

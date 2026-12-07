@@ -346,8 +346,6 @@ func (p *Provider) sendWithToken(
 	response, err := readResponseStream(ctx, frames, bus, trace)
 	terminalStatus = response.Status
 	if err != nil {
-		// An interrupted stream hands over what it received: completed calls
-		// may already have executed.
 		if len(response.Output) == 0 {
 			return err
 		}
@@ -378,8 +376,6 @@ func (p *Provider) sendWithToken(
 	return nil
 }
 
-// handOver is the single path to the bus for whole and partial messages;
-// the fig IR side appends, since only it has the LT.
 func (p *Provider) handOver(assistant message.Message, output []json.RawMessage, bus provider.Bus) {
 	bus.PushMessageEnd(string(assistant.StopReason))
 	var commit []provider.AssistantCache
@@ -476,8 +472,6 @@ func contextSizeForLog(log arialog.Log[message.Message]) (int, bool) {
 		return total, len(tail) == 0
 	}
 
-	// Cold path: Read() rather than a snapshot, so the rare path pays a
-	// re-read instead of keeping the whole log resident for the common one.
 	entries := log.Read()
 	watermark := -1
 	for i := len(entries) - 1; i >= 0; i-- {
@@ -571,11 +565,9 @@ func (p *Provider) inputFor(ctx context.Context, in provider.SendInput) ([]json.
 		},
 		ReportStopped: provider.LogCatchUpStopped(p.Namespace()),
 	}); err != nil {
-		// A send that cannot write its rows must not proceed.
 		return nil, fmt.Errorf("responses catch up: %w", err)
 	}
 
-	// The websocket frame is a typed array: one array, walked once.
 	to, ok := provider.TranslationTail(rows)
 	if !ok {
 		return nil, nil
@@ -761,9 +753,8 @@ func dialResponses(ctx context.Context, endpoint string, headers http.Header) (*
 	headers = headers.Clone()
 	headers.Set("Origin", "https://github.com")
 	client := &http.Client{
-		Transport: upstream.Shared(),
-		Timeout:   30 * time.Second,
-		// A redirect must not forward the credential to another endpoint.
+		Transport:     upstream.Shared(),
+		Timeout:       30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	conn, response, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{
@@ -779,7 +770,6 @@ func dialResponses(ctx context.Context, endpoint string, headers http.Header) (*
 		}
 		return nil, err
 	}
-	// The library default of 32 KiB is smaller than a tool's argument payload.
 	conn.SetReadLimit(maxResponseFrame)
 	return conn, nil
 }
@@ -895,9 +885,6 @@ func encodeResponseMessage(
 			case message.ContentImage:
 				if content.Data != "" {
 					spoke = true
-					// A tool's image trails its function_call_output in a user
-					// message, captioned with the call; the Copilot proxy is
-					// unverified for array-shaped output.
 					if content.ToolCallID != "" {
 						userContent = append(userContent, responseContent{
 							Type: "input_text",
@@ -957,8 +944,6 @@ func encodeResponseMessage(
 	reminders = append(reminders, provider.StudyReminderTexts(msg, bound)...)
 	reminders = append(reminders, provider.ForkReminderTexts(msg, bound)...)
 	joined := provider.JoinReminders(reminders)
-	// In a results-only round the reminders ride inside the last
-	// function_call_output: a user message of their own reads as an empty prompt.
 	if !spoke && lastOutput >= 0 && len(userContent) == 0 && joined != "" {
 		raw, err := marshalResponseItem(responseFunctionOutput(lastCall, lastText+"\n\n"+joined))
 		if err != nil {
@@ -989,11 +974,9 @@ func encodeResponseMessage(
 }
 
 type responseContent struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	ImageURL string `json:"image_url,omitempty"`
-	// PromptCacheBreakpoint is stamped on the assembled request, never on
-	// the per-LT cached bytes: it moves.
+	Type                  string                 `json:"type"`
+	Text                  string                 `json:"text,omitempty"`
+	ImageURL              string                 `json:"image_url,omitempty"`
 	PromptCacheBreakpoint *promptCacheBreakpoint `json:"prompt_cache_breakpoint,omitempty"`
 }
 
@@ -1222,7 +1205,6 @@ func responseOptionalInt(snap form.Snapshot, key string) (int, bool, error) {
 func decodeResponseAssistant(response responseObject) (message.Message, error) {
 	out := message.Message{
 		Role: message.RoleOutput,
-		// input_tokens includes the cached/written breakdown beside it.
 		Usage: provider.UsageFromInclusivePrompt(
 			response.Usage.InputTokens,
 			response.Usage.InputTokensDetails.CachedTokens,
@@ -1295,7 +1277,6 @@ func isResponseUnauthorized(err error) bool {
 	return rejected.status == http.StatusUnauthorized || rejected.code == "unauthorized" || rejected.code == "invalid_api_key"
 }
 
-// toolImageCaption binds an image to its call across the message boundary.
 func toolImageCaption(c message.Content) string {
 	if c.ToolName != "" {
 		return fmt.Sprintf("[image output of tool %s (call %s)]", c.ToolName, c.ToolCallID)
@@ -1303,8 +1284,6 @@ func toolImageCaption(c message.Content) string {
 	return fmt.Sprintf("[image output of call %s]", c.ToolCallID)
 }
 
-// markPromptCacheBreakpoint stamps one breakpoint at the end of the last
-// completed exchange.
 func markPromptCacheBreakpoint(input []json.RawMessage) ([]json.RawMessage, int) {
 	for i := len(input) - 1; i >= 0; i-- {
 		var item responseInputItem

@@ -6,8 +6,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-// AnthropicStopReason maps a Messages-API stop_reason onto the IR's. An
-// unknown word is StopError, never the empty string.
 func AnthropicStopReason(raw string) message.StopReason {
 	switch raw {
 	case "end_turn", "stop", "stop_sequence":
@@ -22,8 +20,6 @@ func AnthropicStopReason(raw string) message.StopReason {
 	return message.StopError
 }
 
-// CompletionFault is a cleanly closed stream that is not a reply; Wire is
-// the provider's own stop reason.
 type CompletionFault struct {
 	Provider string
 	Wire     string
@@ -46,8 +42,6 @@ func (f *CompletionFault) CleanEmpty() bool {
 	return f.Empty && AnthropicStopReason(f.Wire) == message.StopEnd
 }
 
-// CheckCompletion returns nil when the message may land as a reply. A message
-// with no content is never one, whatever the stop reason says.
 func CheckCompletion(providerName string, msg message.Message, wire string) error {
 	empty := len(msg.Content) == 0
 	if !empty && msg.StopReason != message.StopError {

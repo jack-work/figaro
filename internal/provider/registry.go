@@ -17,12 +17,11 @@ type Registration struct {
 	Name         string
 	DefaultModel string
 	EnvVar       string
-	// EnvVars are in priority order; empty means EnvVar alone.
-	EnvVars   []string
-	HasOAuth  bool
-	LoginHint string
-	Declared  bool
-	OAuth     *auth.OAuthSettings
+	EnvVars      []string
+	HasOAuth     bool
+	LoginHint    string
+	Declared     bool
+	OAuth        *auth.OAuthSettings
 
 	Login func(ctx context.Context, loaded *config.Loaded, c auth.Console) error
 
@@ -30,12 +29,8 @@ type Registration struct {
 
 	Configured func(*config.Loaded) bool
 
-	// ExchangeGrant names the hush grant that derives the bearer from the
-	// stored secret; empty means the stored credential is the bearer.
 	ExchangeGrant string
 
-	// ExchangeURL returning "" means no exchange; the ordinary credential
-	// chain applies.
 	ExchangeURL func(*config.Loaded) string
 }
 

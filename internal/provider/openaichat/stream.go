@@ -35,7 +35,6 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 	byID := map[string]int{}
 	var order []int
 	started := map[int]bool{}
-	// Synthetic slots count down from -1 so they never collide with a real index.
 	lastIdx, haveLast := 0, false
 	nextSynthetic := -1
 
@@ -61,7 +60,6 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 		events++
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-			// Keep-alives and comments are not a reason to lose the turn.
 			continue
 		}
 		if chunk.Usage != nil {
@@ -78,8 +76,6 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 				bus.PushDelta(message.TextContent(text))
 			}
 			for _, tc := range choice.Delta.ToolCalls {
-				// Gateways omit `index`: a new id opens a new slot, a bare
-				// fragment continues the last one.
 				idx := 0
 				switch {
 				case tc.Index != nil:
@@ -152,8 +148,6 @@ func closedArguments(raw string) bool {
 	return json.Unmarshal([]byte(raw), &args) == nil
 }
 
-// toolInvokeContent turns malformed arguments into an empty object; the
-// model gets the tool's error back rather than losing the turn.
 func toolInvokeContent(call toolCall) message.Content {
 	args := map[string]any{}
 	if strings.TrimSpace(call.Function.Arguments) != "" {

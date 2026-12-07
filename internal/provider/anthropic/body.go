@@ -14,7 +14,6 @@ func bodyFunc(req nativeRequest) provider.BodyFunc {
 	}
 }
 
-// bodyFuncSeq is repeatable for req.GetBody: a retry re-reads the log.
 func bodyFuncSeq(req nativeRequest, rows provider.RowSeq) provider.BodyFunc {
 	req.Messages = nil
 	return func(w io.Writer) error {

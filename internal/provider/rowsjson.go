@@ -15,8 +15,6 @@ var (
 	commaSeparator = []byte(",")
 )
 
-// RowSeq pulls wire rows one at a time with their figaro LTs. It must be
-// re-runnable: net/http replays a body on a GOAWAY or a 307.
 type RowSeq = iter.Seq2[json.RawMessage, uint64]
 
 func SliceRows(rows []json.RawMessage, lts []uint64) RowSeq {
@@ -33,7 +31,6 @@ func SliceRows(rows []json.RawMessage, lts []uint64) RowSeq {
 	}
 }
 
-// PerMessageRows flattens records, each of one or more wire messages.
 func PerMessageRows(perMessage [][]json.RawMessage, lts []uint64) RowSeq {
 	return func(yield func(json.RawMessage, uint64) bool) {
 		for i, entry := range perMessage {
@@ -53,8 +50,6 @@ func PerMessageRows(perMessage [][]json.RawMessage, lts []uint64) RowSeq {
 	}
 }
 
-// CollectRows materializes the conversation; nothing on the anthropic send
-// path may call it.
 func CollectRows(seq RowSeq) ([]json.RawMessage, []uint64) {
 	var (
 		rows []json.RawMessage
@@ -142,8 +137,6 @@ func spliceFrame(frame any, field string) (head, tail []byte, err error) {
 	return encoded[: i+len(name) : i+len(name)], encoded[i+len(token):], nil
 }
 
-// WriteJSONWithRows writes what json.Marshal would, with rows spliced into
-// the named field. frame must carry that field as a nil, non-omitempty slice.
 func WriteJSONWithRows(w io.Writer, frame any, field string, rows []json.RawMessage) error {
 	if rows == nil {
 		return WriteJSONWithRowSeq(w, frame, field, nil)

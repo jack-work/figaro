@@ -10,10 +10,6 @@ import (
 	"github.com/jack-work/figaro/internal/arialog"
 )
 
-// OnAppend puts a provider's encoder behind store.TranslatorEncoder: one
-// Deriver per aria, seeded from the translator log's watermark, the same
-// derivation the catch-up uses. The accessors are functions of the aria
-// because the adapter outlives any one aria.
 type OnAppend struct {
 	name        string
 	encode      func(message.Message, form.Snapshot) ([]json.RawMessage, error)
@@ -43,9 +39,6 @@ func NewOnAppend(
 
 func (o *OnAppend) Provider() string { return o.name }
 
-// The cursor is seeded from the translator's tail, never assumed, so a
-// restart, fork or catch-up in between cannot render patches twice or not
-// at all.
 func (o *OnAppend) EncodeEntry(ariaID string, source arialog.Log[message.Message], e arialog.Entry[message.Message]) ([]json.RawMessage, string, error) {
 	o.mu.Lock()
 	d, ok := o.at[ariaID]
@@ -81,7 +74,6 @@ func (o *OnAppend) EncodeEntry(ariaID string, source arialog.Log[message.Message
 	return encoded, o.fingerprint(), nil
 }
 
-// Forget drops an aria's cursor so the next entry reseeds from the logs.
 func (o *OnAppend) Forget(ariaID string) {
 	o.mu.Lock()
 	delete(o.at, ariaID)

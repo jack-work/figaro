@@ -34,15 +34,12 @@ type Provider struct {
 	MaxTokens  int
 	HTTPClient *http.Client
 
-	// Route has no default.
 	Route provider.Route
 
 	CacheOpen      func(aria string) (arialog.Log[[]json.RawMessage], error)
 	CacheNamespace string
 	cache          arialog.Log[[]json.RawMessage]
 
-	// markMode is refreshed from the form at the top of every Send and is part
-	// of Fingerprint: it decides the shape of every encoded message.
 	markMode provider.MarkMode
 
 	Templates *template.Template
@@ -72,7 +69,6 @@ func New(knobs provider.Knobs, resolver auth.TokenResolver, route provider.Route
 
 func (p *Provider) Name() string { return p.Route.Name }
 
-// Fingerprint includes the marking mode: it selects the content shape.
 func (p *Provider) Fingerprint() string {
 	p.mu.Lock()
 	mode := p.markMode
@@ -167,7 +163,6 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
 		ctx = wirelog.WithLogging(ctx, in.AriaID, *dir)
 	}
-	// Before anything reads Fingerprint.
 	p.SetMarkMode(provider.ResolveMarkMode(in.Snapshot))
 
 	cache, err := p.cacheFor(in.AriaID)
@@ -229,8 +224,6 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 
 	out, err := drainSSE(ctx, resp.Body, bus)
 	if err != nil {
-		// A cancelled turn hands over the partial marked aborted; any other
-		// stream failure drops it.
 		partial := out.toIRMessage()
 		if !errors.Is(err, context.Canceled) || len(partial.Content) == 0 {
 			return err
@@ -243,7 +236,6 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 		return err
 	}
 	if out.Usage == nil {
-		// No usage block is not zero usage: say so rather than flatline.
 		slog.Warn("no usage block in response; token accounting for this turn is unavailable",
 			"route", p.Route.Name, "model", req.Model,
 			"hint", "gateway must send stream_options.include_usage")
@@ -257,8 +249,6 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 	return p.handOver(msg, bus)
 }
 
-// handOver is the single path to the bus for whole and partial messages;
-// the fig IR side appends, since only it has the LT.
 func (p *Provider) handOver(msg message.Message, bus provider.Bus) error {
 	bus.PushMessageEnd(string(msg.StopReason))
 	native, err := p.assistantCache(msg)
@@ -309,7 +299,6 @@ func (p *Provider) assemble(src provider.RowSeq, snapshot form.Snapshot,
 	return req, nil
 }
 
-// encode renders against the bound form as of the previous message.
 func (p *Provider) encode(msg message.Message, prevSnapshot form.Snapshot) ([]json.RawMessage, error) {
 	reminders := p.renderPatches(msg.Patches, prevSnapshot)
 	reminders = append(reminders, provider.StudyReminderTexts(msg, prevSnapshot)...)
@@ -390,9 +379,6 @@ func (p *Provider) invalidateIfStale(s arialog.Log[[]json.RawMessage]) bool {
 	return true
 }
 
-// catchUp translates the untranslated delta and returns the rows; the
-// watermark is the row log's tail.
-//
 //nolint:lll // signature mirrors the other providers
 func (p *Provider) catchUp(ctx context.Context, figLog arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage],
 	form provider.Form, studies map[string]provider.Form) (provider.RowSeq, error) {
@@ -414,7 +400,6 @@ func (p *Provider) catchUp(ctx context.Context, figLog arialog.Log[message.Messa
 		},
 		ReportStopped: provider.LogCatchUpStopped(p.Name()),
 	}); err != nil {
-		// A send that cannot write its rows must not proceed.
 		return nil, fmt.Errorf("openaichat catch up: %w", err)
 	}
 	to, ok := provider.TranslationTail(rows)

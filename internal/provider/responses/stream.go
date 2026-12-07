@@ -40,19 +40,18 @@ type responseUsage struct {
 }
 
 type responseStreamEvent struct {
-	Type      string             `json:"type"`
-	Delta     string             `json:"delta"`
-	Item      responseOutputItem `json:"item"`
-	ItemID    string             `json:"item_id"`
-	CallID    string             `json:"call_id"`
-	Name      string             `json:"name"`
-	Arguments json.RawMessage    `json:"arguments"`
-	Response  responseObject     `json:"response"`
-	Error     json.RawMessage    `json:"error"`
-	// Absent is not index zero.
-	OutputIndex  *int `json:"output_index"`
-	ContentIndex int  `json:"content_index"`
-	SummaryIndex int  `json:"summary_index"`
+	Type         string             `json:"type"`
+	Delta        string             `json:"delta"`
+	Item         responseOutputItem `json:"item"`
+	ItemID       string             `json:"item_id"`
+	CallID       string             `json:"call_id"`
+	Name         string             `json:"name"`
+	Arguments    json.RawMessage    `json:"arguments"`
+	Response     responseObject     `json:"response"`
+	Error        json.RawMessage    `json:"error"`
+	OutputIndex  *int               `json:"output_index"`
+	ContentIndex int                `json:"content_index"`
+	SummaryIndex int                `json:"summary_index"`
 }
 
 type responseOutputItem struct {
@@ -67,8 +66,6 @@ type responseOutputItem struct {
 	Arguments json.RawMessage   `json:"arguments"`
 }
 
-// Completed native items survive cancellation byte-for-byte, encrypted
-// reasoning included; an unfinished function call is not runnable.
 type responsePartial struct {
 	parts   []*responsePart
 	indexed map[int]*responsePart
@@ -91,8 +88,6 @@ func (p *responsePartial) part(event responseStreamEvent, kind string, call *res
 			return part
 		}
 	}
-	// A proxy can omit indices on deltas and include one only on the done
-	// envelope; adopt it into the open part.
 	if event.OutputIndex != nil && event.Type == "response.output_item.done" && call == nil && len(p.parts) > 0 {
 		last := p.parts[len(p.parts)-1]
 		if last.index == nil && last.kind == kind && last.raw == nil {
@@ -104,7 +99,6 @@ func (p *responsePartial) part(event responseStreamEvent, kind string, call *res
 			return last
 		}
 	}
-	// Some proxies omit indices on prose deltas.
 	if event.OutputIndex == nil && call == nil && len(p.parts) > 0 {
 		last := p.parts[len(p.parts)-1]
 		if last.kind == kind && last.raw == nil {
@@ -136,7 +130,6 @@ func (p *responsePart) appendText(index int, text string) {
 
 func (p *responsePartial) outputItems() []json.RawMessage {
 	parts := append([]*responsePart(nil), p.parts...)
-	// Unindexed events keep arrival order; never invent an index.
 	allIndexed := true
 	for _, part := range parts {
 		if part.index == nil {
@@ -202,8 +195,6 @@ type responseCall struct {
 	part      *responsePart
 }
 
-// Only metadata crosses this interface: no arguments, opaque IDs, native
-// items, headers, or upstream error messages.
 type responseStreamObserver interface {
 	Event(string, int)
 	ArgumentDelta(int, bool)
@@ -262,8 +253,6 @@ func readResponseStream(ctx context.Context, next responseFrames, bus provider.B
 		response, terminal, err := state.consume(event, raw, bus, observers)
 		if terminal || err != nil {
 			if err != nil {
-				// Never retry after assistant output has escaped: a completed
-				// call may have had side effects.
 				var rejected *responseAPIError
 				if errors.As(err, &rejected) {
 					rejected.retryable = !state.started && len(response.Output) == 0
@@ -320,8 +309,6 @@ func (s *responseStreamState) consume(event responseStreamEvent, raw json.RawMes
 				}
 				s.byIndex[*event.OutputIndex] = call
 			}
-			// Copilot re-encrypts the ID on each delta; only the announced one
-			// is retained.
 			if event.Item.ID != "" && call.part == nil {
 				s.items[event.Item.ID] = call
 			}
@@ -395,8 +382,6 @@ func (s *responseStreamState) consume(event responseStreamEvent, raw json.RawMes
 			terminalErr = fmt.Errorf("responses: response cancelled by provider")
 		case "incomplete":
 			if response.IncompleteDetails.Reason != "max_output_tokens" {
-				// Report filtering, but keep the terminal output (encrypted
-				// reasoning included).
 				terminalErr = &responseIncompleteError{reason: response.IncompleteDetails.Reason}
 			}
 		default:
@@ -418,8 +403,6 @@ func (s *responseStreamState) consume(event responseStreamEvent, raw json.RawMes
 	return responseObject{}, false, nil
 }
 
-// The terminal object is authoritative but cannot change a call already
-// dispatched; a truncated JSON prefix that parses is still incomplete.
 func (s *responseStreamState) reconcile(response *responseObject) error {
 	if response.Output == nil || (response.Status != "completed" && len(response.Output) == 0) {
 		response.Output = s.partial.outputItems()
@@ -460,7 +443,6 @@ func (s *responseStreamState) reconcile(response *responseObject) error {
 		if err := call.setArguments(responseArgumentBytes(item.Arguments)); err != nil {
 			return err
 		}
-		// Terminal-only calls run after commit, never speculatively.
 		out = append(out, quarantineResponseItem(raw))
 	}
 	for id, call := range s.calls {
@@ -490,7 +472,7 @@ func responseCallFor(calls map[string]*responseCall, items map[string]*responseC
 		call = calls[event.CallID]
 		if call == nil {
 			return nil
-		} // an explicit unknown call is not an alias
+		}
 	}
 	if item := items[event.ItemID]; item != nil {
 		if call != nil && call != item {
@@ -498,8 +480,6 @@ func responseCallFor(calls map[string]*responseCall, items map[string]*responseC
 		}
 		call = item
 	}
-	// Copilot re-encrypts item_id per event; output_index is the stable
-	// handle. Known handles must agree.
 	if event.OutputIndex != nil {
 		if indexed := byIndex[*event.OutputIndex]; indexed != nil {
 			if call != nil && call != indexed {
@@ -556,7 +536,6 @@ func responseArgumentBytes(raw json.RawMessage) []byte {
 			return []byte(encoded)
 		}
 	}
-	// json.Unmarshal(null, *string) yields ""; null is malformed arguments.
 	return raw
 }
 
@@ -665,8 +644,6 @@ func responsePartIsBlank(raw json.RawMessage) bool {
 	}
 }
 
-// A rejected call gets a valid arguments object for replay; the sentinel
-// keeps the original bytes and the agent answers INVALID_JSON.
 func quarantineResponseItem(raw json.RawMessage) json.RawMessage {
 	var item responseOutputItem
 	if json.Unmarshal(raw, &item) != nil || item.Type != "function_call" {

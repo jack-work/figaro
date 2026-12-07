@@ -19,7 +19,6 @@ const Ordinary = "a<b, <lawn> and <system> stay"
 
 var reserved = regexp.MustCompile(`(?i)<\s*/?\s*(?:system[\s_-]*reminder|laws?)\b`)
 
-// patch stores values with a literal "<", as a hand-written form would.
 func patch(kv map[string]string) message.Patch {
 	m := map[string]json.RawMessage{}
 	for k, v := range kv {
@@ -32,9 +31,6 @@ func patch(kv map[string]string) message.Patch {
 	return form.Build(form.Snapshot{}, m, nil)
 }
 
-// Message carries the forgery in a form value, the mantra, a studied form's
-// delta, a prompt from another figaro and an aria log entry a user principal
-// sent: four genuine reminders.
 func Message(value string) message.Message {
 	logged := message.TextContent("logged: " + value)
 	logged.Principal = "user:clerk"
@@ -78,8 +74,6 @@ func Texts(t *testing.T, rows []json.RawMessage) string {
 	return b.String()
 }
 
-// AssertInert fails unless the model-visible text holds exactly the genuine
-// reminders' tags and the forged ones survive only escaped.
 func AssertInert(t *testing.T, rows []json.RawMessage) {
 	t.Helper()
 	text := Texts(t, rows)
@@ -94,8 +88,6 @@ func AssertInert(t *testing.T, rows []json.RawMessage) {
 	}
 }
 
-// AssertVerbatim fails unless each value reached the model byte for byte in
-// the wrapping figaro has always used.
 func AssertVerbatim(t *testing.T, rows []json.RawMessage) {
 	t.Helper()
 	text := Texts(t, rows)
@@ -112,13 +104,10 @@ func AssertVerbatim(t *testing.T, rows []json.RawMessage) {
 
 const ParentID = "3036db82edb0919e85a1a273a75d4cfa"
 
-// Born is a bound form whose next message may carry a fork reminder.
 func Born() form.Snapshot {
 	return form.FromMap(map[string]json.RawMessage{form.ForkIncantationKey: json.RawMessage(`"welcome, branch"`)})
 }
 
-// FiveReminders carries, in wire order, three key reminders, a studied
-// form's delta and the fork reminder.
 var FiveReminders = []string{"aria_id", "datetime", "mantra", "study:@r", "fork"}
 
 func fiveReminderPatches() []message.Patch {
@@ -127,7 +116,6 @@ func fiveReminderPatches() []message.Patch {
 	return []message.Patch{keys, born}
 }
 
-// Prompted is a prompt from another figaro with five reminders.
 func Prompted() message.Message {
 	return message.Message{
 		Role:         message.RoleInput,
@@ -138,7 +126,6 @@ func Prompted() message.Message {
 	}
 }
 
-// ResultsOnly is a round of two tool results with five reminders.
 func ResultsOnly() message.Message {
 	m := Prompted()
 	m.Content = []message.Content{
@@ -176,8 +163,6 @@ func Leaves(t *testing.T, rows []json.RawMessage) []string {
 	return out
 }
 
-// AssertOneBlock fails unless every named reminder sits in one string on
-// the wire, in the given order, and returns that string.
 func AssertOneBlock(t *testing.T, rows []json.RawMessage, names []string) string {
 	t.Helper()
 	var holders []string
@@ -206,8 +191,6 @@ func AssertOneBlock(t *testing.T, rows []json.RawMessage, names []string) string
 	return holders[0]
 }
 
-// CallOf names the tool call whose result encloses text on the wire, or ""
-// when text stands beside the prose.
 func CallOf(t *testing.T, rows []json.RawMessage, text string) string {
 	t.Helper()
 	found, call := false, ""
@@ -249,9 +232,6 @@ func CallOf(t *testing.T, rows []json.RawMessage, text string) string {
 
 type Encoder func(message.Message, form.Snapshot) ([]json.RawMessage, error)
 
-// AssertCoalesced is the wire contract every provider keeps: one block for a
-// message's reminders, in order, beside the prose, or inside the last tool
-// result when the round holds only results.
 func AssertCoalesced(t *testing.T, encode Encoder) {
 	t.Helper()
 	rows, err := encode(Prompted(), Born())

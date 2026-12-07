@@ -1,4 +1,3 @@
-// Package anthropic implements the Provider for the Anthropic Messages API.
 package anthropic
 
 import (
@@ -47,10 +46,8 @@ type Anthropic struct {
 	Model            string
 	MaxTokens        int
 	HTTPClient       *http.Client
-	ReminderRenderer string // "tag" (default) or "tool"
+	ReminderRenderer string
 
-	// Route is not part of Fingerprint: re-pointing at a proxy must not
-	// invalidate an aria's translation cache.
 	Route provider.Route
 
 	TransportLabel string
@@ -88,7 +85,6 @@ func New(knobs provider.Knobs, resolver auth.TokenResolver, cacheOpen func(aria 
 	}, nil
 }
 
-// A zero-value Route must not mean "no caching".
 func (a *Anthropic) route() provider.Route {
 	if a.Route.BaseURL == "" {
 		return provider.WithBaseURLOverride(provider.AnthropicDirect(), providerName)
@@ -163,7 +159,6 @@ func isTransientStatus(code int) bool {
 	return code == 429 || code == 529 || (code >= 500 && code <= 599)
 }
 
-// apiErrorMessage reads {"error":{"type","message"}}, falling back to the raw body.
 func apiErrorMessage(status int, body []byte) string {
 	var parsed struct {
 		Error struct {
@@ -214,7 +209,6 @@ func backoffDelay(attempt int) time.Duration {
 	return d
 }
 
-// parseRetryAfter honours the seconds form only; HTTP-date yields 0.
 func parseRetryAfter(h http.Header) time.Duration {
 	if v := h.Get("Retry-After"); v != "" {
 		if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && secs >= 0 {
@@ -266,8 +260,6 @@ func rateLimitWindow(claim string) string {
 	return ""
 }
 
-// doWithAuthRetry retries once on 401 with a fresh token and up to
-// maxTransientRetries on transient failures, before any body is read.
 func (a *Anthropic) doWithAuthRetry(ctx context.Context, build func(apiKey string) (*http.Request, error)) (*http.Response, string, error) {
 	apiKey, err := a.auth.Resolve()
 	if err != nil {
@@ -293,7 +285,7 @@ func (a *Anthropic) doWithAuthRetry(ctx context.Context, build func(apiKey strin
 		}
 		resp, err := a.HTTPClient.Do(req)
 		if err != nil {
-			if ctx.Err() != nil { // cancel/timeout: not transient
+			if ctx.Err() != nil {
 				return nil, apiKey, fmt.Errorf("http: %w", err)
 			}
 			lastErr = fmt.Errorf("http: %w", err)
@@ -304,7 +296,6 @@ func (a *Anthropic) doWithAuthRetry(ctx context.Context, build func(apiKey strin
 			continue
 		}
 		recordUnifiedRateLimit(ctx, resp.Header)
-		// The 401 retry does not consume the transient budget.
 		if resp.StatusCode == http.StatusUnauthorized && !authRetried {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
@@ -327,7 +318,7 @@ func (a *Anthropic) doWithAuthRetry(ctx context.Context, build func(apiKey strin
 				return nil, apiKey, fmt.Errorf("anthropic 401: token unchanged after invalidate")
 			}
 			apiKey = newKey
-			attempt-- // don't count the auth retry
+			attempt--
 			continue
 		}
 		if isTransientStatus(resp.StatusCode) {
@@ -440,8 +431,6 @@ func (a *Anthropic) SetModel(model string) {
 	a.mu.Unlock()
 }
 
-// validNativeBlock gates both the IR decoder and the native cache: an empty
-// text/thinking block shifts later block indices against the live render.
 func validNativeBlock(b nativeBlock) bool {
 	switch b.Type {
 	case "text":
@@ -458,8 +447,6 @@ func validNativeBlock(b nativeBlock) bool {
 	return true
 }
 
-// cacheableToolUse is the single predicate for IR and cache: a call with
-// partial-JSON input must vanish from both, or a result outlives its tool_use.
 func cacheableToolUse(b nativeBlock) bool {
 	if b.ID == "" {
 		return false
@@ -468,15 +455,11 @@ func cacheableToolUse(b nativeBlock) bool {
 	return ok
 }
 
-// cacheableNativeBlock is wider than validNativeBlock for thinking: a signed
-// empty-summary block must replay to lead a tool-use assistant.
 func cacheableNativeBlock(b nativeBlock) (keep, fatal bool) {
 	switch b.Type {
 	case "text":
 		return strings.TrimSpace(b.Text) != "", false
 	case "thinking":
-		// An unsigned thinking block replays as a 400 forever; the IR keeps
-		// its text for the transcript.
 		return b.Signature != "", false
 	case "redacted_thinking":
 		return b.Data != "", false
@@ -538,11 +521,9 @@ func decodeNativeMessage(nm nativeMessage) message.Message {
 }
 
 type nativeRequest struct {
-	Model     string        `json:"model"`
-	MaxTokens int           `json:"max_tokens"`
-	System    []systemBlock `json:"system,omitempty"`
-	// Messages are translator rows spliced verbatim; only cache_control
-	// marking decodes a row, and only the rows it marks.
+	Model        string            `json:"model"`
+	MaxTokens    int               `json:"max_tokens"`
+	System       []systemBlock     `json:"system,omitempty"`
 	Messages     []json.RawMessage `json:"messages"`
 	Tools        []nativeTool      `json:"tools,omitempty"`
 	Stream       bool              `json:"stream"`
@@ -562,8 +543,7 @@ type thinkingParam struct {
 
 type cacheControl struct {
 	Type string `json:"type"`
-	// TTL is "" (provider default) or "1h"; a retention in Type is rejected.
-	TTL string `json:"ttl,omitempty"`
+	TTL  string `json:"ttl,omitempty"`
 }
 
 type systemBlock struct {
@@ -603,8 +583,6 @@ type nativeBlock struct {
 	CacheControl *cacheControl `json:"cache_control,omitempty"`
 }
 
-// MarshalJSON keeps the thinking key on an empty signed block; omitempty
-// would drop it and 400 the replay.
 func (b nativeBlock) MarshalJSON() ([]byte, error) {
 	if b.Type == "thinking" {
 		return json.Marshal(struct {
@@ -656,7 +634,6 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 				}
 				blocks = append(blocks, nativeBlock{Type: "text", Text: provider.Prose(c.Text)})
 			case message.ContentImage:
-				// Claimed images render inside their tool_result below.
 				if _, claimed := toolImages[c.ToolCallID]; claimed && c.ToolCallID != "" {
 					continue
 				}
@@ -677,8 +654,6 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 				})
 			}
 		}
-		// Taken before renderPatchBlocks advances prevSnap: every dialect
-		// reads incantations from the pre-patch bound form.
 		bound := *prevSnap
 		patchBlocks, advanced := a.renderPatchBlocks(msg.Patches, bound)
 		*prevSnap = advanced
@@ -688,7 +663,6 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 		if len(blocks) == 0 {
 			return nativeMessage{}, false
 		}
-		// The API takes tool_result before text in a user message.
 		return nativeMessage{Role: "user", Content: resultsFirst(blocks)}, true
 
 	case message.RoleOutput:
@@ -698,9 +672,7 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 			case message.ContentProse:
 				blocks = append(blocks, nativeBlock{Type: "text", Text: c.Text})
 			case message.ContentThinking:
-				// The IR carries no signature; unsigned thinking is a 400.
 			case message.ContentToolInvoke:
-				// The API requires non-null input.
 				var input interface{}
 				if len(c.Arguments) == 0 {
 					input = json.RawMessage("{}")
@@ -718,8 +690,6 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 		return nativeMessage{Role: "assistant", Content: blocks}, true
 
 	case message.RoleSystemInterrupt:
-		// Every tool_use needs a tool_result; an interrupted turn gets
-		// error results.
 		var blocks []nativeBlock
 		for _, c := range msg.Content {
 			if c.Type != message.ContentInterrupt || c.ToolCallID == "" {
@@ -801,8 +771,6 @@ func readCredo(snapshot form.Snapshot) string {
 	return ""
 }
 
-// projectMessagesWithModel materializes the request; the send path uses
-// projectRequest's row sequence instead.
 func (a *Anthropic) projectMessagesWithModel(perMessage [][]json.RawMessage, snapshot form.Snapshot, tools []provider.Tool, maxTokens int, oauth bool, model string) (nativeRequest, error) {
 	return a.projectMessagesWithLTs(perMessage, nil, snapshot, tools, maxTokens, oauth, model)
 }
@@ -816,8 +784,6 @@ func (a *Anthropic) projectMessagesWithLTs(perMessage [][]json.RawMessage, lts [
 	return req, nil
 }
 
-// projectRequest builds everything but the messages and returns the row
-// sequence that splices into it; in-message cache marks ride the sequence.
 func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, tools []provider.Tool, maxTokens int, oauth bool, model string) (nativeRequest, provider.RowSeq, error) {
 	if maxTokens == 0 {
 		maxTokens = a.MaxTokens
@@ -828,22 +794,18 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 	req := nativeRequest{
 		Model: model, MaxTokens: maxTokens, Stream: true,
 		System: systemBlocks(snapshot, oauth),
-		// TODO: put tools on the form as an ordered list.
-		Tools: projectTools(tools),
+		Tools:  projectTools(tools),
 	}
 
 	inBand := provider.SupportsMessageEffort(model)
 	if !inBand {
 		src = dropEffortRowsSeq(src)
 	}
-	// Row-dropping passes run before any marking addresses a row.
 	rows := coalesceRowsSeq(pairToolCallsSeq(dropDuplicateResultsSeq(src)))
 
 	var tailMark *cacheControl
 	if policy := provider.ResolveCachePolicy(snapshot); !policy.Off() {
 		route := a.route()
-		// Not gated on the model's minimum cacheable size: a marker below
-		// it is ignored, not charged.
 		if plan := route.MarkPlan(provider.ResolveMarkMode(snapshot)); plan.Blocks {
 			tailMark = markCacheBreakpoints(&req, policy, plan, route.Caps)
 		}
@@ -853,8 +815,6 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 	return req, rows, nil
 }
 
-// messageTags reads system.tags into per-LT cache_control overrides, applied
-// to the last row carrying each logical time.
 func messageTags(snapshot form.Snapshot, caps provider.CacheCaps) map[uint64]*cacheControl {
 	raw, ok := snapshot.Get("system.tags")
 	if !ok || len(raw) == 0 {
@@ -890,7 +850,6 @@ func messageTags(snapshot form.Snapshot, caps provider.CacheCaps) map[uint64]*ca
 	return out
 }
 
-// controlFor drops a ttl the route will not honour.
 func controlFor(p provider.CachePolicy, caps provider.CacheCaps) *cacheControl {
 	cc := &cacheControl{Type: p.Type}
 	if caps.TTL {
@@ -899,9 +858,6 @@ func controlFor(p provider.CachePolicy, caps provider.CacheCaps) *cacheControl {
 	return cc
 }
 
-// markCacheBreakpoints spends 3 of Anthropic's 4 breakpoints: last system
-// block, last tool, and the tail message; the fourth is left for a gateway
-// or the per-fork long-retention marker.
 func markCacheBreakpoints(req *nativeRequest, policy provider.CachePolicy, plan provider.MarkPlan, caps provider.CacheCaps) *cacheControl {
 	cc := controlFor(policy, caps)
 	budget := caps.MaxMarkers
@@ -924,26 +880,22 @@ func markCacheBreakpoints(req *nativeRequest, policy provider.CachePolicy, plan 
 	if !plan.Tail {
 		return nil
 	}
-	// The tail marker is spent by the assembler on the last row.
 	if !spend() {
 		return nil
 	}
 	return cc
 }
 
-// rowMessage decodes one row; not for the splice path.
 func rowMessage(row json.RawMessage) nativeMessage {
 	var m nativeMessage
 	_ = json.Unmarshal(row, &m)
 	return m
 }
 
-// markRowTail attaches cache_control to a row's last content block; the only
-// edit that reaches inside a row.
 func markRowTail(row *json.RawMessage, cc *cacheControl) {
 	var m nativeMessage
 	if err := json.Unmarshal(*row, &m); err != nil {
-		return // a row we cannot read is a row we must not rewrite
+		return
 	}
 	k := len(m.Content)
 	if k == 0 {
@@ -957,7 +909,6 @@ func markRowTail(row *json.RawMessage, cc *cacheControl) {
 	*row = marked
 }
 
-// countCacheMarkers counts cache_control markers; a fifth is a 400.
 func countCacheMarkers(req nativeRequest) int {
 	n := 0
 	for _, s := range req.System {
@@ -1069,10 +1020,6 @@ func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provide
 	return a.land(a.drainSSE(ctx, resp.Body, model, bus))(providerName, bus)
 }
 
-// land settles a drained stream. A cancelled turn hands over what the
-// accumulator holds (its native payload keeps the signed thinking); any
-// other stream error drops it. A clean close that is not a reply hands over
-// the partial and fails the send with the wire's stop reason.
 type bodyReadError struct{ err error }
 
 func (e bodyReadError) Error() string { return e.err.Error() }
@@ -1105,8 +1052,6 @@ func (a *Anthropic) land(nm nativeMessage, err error) func(label string, bus pro
 	}
 }
 
-// handOver is the single path to the bus for whole, partial and faulted
-// messages; the fig IR side appends, since only it has the LT.
 func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 	msg := decodeNativeMessage(nm)
 	if msg.Timestamp == 0 {
@@ -1123,8 +1068,6 @@ func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 
 type TransportFn func(ctx context.Context, body *provider.RequestBody, header http.Header) (*http.Response, error)
 
-// SendWithTransport delegates the HTTP call to fn; oauth injects the Claude
-// Code identity preamble.
 func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
@@ -1238,8 +1181,6 @@ func (a *Anthropic) resolveModel(snap form.Snapshot) string {
 	return a.Model
 }
 
-// catchUp translates the untranslated delta and returns a walk over the rows
-// on disk, never a slice of them. Nil means the log has no rows.
 func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage], form provider.Form, studies map[string]provider.Form) (provider.RowSeq, error) {
 	if _, err := provider.CatchUp(provider.CatchUpConfig{
 		Context:     ctx,
@@ -1259,7 +1200,6 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 		},
 		ReportStopped: provider.LogCatchUpStopped(a.Name()),
 	}); err != nil {
-		// A send that cannot write its rows must not proceed.
 		return nil, fmt.Errorf("anthropic catch up: %w", err)
 	}
 	to, ok := provider.TranslationTail(rows)
@@ -1271,8 +1211,6 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 
 const sseReadTimeout = 5 * time.Minute
 
-// drainSSE returns the accumulated message at message_stop; a non-nil error
-// means the partial must be dropped.
 func (a *Anthropic) drainSSE(ctx context.Context, body io.ReadCloser, model string, bus provider.Bus) (nativeMessage, error) {
 	nm := nativeMessage{Role: "assistant", Model: model}
 	var (
@@ -1322,7 +1260,6 @@ func (a *Anthropic) drainSSE(ctx context.Context, body io.ReadCloser, model stri
 		}()
 	}
 
-	// An empty stop reason travels as-is; the decoder reads it as a fault.
 	finalizeClean := func() (nativeMessage, error) {
 		nm.StopReason = stopReason
 		nm.Usage = &usage
@@ -1480,7 +1417,6 @@ func (a *Anthropic) foldSSEEvent(ctx context.Context, eventType string, data []b
 				attribute.String("tool_name", b.Name),
 				attribute.Int("input_bytes", rawLen),
 			)
-			// Speculative dispatch: the input is complete before the stream is.
 			if args, ok := b.Input.(map[string]interface{}); ok {
 				bus.PushToolReady(message.Content{
 					Type:       message.ContentToolInvoke,
@@ -1551,7 +1487,6 @@ func applyThinking(req *nativeRequest, snap form.Snapshot, model string, inBand 
 	}
 
 	if provider.IsAdaptiveThinkingModel(model) {
-		// budget_tokens and type "enabled" are a 400 on adaptive models.
 		if effort == "" {
 			effort, inBand = defaultEffort, false
 		}
@@ -1589,9 +1524,6 @@ func (a *Anthropic) EncodeMessage(msg message.Message, prev form.Snapshot) ([]js
 
 func (a *Anthropic) TranslatorChannel() string { return a.CacheNamespace }
 
-// placeReminders puts reminders beside a person's words when there are any;
-// in a results-only message they ride inside the last tool_result, where a
-// top-level reminder would read as the user speaking and saying nothing.
 func placeReminders(blocks []nativeBlock, text string) []nativeBlock {
 	if text == "" {
 		return blocks
@@ -1611,7 +1543,6 @@ func placeReminders(blocks []nativeBlock, text string) []nativeBlock {
 	}
 	out := append([]nativeBlock(nil), blocks...)
 	tr := out[last]
-	// Result content may be a block list or a bare string; both widen to a list.
 	var inner []nativeBlock
 	switch c := tr.Content.(type) {
 	case []nativeBlock:
