@@ -10,6 +10,7 @@ import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any, error) {
@@ -28,6 +29,9 @@ func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any,
 	e, ok := models.Lookup(snap, req.Provider, req.Model)
 	if !ok || e.Hidden {
 		return nil, fmt.Errorf("models pick: %s has no listed model %q", req.Provider, req.Model)
+	}
+	if err := h.refusePickOffAnAria(req.FigaroID); err != nil {
+		return nil, err
 	}
 	if err := h.refuseDelegatedPickBeyondAllowance(ctx, req.FigaroID, req.Provider); err != nil {
 		return nil, err
@@ -67,6 +71,13 @@ func delegatedModelPick(ctx context.Context, key string) bool {
 	}
 	_, delegated := authz.DelegatedVia(sub)
 	return delegated
+}
+
+func (h *handlers) refusePickOffAnAria(id string) error {
+	if n, ok := h.angelus.Backend.NodeLink(id); !ok || n.Kind != store.KindConversation {
+		return fmt.Errorf("models pick: %s is not an aria, and a model is picked only for an aria", id)
+	}
+	return nil
 }
 
 func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, id, prov string) error {

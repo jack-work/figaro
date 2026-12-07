@@ -95,6 +95,27 @@ func TestADelegatedPickIsTheOwnersOrWithinTheAriasBoxProviders(t *testing.T) {
 	}
 }
 
+func TestAPickOnARoleOrOtherFormIsRefused(t *testing.T) {
+	r := nonOwnerPickRig(t, "")
+	c, _, err := r.as(t, "figchat-gateway", "gluck")
+	require.NoError(t, err)
+	target, _ := json.Marshal(r.aria)
+	role := form.FromMap(map[string]json.RawMessage{"target-aria": target}).AsPatch()
+	seat, err := r.owner.FormCreate(r.ctx, "", nil, &role)
+	require.NoError(t, err)
+	plain := form.FromMap(map[string]json.RawMessage{"note": json.RawMessage(`"x"`)}).AsPatch()
+	board, err := r.owner.FormCreate(r.ctx, "", nil, &plain)
+	require.NoError(t, err)
+	r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
+
+	for _, id := range []string{seat.FormID, board.FormID} {
+		reply := c.call(rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: id, Provider: "mock", Model: "m-2.5"})
+		require.NotNil(t, reply.Error, id)
+		require.Contains(t, reply.Error.Message, "is not an aria, and a model is picked only for an aria", id)
+		require.Nil(t, delegatedFormOf(t, c, id).Snapshot.Lookup(models.ModelKey), id)
+	}
+}
+
 func TestADelegatedCallerPicksAListedModel(t *testing.T) {
 	r := pickableRig(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
