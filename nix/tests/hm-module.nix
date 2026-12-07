@@ -3,6 +3,7 @@ let
   lib = pkgs.lib.extend (
     final: prev: {
       hm.dag.entryAfter = after: data: { inherit after data; };
+      hm.dag.entryBetween = before: after: data: { inherit before after data; };
     }
   );
   stubs = {
@@ -278,6 +279,13 @@ let
         && builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" env
         && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" env;
       why = "the session and the daemon name both the base and the overlay, so neither reads a base alone";
+    }
+    {
+      ok =
+        off.home.activation.figaroConfigOverlay.after == [ "writeBoundary" ]
+        && off.home.activation.figaroConfigOverlay.before == [ "reloadSystemd" ]
+        && lib.hasInfix "mkdir -p -m 700 /home/u/.config/figaro" off.home.activation.figaroConfigOverlay.data;
+      why = "the overlay directory the daemon is told to read exists for a user who never wrote config";
     }
     {
       ok = off.programs.figaro.roleApplications == { } && !(off.home.activation ? figaroApplyRoles);

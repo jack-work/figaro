@@ -58,4 +58,6 @@ The Home Manager module renders declared outfits into a base link at `$XDG_DATA_
 
 A sealed troupe login key lives at `$FIGARO_STATE_DIR/troupe/<name>/api.key`. A legacy `troupes/<name>.key` moves there on first load; a key already in state wins. Node keys already live in state.
 
-An old binary does not understand `FIGARO_CONFIG_BASE`. Before downgrading, restore the previous config links or wrapper. Otherwise the old binary sees only the overlay.
+The Home Manager module creates the overlay directory (mode 0700) at activation, because a daemon told to read a `FIGARO_CONFIG_DIR` that does not exist refuses to start.
+
+An old binary does not understand `FIGARO_CONFIG_BASE`. Before downgrading, restore the previous config links or wrapper. Otherwise the old binary sees only the overlay. The troupe key move is one way. After any command that loaded a troupe, the sealed key is only in the state dir, and an old binary finds no key until it is moved back to `troupes/<name>.key`.
