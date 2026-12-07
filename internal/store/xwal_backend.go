@@ -1547,7 +1547,7 @@ func (b *XwalBackend) Close() error {
 	for _, f := range b.fence() {
 		f.CloseAndSettle()
 	}
-	return b.store.trunks.Close()
+	return b.store.Close()
 }
 
 func (b *XwalBackend) Abandon() error {
