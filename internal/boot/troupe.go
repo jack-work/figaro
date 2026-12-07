@@ -3,6 +3,7 @@ package boot
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -131,6 +132,9 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 	}
 	t.Name = name
 	t.keyPath = troupeKeyPath(StateDir(), name)
+	if loaded.ReadOnly {
+		return t, nil
+	}
 	if err := moveTroupeKey(filepath.Join(loaded.TroupesDir(), name+".key"), t.keyPath); err != nil {
 		return Troupe{}, err
 	}
@@ -142,23 +146,36 @@ func troupeKeyPath(stateDir, name string) string {
 }
 
 func moveTroupeKey(from, to string) error {
-	if _, err := os.Stat(from); err != nil {
-		return nil
-	}
-	if _, err := os.Stat(to); err == nil {
-		return nil
-	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	if err := os.Rename(from, to); err == nil {
+	err := os.Link(from, to)
+	switch {
+	case err == nil:
+		return os.Remove(from)
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrExist):
 		return nil
 	}
-	data, err := os.ReadFile(from)
+	data, rerr := os.ReadFile(from)
+	if errors.Is(rerr, fs.ErrNotExist) {
+		return nil
+	}
+	if rerr != nil {
+		return rerr
+	}
+	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(to, data, 0o600); err != nil {
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(to)
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Remove(from)
