@@ -2,10 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -252,12 +250,6 @@ func newFormRoot(snap form.Snapshot) *formNode {
 	return root
 }
 
-func flattenGuided(n *formNode, open map[string]bool, out []*formNode, cont string, top bool) []*formNode {
-	w := guideWalk{open: open, out: out}
-	w.walk(n, cont, top, nil, nil)
-	return w.out
-}
-
 type guideWalk struct {
 	open     map[string]bool
 	out      []*formNode
@@ -378,16 +370,6 @@ func onlyChild(kids []*formNode, label string) []*formNode {
 		}
 	}
 	return nil
-}
-
-func flattenFormTree(n *formNode, open map[string]bool, out []*formNode) []*formNode {
-	for _, c := range n.kids() {
-		out = append(out, c)
-		if !c.leaf() && open[c.path] {
-			out = flattenFormTree(c, open, out)
-		}
-	}
-	return out
 }
 
 func renderTreeRow(n *formNode, width int) (string, int) {
@@ -633,10 +615,6 @@ func encodeFormChildren(n *formNode) json.RawMessage {
 	}
 	b, _ := json.Marshal(out)
 	return b
-}
-
-func copyToClipboard(w *os.File, text string) {
-	fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
 }
 
 func max(a, b int) int {
