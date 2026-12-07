@@ -353,3 +353,14 @@ func TestAForkPinnedIntoTheChildrensBoxDropsItsParentsHostCwd(t *testing.T) {
 	cwd, _ := keyOn(t, r, parent, "system.cwd")
 	require.JSONEq(t, fmt.Sprintf("%q", r.cwd), string(cwd), "canary: the parent keeps its own")
 }
+
+func TestAnImportByAFigaroInABoxWithChildrenLandsInItsChildrensBox(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t)
+	out, err := r.callAs(claimant{asOwner(), parent}, rpc.MethodImport, rpc.ImportRequest{Outfit: "mock", Form: *heldPatch(t, map[string]any{"mantra": "imported"})})
+	require.NoError(t, err)
+	require.Equal(t, "sandbox", r.sandboxOf(t, out.(rpc.ImportResponse).FigaroID))
+	plain, err := r.call(asOwner(), rpc.MethodImport, rpc.ImportRequest{Outfit: "mock", Form: *heldPatch(t, map[string]any{"mantra": "imported", "system.sandbox": "host"})})
+	require.NoError(t, err)
+	require.Equal(t, "host", r.sandboxOf(t, plain.(rpc.ImportResponse).FigaroID), "canary: the owner's own import names host and lands there")
+}
