@@ -360,6 +360,8 @@ func (o *Outfitter) revalidate(force bool) *epoch {
 	return ep
 }
 
+func (o *Outfitter) Refresh() { o.revalidate(true) }
+
 func (o *Outfitter) Generation() uint64 { return o.current().gen }
 
 func (o *Outfitter) rollLocked() {

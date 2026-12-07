@@ -307,3 +307,24 @@ func TestCacheSeesARelinkedStoreFileOfTheSameSizeAndMtime(t *testing.T) {
 	assert.Equal(t, `"v2"`, string(mustEntry(patch, "charter.purpose")),
 		"a profile link moved to a store file of the same size and mtime; the new target must invalidate")
 }
+
+func TestRefreshSeesAnEditInsideTheStaleWindow(t *testing.T) {
+	dir := t.TempDir()
+	writeOutfit(t, dir, "top", "[system]\nmodel = \"first\"\n")
+	o := outfit.New(dir)
+	o.SetStaleWindow(time.Hour)
+
+	patch, err := o.Load("top")
+	require.NoError(t, err)
+	require.Equal(t, `"first"`, string(mustEntry(patch, "system.model")))
+
+	writeOutfit(t, dir, "top", "[system]\nmodel = \"second\"\n")
+	patch, err = o.Load("top")
+	require.NoError(t, err)
+	require.Equal(t, `"first"`, string(mustEntry(patch, "system.model")), "an ordinary load inside the window may answer from the cache")
+
+	o.Refresh()
+	patch, err = o.Load("top")
+	require.NoError(t, err)
+	assert.Equal(t, `"second"`, string(mustEntry(patch, "system.model")), "Refresh must look at the disk now, whatever the window says")
+}

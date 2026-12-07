@@ -43,6 +43,9 @@ func (h *handlers) formApply(ctx context.Context, params json.RawMessage) (any, 
 		return nil, err
 	}
 	current := raw.(rpc.FormResponse)
+	if _, ofit := h.settings(); ofit != nil {
+		ofit.Refresh()
+	}
 	outfit, err := h.dress(req.Outfits, nil)
 	if err != nil {
 		return nil, err

@@ -216,3 +216,15 @@ func TestManagedApplyWritesAFormNobodyHoldsAndSaysSo(t *testing.T) {
 		t.Fatal("apply seated the form")
 	}
 }
+
+func TestManagedRoleCheckSeesAnOutfitEditedJustAfterTheLastCheck(t *testing.T) {
+	r, id := managedRole(t)
+	first := checkManagedRole(t, r, id)
+	if err := os.WriteFile(filepath.Join(r.a.Settings.ConfigDir, "outfits", "role.toml"), []byte("[charter]\npurpose = \"NEW\"\n[system]\nprovider = \"ignored\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := checkManagedRole(t, r, id)
+	if second.Outfit == first.Outfit {
+		t.Fatalf("the outfit was rewritten at the same size right after the last check and the identity stayed %s", first.Outfit)
+	}
+}
