@@ -340,8 +340,6 @@ func (t *transcript) visualEnsureVisible(i int) {
 	t.clearOfHead(i)
 }
 
-// The header is a function of the offset: a scroll up can bring a
-// question's pin into view, so re-read the floor after every move.
 func (t *transcript) clearOfHead(i int) {
 	for pass := 0; pass < 3; pass++ {
 		head := t.headRows()

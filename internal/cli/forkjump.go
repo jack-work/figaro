@@ -225,8 +225,6 @@ func pagerAttendRow(t *transcript) {
 	t.attendAria(id)
 }
 
-// A pit row's id is whatever that pit counts by; a view about arias (a
-// notification) says which one.
 func rowAria(t *transcript, row pitRow) string {
 	id := row.id
 	if av, ok := t.pit.live.(interface{ AriaOf(string) string }); ok {
