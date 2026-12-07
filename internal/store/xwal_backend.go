@@ -241,7 +241,7 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 	}{
 		{"opening the store: runtime names", b.migrateRuntimeNamesAtOpen},
 		{"opening the store: quotas", b.mirrorQuotasAtOpen},
-		{"opening the store: grants", b.moveListedGrantsAtOpen},
+		{"opening the store: form migrations", b.runFormMigrationsAtOpen},
 		{"opening the store: folding librettos", b.foldLibrettosAtOpen},
 	} {
 		progress.Enter(step.stage)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -23,10 +24,20 @@ func forgetQuotaMirror(t *testing.T, root string) {
 	if err := json.Unmarshal(raw, &schema); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := schema["quota-mirror"]; !ok {
-		t.Fatalf("schema.json carries no quota-mirror mark to forget: %s", raw)
+	applied, _ := schema["applied"].([]any)
+	kept := applied[:0]
+	found := false
+	for _, n := range applied {
+		if n == "quota-mirror" {
+			found = true
+			continue
+		}
+		kept = append(kept, n)
 	}
-	delete(schema, "quota-mirror")
+	if !found {
+		t.Fatalf("schema.json carries no quota-mirror name to forget: %s", raw)
+	}
+	schema["applied"] = kept
 	if raw, err = json.Marshal(schema); err != nil {
 		t.Fatal(err)
 	}
@@ -98,9 +109,9 @@ func TestAQuotaWrittenBeforeTheMirrorComesUpCappedAndAForksCopyDoesNot(t *testin
 	}
 	raw, _ := os.ReadFile(filepath.Join(root, "schema.json"))
 	var schema struct {
-		QuotaMirror bool `json:"quota-mirror"`
+		Applied []string `json:"applied"`
 	}
-	if err := json.Unmarshal(raw, &schema); err != nil || !schema.QuotaMirror {
+	if err := json.Unmarshal(raw, &schema); err != nil || !slices.Contains(schema.Applied, "quota-mirror") {
 		t.Fatalf("the open did not mark the store mirrored: %s", raw)
 	}
 }

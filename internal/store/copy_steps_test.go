@@ -36,9 +36,9 @@ func TestAnOlderStorePlansExactlyWhatItsOpenRuns(t *testing.T) {
 	root := t.TempDir()
 	storetest.Conversation(t, root, 3)
 	storetest.Generation(t, root, 2)
-	storetest.DropSidecarFields(t, root, "quota-mirror")
+	storetest.DropApplied(t, root)
 	p := plan(t, root)
-	if want := []string{"runtime-names", "quota-mirror"}; !slices.Equal(p.Steps, want) {
+	if want := []string{"runtime-names", "quota-mirror", "grants-moved"}; !slices.Equal(p.Steps, want) {
 		t.Fatalf("plan %v, want %v", p.Steps, want)
 	}
 	if p.From.StoreVersion != 2 || p.To.StoreVersion != store.KnownStoreGeneration() || !p.From.Flat {

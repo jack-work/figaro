@@ -91,11 +91,11 @@ func PlanSteps(root string) (Plan, error) {
 	if f.StoreVersion < runtimeNamesGeneration {
 		p.Steps = append(p.Steps, "runtime-names")
 	}
-	if !f.QuotaMirror {
-		p.Steps = append(p.Steps, "quota-mirror")
+	if !f.applied(quotaMirrorName) {
+		p.Steps = append(p.Steps, quotaMirrorName)
 	}
-	if !f.GrantsMoved {
-		p.Steps = append(p.Steps, "grants-moved")
+	for _, m := range pendingFormMigrations(f) {
+		p.Steps = append(p.Steps, m.Name)
 	}
 	if !f.LibrettosOut {
 		p.Steps = append(p.Steps, "librettos-out")

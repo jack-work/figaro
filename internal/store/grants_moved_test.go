@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -14,6 +15,7 @@ func unmarkGrantsMoved(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	f.GrantsMoved = false
+	f.Applied = slices.DeleteFunc(f.Applied, func(n string) bool { return n == "grants-moved" })
 	if err := writeSchema(root, f); err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +73,8 @@ func TestAListAtSystemGrantsMovesToSystemScopesOnceAtOpen(t *testing.T) {
 	if keyOf(t, be, granted, form.OutfitGrantsKey) != `["hk"]` || keyOf(t, be, granted, form.ScopesKey) != `["send:*"]` {
 		t.Errorf("an object at %s was touched", form.GrantsKey)
 	}
-	if f, err := readSchema(root); err != nil || !f.GrantsMoved {
-		t.Fatalf("the move is not marked in schema.json: %+v %v", f, err)
+	if f, err := readSchema(root); err != nil || !slices.Contains(f.Applied, "grants-moved") || f.GrantsMoved {
+		t.Fatalf("the move is not recorded as an applied name (and only there) in schema.json: %+v %v", f, err)
 	}
 
 	late := boardWith(t, be, map[string]string{form.GrantsKey: `["send:*"]`})

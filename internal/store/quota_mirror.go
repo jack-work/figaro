@@ -15,7 +15,7 @@ func (b *XwalBackend) mirrorQuotasAtOpen() error {
 	if err != nil {
 		return err
 	}
-	if f.QuotaMirror {
+	if f.applied(quotaMirrorName) {
 		return nil
 	}
 	start := time.Now()
@@ -52,7 +52,7 @@ func (b *XwalBackend) mirrorQuotasAtOpen() error {
 	if f, err = readSchema(b.root); err != nil {
 		return err
 	}
-	f.QuotaMirror = true
+	f.markApplied(quotaMirrorName)
 	if err := writeSchema(b.root, f); err != nil {
 		return err
 	}

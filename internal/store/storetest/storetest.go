@@ -161,6 +161,10 @@ func DropSidecarFields(t testing.TB, root string, fields ...string) {
 	}
 }
 
+func DropApplied(t testing.TB, root string) {
+	DropSidecarFields(t, root, "applied")
+}
+
 func Print(t testing.TB, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

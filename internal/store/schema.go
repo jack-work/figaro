@@ -87,6 +87,7 @@ type schemaFile struct {
 	GrantsMoved  bool           `json:"grants-moved,omitempty"`
 	LibrettosOut bool           `json:"librettos-out,omitempty"`
 	Inherited    bool           `json:"inherited-watermarks,omitempty"`
+	Applied      []string       `json:"applied,omitempty"`
 	Repairs      []string       `json:"repairs,omitempty"`
 }
 
