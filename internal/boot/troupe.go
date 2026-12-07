@@ -149,9 +149,9 @@ func moveTroupeKey(loaded *config.Loaded, from, to string) error {
 	if _, err := os.Lstat(from); err != nil {
 		return nil
 	}
-	from, err := loaded.WriteTarget(from)
+	from, err := loaded.ResolveOutsideBases(from)
 	if err != nil {
-		return nil
+		return fmt.Errorf("move the troupe key to the state dir: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err

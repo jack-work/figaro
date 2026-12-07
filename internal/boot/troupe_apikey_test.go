@@ -172,26 +172,6 @@ func TestAReadOnlyLoadNeverMovesAKey(t *testing.T) {
 	}
 }
 
-func TestALoadLeavesAKeyThatALinkPutsInABase(t *testing.T) {
-	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
-	base := t.TempDir()
-	if err := os.Rename(l.TroupesDir(), filepath.Join(base, "troupes")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(base, "troupes"), l.TroupesDir()); err != nil {
-		t.Fatal(err)
-	}
-	key := filepath.Join(base, "troupes", "ci.key")
-	writeFile(t, key, "AGE-ENC[base]\n")
-	l.Bases = []string{base}
-	if _, err := LoadTroupe(l, "ci"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(key); err != nil {
-		t.Fatalf("a load deleted a file in a base: %v", err)
-	}
-}
-
 func TestALoadWithNoLegacyKeyCreatesNoStateDir(t *testing.T) {
 	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
 	if _, err := LoadTroupe(l, "ci"); err != nil {
@@ -199,5 +179,38 @@ func TestALoadWithNoLegacyKeyCreatesNoStateDir(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(StateDir(), "troupe", "ci")); !os.IsNotExist(err) {
 		t.Fatalf("a load with nothing to move made the state dir: %v", err)
+	}
+}
+
+func TestALegacyKeyWithNoOwnerWriteBitStillMoves(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	legacy := filepath.Join(l.TroupesDir(), "ci.key")
+	writeFile(t, legacy, "AGE-ENC[sealed]\n")
+	if err := os.Chmod(legacy, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := LoadTroupe(l, "ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(tr.StoredKeyPath()); err != nil || string(got) != "AGE-ENC[sealed]\n" {
+		t.Fatalf("a 0400 legacy key did not move: %q %v", got, err)
+	}
+}
+
+func TestAKeyMoveThatALinkPointsIntoABaseIsRefusedAloud(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	base := t.TempDir()
+	key := filepath.Join(base, "ci.key")
+	writeFile(t, key, "AGE-ENC[base]\n")
+	if err := os.Symlink(key, filepath.Join(l.TroupesDir(), "ci.key")); err != nil {
+		t.Fatal(err)
+	}
+	l.Bases = []string{base}
+	if _, err := LoadTroupe(l, "ci"); err == nil || !strings.Contains(err.Error(), "config base") {
+		t.Fatalf("a key move into a base was not refused aloud: %v", err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Fatalf("the base key was removed: %v", err)
 	}
 }

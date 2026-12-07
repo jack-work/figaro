@@ -14,12 +14,7 @@ var nixStore = "/nix/store/"
 
 var foldsCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
-func (l *Loaded) WriteTarget(path string) (string, error) {
-	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-		if _, err := os.Stat(path); err != nil {
-			return "", fmt.Errorf("%s is a link that does not resolve; fix or remove it", path)
-		}
-	}
+func (l *Loaded) ResolveOutsideBases(path string) (string, error) {
 	target, err := ResolveOutfitRoot(path)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
@@ -37,6 +32,19 @@ func (l *Loaded) WriteTarget(path string) (string, error) {
 				return "", fmt.Errorf("%s resolves to %s, inside the config base %s; change it at its source", path, target, b)
 			}
 		}
+	}
+	return target, nil
+}
+
+func (l *Loaded) WriteTarget(path string) (string, error) {
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+		if _, err := os.Stat(path); err != nil {
+			return "", fmt.Errorf("%s is a link that does not resolve; fix or remove it", path)
+		}
+	}
+	target, err := l.ResolveOutsideBases(path)
+	if err != nil {
+		return "", err
 	}
 	tfi, err := os.Stat(target)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
