@@ -265,6 +265,9 @@ func refuseInBase(bases []string) error {
 		if !info.IsDir() {
 			return fmt.Errorf("config base %s is not a directory", b)
 		}
+		if keys, _ := filepath.Glob(filepath.Join(b, "troupes", "*.key")); len(keys) > 0 {
+			return fmt.Errorf("%s: a config base never holds a troupe key; a sealed key lives in the state dir", keys[0])
+		}
 		if _, err := os.Lstat(filepath.Join(b, "loadouts")); err == nil {
 			return fmt.Errorf("%s: a base carries outfits/, never the pre-rename loadouts/", filepath.Join(b, "loadouts"))
 		}
@@ -303,7 +306,6 @@ func refuseSecrets(path string) error {
 		{"service_token", pa.ServiceToken != ""},
 		{"access_token", pa.AccessToken != ""},
 		{"refresh_token", pa.RefreshToken != ""},
-		{"oauth", len(pa.OAuth) > 0},
 	} {
 		if f.set {
 			held = append(held, f.name)
@@ -438,7 +440,7 @@ func (l *Loaded) RefuseProviderKeys(name string, keys ...string) error {
 
 func secretHeader(name string) bool {
 	switch strings.ToLower(name) {
-	case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key":
+	case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key":
 		return true
 	}
 	return false

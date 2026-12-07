@@ -44,7 +44,7 @@ key:config_profile
 
 A bare name remains an outfit lock. Outfit locks retain the existing ignore-and-report behavior for higher-root overlays. A locked config table, key, file or provider rejects its overlay at config load. `file:policy.toml` also locks `authz.policy`.
 
-Provider secrets (`api_key`, `service_token`, `access_token`, `refresh_token`, `oauth`) are refused in base files. `api_key_file` and `cred` are credential references, not secret values, and are allowed. `daemon.env` does not belong in a base.
+Provider secrets (`api_key`, `service_token`, `access_token`, `refresh_token`, and the headers `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`, `Api-Key`, `X-Goog-Api-Key` in `headers` or any `transport_headers` table) are refused in base files, and so is a troupe key under `troupes/`. `[oauth]` settings, `api_key_file` and `cred` name a credential without holding it and are allowed. `daemon.env` does not belong in a base.
 
 ## Reload
 
