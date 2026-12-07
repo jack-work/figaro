@@ -38,6 +38,7 @@ pkgs.testers.runNixOSTest {
       memoryMax = "1G";
       nameservers = [ "10.233.1.1" ];
       credentials.stub = "/run/secrets/figaro-stub";
+      credentials.later = "/run/secrets/figaro-later";
       ownerSocket.user = "owner";
       figaro = {
         services.figaro.providers.gateway.base_url = "http://10.233.1.1:8099/v1";
@@ -99,6 +100,16 @@ pkgs.testers.runNixOSTest {
         assert inside("cat /run/credentials/figaro.service/stub").strip() == "stub-credential"
         inside("sh -c 'test ! -e /run/secrets/host-only'")
         inside("sh -c 'test ! -e /var/lib/host-only'")
+
+    with subtest("a credential whose file is missing starts the container with it empty, and a restart picks the file up"):
+        assert host.succeed("systemctl show container@figaro -p ActiveState --value").strip() == "active"
+        assert inside("sh -c 'wc -c < /run/credentials/figaro.service/later'").strip() == "0"
+        host.succeed("printf later-credential > /run/secrets/figaro-later && chmod 0400 /run/secrets/figaro-later")
+        host.succeed("systemctl restart container@figaro.service")
+        host.wait_until_succeeds("nixos-container run figaro -- systemctl is-active figaro.service", timeout=120)
+        assert inside("cat /run/credentials/figaro.service/later").strip() == "later-credential"
+        assert inside("cat /run/credentials/figaro.service/stub").strip() == "stub-credential"
+        host.wait_until_succeeds("test -S /run/figaro-door/angelus.sock", timeout=60)
 
     with subtest("the door answers on the host side of the bind mount"):
         out = host.succeed("${pkgs.util-linux}/bin/setpriv --reuid=526289 --regid=526289 --clear-groups env HOME=/tmp FIGARO_RUNTIME_DIR=/run/figaro-door FIGARO_NO_SELF_SPAWN=1 figaro list -j")

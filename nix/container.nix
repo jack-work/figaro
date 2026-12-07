@@ -15,6 +15,7 @@ let
       config.environment.etc."nixos-containers/figaro.conf".text
   );
   iface = "ve-figaro";
+  relay = "/run/figaro-container-credentials";
   open =
     proto:
     let
@@ -121,8 +122,8 @@ in
       default = { };
       example = { anthropic = "/run/secrets/figaro-anthropic-key"; };
       description = ''
-        Credential id -> host path. Loaded into container@figaro by
-        LoadCredential, passed into the container by --load-credential, and
+        Credential id -> host path. Copied at container start into a 0700
+        runtime directory, passed into the container by --load-credential, and
         imported by the angelus unit there. A path missing at start passes an
         empty credential instead of failing the container; the provider naming
         it refuses requests as not provisioned.
@@ -241,11 +242,21 @@ in
       after = [ "figaro-guard-net.service" ];
       reloadTriggers = [ guest ];
       restartTriggers = lib.mkForce [ nspawnConf ];
+      preStart = lib.concatStrings (
+        lib.mapAttrsToList (id: path: ''
+          if [ -f ${lib.escapeShellArg path} ]; then
+            install -m 0400 ${lib.escapeShellArg path} ${relay}/${id}
+          else
+            echo "container@figaro: credential ${id} has no file at ${path}; passing it empty" >&2
+            install -m 0400 /dev/null ${relay}/${id}
+          fi
+        '') cfg.credentials
+      );
       serviceConfig = {
         TimeoutStopSec = 110;
         Slice = lib.mkForce "figaro.slice";
-        LoadCredential = lib.mapAttrsToList (id: path: "${id}:${path}") cfg.credentials;
-        SetCredential = lib.mapAttrsToList (id: _: "${id}:") cfg.credentials;
+        RuntimeDirectory = [ (lib.removePrefix "/run/" relay) ];
+        RuntimeDirectoryMode = "0700";
       };
     };
 
@@ -313,7 +324,7 @@ in
         "--bind-ro=/nix/var/nix/profiles/per-container/figaro:/nix/var/nix/profiles:idmap"
         "--bind-ro=/nix/var/nix/gcroots/per-container/figaro:/nix/var/nix/gcroots:idmap"
       ]
-      ++ map (id: "--load-credential=${id}:${id}") (lib.attrNames cfg.credentials);
+      ++ map (id: "--load-credential=${id}:${relay}/${id}") (lib.attrNames cfg.credentials);
       config = {
         imports = [ ./module.nix cfg.figaro ];
         services.figaro = {
