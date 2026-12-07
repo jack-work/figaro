@@ -1149,10 +1149,10 @@ In order, stopping at the first step that fails:
      provider and no model drops a model that belongs to another provider,
      so the provider's default applies.
      Its system.ttl is the predecessor's, or the role's own system.ttl when
-     that is shorter or 0: a seat with system.ttl 0 gives an endless
-     successor, whoever runs succeed, provided the predecessor itself
-     calls it (or the owner does). Only the owner writes a role's
-     system.ttl.
+     that is shorter, provided the predecessor itself calls it (or the
+     owner does). A seat never lengthens it: an endless successor needs an
+     endless predecessor, or the owner sets system.ttl 0 on it. Only the
+     owner writes a role's system.ttl.
      It studies what the predecessor studies now, with the same --keys;
      --no-studies keeps only what the predecessor studied at --turn, and
      a fresh successor studies nothing.

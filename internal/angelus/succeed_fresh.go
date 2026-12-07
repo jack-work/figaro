@@ -111,7 +111,7 @@ func seatLifetimeWins(seat, holder json.RawMessage) bool {
 		return false
 	}
 	if s <= 0 {
-		return true
+		return false
 	}
 	h, err := store.ParseTTL(lifetimeText(holder))
 	return err == nil && (h <= 0 || s < h)

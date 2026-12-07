@@ -31,8 +31,8 @@ trusted every same-uid caller as the owner and the claim was honour only.
   - `figaro retire --id <child> --ttl 10m`, and `figaro succeed`'s
     abdication of itself.
 - `figaro succeed`: the successor takes the holder's `system.ttl` from the
-  daemon, or the role's own when it is 0 or shorter, so it holds the seat as
-  long as the seat says without setting anything. A forked successor takes it at the fork; one named with
+  daemon, or the role's own when it is shorter, so it holds the seat as
+  long as its predecessor did without setting anything. A forked successor takes it at the fork; one named with
   `--successor` takes it when `figaro.seat` seats it, if the holder has not
   retired and the caller is the holder or the owner. The holder may name only its
   own fork; no other figaro may seat a successor in a holder's place.
@@ -41,7 +41,7 @@ trusted every same-uid caller as the owner and the claim was honour only.
 
 | Refused from a tool shell | The move |
 | --- | --- |
-| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask the owner, who runs it from their terminal. A seat's successor needs nothing: succeed carries the holder's ttl, or the role's `system.ttl 0`. |
+| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask the owner, who runs it from their terminal. A seat's successor needs nothing: succeed carries the holder's ttl. |
 | Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keepalive`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are the owner's; or ask the owner to set it. |
 | Protected keys on a figaro that is not your descendant, or on a role form | The owner from their terminal. |
 | `figaro study <figaro id>` (another figaro's bound form) | Study the role it holds (`figaro study @role`) or an unbound form it writes to; or ask the owner to add the study. |

@@ -266,9 +266,10 @@ With neither flag the role's `succession-policy.linger` (a duration) is the
 window; a role without one retires the predecessor in 10m.
 
 **The successor's lifetime.** The successor takes the predecessor's
-`system.ttl`, or the role's own `system.ttl` when that is 0 or shorter. A
-seat with `system.ttl 0` therefore gives an endless successor from the
-holder's own shell, with no owner step. The daemon honours the role's value
+`system.ttl`, or the role's own `system.ttl` when that is shorter. A seat
+never lengthens it: a finite predecessor's successor is finite even under a
+seat with `system.ttl 0`, and the owner sets `system.ttl 0` on it by hand.
+The daemon honours the role's value
 only when the caller is the predecessor (or the owner) and the role was
 minted at the root, not copied from another form: `system.ttl` is
 owner-held, a figaro's tools may only shorten it, so a root-minted role's

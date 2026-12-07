@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -115,12 +116,12 @@ func seatForkAs(t *testing.T, hs *Handlers, caller, pred, role string) (form.Sna
 	return hs.h.angelus.Backend.FormState(out.(rpc.ForkResponse).Alternative)
 }
 
-// A seat's own system.ttl is the owner's word on how long its holders live:
-// 0 makes the holder's successor endless even when the holder was not, and a
-// finite one only ever shortens the holder's.
+// A seat's own system.ttl only ever shortens the holder's: an endless seat
+// leaves a finite holder's successor finite, since who holds a seat is not
+// yet recorded well enough to trust the seat's 0 for whoever holds it.
 func TestASeatsSuccessorTakesTheRolesLifetime(t *testing.T) {
 	for name, tc := range map[string]struct{ holder, role, want string }{
-		"endless seat, finite holder":    {"48h", "0", `"0"`},
+		"endless seat, finite holder":    {"48h", "0", `"48h"`},
 		"shorter seat":                   {"48h", "1h", `"1h"`},
 		"longer seat keeps the holder's": {"48h", "100d", `"48h"`},
 		"finite seat, endless holder":    {"0", "2h", `"2h"`},
@@ -211,5 +212,40 @@ func TestACastMintedRoleIsJudgedAsANewFormNotAgainstTheCaster(t *testing.T) {
 	out, err := hs.Map[rpc.MethodCast](authz.WithToolOf(seatOwner(), endless), raw)
 	if err == nil {
 		t.Fatalf("an endless figaro's tool cast-minted role %s carrying system.ttl 0", out.(rpc.CastResponse).RoleID)
+	}
+}
+
+// A lane under an endless holder may cast itself into the holder's seat. Its
+// heir must not take the seat's endless lifetime: a seat's ttl only ever
+// shortens the holder's.
+func TestALaneThatCastsItselfIntoAnEndlessSeatDoesNotHandItsHeirAnEndlessLife(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	holder, _ := b.CreateConversation(outfit)
+	applyKeys(t, b, holder, map[string]any{store.SystemTTLKey: "0"})
+	seat := ownerSeatFor(t, hs, seatOwner(), holder, "", "0")
+	tools := func(fig string) context.Context { return authz.WithToolOf(seatOwner(), fig) }
+
+	patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: json.RawMessage(`"48h"`)}, nil)
+	raw, _ := json.Marshal(rpc.ForkRequest{FigaroID: holder, Patch: &patch})
+	out, err := hs.Map[rpc.MethodFork](tools(holder), raw)
+	if err != nil {
+		t.Fatalf("fork: %v", err)
+	}
+	lane := out.(rpc.ForkResponse).Alternative
+	applyKeys(t, b, lane, map[string]any{form.FanoutMaxChildrenKey: 1})
+	cast, _ := json.Marshal(rpc.CastRequest{FormID: seat})
+	cast, _ = rpc.WithAria(cast, lane)
+	if _, err := hs.Map[rpc.MethodCast](tools(lane), cast); err != nil {
+		t.Skipf("the lane may not cast itself into the seat, so there is nothing to hand on: %v", err)
+	}
+
+	fr, _ := json.Marshal(rpc.ForkRequest{FigaroID: lane, Seat: seat, Fresh: true, Abdicates: true, RetireTTL: 10 * time.Minute})
+	fo, err := hs.Map[rpc.MethodFork](tools(lane), fr)
+	if err != nil {
+		return
+	}
+	succ := fo.(rpc.ForkResponse).Alternative
+	if got := leaf(t, hs.h, succ, store.SystemTTLKey); got != `"48h"` {
+		t.Fatalf("the lane's heir took system.ttl %s, want the lane's own \"48h\"", got)
 	}
 }
