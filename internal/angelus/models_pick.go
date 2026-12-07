@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
@@ -27,6 +28,9 @@ func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any,
 	e, ok := models.Lookup(snap, req.Provider, req.Model)
 	if !ok || e.Hidden {
 		return nil, fmt.Errorf("models pick: %s has no listed model %q", req.Provider, req.Model)
+	}
+	if err := h.refuseDelegatedPickBeyondAllowance(ctx, req.FigaroID, req.Provider); err != nil {
+		return nil, err
 	}
 	set := map[string]json.RawMessage{}
 	for k, v := range map[string]string{models.ProviderKey: req.Provider, models.ModelKey: req.Model} {
@@ -63,4 +67,37 @@ func delegatedModelPick(ctx context.Context, key string) bool {
 	}
 	_, delegated := authz.DelegatedVia(sub)
 	return delegated
+}
+
+func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, id, prov string) error {
+	sub, err := authz.SubjectOf(ctx)
+	if err != nil {
+		return err
+	}
+	via, delegated := authz.DelegatedVia(sub)
+	if !delegated || sub.Principal == h.angelus.owner() {
+		return nil
+	}
+	snap, err := h.angelus.Backend.FormState(id)
+	if err != nil {
+		return err
+	}
+	box := snap.Lookup("system.sandbox")
+	if box != nil && h.boxListsProvider(*box, prov) {
+		return nil
+	}
+	where := "is in no box"
+	if box != nil {
+		where = fmt.Sprintf("is in box %s, whose providers (sandbox.boxes.%s.providers) do not list it", *box, *box)
+	}
+	return fmt.Errorf("models pick: %s acts for %s, who is not the owner, so it may pick only a provider the aria's box lists, and %s %s", via, sub.Principal, id, where)
+}
+
+func (h *handlers) boxListsProvider(name, prov string) bool {
+	loaded, _ := h.settings()
+	if loaded == nil {
+		return false
+	}
+	b, ok := loaded.Box(name)
+	return ok && (b.AnyProvider() || slices.Contains(b.Providers, prov))
 }
