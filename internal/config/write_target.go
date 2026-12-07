@@ -34,7 +34,7 @@ func (l *Loaded) WriteTarget(path string) (string, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if err == nil && target != filepath.Clean(path) && tfi.Mode().Perm()&0o200 == 0 {
+	if err == nil && tfi.Mode().Perm()&0o200 == 0 {
 		return "", fmt.Errorf("%s is read-only; change its mode or change it at its source", target)
 	}
 	if dir := filepath.Dir(target); dirExists(dir) && !dirWritable(dir) {

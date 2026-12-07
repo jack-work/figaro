@@ -55,3 +55,19 @@ func TestADirectoryLinkIntoTheStoreSaysToChangeItAtItsSource(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestAPlainReadOnlyOverlayFileIsRefusedAsBefore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	put(t, path, "default_outfit = \"seat\"\n")
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	err := (&Loaded{ConfigPath: path}).SetDefaultOutfit("other")
+	if err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("a read-only overlay file was replaced: %v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "default_outfit = \"seat\"\n" {
+		t.Fatalf("the file changed: %q", data)
+	}
+}
