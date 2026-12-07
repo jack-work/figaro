@@ -80,18 +80,24 @@ func TroupeNames(loaded *config.Loaded) ([]string, error) {
 	if loaded.TroupesDir() == "" {
 		return nil, nil
 	}
-	entries, err := os.ReadDir(loaded.TroupesDir())
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
+	seen := map[string]bool{}
+	for _, layer := range loaded.Layers() {
+		entries, err := os.ReadDir(filepath.Join(layer, "troupes"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if n, ok := strings.CutSuffix(e.Name(), ".toml"); ok && !e.IsDir() {
+				seen[n] = true
+			}
+		}
 	}
 	var names []string
-	for _, e := range entries {
-		if n, ok := strings.CutSuffix(e.Name(), ".toml"); ok && !e.IsDir() {
-			names = append(names, n)
-		}
+	for n := range seen {
+		names = append(names, n)
 	}
 	sort.Strings(names)
 	return names, nil
@@ -104,7 +110,7 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 	if loaded.TroupesDir() == "" {
 		return Troupe{}, errDetached
 	}
-	path := filepath.Join(loaded.TroupesDir(), name+".toml")
+	path := loaded.LayerFile(filepath.Join("troupes", name+".toml"))
 	var t Troupe
 	md, err := toml.DecodeFile(path, &t)
 	if err != nil {
