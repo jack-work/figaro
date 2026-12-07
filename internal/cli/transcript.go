@@ -253,8 +253,6 @@ func (t *transcript) messages() []aria.Message {
 	return out
 }
 
-func (t *transcript) oldestFrom() uint64 { return t.from.Node }
-
 func (t *transcript) setSize(w, h int) {
 	if w == t.w && h == t.h {
 		return
