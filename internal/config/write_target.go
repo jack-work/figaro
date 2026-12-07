@@ -19,7 +19,7 @@ func (l *Loaded) ResolveOutsideBases(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", path, err)
 	}
-	if strings.HasPrefix(target, nixStore) {
+	if withinDir(target, strings.TrimSuffix(nixStore, string(filepath.Separator)), foldsCase) {
 		return "", fmt.Errorf("%s resolves into the Nix store (%s); change it at its source", path, target)
 	}
 	if l != nil {

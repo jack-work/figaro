@@ -155,3 +155,15 @@ func TestWithinDirFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
 		t.Fatal("a name prefix matched")
 	}
 }
+
+func TestTheStoreCheckFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
+	was, wasFold := nixStore, foldsCase
+	t.Cleanup(func() { nixStore, foldsCase = was, wasFold })
+	store := t.TempDir()
+	nixStore, foldsCase = strings.ToUpper(store)+string(filepath.Separator), true
+	path := filepath.Join(store, "config.toml")
+	put(t, path, "")
+	if _, err := (&Loaded{}).WriteTarget(path); err == nil || !strings.Contains(err.Error(), "Nix store") {
+		t.Fatalf("a differently cased store path passed: %v", err)
+	}
+}
