@@ -714,7 +714,11 @@ func (h *handlers) formBindWith(ctx context.Context, req rpc.FormBindRequest, bi
 	if err != nil {
 		return rpc.FormBindResponse{}, fmt.Errorf("form.bind: mint figaro: %w", err)
 	}
-	if err := h.grantSandboxOn(ctx, id, h.childrenBoxOf(ctx)); err != nil {
+	children, err := h.childrenBoxOf(ctx)
+	if err == nil {
+		err = h.grantSandboxOn(ctx, id, children)
+	}
+	if err != nil {
 		h.discardBirth(id)
 		return rpc.FormBindResponse{}, fmt.Errorf("form.bind: %w", err)
 	}

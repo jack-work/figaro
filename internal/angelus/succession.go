@@ -488,7 +488,12 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 			outfit = *v
 		}
 	}
-	if box := h.successorBox(rec.Old, snap, outfit); box != "" {
+	box, err := h.successorBox(rec.Old, snap, outfit)
+	if err != nil {
+		h.failSuccession(ctx, rec, err.Error())
+		return
+	}
+	if box != "" {
 		keys["system.sandbox"], _ = json.Marshal(box)
 	}
 	carried, drops := routeOf(snap)

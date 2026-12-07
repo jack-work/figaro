@@ -3,6 +3,7 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -10,10 +11,10 @@ import (
 	"github.com/jack-work/jkauthz"
 )
 
-func (h *handlers) childrenBoxOf(ctx context.Context, begetters ...string) string {
+func (h *handlers) childrenBoxOf(ctx context.Context, begetters ...string) (string, error) {
 	loaded, _ := h.settings()
 	if loaded == nil {
-		return ""
+		return "", nil
 	}
 	var boxes []string
 	if sub, err := authz.SubjectOf(ctx); err == nil {
@@ -27,7 +28,7 @@ func (h *handlers) childrenBoxOf(ctx context.Context, begetters ...string) strin
 		}
 		snap, err := h.angelus.Backend.FormState(id)
 		if err != nil {
-			continue
+			return "", fmt.Errorf("the box %s's children are born in cannot be read: %w", id, err)
 		}
 		box := loaded.DefaultSandbox()
 		if s := snap.Lookup("system.sandbox"); s != nil && *s != "" {
@@ -37,21 +38,21 @@ func (h *handlers) childrenBoxOf(ctx context.Context, begetters ...string) strin
 	}
 	for _, b := range boxes {
 		if c := loaded.ChildrenBox(b); c != "" {
-			return c
+			return c, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
-func (h *handlers) heirBoxOf(ctx context.Context, outfits []string, begetters ...string) string {
-	children := h.childrenBoxOf(ctx, begetters...)
-	if children == "" {
-		return ""
+func (h *handlers) heirBoxOf(ctx context.Context, outfits []string, begetters ...string) (string, error) {
+	children, err := h.childrenBoxOf(ctx, begetters...)
+	if children == "" || err != nil {
+		return "", err
 	}
 	if box := h.sandboxDressedBy(ctx, outfits); box != "" {
-		return box
+		return box, nil
 	}
-	return children
+	return children, nil
 }
 
 func (h *handlers) sandboxDressedBy(ctx context.Context, outfits []string) string {
@@ -88,14 +89,14 @@ func (h *handlers) pinSandbox(id, box string) error {
 	return err
 }
 
-func (h *handlers) successorBox(old string, snap form.Snapshot, outfit string) string {
+func (h *handlers) successorBox(old string, snap form.Snapshot, outfit string) (string, error) {
 	loaded, _ := h.settings()
 	box := loaded.DefaultSandbox()
 	if s := snap.Lookup("system.sandbox"); s != nil && *s != "" {
 		box = *s
 	}
 	if box == "" || loaded.ChildrenBox(box) == "" {
-		return ""
+		return "", nil
 	}
 	var outfits []string
 	if outfit != "" {
