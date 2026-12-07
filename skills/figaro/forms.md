@@ -92,6 +92,12 @@ inherits it. One key, a few lines, and no figaro has to be told twice.
 
 ## Where things show
 
+`fig form log @a1b2c3 -k 'queue.*.state'`: how the form got here, one
+line per change with when and who, read from the store; keep history out of
+the form's own keys. It shows values later deleted until retention drops their
+records (short history: 30 days, `system.retention.keep`), and a role under
+its current name.
+
 `fig form ls`: unbound forms (NAME, TARGET, AGE, PARENT), scoped to
 what you attend. `fig ls`: figaros only; a form-born figaro shows its
 `@form` in the OUTFIT column. `fig ls -g`: the whole genealogy as one
