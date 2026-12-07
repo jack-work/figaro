@@ -1563,6 +1563,9 @@ func (b *XwalBackend) Abandon() error {
 	for _, f := range b.fence() {
 		f.Close()
 	}
+	if !b.store.syncs.flushWithin(abandonSyncBound) {
+		slog.Warn("store abandon: deferred syncs still running past the bound; the root stays locked until they return", "bound", abandonSyncBound)
+	}
 	return b.store.trunks.Abandon()
 }
 

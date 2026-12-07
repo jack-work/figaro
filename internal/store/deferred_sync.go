@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	syncWaitBudget = 250 * time.Millisecond
-	syncSlowWarn   = time.Second
+	syncWaitBudget   = 250 * time.Millisecond
+	syncSlowWarn     = time.Second
+	abandonSyncBound = 2 * time.Second
 )
 
 type syncKey struct{ aria, channel string }
@@ -167,6 +168,34 @@ func (cs *channelSyncer) run() {
 		}
 		cs.waiters = kept
 		cs.mu.Unlock()
+	}
+}
+
+func (s *syncers) flushWithin(bound time.Duration) bool {
+	deadline := time.Now().Add(bound)
+	for _, cs := range s.all() {
+		if !cs.flushBy(deadline) {
+			return false
+		}
+	}
+	return true
+}
+
+func (cs *channelSyncer) flushBy(deadline time.Time) bool {
+	cs.mu.Lock()
+	if !cs.running {
+		cs.mu.Unlock()
+		return true
+	}
+	idle := cs.idle
+	cs.mu.Unlock()
+	t := time.NewTimer(time.Until(deadline))
+	defer t.Stop()
+	select {
+	case <-idle:
+		return true
+	case <-t.C:
+		return false
 	}
 }
 

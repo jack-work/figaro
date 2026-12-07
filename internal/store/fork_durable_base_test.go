@@ -264,3 +264,20 @@ func TestAForkLogsTheParentSyncsItLeftOut(t *testing.T) {
 	require.Contains(t, buf.String(), "left out of the fork")
 	require.Contains(t, buf.String(), "parent=p")
 }
+
+func TestAbandonWaitsOutTheDeferredSyncsItOwes(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	aria := mustNewAriaTB(t, be)
+	gate := make(chan struct{})
+	be.store.syncs.before = func(string) { <-gate }
+	appendAckedInStall(t, be, aria, "acked before the abandon")
+	time.AfterFunc(300*time.Millisecond, func() { close(gate) })
+	require.NoError(t, be.Abandon(), "the abandon found a deferred sync still holding a head")
+	for _, cs := range be.store.syncs.all() {
+		cs.mu.Lock()
+		running := cs.running
+		cs.mu.Unlock()
+		require.False(t, running, "the abandon returned with the deferred sync of %s still running", cs.key.channel)
+	}
+}
