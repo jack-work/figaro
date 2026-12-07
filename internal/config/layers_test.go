@@ -444,3 +444,13 @@ func TestABaseRefusesATroupeKeyAndAGoogleKeyHeaderAndAllowsOAuthSettings(t *test
 		t.Fatalf("OAuth settings, which hold no secret, were refused: %v", err)
 	}
 }
+
+func TestARelativeBaseIsMadeAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv(BaseEnv, "rel")
+	got := BaseDirs()
+	if len(got) != 1 || got[0] != filepath.Join(dir, "rel") {
+		t.Fatalf("got %v", got)
+	}
+}

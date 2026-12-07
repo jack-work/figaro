@@ -18,9 +18,13 @@ const BaseEnv = "FIGARO_CONFIG_BASE"
 func BaseDirs() []string {
 	var out []string
 	for _, d := range filepath.SplitList(os.Getenv(BaseEnv)) {
-		if d != "" {
-			out = append(out, filepath.Clean(d))
+		if d == "" {
+			continue
 		}
+		if abs, err := filepath.Abs(d); err == nil {
+			d = abs
+		}
+		out = append(out, filepath.Clean(d))
 	}
 	return out
 }
