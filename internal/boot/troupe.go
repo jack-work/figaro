@@ -146,34 +146,37 @@ func troupeKeyPath(stateDir, name string) string {
 	return filepath.Join(string(troupe.DirFor(stateDir, name)), "api.key")
 }
 
-func moveTroupeKey(loaded *config.Loaded, from, to string) error {
-	if _, err := os.Lstat(from); err != nil {
+func moveTroupeKey(loaded *config.Loaded, legacy, to string) error {
+	fi, err := os.Lstat(legacy)
+	if err != nil {
 		return nil
 	}
-	if _, err := os.Stat(from); err != nil {
-		slog.Warn("troupe key not moved: the legacy key is a link that does not resolve; remove it", "path", from, "err", err)
+	if _, err := os.Stat(legacy); err != nil {
+		slog.Warn("troupe key not moved: the legacy key is a link that does not resolve; remove it", "path", legacy, "err", err)
 		return nil
 	}
-	from, err := loaded.ResolveOutsideBases(from)
+	source, err := loaded.ResolveOutsideBases(legacy)
 	if err != nil {
 		return fmt.Errorf("move the troupe key to the state dir: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	err = os.Link(from, to)
-	switch {
-	case err == nil:
-		return os.Remove(from)
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrExist):
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		err = os.Link(source, to)
+		switch {
+		case err == nil:
+			return os.Remove(legacy)
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrExist):
+			return nil
+		}
+	}
+	data, err := os.ReadFile(source)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	data, rerr := os.ReadFile(from)
-	if errors.Is(rerr, fs.ErrNotExist) {
-		return nil
-	}
-	if rerr != nil {
-		return rerr
+	if err != nil {
+		return err
 	}
 	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -190,7 +193,7 @@ func moveTroupeKey(loaded *config.Loaded, from, to string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Remove(from)
+	return os.Remove(legacy)
 }
 
 func checkTroupeAuth(t Troupe) error {

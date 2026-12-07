@@ -245,3 +245,43 @@ func TestADanglingLegacyKeyLinkIsLeftAndTheTroupeStillLoads(t *testing.T) {
 		t.Fatalf("no warning names the dangling link:\n%s", logs.String())
 	}
 }
+
+func TestALegacyKeyLinkedOutOfTreeMovesItsLinkAndLeavesTheTarget(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	dotfiles := filepath.Join(t.TempDir(), "ci.key")
+	writeFile(t, dotfiles, "AGE-ENC[dotfiles]\n")
+	legacy := filepath.Join(l.TroupesDir(), "ci.key")
+	if err := os.Symlink(dotfiles, legacy); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := LoadTroupe(l, "ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(tr.StoredKeyPath()); err != nil || string(got) != "AGE-ENC[dotfiles]\n" {
+		t.Fatalf("the key did not reach the state dir: %q %v", got, err)
+	}
+	if got, err := os.ReadFile(dotfiles); err != nil || string(got) != "AGE-ENC[dotfiles]\n" {
+		t.Fatalf("the out-of-tree target was removed or changed: %q %v", got, err)
+	}
+	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("the legacy link stayed: %v", err)
+	}
+}
+
+func TestALegacyKeyLinkedIntoTheStoreIsRefusedAloud(t *testing.T) {
+	stored, err := filepath.EvalSymlinks("/run/current-system/sw/bin/sh")
+	if err != nil || !strings.HasPrefix(stored, "/nix/store/") {
+		t.Skip("no Nix store file to link to")
+	}
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	if err := os.Symlink(stored, filepath.Join(l.TroupesDir(), "ci.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadTroupe(l, "ci"); err == nil || !strings.Contains(err.Error(), "Nix store") {
+		t.Fatalf("a key move from the store was not refused: %v", err)
+	}
+	if _, err := os.Stat(stored); err != nil {
+		t.Fatalf("the store file is gone: %v", err)
+	}
+}
