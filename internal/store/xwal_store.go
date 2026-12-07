@@ -629,6 +629,7 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 			return 0, message.Patch{}, 0, err
 		}
 	}
+	patch = changesFromInherited(x, patch)
 	pb, err := json.Marshal(patch)
 	if err != nil {
 		return 0, message.Patch{}, 0, err
@@ -652,6 +653,23 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 		return 0, message.Patch{}, 0, fmt.Errorf("xwal store: %s stamp: %w", node, err)
 	}
 	return version, stamped, glt, nil
+}
+
+func changesFromInherited(x *xwal.XWAL, patch message.Patch) message.Patch {
+	_, last, ok := x.ChannelBounds(chanForm)
+	if !ok || last == 0 {
+		return patch
+	}
+	raw, err := x.StateAt(chanForm, last)
+	if err != nil {
+		return patch
+	}
+	inherited, _, err := decodeFormWatermark(raw)
+	if err != nil {
+		return patch
+	}
+	_, changes := inherited.ApplyEffective(patch)
+	return changes
 }
 
 func stampBirth(x *xwal.XWAL, child string, birth message.Patch, version uint64, fill func(string) message.Patch) (uint64, message.Patch, error) {
