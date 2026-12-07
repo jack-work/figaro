@@ -59,6 +59,7 @@ type execReq struct {
 }
 
 func (r execReq) request() sandbox.ExecRequest {
+	dropHostConfigLayers(r.Env)
 	return sandbox.ExecRequest{Command: r.Command, Cwd: r.Cwd, Env: r.Env, Timeout: time.Duration(r.TimeoutMS) * time.Millisecond, PTY: r.PTY}
 }
 

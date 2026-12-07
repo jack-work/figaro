@@ -204,6 +204,7 @@ func (c *serverConn) open(r openReq) (any, error) {
 	env := map[string]string{}
 	maps.Copy(env, r.Env)
 	maps.Copy(env, c.srv.env)
+	dropHostConfigLayers(env)
 	b, err := local.Provider{Host: c.srv.host, InBox: true}.Open(c.ctx, sandbox.Spec{Figaro: r.Scope, Workspace: ws, Env: env})
 	if err != nil {
 		return nil, err
@@ -383,5 +384,11 @@ func (c *serverConn) fsOp(fn func(sandbox.FS, pathReq) (any, error)) func(pathRe
 		}
 		r.Path, r.To = c.resolve(r.Path), c.resolve(r.To)
 		return fn(b.FS(), r)
+	}
+}
+
+func dropHostConfigLayers(env map[string]string) {
+	for _, k := range local.HostConfigLayers {
+		delete(env, k)
 	}
 }

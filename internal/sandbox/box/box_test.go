@@ -437,3 +437,31 @@ func TestABoxServerOpensItsToolsInTheBox(t *testing.T) {
 		t.Fatalf("a box tool sees the host's config layers: %q", got)
 	}
 }
+
+func TestABoxRequestCannotCarryTheHostsConfigLayersIn(t *testing.T) {
+	s := serve(t)
+	b, err := Provider{Name: "t", Socket: s.sock}.Open(context.Background(), sandbox.Spec{Figaro: "a", Env: map[string]string{
+		"FIGARO_CONFIG_BASE": "/nix/store/x-figaro-base",
+		"FIGARO_CONFIG_DIR":  "/srv/figaro/config",
+		"BOXVAR":             "here",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	var out sink
+	p, err := b.(*Box).Exec(context.Background(), sandbox.ExecRequest{
+		Command: `echo "[${FIGARO_CONFIG_BASE-}][${FIGARO_CONFIG_DIR-}][$BOXVAR]"`,
+		Env:     map[string]string{"FIGARO_CONFIG_DIR": "/srv/per-exec"},
+		OnChunk: out.add,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := p.Wait(); res.ExitCode != 0 {
+		t.Fatalf("exit %d", res.ExitCode)
+	}
+	if got := out.String(); got != "[][][here]\n" {
+		t.Fatalf("a request carried the host's config layers into the box: %q", got)
+	}
+}
