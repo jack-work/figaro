@@ -24,7 +24,7 @@ func persistLoginHeaders(loaded *config.Loaded, name string, headers map[string]
 	}
 	path := loaded.ProviderAuthPath(name)
 	data, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return refuse
 	}
 	var doc map[string]any
