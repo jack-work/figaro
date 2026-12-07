@@ -286,8 +286,8 @@ let
     {
       ok =
         dressed.home.sessionVariables.FIGARO_CONFIG_BASE == "/home/u/.local/share/figaro/base"
-        && !(dressed.home.sessionVariables ? FIGARO_CONFIG_DIR);
-      why = "a session gets the base, which a CLI needs for its refusals, and never FIGARO_CONFIG_DIR, whose default is the same path";
+        && dressed.home.sessionVariables.FIGARO_CONFIG_DIR == "/home/u/.config/figaro";
+      why = "with declared outfits a session gets the base and the overlay together, since a base without FIGARO_CONFIG_DIR is read-only house mode";
     }
     {
       ok =
@@ -300,7 +300,7 @@ let
         builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" dressedUnit.systemd.user.services.figaro.Service.Environment
         && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" dressedUnit.systemd.user.services.figaro.Service.Environment
         && dressedUnit.systemd.user.services.figaro.Unit.X-SwitchMethod == "restart"
-        && !(dressedUnit.home.sessionVariables ? FIGARO_CONFIG_DIR);
+        && dressedUnit.home.sessionVariables.FIGARO_CONFIG_DIR == "/home/u/.config/figaro";
       why = "with declared outfits the unit carries the base and the overlay and restarts on a switch, so the switch that moves outfits into the base restarts the daemon into them";
     }
     {

@@ -14,7 +14,10 @@ let
   );
   configBase = "${config.xdg.dataHome}/figaro/base";
   configOverlay = "${config.xdg.configHome}/figaro";
-  sessionLayers = lib.optionalAttrs (cfg.outfits != { }) { FIGARO_CONFIG_BASE = configBase; };
+  sessionLayers = lib.optionalAttrs (cfg.outfits != { }) {
+    FIGARO_CONFIG_BASE = configBase;
+    FIGARO_CONFIG_DIR = configOverlay;
+  };
   configLayers = sessionLayers // { FIGARO_CONFIG_DIR = configOverlay; };
   daemonEnvironment = lib.mapAttrsToList (n: v: systemdQuote "${n}=${v}") (
     {

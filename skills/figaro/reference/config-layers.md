@@ -5,7 +5,7 @@ A writable config directory can sit above read-only package directories. Nix is 
 ## The two environment variables
 
 - `FIGARO_CONFIG_BASE`: a platform path list of read-only base directories, lowest first. `:` separates entries on Linux and macOS.
-- `FIGARO_CONFIG_DIR`: the writable overlay. Set both variables in a home-mode wrapper and its daemon unit.
+- `FIGARO_CONFIG_DIR`: the writable overlay. A home-mode wrapper sets both variables, in the session and in the daemon's unit; a base without `FIGARO_CONFIG_DIR` means read-only house mode.
 
 With a nonempty base and no `FIGARO_CONFIG_DIR`, the daemon reads the base alone. This is the NixOS house-mode configuration. Config-writing CLI commands and `configure` refuse writes there and name the Nix source as the place to change them. The CLI also refuses a config write when the daemon belongs to another uid or its mode cannot be determined. It does not silently write a directory that daemon never reads. On Linux a write is also refused when the shell's `FIGARO_CONFIG_BASE` or `FIGARO_CONFIG_DIR` differs from the running daemon's, read from `/proc/<pid>/environ`. That check fails open: when no daemon pid is found, or its environment cannot be read, or the platform is not Linux, the write goes ahead and lands in the shell's overlay.
 
@@ -29,7 +29,7 @@ When a config layer declares `authz.policy = "policy.toml"`, the relative path i
 
 ## Writes and locks
 
-Writers only write the overlay. A writer refuses to change or delete a key whose effective value comes from a base and names its source file. Hand editing an unlocked overlay can shadow a base; a base is configuration, not a home-mode security boundary.
+Writers write the overlay. A writer follows a link and writes its target when the target is writable and outside the Nix store and every config base, even when that target is outside the overlay (a dotfiles repository, for instance); it refuses a target in the store, inside a base, or read-only. A writer refuses to change or delete a key whose effective value comes from a base and names its source file. Hand editing an unlocked overlay can shadow a base; a base is configuration, not a home-mode security boundary.
 
 A base's `.locked`, or `outfits/.locked`, accepts one entry per line:
 
@@ -54,7 +54,7 @@ An outfit write or default-outfit change applies only that change to the running
 
 ## Migration
 
-The Home Manager module renders declared outfits into a base link at `$XDG_DATA_HOME/figaro/base`. With declared outfits it exports `FIGARO_CONFIG_BASE` to the session, and the user unit's `Environment` carries `FIGARO_CONFIG_BASE` and `FIGARO_CONFIG_DIR`. A session never gets `FIGARO_CONFIG_DIR`: unset, it defaults to the same `~/.config/figaro`, and an exported one is a pin a test takes for its own. With no declared outfits the session gets nothing new and the unit names only its overlay. The unit restarts on a switch that changes it (`X-SwitchMethod=restart`), so the switch that moves outfits into the base also restarts the daemon with both variables. The module creates the overlay directory (mode 0700) before that restart, because a daemon told to read a `FIGARO_CONFIG_DIR` that does not exist refuses to start. `programs.figaro.restartOnSwitch` and `restartWait` are removed options; setting either fails evaluation.
+The Home Manager module renders declared outfits into a base link at `$XDG_DATA_HOME/figaro/base`. With declared outfits it exports `FIGARO_CONFIG_BASE` and `FIGARO_CONFIG_DIR` together to the session and to the user unit's `Environment`: a base without `FIGARO_CONFIG_DIR` is read-only house mode, so the session needs both. With no declared outfits the session gets neither and the unit names only its overlay. The unit restarts on a switch that changes it (`X-SwitchMethod=restart`), so the switch that moves outfits into the base also restarts the daemon with both variables. The module creates the overlay directory (mode 0700) before that restart, because a daemon told to read a `FIGARO_CONFIG_DIR` that does not exist refuses to start. `programs.figaro.restartOnSwitch` and `restartWait` are removed options; setting either fails evaluation.
 
 Outfits linked one by one into the overlay (for example `~/.config/figaro/outfits/<name>.toml` pointing into the Nix store) keep working with no base: they load as before. A writer refuses a link into the store or to a read-only file, writes through a link to a writable file, and never replaces the link.
 

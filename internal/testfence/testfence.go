@@ -17,7 +17,7 @@ var inheritedVault = []string{"FIGARO_HUSH_DIR", "FIGARO_HUSH_PASSPHRASE"}
 
 var inheritedCaller = []string{"FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_NO_BIND"}
 
-var inheritedConfig = []string{"FIGARO_CONFIG_BASE"}
+var inheritedConfig = []string{"FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"}
 
 func Install() {
 	if err := os.Setenv("DBUS_SESSION_BUS_ADDRESS", DeadSessionBus); err != nil {

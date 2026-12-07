@@ -66,7 +66,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test -S /run/user/1000/figaro/angelus.sock")
         assert alice("echo $FIGARO_NO_SELF_SPAWN").strip() == "1"
         assert alice("echo $FIGARO_CONFIG_BASE").strip() == "/home/alice/.local/share/figaro/base"
-        assert alice("echo ''${FIGARO_CONFIG_DIR-unset}").strip() == "unset", "the session exports FIGARO_CONFIG_DIR"
+        assert alice("echo $FIGARO_CONFIG_DIR").strip() == "/home/alice/.config/figaro"
         machine.succeed("test -f /home/alice/.local/share/figaro/base/outfits/fixture.toml")
 
     with subtest("the daemon runs with the declared environment and none of a CLI's"):
@@ -90,6 +90,15 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a CLI under FIGARO_NO_SELF_SPAWN connects to the unit's daemon"):
         serving()
+
+    with subtest("a config verb works in the session and writes the overlay"):
+        out = alice("figaro keys bind w status-pit leader 2>&1")
+        print(out)
+        assert "/home/alice/.config/figaro/keys.toml" in out, out
+        machine.succeed("grep -q status-pit /home/alice/.config/figaro/keys.toml")
+        mode = json.loads(alice("figaro doctor mode -j"))
+        assert mode["config"]["overlay"] == "/home/alice/.config/figaro", mode["config"]
+        assert mode["config"]["daemon"]["same"], mode["config"]
         doc = json.loads(alice("figaro doctor unit -j"))
         assert doc["ok"], doc
         assert doc["unit"]["main_pid"] == main_pid(), doc

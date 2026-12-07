@@ -87,3 +87,30 @@ func TestAnUnsetShellConfigDirMatchesADaemonThatNamesTheDefault(t *testing.T) {
 		t.Fatalf("an unset FIGARO_CONFIG_DIR tripped the check: %v", err)
 	}
 }
+
+func TestAConfigVerbInADressedSessionReadsTheBaseAndTheOverlay(t *testing.T) {
+	t.Setenv("FIGARO_RUNTIME_DIR", t.TempDir())
+	t.Setenv("FIGARO_NO_SELF_SPAWN", "")
+	base, overlay := t.TempDir(), t.TempDir()
+	t.Setenv(config.BaseEnv, base)
+	t.Setenv("FIGARO_CONFIG_DIR", overlay)
+	loaded, err := config.Load(config.DefaultConfigDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.ReadOnly || loaded.ConfigDir != overlay {
+		t.Fatalf("a dressed session reads read-only %v from %s", loaded.ReadOnly, loaded.ConfigDir)
+	}
+	was := daemonConfigEnv
+	t.Cleanup(func() { daemonConfigEnv = was })
+	daemonConfigEnv = func() (map[string]string, bool) {
+		return map[string]string{config.BaseEnv: base, "FIGARO_CONFIG_DIR": overlay}, true
+	}
+	if err := refuseConfigWrite(loaded, "keys bind"); err != nil {
+		t.Fatalf("a config verb in a dressed session: %v", err)
+	}
+	t.Setenv("FIGARO_CONFIG_DIR", "")
+	if bare, err := config.Load(config.DefaultConfigDir()); err != nil || !bare.ReadOnly {
+		t.Fatalf("a base without FIGARO_CONFIG_DIR is house mode: %v %v", bare, err)
+	}
+}

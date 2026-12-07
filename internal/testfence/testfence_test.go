@@ -5,10 +5,13 @@ import (
 	"testing"
 )
 
-func TestInstallClearsAnInheritedConfigBase(t *testing.T) {
+func TestInstallClearsAnInheritedConfigBaseAndOverlay(t *testing.T) {
 	t.Setenv("FIGARO_CONFIG_BASE", "/nix/store/x-figaro-base")
+	t.Setenv("FIGARO_CONFIG_DIR", "/home/u/.config/figaro")
 	Install()
-	if v, set := os.LookupEnv("FIGARO_CONFIG_BASE"); set {
-		t.Fatalf("FIGARO_CONFIG_BASE survived the fence: %q", v)
+	for _, k := range []string{"FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"} {
+		if v, set := os.LookupEnv(k); set {
+			t.Fatalf("%s survived the fence: %q", k, v)
+		}
 	}
 }
