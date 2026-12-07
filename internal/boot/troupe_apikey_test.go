@@ -171,3 +171,33 @@ func TestAReadOnlyLoadNeverMovesAKey(t *testing.T) {
 		t.Fatal("a read-only load moved the key out of its base")
 	}
 }
+
+func TestALoadLeavesAKeyThatALinkPutsInABase(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	base := t.TempDir()
+	if err := os.Rename(l.TroupesDir(), filepath.Join(base, "troupes")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "troupes"), l.TroupesDir()); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(base, "troupes", "ci.key")
+	writeFile(t, key, "AGE-ENC[base]\n")
+	l.Bases = []string{base}
+	if _, err := LoadTroupe(l, "ci"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Fatalf("a load deleted a file in a base: %v", err)
+	}
+}
+
+func TestALoadWithNoLegacyKeyCreatesNoStateDir(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	if _, err := LoadTroupe(l, "ci"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(StateDir(), "troupe", "ci")); !os.IsNotExist(err) {
+		t.Fatalf("a load with nothing to move made the state dir: %v", err)
+	}
+}

@@ -43,6 +43,8 @@ mutants = [
     ("R-relative-base", "internal/config/layers.go", "if abs, err := filepath.Abs(d); err == nil {", "if abs, err := filepath.Abs(d); false && err == nil {", "TestARelativeBaseIsMadeAbsolute"),
     ("F1c-bases-unresolved", "internal/config/write_target.go", "rb, err := ResolveOutfitRoot(b)", "rb, err := b, error(nil)", "TestABaseNamedThroughALinkStillGuardsItsFiles"),
     ("F1d-bare-prefix", "internal/config/write_target.go", "if target == rb || strings.HasPrefix(target, rb+string(filepath.Separator)) {", "if strings.HasPrefix(target, rb) {", "TestABaseDoesNotGuardASiblingThatSharesItsNamePrefix"),
+    ("K-key-move-through-base", "internal/boot/troupe.go", "	from, err := loaded.WriteTarget(from)\n	if err != nil {\n		return nil\n	}\n", "	var err error\n", "TestALoadLeavesAKeyThatALinkPutsInABase"),
+    ("K-state-dir-always", "internal/boot/troupe.go", "	if _, err := os.Lstat(from); err != nil {\n		return nil\n	}\n", "", "TestALoadWithNoLegacyKeyCreatesNoStateDir"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),

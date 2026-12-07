@@ -135,7 +135,7 @@ func LoadTroupe(loaded *config.Loaded, name string) (Troupe, error) {
 	if loaded.ReadOnly {
 		return t, nil
 	}
-	if err := moveTroupeKey(filepath.Join(loaded.TroupesDir(), name+".key"), t.keyPath); err != nil {
+	if err := moveTroupeKey(loaded, filepath.Join(loaded.TroupesDir(), name+".key"), t.keyPath); err != nil {
 		return Troupe{}, err
 	}
 	return t, nil
@@ -145,11 +145,18 @@ func troupeKeyPath(stateDir, name string) string {
 	return filepath.Join(string(troupe.DirFor(stateDir, name)), "api.key")
 }
 
-func moveTroupeKey(from, to string) error {
+func moveTroupeKey(loaded *config.Loaded, from, to string) error {
+	if _, err := os.Lstat(from); err != nil {
+		return nil
+	}
+	from, err := loaded.WriteTarget(from)
+	if err != nil {
+		return nil
+	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	err := os.Link(from, to)
+	err = os.Link(from, to)
 	switch {
 	case err == nil:
 		return os.Remove(from)
