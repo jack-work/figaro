@@ -64,3 +64,15 @@ func TestAWholeFileInTwoLayersIsAShadow(t *testing.T) {
 		t.Fatalf("got %+v", s)
 	}
 }
+
+func TestACredoInTwoLayersIsAShadow(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "credo.md"), "base")
+	put(t, filepath.Join(r.overlay, "credo.md"), "mine")
+	for _, s := range r.load(t).Shadows() {
+		if s.Name == "credo.md" && s.Wins == filepath.Join(r.overlay, "credo.md") {
+			return
+		}
+	}
+	t.Fatal("credo.md shadow not named")
+}
