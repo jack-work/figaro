@@ -268,3 +268,11 @@ func TestAnEmptyEntryLandsOnALogOnlyWhenSentExact(t *testing.T) {
 	defer b.Kill()
 	require.Error(t, b.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "\n\n", Exact: true}, ""), "a figaro still refuses an empty stdin")
 }
+
+func TestHydratedTurnsTrueOnTheFirstRead(t *testing.T) {
+	a := newLogAgent(t)
+	require.False(t, a.Hydrated(), "a fresh agent has not read its turns yet")
+	_, err := a.Handle(context.Background(), rpc.MethodRead, json.RawMessage(`{}`))
+	require.NoError(t, err)
+	require.True(t, a.Hydrated(), "a read hydrates the agent; reads after it are served from memory")
+}
