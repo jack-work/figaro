@@ -350,7 +350,21 @@ func (a *Agent) persistSpool() {
 		return
 	}
 	f := spoolFile{Cut: a.cut}
+	held := map[string]bool{}
 	for _, e := range a.inbox.Unanswered() {
+		f.Queued = append(f.Queued, spooled(e))
+		if len(e.keys) > 0 {
+			held[e.keys[0]] = true
+		}
+	}
+	var waiting []event
+	for key, e := range a.admitting {
+		if !held[key] {
+			waiting = append(waiting, e)
+		}
+	}
+	slices.SortFunc(waiting, func(x, y event) int { return cmp.Compare(x.at, y.at) })
+	for _, e := range waiting {
 		f.Queued = append(f.Queued, spooled(e))
 	}
 	var data []byte
@@ -408,6 +422,62 @@ func (a *Agent) drainSpool() {
 			a.spoolMu.Unlock()
 		}
 	}
+}
+
+var errNotSaved = errors.New("not saved yet: the disk is slow, send again")
+
+func (a *Agent) admit(ctx context.Context, evt event) error {
+	if a.spool == nil || len(evt.keys) == 0 {
+		if !a.inbox.Send(evt) {
+			return ErrStopping
+		}
+		return nil
+	}
+	key := evt.keys[0]
+	evt.at = time.Now().UnixMilli()
+	a.spoolMu.Lock()
+	if a.admitting == nil {
+		a.admitting = map[string]event{}
+	}
+	a.admitting[key] = evt
+	a.spoolMu.Unlock()
+	a.persistSpool()
+	if err := a.landSpool(ctx); err != nil {
+		a.spoolMu.Lock()
+		delete(a.admitting, key)
+		a.spoolMu.Unlock()
+		a.persistSpool()
+		return err
+	}
+	sent := a.inbox.Send(evt)
+	a.spoolMu.Lock()
+	delete(a.admitting, key)
+	a.spoolMu.Unlock()
+	if !sent {
+		return ErrStopping
+	}
+	return nil
+}
+
+func (a *Agent) landSpool(ctx context.Context) error {
+	a.spoolWMu.Lock()
+	idle := a.spoolIdle
+	writing := a.spoolWriting
+	a.spoolWMu.Unlock()
+	if writing {
+		select {
+		case <-idle:
+		case <-ctx.Done():
+			return errNotSaved
+		}
+	}
+	a.spoolMu.Lock()
+	stale := a.spoolStale
+	a.spoolMu.Unlock()
+	if stale {
+		return errNotSaved
+	}
+	return nil
 }
 
 // FlushSpool waits for the spool writer to land the newest snapshot.

@@ -1,6 +1,7 @@
 package figaro_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,10 +13,10 @@ import (
 	"github.com/jack-work/figaro/internal/figaro"
 )
 
-// A send while the disk stalls: the spool write that makes a queued prompt
-// survive a restart must not hold the sender, or the pager's queue send hits
-// its deadline behind an fsync.
-func TestAQueuedPromptDoesNotWaitForTheSpoolWrite(t *testing.T) {
+// An acknowledged prompt survives a kill: the send answers only after the
+// spool file holds the prompt, so a stalled disk delays the answer instead of
+// letting a crash lose what the sender was told was accepted.
+func TestAPromptIsAcknowledgedOnlyOnceTheSpoolHoldsIt(t *testing.T) {
 	be, id := backedConv(t, t.TempDir())
 	dir := filepath.Join(t.TempDir(), "spool")
 	spool := figaro.NewSpool(dir)
@@ -37,35 +38,64 @@ func TestAQueuedPromptDoesNotWaitForTheSpoolWrite(t *testing.T) {
 		a.Kill()
 	})
 
-	sent := make(chan struct{})
+	acked := make(chan error, 1)
 	go func() {
-		a.SubmitPrompt(rpc.QuaRequest{Text: "first"})
-		close(sent)
+		acked <- a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "kept across a kill"}, "")
 	}()
 	select {
-	case <-sent:
-	case <-time.After(2 * time.Second):
-		t.Fatal("a send waited for the spool write")
-	}
-	select {
-	case <-stubborn.started:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the first turn never reached the provider")
-	}
-	done := make(chan struct{})
-	go func() {
-		a.SubmitPrompt(rpc.QuaRequest{Text: "queued behind a stalled disk"})
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("a send waited for the spool write")
+	case <-acked:
+		t.Fatal("the send was acknowledged while the spool write was still stalled")
+	case <-time.After(300 * time.Millisecond):
 	}
 
 	release()
-	a.FlushSpool()
+	select {
+	case err := <-acked:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the send never answered after the disk recovered")
+	}
 	data, err := os.ReadFile(filepath.Join(dir, id+".json"))
 	require.NoError(t, err)
-	require.Contains(t, string(data), "queued behind a stalled disk", "the spool lands once the disk answers")
+	require.Contains(t, string(data), "kept across a kill", "the acknowledgment came before the spool held the prompt")
+}
+
+func TestASendThatCannotBeSavedLeavesNothingToRunLater(t *testing.T) {
+	be, id := backedConv(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "spool")
+	spool := figaro.NewSpool(dir)
+	gate := make(chan struct{})
+	figaro.HoldSpoolWrites(spool, gate)
+
+	stubborn := &stubbornProvider{started: make(chan struct{}), release: make(chan struct{})}
+	a := spoolAgent(t, be, id, spool, stubborn)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(gate)
+		}
+	}
+	t.Cleanup(func() {
+		release()
+		close(stubborn.release)
+		a.Kill()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	err := a.SubmitPromptFrom(ctx, rpc.QuaRequest{Text: "never saved"}, "")
+	require.ErrorContains(t, err, "not saved yet")
+
+	release()
+	a.FlushSpool()
+	select {
+	case <-stubborn.started:
+		t.Fatal("a prompt the sender was told was not saved ran anyway")
+	case <-time.After(500 * time.Millisecond):
+	}
+	data, rerr := os.ReadFile(filepath.Join(dir, id+".json"))
+	if rerr == nil {
+		require.NotContains(t, string(data), "never saved")
+	}
 }

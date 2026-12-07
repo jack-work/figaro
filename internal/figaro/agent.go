@@ -167,6 +167,7 @@ type Agent struct {
 
 	spool      *Spool
 	spoolMu    sync.Mutex
+	admitting  map[string]event
 	spoolArmed bool
 	spoolLast  []byte
 	spoolStale bool
@@ -559,8 +560,8 @@ func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender str
 	if err != nil {
 		return LogAppend{}, err
 	}
-	if !a.inbox.Send(evt) {
-		return LogAppend{}, ErrStopping
+	if err := a.admit(ctx, evt); err != nil {
+		return LogAppend{}, err
 	}
 	if !a.turnActive() {
 		a.publishRuntime(rpc.RuntimeAccepted, "")
