@@ -8,8 +8,6 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/jack-work/figaro/internal/config"
 )
 
 type Layer struct {
@@ -86,10 +84,6 @@ func (f *File) Forget(layer, keys string) bool {
 }
 
 func Save(path string, before, after File) error {
-	path, err := config.WriteTarget(path)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

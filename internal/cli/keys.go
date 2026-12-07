@@ -157,7 +157,10 @@ func keysEdit(loaded *config.Loaded, edit func(*keyconf.File) error) error {
 		applyUserKeys(before)
 		return fmt.Errorf("%s", diags[len(diags)-1])
 	}
-	out := keysWritePath(loaded)
+	out, err := loaded.WriteTarget(keysWritePath(loaded))
+	if err != nil {
+		return err
+	}
 	if err := keyconf.Save(out, before, f); err != nil {
 		return err
 	}

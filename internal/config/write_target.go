@@ -11,29 +11,41 @@ import (
 
 var nixStore = "/nix/store/"
 
-func WriteTarget(path string) (string, error) {
-	fi, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && fi.Mode()&fs.ModeSymlink == 0 {
-		return path, nil
-	}
+func (l *Loaded) WriteTarget(path string) (string, error) {
+	target, err := ResolveOutfitRoot(path)
 	if err != nil {
-		return "", err
-	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", fmt.Errorf("%s is a link that does not resolve: %w", path, err)
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	if strings.HasPrefix(target, nixStore) {
-		return "", fmt.Errorf("%s is a link into the Nix store (%s); change it at its source", path, target)
+		return "", fmt.Errorf("%s resolves into the Nix store (%s); change it at its source", path, target)
+	}
+	if l != nil {
+		for _, b := range l.Bases {
+			rb, err := ResolveOutfitRoot(b)
+			if err != nil {
+				return "", err
+			}
+			if target == rb || strings.HasPrefix(target, rb+string(filepath.Separator)) {
+				return "", fmt.Errorf("%s resolves to %s, inside the config base %s; change it at its source", path, target, b)
+			}
+		}
 	}
 	tfi, err := os.Stat(target)
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if tfi.Mode().Perm()&0o200 == 0 || !dirWritable(filepath.Dir(target)) {
-		return "", fmt.Errorf("%s is a link to %s, which is read-only; change it at its source", path, target)
+	if err == nil && target != filepath.Clean(path) && tfi.Mode().Perm()&0o200 == 0 {
+		return "", fmt.Errorf("%s is read-only; change its mode or change it at its source", target)
+	}
+	if dir := filepath.Dir(target); dirExists(dir) && !dirWritable(dir) {
+		return "", fmt.Errorf("%s is in %s, which is read-only; change it at its source", path, dir)
 	}
 	return target, nil
+}
+
+func dirExists(dir string) bool {
+	fi, err := os.Stat(dir)
+	return err == nil && fi.IsDir()
 }
 
 func dirWritable(dir string) bool {

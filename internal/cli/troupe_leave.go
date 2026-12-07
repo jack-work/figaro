@@ -65,7 +65,7 @@ func troupeLeave(ctx context.Context, d leaveDoor, site joinSite, name string, o
 	if err := os.RemoveAll(string(troupe.DirFor(site.stateDir, name))); err != nil {
 		return err
 	}
-	if err := dropTroupeConfig(site.loaded.ConfigPath); err != nil {
+	if err := dropTroupeConfig(site.loaded); err != nil {
 		fmt.Fprintf(o.Out, "could not edit %s (%v): remove [troupe] and [door.tls] yourself\n", site.loaded.ConfigPath, err)
 		return err
 	}
@@ -84,11 +84,12 @@ func writeReach(out io.Writer, reached []string, missed []rpc.NodeUnreachable) {
 	_ = w.Flush()
 }
 
-func dropTroupeConfig(path string) error {
+func dropTroupeConfig(loaded *config.Loaded) error {
+	path := loaded.ConfigPath
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return config.EditTOMLFile(path, 0o600, config.DeleteTable("troupe"), config.DeleteTable("door", "tls"))
+	return loaded.EditTOMLFile(path, 0o600, config.DeleteTable("troupe"), config.DeleteTable("door", "tls"))
 }
 
 func troupeRevoke(ctx context.Context, d revokeDoor, in io.Reader, out io.Writer, site joinSite, name, node string) error {

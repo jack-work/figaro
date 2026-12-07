@@ -1269,7 +1269,9 @@ func defaultConfig() Config {
 	return Config{}
 }
 
-// SetDefaultOutfit rewrites only the outfit key; the rest of the file survives.
-func SetDefaultOutfit(configPath, outfitName string) error {
-	return EditTOMLFile(configPath, 0o600, DeleteKey("default_loadout"), SetKey(outfitName, "default_outfit"))
+func (l *Loaded) SetDefaultOutfit(outfitName string) error {
+	if l == nil {
+		return fmt.Errorf("set default_outfit: no config is loaded")
+	}
+	return l.EditTOMLFile(l.ConfigPath, 0o600, DeleteKey("default_loadout"), SetKey(outfitName, "default_outfit"))
 }
