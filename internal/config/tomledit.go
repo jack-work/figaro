@@ -33,6 +33,9 @@ func DeleteTable(path ...string) Edit {
 }
 
 func EditTOMLFile(path string, mode os.FileMode, edits ...Edit) error {
+	if target, err := os.Readlink(path); err == nil {
+		return fmt.Errorf("%s is a link to %s; figaro will not replace it or write through it, so change it at its source", path, target)
+	}
 	src, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
