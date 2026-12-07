@@ -3,6 +3,7 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 // its first read would materialize the whole history (hydrate), which on a
 // loaded daemon took up to 98 s. Handle blocks until released.
 type stallingAgent struct {
-	hydrated bool
+	hydrated atomic.Bool
 	release  chan struct{}
 	handled  chan string
 }
@@ -29,11 +30,12 @@ func (s *stallingAgent) Handle(ctx context.Context, method string, _ json.RawMes
 	return "agent", nil
 }
 
-func (s *stallingAgent) Hydrated() bool { return s.hydrated }
+func (s *stallingAgent) Hydrated() bool { return s.hydrated.Load() }
 
 func newStallingHub(t *testing.T, hydrated bool) (*ariaHub, *stallingAgent) {
 	t.Helper()
-	ag := &stallingAgent{hydrated: hydrated, release: make(chan struct{}), handled: make(chan string, 4)}
+	ag := &stallingAgent{release: make(chan struct{}), handled: make(chan string, 4)}
+	ag.hydrated.Store(hydrated)
 	t.Cleanup(func() { close(ag.release) })
 	hb := newAriaHub("00000000000000000000000000000001")
 	hb.agent = ag
@@ -100,4 +102,25 @@ func TestRead_OnlyFigaroReadBypassesAnUnhydratedAgent(t *testing.T) {
 		}
 		ag.release <- struct{}{}
 	}
+}
+
+func TestRead_AnAgentThatHydratesDuringTheStoreReadAnswersInstead(t *testing.T) {
+	hb, ag := newStallingHub(t, false)
+	hb.read = func(_ context.Context, _ string, _ string, _ json.RawMessage) (any, bool, error) {
+		ag.hydrated.Store(true)
+		return "store", true, nil
+	}
+	done := make(chan any, 1)
+	go func() {
+		v, _ := hb.routeTo(context.Background(), rpc.MethodRead, json.RawMessage(`{}`))
+		done <- v
+	}()
+	select {
+	case m := <-ag.handled:
+		require.Equal(t, rpc.MethodRead, m)
+	case <-time.After(2 * time.Second):
+		t.Fatal("a store page was returned after the agent hydrated: it can carry an open turn as sealed")
+	}
+	ag.release <- struct{}{}
+	require.Equal(t, "agent", <-done)
 }

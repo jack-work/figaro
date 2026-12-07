@@ -125,10 +125,14 @@ func (h *handlers) routeRead(ctx context.Context, id, method string, params json
 	if err := rpc.ValidateAriaID(id); err != nil {
 		return nil, err
 	}
-	if srv := h.liveAgent(id); srv != nil && (method != rpc.MethodRead || agentHydrated(srv)) {
+	srv := h.liveAgent(id)
+	if srv != nil && (method != rpc.MethodRead || agentHydrated(srv)) {
 		return srv.Handle(ctx, method, params)
 	}
 	v, ok, err := h.readFromStore(ctx, id, method, params)
+	if srv != nil && agentHydrated(srv) {
+		return srv.Handle(ctx, method, params)
+	}
 	if !ok {
 		return nil, fmt.Errorf("%s: not a read", method)
 	}
