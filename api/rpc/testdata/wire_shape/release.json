@@ -1,5 +1,5 @@
 {
-  "version": "0.102.6",
+  "version": "0.103.0",
   "protocol": 1,
   "types": {
     "AdmissionResponse": {
@@ -1069,7 +1069,13 @@
       "node": "string|omitempty",
       "protocol": "int|omitempty",
       "release": "string|omitempty",
+      "store": "*StoreFingerprint|omitempty",
       "uptime_ms": "int64|"
+    },
+    "StoreFingerprint": {
+      "channels": "map[string]int|",
+      "generation": "int|",
+      "repairs": "[]string|omitempty"
     },
     "StreamStats": {
       "argument_bytes": "int64|omitempty",
