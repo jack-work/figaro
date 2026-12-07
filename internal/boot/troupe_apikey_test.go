@@ -1,7 +1,9 @@
 package boot
 
 import (
+	"bytes"
 	"crypto/rand"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,13 +174,20 @@ func TestAReadOnlyLoadNeverMovesAKey(t *testing.T) {
 	}
 }
 
-func TestALoadWithNoLegacyKeyCreatesNoStateDir(t *testing.T) {
+func TestALoadWithNoLegacyKeyCreatesNoStateDirAndWarnsOfNothing(t *testing.T) {
 	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	if _, err := LoadTroupe(l, "ci"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(StateDir(), "troupe", "ci")); !os.IsNotExist(err) {
 		t.Fatalf("a load with nothing to move made the state dir: %v", err)
+	}
+	if strings.Contains(logs.String(), "troupe key not moved") {
+		t.Fatalf("a load with no legacy key warned:\n%s", logs.String())
 	}
 }
 
@@ -212,5 +221,27 @@ func TestAKeyMoveThatALinkPointsIntoABaseIsRefusedAloud(t *testing.T) {
 	}
 	if _, err := os.Stat(key); err != nil {
 		t.Fatalf("the base key was removed: %v", err)
+	}
+}
+
+func TestADanglingLegacyKeyLinkIsLeftAndTheTroupeStillLoads(t *testing.T) {
+	l := troupeConfig(t, "ci", "url = \"wss://fig.example\"\n[auth]\nscheme = \"api-key\"\n")
+	legacy := filepath.Join(l.TroupesDir(), "ci.key")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "gone.key"), legacy); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	tr, err := LoadTroupe(l, "ci")
+	if err != nil {
+		t.Fatalf("a dangling legacy key link failed the load: %v", err)
+	}
+	if _, err := os.Lstat(tr.StoredKeyPath()); !os.IsNotExist(err) {
+		t.Fatalf("a dangling link was moved into the state dir: %v", err)
+	}
+	if !strings.Contains(logs.String(), "troupe key not moved") || !strings.Contains(logs.String(), legacy) {
+		t.Fatalf("no warning names the dangling link:\n%s", logs.String())
 	}
 }

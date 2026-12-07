@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -147,6 +148,10 @@ func troupeKeyPath(stateDir, name string) string {
 
 func moveTroupeKey(loaded *config.Loaded, from, to string) error {
 	if _, err := os.Lstat(from); err != nil {
+		return nil
+	}
+	if _, err := os.Stat(from); err != nil {
+		slog.Warn("troupe key not moved: the legacy key is a link that does not resolve; remove it", "path", from, "err", err)
 		return nil
 	}
 	from, err := loaded.ResolveOutsideBases(from)
