@@ -20,6 +20,7 @@ pkgs.testers.runNixOSTest {
       programs.bash.enable = true;
       programs.figaro = {
         enable = true;
+        outfits.fixture.system.model = "m";
         daemon = {
           enable = true;
           path = [ pkgs.coreutils ];
@@ -64,6 +65,9 @@ pkgs.testers.runNixOSTest {
         active("figaro.service")
         machine.succeed("test -S /run/user/1000/figaro/angelus.sock")
         assert alice("echo $FIGARO_NO_SELF_SPAWN").strip() == "1"
+        assert alice("echo $FIGARO_CONFIG_BASE").strip() == "/home/alice/.local/share/figaro/base"
+        assert alice("echo ''${FIGARO_CONFIG_DIR-unset}").strip() == "unset", "the session exports FIGARO_CONFIG_DIR"
+        machine.succeed("test -f /home/alice/.local/share/figaro/base/outfits/fixture.toml")
 
     with subtest("the daemon runs with the declared environment and none of a CLI's"):
         pid = main_pid()

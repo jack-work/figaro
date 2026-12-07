@@ -75,3 +75,15 @@ func TestPickConfigEnvKeepsOnlyTheConfigVariables(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestAnUnsetShellConfigDirMatchesADaemonThatNamesTheDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("FIGARO_CONFIG_DIR", "")
+	t.Setenv(config.BaseEnv, "/b")
+	daemon := map[string]string{config.BaseEnv: "/b", "FIGARO_CONFIG_DIR": filepath.Join(home, ".config", "figaro")}
+	if err := configSkew(cliConfigEnv(), daemon); err != nil {
+		t.Fatalf("an unset FIGARO_CONFIG_DIR tripped the check: %v", err)
+	}
+}
