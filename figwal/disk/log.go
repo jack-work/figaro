@@ -48,6 +48,7 @@ type Options struct {
 	// segment from the previous header (nil for the first) and the sealed
 	// payloads. Stored verbatim; the fold lives in the caller.
 	OnSegmentOpen   func(prevHeader []byte, sealed [][]byte) ([]byte, error)
+	InheritByRef    bool
 	MayBeAbsent     bool
 	AfterNewSegment func(dir string)
 	DefersDirSync   func(dir string) bool
@@ -66,6 +67,8 @@ type Log struct {
 	forkBase   uint64 // first index this log owns; 0 if not a fork
 	readOnly   bool   // true when the dir has child subdirs (branch point)
 	absent     bool
+	inherits   uint64
+	inherited  atomic.Pointer[[]byte]
 
 	beforeSync func()
 }
@@ -154,6 +157,12 @@ func Open(dir string, opts Options) (*Log, error) {
 		ownsParent: ownsParent,
 		forkBase:   base,
 		readOnly:   hasKids,
+	}
+	if inh, ok, ierr := readIndexFile(dir, inheritsName); ierr != nil {
+		_ = l.Close()
+		return nil, ierr
+	} else if ok {
+		l.inherits = inh
 	}
 	if err := l.loadSegments(); err != nil {
 		_ = l.Close()
@@ -422,7 +431,7 @@ func (l *Log) TruncateFront(beforeIdx uint64) error {
 	kept := make([]*sealedSeg, 0, len(l.sealed))
 	dropped := 0
 	for _, ss := range l.sealed {
-		if ss.LastIndex() < beforeIdx {
+		if ss.LastIndex() < beforeIdx && !l.holdsInheritedState(ss.BaseIndex(), ss.LastIndex()) {
 			if err := ss.close(); err != nil {
 				return err
 			}
@@ -569,7 +578,7 @@ func (l *Log) HeaderAt(idx uint64) ([]byte, error) {
 	if s == nil {
 		return nil, ErrNotFound
 	}
-	return s.Header(), nil
+	return l.headerLocked(s)
 }
 
 // SegmentHeaderAt returns the header together with that segment's base
@@ -594,7 +603,8 @@ func (l *Log) SegmentHeaderAt(idx uint64) (header []byte, base uint64, err error
 	if s == nil {
 		return nil, 0, ErrNotFound
 	}
-	return s.Header(), s.BaseIndex(), nil
+	h, err := l.headerLocked(s)
+	return h, s.BaseIndex(), err
 }
 
 // StateAt folds the watermark of idx's segment with that segment's entries
@@ -628,7 +638,11 @@ func (l *Log) stateAtLocked(idx uint64) ([]byte, error) {
 		}
 		sealed = append(sealed, p)
 	}
-	return l.opts.OnSegmentOpen(s.Header(), sealed)
+	header, err := l.headerLocked(s)
+	if err != nil {
+		return nil, err
+	}
+	return l.opts.OnSegmentOpen(header, sealed)
 }
 
 // SegmentBaseIndexes lists this log's own segments' bases, sealed then
@@ -685,26 +699,36 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 				s.Close()
 				return perr
 			}
-			prevHeader = prev.Header()
+			if prevHeader, err = l.headerLocked(prev); err != nil {
+				s.Close()
+				return err
+			}
 			sealed, err = segPayloads(prev)
 			if err != nil {
 				s.Close()
 				return err
 			}
-		} else if l.parent != nil && l.forkBase > 1 {
-			// A fork's FIRST segment inherits the parent's folded state at
-			// the fork point. Without this the child starts from the initial
-			// state and silently drops everything it inherited.
-			prevHeader, err = l.parent.StateAt(l.forkBase - 1)
-			if err != nil {
+		} else if l.forkFirst(baseIndex) {
+			byRef, rerr := l.inheritByRefLocked(baseIndex)
+			if rerr != nil {
 				s.Close()
-				return err
+				return rerr
+			}
+			if !byRef {
+				prevHeader, err = l.parent.StateAt(l.forkBase - 1)
+				if err != nil {
+					s.Close()
+					return err
+				}
 			}
 		}
 		header, herr := l.opts.OnSegmentOpen(prevHeader, sealed)
 		if herr != nil {
 			s.Close()
 			return herr
+		}
+		if l.inheritsAt(baseIndex) {
+			header = []byte(`{}`)
 		}
 		if err := s.WriteHeader(header); err != nil {
 			s.Close()
@@ -934,15 +958,25 @@ func (l *Log) reseedEmptyActiveHeader() error {
 		if err != nil {
 			return err
 		}
-		prevHeader = prev.Header()
+		if prevHeader, err = l.headerLocked(prev); err != nil {
+			return err
+		}
 		sealed, err = segPayloads(prev)
 		if err != nil {
+			return err
+		}
+	} else if l.forkFirst(l.active.BaseIndex()) && !l.inheritsAt(l.active.BaseIndex()) {
+		var err error
+		if prevHeader, err = l.parent.StateAt(l.forkBase - 1); err != nil {
 			return err
 		}
 	}
 	header, err := l.opts.OnSegmentOpen(prevHeader, sealed)
 	if err != nil {
 		return err
+	}
+	if l.inheritsAt(l.active.BaseIndex()) {
+		header = []byte(`{}`)
 	}
 	if err := l.active.WriteHeader(header); err != nil {
 		return err
@@ -1054,6 +1088,10 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 }
 
 func (l *Log) rewriteSegment(path string, base, keep uint64) error {
+	return l.rewriteSegmentWith(path, base, keep, nil)
+}
+
+func (l *Log) rewriteSegmentWith(path string, base, keep uint64, header []byte) error {
 	headered := l.opts.OnSegmentOpen != nil
 	var (
 		old *segment.Segment
@@ -1075,7 +1113,10 @@ func (l *Log) rewriteSegment(path string, base, keep uint64) error {
 		return err
 	}
 	if headered {
-		if err := fresh.WriteHeader(old.Header()); err != nil {
+		if header == nil {
+			header = old.Header()
+		}
+		if err := fresh.WriteHeader(header); err != nil {
 			fresh.Close()
 			return err
 		}
@@ -1116,6 +1157,10 @@ func readTruncatePending(dir string) (uint64, bool, error) {
 }
 
 func writeIndexFile(dir, name string, idx uint64) error {
+	return writeIndexFileSync(dir, name, idx, true)
+}
+
+func writeIndexFileSync(dir, name string, idx uint64, sync bool) error {
 	path := filepath.Join(dir, name)
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
@@ -1135,6 +1180,9 @@ func writeIndexFile(dir, name string, idx uint64) error {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return err
+	}
+	if !sync {
+		return nil
 	}
 	return observedSyncDir(dir)
 }

@@ -28,7 +28,7 @@ type SealedSpan struct {
 func (l *Log) droppableLocked(keep func(first, last uint64) bool) []*sealedSeg {
 	var out []*sealedSeg
 	for i, ss := range l.sealed {
-		if ss.hole || i == len(l.sealed)-1 || keep(ss.base, ss.last) {
+		if ss.hole || i == len(l.sealed)-1 || keep(ss.base, ss.last) || l.holdsInheritedState(ss.base, ss.last) {
 			continue
 		}
 		out = append(out, ss)

@@ -346,6 +346,15 @@ func (l *Log) TruncateFront(beforeIdx uint64) error {
 	return l.inner.TruncateFront(beforeIdx)
 }
 
+func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
+	if err := l.Sync(); err != nil {
+		return 0, err
+	}
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	return l.inner.InheritOwnWatermark(same)
+}
+
 func (l *Log) DropSealed(keep func(first, last uint64) bool) ([]disk.SealedSpan, error) {
 	return l.inner.DropSealed(keep)
 }
