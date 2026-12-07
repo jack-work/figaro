@@ -33,9 +33,13 @@ const (
 	KeyHistory   = "system.history"
 	HistoryShort = "short"
 
+	ShortHistoryKeep = 30 * 24 * time.Hour
+
 	KeyRetention        = "system.retention"
 	KeyRetentionMode    = "system.retention.mode"
 	KeyRetentionWriters = "system.retention.writers"
+
+	KeyRetentionKeep = "system.retention.keep"
 
 	RetentionMarks = "marks"
 	RetentionNone  = "none"
@@ -53,6 +57,21 @@ func HistoryOf(s form.Snapshot) string {
 		return ""
 	}
 	return h
+}
+
+func HistoryKeepOf(s form.Snapshot) time.Duration {
+	if raw, ok := s.Get(KeyRetentionKeep); ok {
+		var text string
+		if json.Unmarshal(raw, &text) == nil {
+			if d, err := form.ParseLifetime(text); err == nil && d > 0 {
+				return d
+			}
+		}
+	}
+	if HistoryOf(s) == HistoryShort {
+		return ShortHistoryKeep
+	}
+	return 0
 }
 
 func touchesRetention(p form.Patch) bool {

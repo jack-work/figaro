@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 )
@@ -17,7 +18,7 @@ func setHistoryShort(t *testing.T, b *XwalBackend, id string) {
 	}
 }
 
-func TestShortHistoryAloneCheckpointsAndDropsBelowTheOlderMark(t *testing.T) {
+func TestShortHistoryPastItsWindowDropsBelowTheOlderMark(t *testing.T) {
 	checkpointEvery(t, 0, 5)
 	b, err := NewXwalBackend(t.TempDir(), 64<<10)
 	if err != nil {
@@ -34,10 +35,7 @@ func TestShortHistoryAloneCheckpointsAndDropsBelowTheOlderMark(t *testing.T) {
 	if n := len(MarksOf(want)); n == 0 || n > minCheckpointMarks {
 		t.Fatalf("a short-history form keeps %d marks, want 1 to %d", n, minCheckpointMarks)
 	}
-	out, err := b.RetainForms(context.Background(), false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := retainAt(t, b, time.Now().Add(ShortHistoryKeep+time.Hour))
 	if len(out) != 1 || out[0].Dropped == 0 {
 		t.Fatalf("nothing dropped: %+v", out)
 	}

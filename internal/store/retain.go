@@ -87,9 +87,50 @@ func (b *XwalBackend) retentionFloor(key string) (uint64, bool) {
 		return 0, true
 	case RetentionMarks:
 		low := LowestMark(MarksOf(snap))
-		return low, low == 0
+		if low == 0 {
+			return 0, true
+		}
+		if keep := HistoryKeepOf(snap); keep > 0 {
+			kept, ok := b.firstRecordSince(key, retentionClock().Add(-keep))
+			if !ok {
+				return 0, true
+			}
+			low = min(low, kept)
+		}
+		return low, false
 	}
 	return 0, false
+}
+
+var retentionClock = time.Now
+
+func (b *XwalBackend) firstRecordSince(key string, cutoff time.Time) (uint64, bool) {
+	id := key
+	if n, ok := b.store.trunks.Nodes()[key]; ok && n.Trunk != "" {
+		id = n.Trunk
+	}
+	xw, err := b.store.openNode(id)
+	if err != nil {
+		return 0, false
+	}
+	defer xw.Close()
+	first, last, _ := xw.ChannelBounds(chanForm)
+	first = max(first, xw.ChannelFloor(chanForm)+1, 1)
+	ms := cutoff.UnixMilli()
+	lo, hi := first, last+1
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		rec, err := xw.ReadAt(chanForm, mid)
+		if err != nil {
+			return 0, false
+		}
+		if rec.TS != 0 && rec.TS >= ms {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo, true
 }
 
 func (b *XwalBackend) headState(key string) (form.Snapshot, bool) {
