@@ -143,3 +143,15 @@ func TestABaseDoesNotGuardASiblingThatSharesItsNamePrefix(t *testing.T) {
 		t.Fatalf("a sibling of a base was refused: %v", err)
 	}
 }
+
+func TestWithinDirFoldsCaseWhereTheFilesystemDoes(t *testing.T) {
+	if !withinDir("/Users/U/Base/config.toml", "/users/u/base", true) {
+		t.Fatal("a case-folding filesystem let a differently cased path out of its base")
+	}
+	if withinDir("/home/u/Base/config.toml", "/home/u/base", false) {
+		t.Fatal("a case-sensitive filesystem folded case")
+	}
+	if withinDir("/a/b12/x", "/a/b1", true) {
+		t.Fatal("a name prefix matched")
+	}
+}

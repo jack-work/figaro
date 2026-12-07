@@ -6,10 +6,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 var nixStore = "/nix/store/"
+
+var foldsCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
 func (l *Loaded) WriteTarget(path string) (string, error) {
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
@@ -30,7 +33,7 @@ func (l *Loaded) WriteTarget(path string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			if target == rb || strings.HasPrefix(target, rb+string(filepath.Separator)) {
+			if withinDir(target, rb, foldsCase) {
 				return "", fmt.Errorf("%s resolves to %s, inside the config base %s; change it at its source", path, target, b)
 			}
 		}
@@ -69,4 +72,11 @@ func keepMode(path string, mode os.FileMode) os.FileMode {
 		return fi.Mode().Perm()
 	}
 	return mode
+}
+
+func withinDir(target, dir string, fold bool) bool {
+	if fold {
+		target, dir = strings.ToLower(target), strings.ToLower(dir)
+	}
+	return target == dir || strings.HasPrefix(target, dir+string(filepath.Separator))
 }
