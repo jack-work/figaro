@@ -81,6 +81,9 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 	res := rpc.CastResponse{RoleID: req.FormID}
 
 	if req.RolePatch != nil && !req.RolePatch.IsIdentity() {
+		if req.RolePatch.Object == nil {
+			return res, fmt.Errorf("cast: a role patch must be an object patch")
+		}
 		raw, err := json.Marshal(ariaID)
 		if err != nil {
 			return res, err
