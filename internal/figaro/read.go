@@ -9,6 +9,7 @@ import (
 func (a *Agent) hydrate() {
 	a.hydrateMu.Lock()
 	defer a.hydrateMu.Unlock()
+	defer a.hydrated.Store(true)
 	if a.ariaSrv.LastTurn() > 0 || a.ariaSrv.HasOpen() {
 		return
 	}
@@ -20,6 +21,8 @@ func (a *Agent) hydrate() {
 	}
 	a.ariaSrv.AdoptIfEmpty(a.materializeTurns())
 }
+
+func (a *Agent) Hydrated() bool { return a.hydrated.Load() }
 
 func (a *Agent) turnCursor() uint64 {
 	if last := a.ariaSrv.LastTurn(); last > 0 {

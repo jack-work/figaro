@@ -201,6 +201,7 @@ type Agent struct {
 
 	ariaSrv   *aria.Server
 	hydrateMu sync.Mutex
+	hydrated  atomic.Bool
 	seedTurns func(id string, srv *aria.Server) (from uint64, ok bool)
 
 	createdAt     time.Time

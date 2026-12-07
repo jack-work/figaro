@@ -227,6 +227,12 @@ func (hb *ariaHub) routeTo(ctx context.Context, method string, params json.RawMe
 		params = dressed
 	}
 	if agent := hb.boundAgent(); agent != nil {
+		if hb.read == nil || rpc.MethodNeedsAgent(method) || agentHydrated(agent) {
+			return agent.Handle(ctx, method, params)
+		}
+		if v, ok, err := hb.read(ctx, hb.id, method, params); ok {
+			return v, err
+		}
 		return agent.Handle(ctx, method, params)
 	}
 	if hb.read != nil && !rpc.MethodNeedsAgent(method) {
@@ -254,6 +260,11 @@ func (hb *ariaHub) routeTo(ctx context.Context, method string, params json.RawMe
 	}
 	slog.Debug("hub woke aria", "aria", hb.id, "method", method)
 	return agent.Handle(ctx, method, params)
+}
+
+func agentHydrated(agent figaro.AgentServer) bool {
+	h, ok := agent.(interface{ Hydrated() bool })
+	return !ok || h.Hydrated()
 }
 
 const kindFormNode = "form"
