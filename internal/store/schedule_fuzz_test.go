@@ -398,6 +398,13 @@ func (o *schedOracle) run(s *byteStream) {
 				continue
 			}
 			p, next := schedPatch(s, a.form)
+			if maps.Equal(next, a.form) {
+				if _, err := o.be.ApplyFormWrite(a.id, FormWrite{Patch: p}); err != nil {
+					o.fail("unsequenced no-op write to %s: %v", a.id, err)
+				}
+				o.step("write %s unsequenced no-op", a.id)
+				continue
+			}
 			a.seq++
 			v, err := o.be.ApplyFormWrite(a.id, FormWrite{Patch: p, Origin: Origin{Principal: "p", Client: "c", Seq: a.seq}})
 			if err != nil {
