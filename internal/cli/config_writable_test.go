@@ -44,3 +44,34 @@ func TestAConfigWriteGoesAheadWhenTheDaemonIsYours(t *testing.T) {
 		t.Fatalf("a daemon socket you own: %v", err)
 	}
 }
+
+func TestAConfigWriteIsRefusedWhenTheShellAndTheDaemonDisagreeOnTheLayers(t *testing.T) {
+	cases := []struct {
+		name        string
+		cli, daemon map[string]string
+		wantRefusal string
+	}{
+		{"same", map[string]string{config.BaseEnv: "/b", "FIGARO_CONFIG_DIR": "/o"}, map[string]string{config.BaseEnv: "/b/", "FIGARO_CONFIG_DIR": "/o"}, ""},
+		{"shell lacks the base", map[string]string{"FIGARO_CONFIG_DIR": "/o"}, map[string]string{config.BaseEnv: "/b", "FIGARO_CONFIG_DIR": "/o"}, config.BaseEnv},
+		{"another overlay", map[string]string{config.BaseEnv: "/b", "FIGARO_CONFIG_DIR": "/x"}, map[string]string{config.BaseEnv: "/b", "FIGARO_CONFIG_DIR": "/o"}, "never reads"},
+		{"daemon names no dir", map[string]string{"FIGARO_CONFIG_DIR": "/x"}, map[string]string{}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			was := daemonConfigEnv
+			t.Cleanup(func() { daemonConfigEnv = was })
+			daemonConfigEnv = func() (map[string]string, bool) { return tc.daemon, true }
+			err := refuseConfigSkew(tc.cli)
+			if tc.wantRefusal == "" && err != nil || tc.wantRefusal != "" && (err == nil || !strings.Contains(err.Error(), tc.wantRefusal)) {
+				t.Fatalf("got %v, want %q", err, tc.wantRefusal)
+			}
+		})
+	}
+}
+
+func TestPickConfigEnvKeepsOnlyTheConfigVariables(t *testing.T) {
+	got := pickConfigEnv([]byte("API_KEY=secret\x00FIGARO_CONFIG_BASE=/b\x00FIGARO_CONFIG_DIR=/o\x00"))
+	if len(got) != 2 || got["FIGARO_CONFIG_BASE"] != "/b" || got["FIGARO_CONFIG_DIR"] != "/o" {
+		t.Fatalf("got %v", got)
+	}
+}

@@ -315,6 +315,19 @@ func refuseSecrets(path string) error {
 			held = append(held, f.name)
 		}
 	}
+	var doc map[string]any
+	if err := toml.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	for _, table := range []string{"headers", "transport_headers"} {
+		headers, _ := doc[table].(map[string]any)
+		for name := range headers {
+			if secretHeader(name) {
+				held = append(held, table+"."+name)
+			}
+		}
+	}
+	sort.Strings(held)
 	if len(held) > 0 {
 		return fmt.Errorf("%s: a config base is world-readable store content and never holds a secret (%s); keep it in the overlay, or name it by api_key_file or cred", path, strings.Join(held, ", "))
 	}
@@ -416,6 +429,38 @@ func (l *Loaded) RefuseProviderKeys(name string, keys ...string) error {
 		for k, p := range origins {
 			if (k == key || strings.HasPrefix(k, key+".")) && l.IsBase(filepath.Dir(p)) {
 				return &BaseOwnedError{Key: "provider " + name + "." + key, Files: []string{p}}
+			}
+		}
+	}
+	return nil
+}
+
+func secretHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key":
+		return true
+	}
+	return false
+}
+
+func (l *Loaded) RefuseProviderHeaders(name string, headers []string) error {
+	if err := l.RefuseLocked("provider:" + name); err != nil {
+		return err
+	}
+	for _, p := range l.ProviderFiles(name) {
+		if !l.IsBase(filepath.Dir(p)) {
+			continue
+		}
+		doc, err := readTOMLMap(p)
+		if err != nil {
+			return err
+		}
+		have, _ := doc["headers"].(map[string]any)
+		for existing := range have {
+			for _, h := range headers {
+				if strings.EqualFold(existing, h) {
+					return &BaseOwnedError{Key: "provider " + name + ".headers." + existing, Files: []string{p}}
+				}
 			}
 		}
 	}
