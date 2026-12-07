@@ -114,3 +114,33 @@ func TestADaemonOnItsBaseAloneRefusesEveryConfigWrite(t *testing.T) {
 		t.Fatalf("a refresh of a base-only daemon: %v", err)
 	}
 }
+
+func TestAStoreLinkedOutfitIsKeptAndANewOutfitLandsBesideIt(t *testing.T) {
+	t.Setenv(config.BaseEnv, "")
+	r := newReloadRig(t)
+	store := t.TempDir()
+	body := "[system]\nmodel = \"m\"\n"
+	if err := os.WriteFile(filepath.Join(store, "seat.toml"), []byte(body), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	link := r.path("outfits", "seat.toml")
+	if err := os.Symlink(filepath.Join(store, "seat.toml"), link); err != nil {
+		t.Fatal(err)
+	}
+	err := r.configure(rpc.ConfigureRequest{Outfit: "seat", Body: "[system]\nmodel = \"x\"\n"})
+	if err == nil || strings.Contains(err.Error(), "base") {
+		t.Fatalf("an outfit over a linked one: %v", err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != filepath.Join(store, "seat.toml") {
+		t.Fatalf("the link was replaced: %q %v", target, err)
+	}
+	if err := r.configure(rpc.ConfigureRequest{Outfit: "fresh", Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(r.path("outfits", "fresh.toml")); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("the new outfit: %v", err)
+	}
+	if err := r.configure(rpc.ConfigureRequest{DefaultOutfit: "seat"}); err != nil {
+		t.Fatalf("default_outfit with linked outfits and no base: %v", err)
+	}
+}
