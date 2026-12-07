@@ -13,13 +13,16 @@ import (
 const (
 	watermarkSeqsKey      = "system.seqs"
 	watermarkSeqsEmptyKey = "system.seqs_empty"
+	watermarkSeqsAsideKey = "formlog_seqs"
 )
 
-var ErrReservedFormKey = fmt.Errorf("%s and %s are reserved for the form log's own bookkeeping", watermarkSeqsKey, watermarkSeqsEmptyKey)
+var watermarkKeys = []string{watermarkSeqsKey, watermarkSeqsEmptyKey, watermarkSeqsAsideKey}
+
+var ErrReservedFormKey = fmt.Errorf("%s are reserved for the form log's own bookkeeping", strings.Join(watermarkKeys, ", "))
 
 func touchesWatermarkKeys(p form.Patch) bool {
 	for _, e := range p.Entries() {
-		for _, k := range []string{watermarkSeqsKey, watermarkSeqsEmptyKey} {
+		for _, k := range watermarkKeys {
 			if e.Key == k || strings.HasPrefix(e.Key, k+".") {
 				return true
 			}
@@ -37,13 +40,16 @@ func decodeFormWatermark(raw []byte) (form.Snapshot, map[string]uint64, error) {
 	if err := snap.UnmarshalJSON(raw); err != nil {
 		return form.Snapshot{}, nil, err
 	}
-	key := watermarkSeqsKey
-	table, ok := snap.Get(key)
-	if !ok {
-		key = watermarkSeqsEmptyKey
-		if table, ok = snap.Get(key); !ok {
-			return snap, nil, nil
+	var key string
+	var table json.RawMessage
+	for _, k := range watermarkKeys {
+		if t, ok := snap.Get(k); ok {
+			key, table = k, t
+			break
 		}
+	}
+	if key == "" {
+		return snap, nil, nil
 	}
 	var rows [][2]json.RawMessage
 	if err := json.Unmarshal(table, &rows); err != nil {
@@ -77,7 +83,7 @@ func encodeFormWatermark(snap form.Snapshot, seqs map[string]uint64) ([]byte, er
 		case string(t) == "{}":
 			key = watermarkSeqsEmptyKey
 		case len(t) == 0 || t[0] != '{':
-			return snap.MarshalJSON()
+			key = watermarkSeqsAsideKey
 		}
 	}
 	keys := make([]string, 0, len(seqs))

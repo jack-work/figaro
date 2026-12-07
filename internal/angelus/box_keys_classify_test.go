@@ -32,6 +32,7 @@ var boxInertOpenKeys = map[string]string{
 	"figaro_id":            "an rpc param, not a board key",
 	"x-internal-figaro-id": "an rpc param, not a board key",
 	"x-caller":             "an rpc param, not a board key",
+	"formlog_seqs":         "the form log's own bookkeeping; the store refuses any write that touches it",
 
 	"anthropic-ratelimit-unified-status":               "an HTTP response header, not a board key",
 	"anthropic-ratelimit-unified-reset":                "an HTTP response header, not a board key",
