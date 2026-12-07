@@ -27,6 +27,13 @@ permissions = ["create:*", "mint:*", "fork:*", "read:*", "set:*", "succeed:*", "
 [[bind]]
 role = "host"
 principals = ["sandbox:host@local:box"]
+
+[roles.forker]
+permissions = ["create:*", "mint:*", "fork:*", "read:*", "use:sandbox:local"]
+
+[[bind]]
+role = "forker"
+principals = ["user:forker"]
 `
 
 const hostSeat = "[system]\nprovider = \"mock\"\nmodel = \"m\"\nsandbox = \"host\"\n"
@@ -292,4 +299,18 @@ func TestADaemonSuccessorDressedInItsPredecessorsOutfitStaysInTheBoxOnlyWhenTheO
 			require.Equal(t, c.want, r.key(next, "system.sandbox"))
 		})
 	}
+}
+
+func TestABirthIntoTheChildrensBoxNeedsUseOnIt(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t)
+	before := len(r.backend.ConversationIDs())
+	_, err := r.call(as("user", "forker"), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	if err == nil || !strings.Contains(err.Error(), `sandbox "sandbox"`) {
+		t.Fatalf("err %v, want the fork refused for want of use on sandbox", err)
+	}
+	require.Len(t, r.backend.ConversationIDs(), before, "a refused birth left an aria behind")
+	out, err := r.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	require.NoError(t, err, "canary: the owner, who holds use on sandbox, forks the same figaro")
+	require.Equal(t, "sandbox", r.sandboxOf(t, out.(rpc.ForkResponse).Alternative))
 }

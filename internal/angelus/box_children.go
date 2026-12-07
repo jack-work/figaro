@@ -70,9 +70,7 @@ func (h *handlers) sandboxDressedBy(ctx context.Context, outfits []string) strin
 	if box == "" || h.refuseBoxOutfits(ctx, setting, true) != nil || h.refuseOutfitGrants(ctx, setting) != nil {
 		return ""
 	}
-	raw, _ := json.Marshal(box)
-	pin, err := h.grantSandbox(ctx, form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.sandbox": raw}, nil)))
-	if err != nil || !pin.IsIdentity() {
+	if h.holdsUseOn(ctx, box) != nil {
 		return ""
 	}
 	return box
@@ -81,6 +79,18 @@ func (h *handlers) sandboxDressedBy(ctx context.Context, outfits []string) strin
 func asFigaroInBox(box, id string) context.Context {
 	ctx := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal(box)})
 	return authz.WithToolOf(authz.WithDoor(ctx, authz.DoorBox), id)
+}
+
+func (h *handlers) holdsUseOn(ctx context.Context, box string) error {
+	raw, _ := json.Marshal(box)
+	pin, err := h.grantSandbox(ctx, form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.sandbox": raw}, nil)))
+	if err != nil {
+		return err
+	}
+	if !pin.IsIdentity() {
+		return fmt.Errorf("sandbox %q: a birth is pinned there, and the caller holds no use on it", box)
+	}
+	return nil
 }
 
 func (h *handlers) pinSandbox(id, box string) error {

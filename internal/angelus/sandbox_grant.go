@@ -69,6 +69,9 @@ func sandboxName(kind string) string {
 
 func (h *handlers) grantSandboxOn(ctx context.Context, id, pinned string) error {
 	if pinned != "" {
+		if err := h.holdsUseOn(ctx, pinned); err != nil {
+			return err
+		}
 		return h.pinSandbox(id, pinned)
 	}
 	snap, err := h.angelus.Backend.FormState(id)
