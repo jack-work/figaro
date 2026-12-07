@@ -125,6 +125,10 @@ let
   dressed = eval {
     programs.figaro.outfits.fixture.charter.purpose = "Fixture purpose";
   };
+  dressedUnit = eval {
+    programs.figaro.outfits.fixture.charter.purpose = "Fixture purpose";
+    programs.figaro.daemon.enable = true;
+  };
   unit = eval {
     programs.figaro.daemon = {
       enable = true;
@@ -279,6 +283,13 @@ let
         && builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" env
         && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" env;
       why = "the session and the daemon name both the base and the overlay, so neither reads a base alone";
+    }
+    {
+      ok =
+        builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" dressedUnit.systemd.user.services.figaro.Service.Environment
+        && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" dressedUnit.systemd.user.services.figaro.Service.Environment
+        && dressedUnit.systemd.user.services.figaro.Unit.X-SwitchMethod == "restart";
+      why = "with declared outfits the unit carries the base and the overlay and restarts on a switch, so the switch that moves outfits into the base restarts the daemon into them";
     }
     {
       ok =
