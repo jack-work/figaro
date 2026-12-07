@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -46,7 +47,8 @@ func (m *schedModel) snapshot() map[string]schedTrunk {
 
 // crashImage copies the store as a power cut would leave it: every file is
 // whole up to its size at the last full sync, and anything written after it
-// may be missing, torn, or read back as zeros.
+// may be missing, torn, or read back as zeros. A new file other than a segment
+// is a marker the store writes by synced rename, so it is either whole or gone.
 func crashImage(t *testing.T, src string, durable map[string]int64, rng *rand.Rand) (string, []string) {
 	dst := t.TempDir()
 	var notes []string
@@ -68,6 +70,13 @@ func crashImage(t *testing.T, src string, durable map[string]int64, rng *rand.Ra
 		}
 		floor, known := durable[p]
 		if known && int64(len(b)) <= floor {
+			return os.WriteFile(out, b, 0o644)
+		}
+		if !known && !isSegmentFile(rel) {
+			if rng.Intn(3) == 0 {
+				notes = append(notes, fmt.Sprintf("lost %s", rel))
+				return nil
+			}
 			return os.WriteFile(out, b, 0o644)
 		}
 		if !known {
@@ -205,4 +214,8 @@ func coherentFloor(notes []schedNote, mainTail uint64) []schedNote {
 		n++
 	}
 	return notes[:n]
+}
+
+func isSegmentFile(rel string) bool {
+	return strings.HasSuffix(rel, ".jsonl") || strings.HasSuffix(rel, ".seg")
 }
