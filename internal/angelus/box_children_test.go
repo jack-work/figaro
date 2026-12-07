@@ -338,3 +338,18 @@ func TestABirthIntoTheChildrensBoxNeedsUseOnIt(t *testing.T) {
 	require.NoError(t, err, "canary: the owner, who holds use on sandbox, forks the same figaro")
 	require.Equal(t, "sandbox", r.sandboxOf(t, out.(rpc.ForkResponse).Alternative))
 }
+
+func TestAForkPinnedIntoTheChildrensBoxDropsItsParentsHostCwd(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t)
+	_, err := r.h[rpc.MethodSet](asOwner(), withAria(t, parent, rpc.SetRequest{Patch: *heldPatch(t, map[string]any{"system.cwd": r.cwd})}))
+	require.NoError(t, err)
+	out, err := r.callAs(asHostFigaro(parent), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	require.NoError(t, err)
+	child := out.(rpc.ForkResponse).Alternative
+	require.Equal(t, "sandbox", r.sandboxOf(t, child))
+	_, held := keyOn(t, r, child, "system.cwd")
+	require.False(t, held, "a child pinned into sandbox kept its parent's host path as system.cwd")
+	cwd, _ := keyOn(t, r, parent, "system.cwd")
+	require.JSONEq(t, fmt.Sprintf("%q", r.cwd), string(cwd), "canary: the parent keeps its own")
+}

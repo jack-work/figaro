@@ -551,6 +551,13 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			alt = ""
 			return gerr
 		}
+		if pinned != "" {
+			if derr := h.dropHostCwdInBox(alt, patchTouches(dress, "system.cwd")); derr != nil {
+				h.discardBirth(alt)
+				alt = ""
+				return derr
+			}
+		}
 		markStep()
 		markStep = mark.Span("fork.step", "step", "studies")
 		if serr := h.alignForkStudies(alt, req.FigaroID, req.Studies); serr != nil {
