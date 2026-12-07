@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +34,7 @@ type confidentialTOML struct {
 }
 
 type confidentialCache struct {
-	mod              time.Time
+	sum              [sha256.Size]byte
 	tokenURL         string
 	clientID         string
 	clientSecretFile string
@@ -249,19 +250,18 @@ func saveConfidential(h *hush.Client, path string, st *confidentialCache) error 
 		_ = os.Remove(tmp)
 		return err
 	}
-	if info, err := os.Stat(path); err == nil {
-		st.mod = info.ModTime()
-	}
+	st.sum = sha256.Sum256(buf.Bytes())
 	return nil
 }
 
-func (o *OAuth) loadConfidentialLocked(path string, info fs.FileInfo) error {
-	if o.conf != nil && o.conf.mod.Equal(info.ModTime()) {
-		return nil
-	}
+func (o *OAuth) loadConfidentialLocked(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
+	}
+	sum := sha256.Sum256(data)
+	if o.conf != nil && o.conf.sum == sum {
+		return nil
 	}
 	var doc confidentialTOML
 	if err := toml.Unmarshal(data, &doc); err != nil {
@@ -280,7 +280,7 @@ func (o *OAuth) loadConfidentialLocked(path string, info fs.FileInfo) error {
 		prevToken = o.conf.access
 	}
 	o.conf = &confidentialCache{
-		mod:              info.ModTime(),
+		sum:              sum,
 		tokenURL:         doc.TokenURL,
 		clientID:         doc.ClientID,
 		clientSecretFile: doc.ClientSecretFile,
@@ -304,16 +304,12 @@ func (o *OAuth) tryResolveConfidential() (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	o.confMu.Lock()
+	defer o.confMu.Unlock()
+	if err := o.loadConfidentialLocked(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return "", false, nil
 		}
-		return "", true, err
-	}
-	o.confMu.Lock()
-	defer o.confMu.Unlock()
-	if err := o.loadConfidentialLocked(path, info); err != nil {
 		return "", true, err
 	}
 	if d := o.dead.Load(); d != nil && d.token == o.conf.access {
@@ -335,16 +331,12 @@ func (o *OAuth) invalidateConfidential(token string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	o.confMu.Lock()
+	defer o.confMu.Unlock()
+	if err := o.loadConfidentialLocked(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
 		}
-		return true, err
-	}
-	o.confMu.Lock()
-	defer o.confMu.Unlock()
-	if err := o.loadConfidentialLocked(path, info); err != nil {
 		return true, err
 	}
 	if token != "" && o.conf.access != "" && o.conf.access != token {
