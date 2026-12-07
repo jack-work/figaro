@@ -38,6 +38,7 @@ func patchBoard(t *testing.T, b *XwalBackend, id string, from, n int) {
 
 func bear(t *testing.T, b *XwalBackend, formID string) (string, bornAt) {
 	t.Helper()
+	b.store.FlushSyncs()
 	at, err := b.FormAt(formID)
 	if err != nil {
 		t.Fatal(err)
