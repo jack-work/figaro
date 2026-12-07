@@ -48,11 +48,12 @@ type recoverCase struct {
 	kind     damage
 	at       uint32
 	extra    uint8
+	written  []byte
 }
 
 // recoverAfterDamage writes the payloads, damages the closed file, reopens it
 // and returns what survived, the frame ends, and the open error.
-func recoverAfterDamage(t *testing.T, c recoverCase) (got [][]byte, ends []int64, size int64, err error) {
+func recoverAfterDamage(t *testing.T, c *recoverCase) (got [][]byte, ends []int64, size int64, err error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "00001"+c.codec.FileExt())
 	s, cerr := Create(path, c.codec, 1, 0)
@@ -75,6 +76,7 @@ func recoverAfterDamage(t *testing.T, c recoverCase) (got [][]byte, ends []int64
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
+	c.written = append([]byte(nil), b...)
 	switch c.kind {
 	case damageTruncate:
 		if size > 0 {
@@ -84,8 +86,7 @@ func recoverAfterDamage(t *testing.T, c recoverCase) (got [][]byte, ends []int64
 		b = append(b, make([]byte, int(c.extra)+1)...)
 	case damageZeroTail:
 		if size > 0 {
-			from := int64(c.at) % size
-			clear(b[from:])
+			clear(b[zeroedFrom(b, int64(c.at)%size):])
 		}
 	case damageFlip:
 		if size > 0 {
@@ -165,7 +166,7 @@ func checkRecovered(t *testing.T, c recoverCase, got [][]byte, ends []int64, siz
 	case damageZeroTail:
 		limit := int64(0)
 		if size > 0 {
-			limit = int64(c.at) % size
+			limit = zeroedFrom(c.written, int64(c.at)%size)
 		}
 		keep = framesWithin(ends, limit)
 	case damageFlip:
@@ -204,7 +205,7 @@ func FuzzSegmentRecover(f *testing.F) {
 			codec = JSONLCodec{}
 		}
 		c := recoverCase{codec: codec, payloads: fuzzPayloads(codec, raw), kind: damage(kind) % damageKinds, at: at, extra: extra}
-		got, ends, size, err := recoverAfterDamage(t, c)
+		got, ends, size, err := recoverAfterDamage(t, &c)
 		checkRecovered(t, c, got, ends, size, err)
 	})
 }
@@ -240,4 +241,11 @@ func FuzzScanFramesContiguous(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func zeroedFrom(b []byte, from int64) int64 {
+	for from < int64(len(b)) && b[from] == 0 {
+		from++
+	}
+	return from
 }

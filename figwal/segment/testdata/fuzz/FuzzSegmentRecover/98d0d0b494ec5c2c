@@ -1,0 +1,6 @@
+go test fuzz v1
+byte('R')
+byte('b')
+uint32(13)
+byte('\x14')
+[]byte("00000\x00")
