@@ -328,7 +328,7 @@ func delegatedWriterUnder(t *testing.T, p *Policies) (map[string]jkrpc.HandlerFu
 		calls++
 		return "ok", nil
 	}
-	guarded := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodSet: call, rpc.MethodFork: call, rpc.MethodKill: call, rpc.MethodFormCreate: call}, AriaHeader{}, Enforce(p))
+	guarded := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodSet: call, rpc.MethodFork: call, rpc.MethodKill: call, rpc.MethodFormCreate: call, rpc.MethodModelsPick: call}, AriaHeader{}, Enforce(p))
 	ctx, err := delegationsFor(t, gluckText).Apply(gatewaySession(t), "gluck")
 	require.NoError(t, err)
 	return guarded, WithDoor(ctx, DoorWeb), &calls
@@ -406,6 +406,22 @@ func TestADelegatedSetRefusesTheWholeCallAtTheFirstKeyAUserMayNotWrite(t *testin
 		require.ErrorContains(t, err, "acts for "+gluckText, name)
 	}
 	require.Zero(t, *calls, "a refused set reaches no handler")
+}
+
+func TestADelegatedCallerMayPickAModelForAnAriaOnly(t *testing.T) {
+	guarded, ctx, calls := delegatedWriter(t)
+	pick := func(id string) json.RawMessage {
+		return json.RawMessage(`{"figaro_id":"` + id + `","provider":"mock","model":"m-2.5"}`)
+	}
+	_, err := guarded[rpc.MethodModelsPick](ctx, pick("aaaa0002"))
+	require.NoError(t, err)
+	require.Equal(t, 1, *calls)
+	for _, id := range []string{rpc.AriasFormID, rpc.TopologyFormID, rpc.TroupeFormID} {
+		_, err := guarded[rpc.MethodModelsPick](ctx, pick(id))
+		require.ErrorContains(t, err, "may not set on aria:"+id, id)
+		require.ErrorContains(t, err, "pick a listed model for an aria", id)
+	}
+	require.Equal(t, 1, *calls)
 }
 
 func TestADelegatedSetCarriesNoOutfits(t *testing.T) {

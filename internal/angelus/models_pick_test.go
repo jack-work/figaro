@@ -9,6 +9,7 @@ import (
 
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/modelcat"
 	"github.com/jack-work/figaro/internal/provider"
 )
@@ -25,10 +26,15 @@ func (p listing) Models(context.Context) ([]provider.ModelInfo, error) { return 
 
 func withModels(t *testing.T, d doorRig) {
 	t.Helper()
+	listModels(t, d.a, provider.ModelInfo{ID: "m-2.5", Entry: models.Entry{Context: models.Context{Default: 200_000}}})
+}
+
+func listModels(t *testing.T, a *angelus.Angelus, list ...provider.ModelInfo) {
+	t.Helper()
 	cat := modelcat.New(modelcat.Config{Build: func(string) (provider.Provider, error) {
-		return listing{list: []provider.ModelInfo{{ID: "m-2.5", Entry: models.Entry{Context: models.Context{Default: 200_000}}}}}, nil
+		return listing{list: list}, nil
 	}})
-	d.a.Models = cat
+	a.Models = cat
 	cat.Want("mock", "m-2.5")
 	deadline := time.Now().Add(2 * time.Second)
 	for cat.Limit("mock", "m-2.5") == 0 {

@@ -206,7 +206,7 @@ func delegable(verb rpc.Verb, r Resource) bool {
 }
 
 func delegateRefusal(via, user jkauthz.Principal, verb rpc.Verb, r Resource) string {
-	return fmt.Sprintf("%s acts for %s and may not %s on %s: a delegated caller may read, listen, send, fork, mint a top-level figaro, set plain keys on an aria or role form, and use sandbox:local", via, user, verb, r)
+	return fmt.Sprintf("%s acts for %s and may not %s on %s: a delegated caller may read, listen, send, fork, mint a top-level figaro, set plain keys on an aria or role form, pick a listed model for an aria, and use sandbox:local", via, user, verb, r)
 }
 
 func (d delegated) refuses(method string, params json.RawMessage) error {
@@ -214,7 +214,7 @@ func (d delegated) refuses(method string, params json.RawMessage) error {
 	if !ok {
 		return fmt.Errorf("%s has no verb, so no policy can allow it", method)
 	}
-	if verb != rpc.VerbNone && method != rpc.MethodSet && !delegable(verb, Daemon) {
+	if verb != rpc.VerbNone && method != rpc.MethodSet && method != rpc.MethodModelsPick && !delegable(verb, Daemon) {
 		return fmt.Errorf("%s: %s", method, delegateRefusal(d.service, d.user, verb, Daemon))
 	}
 	switch method {

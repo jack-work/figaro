@@ -8,6 +8,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
 )
 
 func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any, error) {
@@ -43,8 +44,23 @@ func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := h.ariaMethod(rpc.MethodSet)(ctx, withAria); err != nil {
+	if _, err := h.ariaMethod(rpc.MethodSet)(context.WithValue(ctx, pickingModel{}, true), withAria); err != nil {
 		return nil, fmt.Errorf("models pick: %w", err)
 	}
 	return rpc.ModelsPickResponse{Provider: req.Provider, Model: req.Model}, nil
+}
+
+type pickingModel struct{}
+
+func delegatedModelPick(ctx context.Context, key string) bool {
+	picking, _ := ctx.Value(pickingModel{}).(bool)
+	if !picking || (key != models.ProviderKey && key != models.ModelKey) {
+		return false
+	}
+	sub, err := authz.SubjectOf(ctx)
+	if err != nil {
+		return false
+	}
+	_, delegated := authz.DelegatedVia(sub)
+	return delegated
 }

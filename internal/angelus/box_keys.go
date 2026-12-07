@@ -433,6 +433,9 @@ func refuseDelegatedChanges(ctx context.Context, before form.Snapshot, patch *fo
 		return fmt.Errorf("%s acts for %s and may change at most %d keys in one write, this one changes %d", via, sub.Principal, authz.MaxDelegatedChangedKeys(), len(paths))
 	}
 	for _, p := range paths {
+		if delegatedModelPick(ctx, p) {
+			continue
+		}
 		raw, _ := after.Get(p)
 		if why := authz.DelegatedKeyRefusal(p, raw); why != "" {
 			return fmt.Errorf("%s (%s acts for %s)", why, via, sub.Principal)
@@ -527,7 +530,7 @@ func (h *handlers) checkCallerKeys(ctx context.Context, line lineage, before for
 			}
 			continue
 		}
-		if retentionGranted(ctx, before, p) {
+		if retentionGranted(ctx, before, p) || delegatedModelPick(ctx, p) {
 			continue
 		}
 		if h.toolShortensLifetime(ctx, c, line, before, after, p) || h.creatorSetsLifetime(ctx, c, line, before, after, p) {
