@@ -46,7 +46,6 @@ func cookedInputMode(mode uint32) uint32 {
 	return mode
 }
 
-// ArmCookedInput puts stdin into line mode for a plain prompt.
 func ArmCookedInput() func() {
 	h := windows.Handle(os.Stdin.Fd())
 	var old uint32
@@ -59,8 +58,6 @@ func ArmCookedInput() func() {
 	return func() { _ = windows.SetConsoleMode(h, old) }
 }
 
-// SanitizeInput repairs a console left in raw mode by a figaro that died
-// without unwinding.
 func SanitizeInput() {
 	h := windows.Handle(os.Stdin.Fd())
 	var old uint32
@@ -73,14 +70,10 @@ func SanitizeInput() {
 	_ = windows.SetConsoleMode(h, cookedInputMode(old))
 }
 
-// DISABLE_NEWLINE_AUTO_RETURN is not set here: it stops a bare LF from
-// implying a carriage return, which staircases every line-oriented command.
-// The painter arms it for itself (ArmDeferredWrap).
 func vtOutputMode(mode uint32) uint32 {
 	return mode | windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING
 }
 
-// ArmDeferredWrap defers the right-edge wrap for a painted session.
 func ArmDeferredWrap() func() {
 	h := windows.Handle(os.Stdout.Fd())
 	var old uint32

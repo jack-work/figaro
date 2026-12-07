@@ -9,10 +9,8 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-// NameDefault, as an outfit name, means whatever config calls the default outfit.
 const NameDefault = "default"
 
-// ParseNames reads the `-O` syntax: comma-separated outfit names, later winning.
 func ParseNames(text string) ([]string, error) {
 	parts, err := splitTerms(text)
 	if err != nil {
@@ -38,8 +36,6 @@ func ParseNames(text string) ([]string, error) {
 	return names, nil
 }
 
-// ParseSet reads the `-S` syntax: `k=v` pairs and JSON-object literals,
-// comma-separated, later winning. A `layers` key here is ordinary data.
 func ParseSet(text string) (form.Patch, error) {
 	parts, err := splitTerms(text)
 	if err != nil {
@@ -73,7 +69,6 @@ func ParseSet(text string) (form.Patch, error) {
 	return form.Build(form.Snapshot{}, set, nil), nil
 }
 
-// ParseDelete reads the `-D` syntax: comma-separated key paths, unvalidated.
 func ParseDelete(text string) ([]string, error) {
 	parts, err := splitTerms(text)
 	if err != nil {
@@ -93,7 +88,6 @@ func ParseDelete(text string) ([]string, error) {
 	return out, nil
 }
 
-// Dress folds names in order, then the caller's patch on top; removals ride through.
 func (o *Outfitter) Dress(names []string, patch form.Patch, defaultName string) (form.Patch, error) {
 	return o.DressOffRoute(names, patch, defaultName, false)
 }
@@ -102,8 +96,6 @@ func (o *Outfitter) DressOffRoute(names []string, patch form.Patch, defaultName 
 	if len(names) == 0 {
 		return patch, nil
 	}
-	// Compose as key sets and build once: merging per-layer patches would
-	// clobber subtrees at the first shared segment.
 	layered := map[string]json.RawMessage{}
 	for _, n := range names {
 		var folded form.Patch
@@ -223,7 +215,6 @@ func literalKeys(part string) (map[string]json.RawMessage, error) {
 	return raw, nil
 }
 
-// The value is JSON when it parses as JSON, a plain string otherwise.
 func pairKeys(part string) (map[string]json.RawMessage, error) {
 	i := strings.IndexRune(part, '=')
 	key := strings.TrimSpace(part[:i])
@@ -260,7 +251,6 @@ func ValidName(name string) error {
 	return config.ValidOutfitName(name)
 }
 
-// splitTerms splits on commas outside quotes, braces and brackets.
 func splitTerms(text string) ([]string, error) {
 	var (
 		out   []string
@@ -302,7 +292,6 @@ func splitTerms(text string) ([]string, error) {
 	return out, nil
 }
 
-// TermNames returns just the names in a spec string.
 func TermNames(text string) ([]string, error) {
 	parts, err := splitTerms(text)
 	if err != nil {
@@ -322,7 +311,6 @@ func TermNames(text string) ([]string, error) {
 	return out, nil
 }
 
-// ResolveAll builds a synthetic root whose layers are these names, in order.
 func (o *Outfitter) ResolveAll(names []string) *Closure {
 	root := &Closure{Found: true}
 	memo := map[string]*Closure{}

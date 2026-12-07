@@ -6,19 +6,14 @@ import (
 	"strings"
 )
 
-// FakeTerminal is an in-memory VT interpreting the ANSI subset the renderer
-// emits into a line grid, so tests assert on what a real terminal would show.
 type FakeTerminal struct {
 	lines    [][]rune
 	row, col int
-	top      int // index of the viewport's first line (scrollback is < top)
+	top      int
 	width    int
 	height   int
 	autowrap bool
 
-	// Scroll region (DECSTBM), 0-based and relative to the viewport top.
-	// regSet distinguishes the reset state from a region that happens to
-	// cover the viewport, so a resize keeps tracking.
 	regTop, regBot int
 	regSet         bool
 }
@@ -29,8 +24,6 @@ func NewFakeTerminal(width, height int) *FakeTerminal {
 
 func (t *FakeTerminal) Size() (int, int) { return t.width, t.height }
 
-// Resize emulates a SIGWINCH: on a shrink the cursor is kept inside the new
-// viewport, as a terminal does.
 func (t *FakeTerminal) Resize(width, height int) {
 	t.width, t.height = width, height
 	if t.height > 0 && t.row > t.top+t.height-1 {
@@ -74,7 +67,7 @@ func (t *FakeTerminal) csi(params, final string) {
 		n, _ = strconv.Atoi(strings.SplitN(params, ";", 2)[0])
 	}
 	switch final {
-	case "A": // cursor up clamps at the viewport top
+	case "A":
 		t.row -= n
 		if t.row < t.top {
 			t.row = t.top
@@ -82,13 +75,13 @@ func (t *FakeTerminal) csi(params, final string) {
 		if t.row < 0 {
 			t.row = 0
 		}
-	case "B": // cursor down clamps at the viewport bottom, no scroll
+	case "B":
 		t.row += n
 		if t.height > 0 && t.row > t.top+t.height-1 {
 			t.row = t.top + t.height - 1
 		}
 		t.ensure(t.row)
-	case "H": // CUP: 1-based row;col, default 1;1
+	case "H":
 		row, col := 1, 1
 		if params != "" {
 			p := strings.SplitN(params, ";", 2)
@@ -115,7 +108,7 @@ func (t *FakeTerminal) csi(params, final string) {
 		} else if t.col < len(t.lines[t.row]) {
 			t.lines[t.row] = t.lines[t.row][:t.col]
 		}
-	case "r": // DECSTBM; no params resets
+	case "r":
 		if params == "" {
 			t.regSet = false
 		} else {
@@ -129,7 +122,6 @@ func (t *FakeTerminal) csi(params, final string) {
 			}
 			t.regTop, t.regBot, t.regSet = top-1, bot-1, true
 		}
-		// A real terminal homes the cursor on DECSTBM.
 		t.row, t.col = t.top, 0
 		t.ensure(t.row)
 	case "S":
@@ -141,7 +133,7 @@ func (t *FakeTerminal) csi(params, final string) {
 		case 2, 3:
 			t.lines = nil
 			t.row, t.col, t.top = 0, 0, 0
-		default: // 0J: scrollback above is kept
+		default:
 			t.ensure(t.row)
 			if t.col < len(t.lines[t.row]) {
 				t.lines[t.row] = t.lines[t.row][:t.col]
@@ -165,8 +157,6 @@ func (t *FakeTerminal) region() (int, int) {
 	return lo, hi
 }
 
-// scrollRegion moves the scroll region's content by n rows (n>0 up, n<0
-// down), blanking the rows that roll in.
 func (t *FakeTerminal) scrollRegion(n int) {
 	lo, hi := t.region()
 	if hi <= lo {
@@ -220,10 +210,8 @@ func (t *FakeTerminal) put(r rune) {
 	}
 }
 
-// Row is the cursor row, absolute and untrimmed.
 func (t *FakeTerminal) Row() int { return t.row }
 
-// Screen is the full transcript, scrollback included, trailing blanks trimmed.
 func (t *FakeTerminal) Screen() []string {
 	out := make([]string, 0, len(t.lines))
 	for _, l := range t.lines {

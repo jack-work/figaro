@@ -17,12 +17,6 @@ import (
 	figOtel "github.com/jack-work/figaro/internal/otel"
 )
 
-// A Stream records a streaming provider attempt the way Transport records a
-// round-trip. It never retains raw error text, headers, bodies, event
-// payloads, or item/tool identifiers: a stream carries the model's output and
-// the caller's credentials. Counts, sizes, timings, declared event type names
-// and an error class are all that is kept.
-
 const (
 	StreamMethodWS  = "WS"
 	StreamMethodSSE = "SSE"
@@ -31,13 +25,9 @@ const (
 	maxTokenLen    = 48
 	maxErrClassLen = 64
 
-	// An event name outside the declared vocabulary came off the wire and is
-	// payload until proven otherwise; it is counted here and discarded.
 	otherEventType = "other"
 )
 
-// streamStatuses is closed: a status is metadata and does not come off the
-// wire verbatim.
 var streamStatuses = map[string]bool{
 	"ok": true, "completed": true, "incomplete": true, "failed": true,
 	"error": true, "canceled": true, "cancelled": true, "interrupted": true,
@@ -60,8 +50,6 @@ func StreamStatus(status string) string {
 
 type StreamOption func(*Stream)
 
-// WithEventVocabulary declares the event type names retained per-type; any
-// other name is counted under "other" and discarded.
 func WithEventVocabulary(names ...string) StreamOption {
 	return func(s *Stream) {
 		if s.vocab == nil {
@@ -75,7 +63,6 @@ func WithEventVocabulary(names ...string) StreamOption {
 	}
 }
 
-// StreamStats holds only counts, sizes, durations and bounded tokens.
 type StreamStats struct {
 	Status   string `json:"status,omitempty"`
 	ErrClass string `json:"err_class,omitempty"`
@@ -96,8 +83,6 @@ type StreamStats struct {
 	TypesDropped int64            `json:"types_dropped,omitempty"`
 }
 
-// Stream is one streaming provider attempt. Every method is safe on a nil
-// receiver and after Finish.
 type Stream struct {
 	ctx      context.Context
 	seq      uint64
@@ -130,7 +115,6 @@ type Stream struct {
 	vocab map[string]bool
 }
 
-// BeginStream strips userinfo and query from endpoint before retaining it.
 func BeginStream(ctx context.Context, aria, method, endpoint string, opts ...StreamOption) *Stream {
 	if ctx == nil {
 		ctx = context.Background()
@@ -158,7 +142,6 @@ func BeginStream(ctx context.Context, aria, method, endpoint string, opts ...Str
 	return s
 }
 
-// RequestBytes is additive.
 func (s *Stream) RequestBytes(n int64) {
 	if s == nil || n <= 0 {
 		return
@@ -171,8 +154,6 @@ func (s *Stream) RequestBytes(n int64) {
 	s.reqBytes += n
 }
 
-// Event records one decoded event; eventType is a schema-level name, never
-// content.
 func (s *Stream) Event(eventType string, receivedBytes int) {
 	if s == nil {
 		return
@@ -201,8 +182,6 @@ func (s *Stream) Event(eventType string, receivedBytes int) {
 	s.types[name]++
 }
 
-// UnknownEvent marks the event just recorded as one the parser did not
-// recognize.
 func (s *Stream) UnknownEvent() {
 	if s == nil {
 		return
@@ -215,7 +194,6 @@ func (s *Stream) UnknownEvent() {
 	s.unknown++
 }
 
-// ToolStart marks the first evidence of a tool call.
 func (s *Stream) ToolStart() {
 	if s == nil {
 		return
@@ -228,8 +206,6 @@ func (s *Stream) ToolStart() {
 	s.firstTool = time.Since(s.started)
 }
 
-// ArgumentDelta records a tool-argument fragment by size; matched=false means
-// the delta named a call the accumulator has no record of.
 func (s *Stream) ArgumentDelta(bytes int, matched bool) {
 	if s == nil {
 		return
@@ -251,8 +227,6 @@ func (s *Stream) ArgumentDelta(bytes int, matched bool) {
 	}
 }
 
-// Finish is idempotent. err is classified, never quoted: websocket errors
-// carry the frame that failed, payload and sometimes token included.
 func (s *Stream) Finish(status string, err error) {
 	if s == nil {
 		return
@@ -335,11 +309,9 @@ func millis(d time.Duration) int64 {
 	if ms := d.Milliseconds(); ms > 0 {
 		return ms
 	}
-	return 1 // 0 reads as "never"
+	return 1
 }
 
-// StreamAttrPrefix and the attr names below are the contract the daemon's
-// ledger reads back.
 const StreamAttrPrefix = "stream_"
 
 const StreamEventTypeAttrPrefix = "stream_event_"
@@ -434,8 +406,6 @@ func emitStreamMeta(ctx context.Context, aria, method, endpoint string, d time.D
 
 type diagnosticCoder interface{ DiagnosticCode() string }
 
-// ErrorClass names a failure without quoting it; err.Error() may carry the
-// frame that failed.
 func ErrorClass(err error) string {
 	if err == nil {
 		return ""
@@ -479,9 +449,6 @@ func typeName(err error) string {
 	return name
 }
 
-// sanitizeToken keeps the leading run of identifier characters, truncated.
-// Stopping at the first disallowed rune is what turns "failed: Bearer sk-..."
-// into one harmless word.
 func sanitizeToken(s string, max int) string {
 	s = strings.TrimSpace(strings.ToLower(s))
 	var b strings.Builder
@@ -508,9 +475,6 @@ func (s *Stream) bucket(name string) string {
 
 const InvalidEndpoint = "<invalid-endpoint>"
 
-// SanitizeEndpoint keeps scheme, host and path. A URL it cannot parse into
-// that shape is refused rather than trimmed: an opaque URL is where a token
-// survives a textual strip.
 func SanitizeEndpoint(raw string) string {
 	if raw == "" {
 		return ""

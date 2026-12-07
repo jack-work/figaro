@@ -1,15 +1,3 @@
-// callpath enumerates every call path from an ENTRY symbol to a SINK symbol,
-// with file:line per node, and says WHICH ANALYSIS produced each edge.
-//
-// WHY A TOOL AND NOT A LIST. A hand-read call path is the instrument that
-// failed this campaign most often: a grep answers about the TEXT, not the CALL
-// GRAPH. A list is a snapshot of someone's reading and is wrong within a day;
-// this can be re-run after a refactor.
-//
-// PRECISION IS PRINTED, NEVER ASSUMED. A VTA edge and a CHA edge are different
-// claims: CHA admits every implementation of an interface method, VTA narrows
-// by value flow. Both appear here; neither is printed as the other. An edge at
-// an INVOKE site is a CANDIDATE SET, not a static fact, and is labelled so.
 package main
 
 import (
@@ -43,10 +31,6 @@ func main() {
 		logs     = flag.Bool("logs", true, "list log statements in each path node")
 	)
 	flag.Parse()
-	// TREE MODE HAS NO SINK. The first tree run died instantly on this check and
-	// I read "still running" off a shell sleep rather than off the artifact --
-	// the exact failure this campaign documents, in the tool built to escape it.
-	// The ARTIFACT said EXIT=2 in two lines and was right.
 	if *entry == "" || (*sink == "" && !*treeMode) {
 		fmt.Fprintln(os.Stderr, "callpath: -entry is required; -sink is required unless -tree")
 		os.Exit(2)
@@ -80,9 +64,6 @@ func main() {
 	fmt.Printf("# later from another stack has NO call path from Open, and is not unrelated.\n")
 	fmt.Printf("# So: an empty result means ONE of -- no call path; the bytes crossed by value;\n")
 	fmt.Printf("# or the symbol is outside the cut. It NEVER means the two are unconnected.\n")
-	// The cut is printed because a callgraph over ./internal/... and one over
-	// ./... answer different questions, and a path that leaves through cmd/ or
-	// through a test-only implementation looks identical in the output otherwise.
 	fmt.Printf("# THE CUT: pattern %q, tests=%v, packages loaded=%d, load errors=%d\n", *pkgPat, cfg.Tests, len(pkgs), nerr)
 	var loaded []string
 	for _, p := range pkgs {
@@ -177,9 +158,6 @@ func main() {
 	fmt.Println("#   anything in a package not matched by -pkgs, INCLUDING the provider SDKs.")
 }
 
-// tree prints the ordered call tree. Children are ordered by the CALL SITE's
-// position in the caller: the only execution-shaped ordering that exists
-// statically. Recursion is cut and marked rather than silently pruned.
 func tree(prog *ssa.Program, n *callgraph.Node, indent string, onStack map[*callgraph.Node]bool, depth int, root bool) {
 	fn := n.Func
 	ann := annotate(fn)
@@ -245,14 +223,6 @@ var (
 	depthOf    = map[*callgraph.Node]int{}
 )
 
-// conditional says whether a call site is reached on SOME paths through its
-// caller rather than on all of them -- derived from the SSA CFG, not guessed.
-//
-// A correctness matter rather than a nicety:
-// segment.ReadIndex returns a resident payload on a HIT and only reaches
-// codec.ReadFrame -> os.File.ReadAt -> pread on a MISS. A tree printing the
-// syscall as the unconditional bottom ASSERTS A SYSCALL THAT MOST READS NEVER
-// MAKE, and would mislead exactly the person restructuring against it.
 func conditional(e *callgraph.Edge) string {
 	if e.Site == nil {
 		return ""
@@ -267,8 +237,6 @@ func conditional(e *callgraph.Edge) string {
 	return "  [CONDITIONAL: reached on SOME paths through the caller, not all -- e.g. a cache MISS]"
 }
 
-// outsideModule reports whether a frame belongs to a dependency rather than to
-// the module under analysis.
 func outsideModule(fn *ssa.Function) bool {
 	if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg == nil {
 		return false
@@ -281,7 +249,6 @@ func outsideModule(fn *ssa.Function) bool {
 	return true
 }
 
-// annotate marks a frame the analysis cannot see inside, with the REASON.
 func annotate(fn *ssa.Function) string {
 	if fn == nil {
 		return "  [OPAQUE: no function]"
@@ -333,8 +300,6 @@ func walk(prog *ssa.Program, n *callgraph.Node, isSink map[*callgraph.Node]bool,
 	}
 }
 
-// candidatesAt returns every callee the analysis admits AT THE SAME CALL SITE
-// as e -- the implementation set for one interface dispatch.
 func candidatesAt(e *callgraph.Edge) []string {
 	if e.Site == nil {
 		return []string{e.Callee.Func.String()}
@@ -374,10 +339,6 @@ func printPath(prog *ssa.Program, path []*callgraph.Edge, n int, wantLogs bool) 
 		}
 		fmt.Printf("  %-9s %s\n            at %s   -> %s\n", kind, e.Callee.Func.String(), site, pos(prog, e.Callee.Func))
 		if kind == "DISPATCH" {
-			// THE CANDIDATE SET AT THIS SITE. This is the column a hand-read
-			// list gets wrong: an interface call is not one callee, it is every
-			// implementation the analysis admits. Printed in full so a reader
-			// can see whether the row is a static fact or a set.
 			cands := candidatesAt(e)
 			fmt.Printf("            CANDIDATE SET at this site (%d, per %s):\n", len(cands), "the named algorithm")
 			for _, c := range cands {
@@ -396,8 +357,6 @@ func printPath(prog *ssa.Program, path []*callgraph.Edge, n int, wantLogs bool) 
 	}
 }
 
-// logCalls lists log/slog statements inside a function: one slog.Warn can be a
-// third of a benchmark, or land on the result line and make a fixture unparseable.
 func logCalls(fn *ssa.Function) []string {
 	var out []string
 	if fn == nil || fn.Blocks == nil {
@@ -422,11 +381,6 @@ func logCalls(fn *ssa.Function) []string {
 	return out
 }
 
-// sym prints a symbol with its GENERIC TYPE ARGUMENTS, because two
-// instantiations of one generic print IDENTICALLY without them -- and in this
-// codebase that is exactly the distinction between the fig IR channel
-// (message.Message) and the translator channel ([]json.RawMessage). A tree that
-// prints them the same merges two different byte movements into one line.
 func sym(fn *ssa.Function) string {
 	if fn == nil {
 		return "<nil>"

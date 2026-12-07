@@ -6,11 +6,8 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// A line is diff text only because a tool's style row or a fence said so.
-
 var diffFences = map[string]bool{"diff": true, "figdiff": true, "patch": true}
 
-// Indented fences count.
 func fenceTag(line string) (string, bool) {
 	t := strings.TrimLeft(line, " \t")
 	if !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "~~~") {
@@ -24,15 +21,12 @@ func IsDiffFence(line string) bool {
 	return ok && diffFences[tag]
 }
 
-// FencedLine is one source line; fence lines themselves are omitted.
 type FencedLine struct {
 	Text string
 	Diff bool
 	At   int
 }
 
-// A diff region opens on a diff fence and closes on the next fence of any
-// kind or the end of the text; other fences are left in place.
 func FencedLines(text string) []FencedLine {
 	raw := strings.Split(text, "\n")
 	out := make([]FencedLine, 0, len(raw))
@@ -64,7 +58,6 @@ func HasDiff(text string) bool {
 	return false
 }
 
-// DiffPaint returns a painter so a wrapped continuation keeps its source line's side.
 func DiffPaint(src string) func(string) string {
 	switch {
 	case strings.HasPrefix(src, "+++"), strings.HasPrefix(src, "---"):
@@ -79,7 +72,6 @@ func DiffPaint(src string) func(string) string {
 	return func(s string) string { return s }
 }
 
-// DiffRows paints a diff into rows no wider than width.
 func DiffRows(text string, width int) []string {
 	if width < 1 {
 		width = 1

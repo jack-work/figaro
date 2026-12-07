@@ -30,7 +30,6 @@ func proseEntryBytes(key proseKey, rows []string) int {
 	return n
 }
 
-// lookupProse returns a private copy: callers rewrite rows in place.
 func lookupProse(md string, width int) ([]string, bool) {
 	key := proseKey{width: width, color: term.Enabled(), md: md}
 	proseMu.Lock()
@@ -51,7 +50,6 @@ func storeProse(md string, width int, rows []string) {
 	key := proseKey{width: width, color: term.Enabled(), md: md}
 	proseMu.Lock()
 	defer proseMu.Unlock()
-	// A streaming node's previous partial is a prefix of this one: drop it.
 	if prev, ok := proseLastMD[width]; ok && prev != md && len(prev) < len(md) &&
 		md[:len(prev)] == prev {
 		stale := proseKey{width: width, color: term.Enabled(), md: prev}

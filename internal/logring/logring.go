@@ -1,4 +1,3 @@
-// Package logring keeps a bounded in-memory tail of slog records.
 package logring
 
 import (
@@ -10,14 +9,12 @@ import (
 
 const DefaultCapacity = 512
 
-// Keep runs on the logging goroutine: cheap, non-blocking.
 type Keep func(slog.Record) bool
 
 func AtLeast(level slog.Level) Keep {
 	return func(r slog.Record) bool { return r.Level >= level }
 }
 
-// WithMessage keeps records whose message matches exactly, at any level.
 func WithMessage(msgs ...string) Keep {
 	set := make(map[string]struct{}, len(msgs))
 	for _, m := range msgs {
@@ -40,8 +37,6 @@ func Any(keeps ...Keep) Keep {
 	}
 }
 
-// Seq is monotonic across the ring's life, so a gap between the oldest
-// retained Seq and the newest is what retention dropped.
 type Entry struct {
 	Seq   uint64         `json:"seq"`
 	Time  time.Time      `json:"time"`
@@ -50,14 +45,12 @@ type Entry struct {
 	Attrs map[string]any `json:"attrs,omitempty"`
 }
 
-// Ring is a slog.Handler that forwards to inner and retains a bounded tail.
 type Ring struct {
 	inner  slog.Handler
 	keep   Keep
-	prefix []slog.Attr // accumulated by WithAttrs
-	groups []string    // accumulated by WithGroup
+	prefix []slog.Attr
+	groups []string
 
-	// Shared by every derived handler.
 	store *store
 }
 
@@ -68,7 +61,6 @@ type store struct {
 	seq  uint64
 }
 
-// New: nil keep means AtLeast(WARN); capacity <= 0 means DefaultCapacity.
 func New(inner slog.Handler, capacity int, keep Keep) *Ring {
 	if capacity <= 0 {
 		capacity = DefaultCapacity
@@ -87,7 +79,6 @@ func (r *Ring) Enabled(ctx context.Context, l slog.Level) bool {
 	return r.inner.Enabled(ctx, l)
 }
 
-// Handle forwards first, so a panic in retention cannot cost the log line.
 func (r *Ring) Handle(ctx context.Context, rec slog.Record) error {
 	err := r.inner.Handle(ctx, rec)
 	if r.keep(rec) {
@@ -110,7 +101,6 @@ func (r *Ring) WithGroup(name string) slog.Handler {
 	return &next
 }
 
-// flatten copies the attributes out: a Handler may not retain a Record.
 func (r *Ring) flatten(rec slog.Record) Entry {
 	e := Entry{
 		Time:  rec.Time,
@@ -147,8 +137,6 @@ func (s *store) add(e Entry) {
 	s.next = (s.next + 1) % cap(s.buf)
 }
 
-// Recent returns retained records oldest first, filtered by match (nil keeps
-// all) and limited to the newest n (n <= 0 for all).
 func (r *Ring) Recent(n int, match func(Entry) bool) []Entry {
 	s := r.store
 	s.mu.Lock()

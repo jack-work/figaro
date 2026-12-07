@@ -4,7 +4,6 @@ import (
 	"strings"
 )
 
-// SanitizeForTerminal removes terminal-state-mutating sequences, keeping SGR and cursor/erase.
 func SanitizeForTerminal(s string) string {
 	if s == "" || !strings.ContainsRune(s, 0x1b) {
 		return s
@@ -116,7 +115,6 @@ func isCursorOrEraseFinal(b byte) bool {
 	return false
 }
 
-// StripEscapes removes every ESC-introduced sequence and any stray ESC.
 func StripEscapes(s string) string {
 	if !strings.ContainsRune(s, 0x1b) {
 		return s
@@ -134,10 +132,8 @@ func StripEscapes(s string) string {
 	return b.String()
 }
 
-// SkipEscape is the one escape grammar every package measures with.
 func SkipEscape(s string, i int) int { return skipEscape(s, i) }
 
-// runeLen reads the length from the lead byte: utf8 has no decoder generic over both representations.
 func runeLen[T ~string | ~[]byte](s T, i int) int {
 	c := s[i]
 	switch {
@@ -156,7 +152,6 @@ func runeLen[T ~string | ~[]byte](s T, i int) int {
 
 func SkipEscapeBytes(b []byte, i int) int { return skipEscape(b, i) }
 
-// skipEscape returns the index just past the escape sequence at s[i] == ESC.
 func skipEscape[T ~string | ~[]byte](s T, i int) int {
 	i++
 	if i >= len(s) {
@@ -164,8 +159,6 @@ func skipEscape[T ~string | ~[]byte](s T, i int) int {
 	}
 	switch c := s[i]; {
 	case c == '[':
-		// CSI: scan to a final byte, but a space or control byte means a
-		// truncated escape, and the text after it must survive.
 		i++
 		for i < len(s) {
 			c := s[i]
@@ -194,7 +187,6 @@ func skipEscape[T ~string | ~[]byte](s T, i int) int {
 	case c == '(' || c == ')' || c == '*' || c == '+' || c == '-' || c == '.' || c == '/':
 		i += 2
 	default:
-		// A bare ESC before text: step one rune, not one byte.
 		sz := runeLen(s, i)
 		i += sz
 	}

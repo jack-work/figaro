@@ -1,6 +1,3 @@
-// Package partialjson reads fields from a JSON object prefix truncated
-// anywhere. It never errors and is monotonic over growing input: a live
-// preview never rewrites what it already showed.
 package partialjson
 
 import (
@@ -9,8 +6,6 @@ import (
 	"unicode/utf8"
 )
 
-// StringField: present is false until the field's value has begun, or when
-// it is not a string.
 func StringField(data []byte, name string) (value string, present bool) {
 	p := parser{b: data}
 	if !p.skipWS() || p.peek() != '{' {
@@ -124,8 +119,6 @@ func (p *parser) parseCompleteString() (string, bool) {
 	return "", false
 }
 
-// decodeEscape returns bytes consumed and the rune; for \uXXXX the raw code
-// unit, which may be a surrogate half.
 func decodeEscape(b []byte) (n int, r rune, ok bool) {
 	if len(b) < 2 {
 		return 0, 0, false
@@ -180,8 +173,6 @@ func parseHex4(b []byte) (uint16, bool) {
 	return r, true
 }
 
-// decodeTolerant reads from after the opening quote and returns the longest
-// safe prefix.
 func (p *parser) decodeTolerant() string {
 	var buf []byte
 	for p.i < len(p.b) {
@@ -226,7 +217,6 @@ func (p *parser) decodeTolerant() string {
 			p.i++
 			continue
 		}
-		// Hold back a multi-byte start until its continuation bytes arrive.
 		want := 0
 		switch {
 		case c&0xE0 == 0xC0:
@@ -343,23 +333,18 @@ func (p *parser) skipNumber() bool {
 		}
 		break
 	}
-	// A number is complete only when a non-numeric byte ended it.
 	if p.i == len(p.b) {
 		return false
 	}
 	return p.i > start
 }
 
-// Field: Value is decoded for strings and raw otherwise; Done says the value
-// was terminated in the prefix.
 type Field struct {
 	Name  string
 	Value string
 	Done  bool
 }
 
-// Fields walks the top-level fields in order, stopping at the first
-// truncation.
 func Fields(data []byte) []Field {
 	p := parser{b: data}
 	if !p.skipWS() || p.peek() != '{' {
@@ -385,7 +370,6 @@ func Fields(data []byte) []Field {
 		if p.peek() == '"' {
 			p.i++
 			v := p.decodeTolerant()
-			// decodeTolerant stops on the closing quote when the value is whole.
 			done := p.peek() == '"'
 			out = append(out, Field{Name: key, Value: v, Done: done})
 			if !done {

@@ -1,6 +1,3 @@
-// Package mark is the timing sink the transcript benchmarks read: one JSON
-// line per event, appended to the file named by FIGARO_MARKS. Unset, a call
-// is one atomic load. Names and fields: skills/figaro/contributing/marks.md.
 package mark
 
 import (
@@ -24,8 +21,6 @@ var (
 	seq     atomic.Uint64
 )
 
-// Init names the process and opens the sink if FIGARO_MARKS is set; the
-// first call wins.
 func Init(process string) {
 	once.Do(func() {
 		path := os.Getenv(Env)
@@ -43,10 +38,8 @@ func Init(process string) {
 
 func Enabled() bool { return enabled.Load() }
 
-// Now is the clock the sink stamps with.
 func Now() time.Time { return time.Now() }
 
-// Mark: kv alternates keys and values.
 func Mark(name string, kv ...any) {
 	if !enabled.Load() {
 		return
@@ -78,7 +71,6 @@ func at(t time.Time, name string, kv ...any) {
 	mu.Unlock()
 }
 
-// Span returns a func that marks name with the milliseconds since the call.
 func Span(name string, kv ...any) func(more ...any) {
 	if !enabled.Load() {
 		return func(...any) {}

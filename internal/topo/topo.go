@@ -1,4 +1,3 @@
-// Package topo is the aria hierarchy figaro renders and deletes by.
 package topo
 
 import (
@@ -9,17 +8,11 @@ import (
 type Tree interface {
 	Parent(id string) (string, bool)
 	Children(id string) []string
-	// DeleteSet is id plus its descendants.
 	DeleteSet(id string) []string
-	// Normalized reports whether this tree agrees with the topology.
 	Normalized() bool
-	// Overridden is empty exactly when Normalized.
 	Overridden() []string
-	// Edges is the raw override map; nil when presentation is the topology.
 	Edges() map[string]string
-	// Rev bumps whenever Edges changes.
 	Rev() uint64
-	// Forget drops every edge naming any of these arias, in either direction.
 	Forget(ids ...string) error
 	Prune(judge func(edges map[string]string) []Stale, dryRun bool) ([]Stale, uint64, error)
 }
@@ -30,8 +23,6 @@ type Topology interface {
 	Nodes() []string
 }
 
-// FromTopology is the presentation tree without a trunk capability: always
-// normalized.
 func FromTopology(t Topology) Tree { return topoTree{t} }
 
 type topoTree struct{ t Topology }
@@ -51,7 +42,6 @@ func (x topoTree) DeleteSet(id string) []string {
 	return DescendantClosure(ChildIndex(x.t, x.t.From), id)
 }
 
-// Present is the topology with every sound override applied.
 func Present(parent map[string]string, edges map[string]string) map[string]string {
 	out := make(map[string]string, len(parent))
 	maps.Copy(out, parent)
@@ -66,7 +56,6 @@ func Present(parent map[string]string, edges map[string]string) map[string]strin
 		out[id] = up
 		moved[id] = true
 	}
-	// A promote writes two edges at once, so edges are judged together.
 	for {
 		id := cycleCulprit(out, moved)
 		if id == "" {
@@ -77,8 +66,6 @@ func Present(parent map[string]string, edges map[string]string) map[string]strin
 	}
 }
 
-// cycleCulprit is the lowest moved aria on a cycle, or ""; lowest so the
-// repair is the same on every machine.
 func cycleCulprit(parent map[string]string, moved map[string]bool) string {
 	ids := make([]string, 0, len(parent))
 	for id := range parent {
@@ -137,9 +124,6 @@ func ChildIndex(t Topology, parentOf func(string) (string, bool)) map[string][]s
 	return out
 }
 
-// Boundary is the survivors a delete would orphan: arias outside the delete
-// set whose topology ancestry runs through it. They must absorb the prefix
-// they borrow before any directory in the set is unlinked.
 func Boundary(t Topology, deleteSet []string) []string {
 	doomed := make(map[string]bool, len(deleteSet))
 	for _, id := range deleteSet {

@@ -9,7 +9,6 @@ import (
 	"sync"
 )
 
-// One buffered reader over stdin, shared by every prompt.
 var (
 	stdinOnce sync.Once
 	stdinBuf  *bufio.Reader
@@ -20,8 +19,6 @@ func sharedStdin() *bufio.Reader {
 	return stdinBuf
 }
 
-// ReadLine writes prompt to stderr and reads one line from stdin, without the
-// trailing line terminator.
 func ReadLine(prompt string) (string, error) {
 	if prompt != "" {
 		fmt.Fprint(os.Stderr, prompt)
@@ -44,8 +41,6 @@ func readLine(r *bufio.Reader) (string, error) {
 		case '\n':
 			return b.String(), nil
 		case '\r':
-			// Drop a paired LF, but only from buffered bytes: peeking past them
-			// blocks on a lone \r.
 			if r.Buffered() > 0 {
 				if p, perr := r.Peek(1); perr == nil && p[0] == '\n' {
 					_, _ = r.ReadByte()

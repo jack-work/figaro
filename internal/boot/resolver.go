@@ -214,8 +214,6 @@ func (e *exchangeResolver) Endpoint() string {
 
 var exchangeSetupMu sync.Mutex
 
-// ensureExchangeCredential hands the durable secret to hush under an exchange
-// grant, once.
 func ensureExchangeCredential(loaded *config.Loaded, mh *managed.Hush, reg *providerPkg.Registration, name string) error {
 	exchangeSetupMu.Lock()
 	defer exchangeSetupMu.Unlock()
@@ -232,7 +230,6 @@ func ensureExchangeCredential(loaded *config.Loaded, mh *managed.Hush, reg *prov
 		return nil
 	}
 
-	// The agent may predate this binary; hush replaces its own child.
 	if err := mh.EnsureGrant(reg.ExchangeGrant); err != nil {
 		return err
 	}

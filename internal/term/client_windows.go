@@ -17,8 +17,6 @@ func (winClient) Read(p []byte) (int, error) { return os.Stdin.Read(p) }
 func (winClient) SetClipboard(s string)      { _, _ = os.Stdout.WriteString(OSC52(s)) }
 func (winClient) Interactive() bool          { return Interactive(os.Stdin, os.Stdout) }
 
-// OnResize polls: Windows has no SIGWINCH, and WINDOW_BUFFER_SIZE_EVENT
-// needs a dedicated console read loop.
 func (c winClient) OnResize(cb func(w, h int)) func() {
 	done := make(chan struct{})
 	go func() {

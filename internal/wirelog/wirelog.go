@@ -1,5 +1,3 @@
-// Package wirelog wraps http.RoundTripper to emit OTel span events and,
-// with WithLogging, dump raw bytes to disk. Logging errors never fail requests.
 package wirelog
 
 import (
@@ -47,8 +45,6 @@ func WithLogging(ctx context.Context, ariaID, dir string) context.Context {
 	return context.WithValue(ctx, ctxKey{}, c)
 }
 
-// WithAria attributes this call's round-trips to an aria without turning on
-// byte dumps.
 func WithAria(ctx context.Context, ariaID string) context.Context {
 	if ariaID == "" {
 		return ctx

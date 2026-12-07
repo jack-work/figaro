@@ -6,19 +6,14 @@ import (
 	"strings"
 )
 
-// The hidden subcommand the generated completion scripts shell out to.
 const completeVerb = "__complete"
 
-// The verb-position token the shell scripts substitute for the bare-prompt form (`figaro -- <body>`).
 const barePromptSentinel = "__bare_prompt"
 
 const currentFlag = "--current"
 
-// describeFlag asks for "value<TAB>description" lines; bash cannot take them.
 const describeFlag = "--describe"
 
-// Candidate is the protocol's "value<TAB>description" shape; the dispatcher
-// strips the description for a caller that did not ask.
 func Candidate(value, description string) string {
 	description = strings.Join(strings.Fields(description), " ")
 	if description == "" {
@@ -48,13 +43,10 @@ const (
 	ShellPwsh CompletionShell = "powershell"
 )
 
-// SetBarePromptComplete registers the completer for `figaro -- <body>`; it always runs past the separator.
 func (r *Router) SetBarePromptComplete(fn func(*CompleteContext) []string) {
 	r.barePromptComplete = fn
 }
 
-// Args: [--] <verb> [--describe] [--current <cur>] [--] <tokens...>.
-// Each "--" is stripped exactly once; any that survives was typed by the user.
 func (r *Router) runComplete(ctx *RunContext) error {
 	raw := ctx.RawArgs
 	if len(raw) > 0 && raw[0] == "--" {
@@ -109,7 +101,6 @@ func (r *Router) runComplete(ctx *RunContext) error {
 	inline = inline && cmd != nil && !pastSep && strings.HasPrefix(flag, "-")
 	switch {
 	case inline && fn != nil:
-		// `--id=<TAB>`: complete the value as if the flag were its own word, then give the flag back.
 		for _, c := range fn(&CompleteContext{
 			Args:     append(append([]string(nil), tail...), flag),
 			Current:  value,
@@ -130,7 +121,6 @@ func (r *Router) runComplete(ctx *RunContext) error {
 			Extra:         r.Extra,
 		})
 	}
-	// The router's writer, never os.Stdout: the pager runs this in-process.
 	out := ctx.Out
 	if out == nil {
 		out = r.outw()
@@ -151,7 +141,6 @@ func (r *Router) runComplete(ctx *RunContext) error {
 	return nil
 }
 
-// "-" alone offers the short forms too.
 func flagCandidates(cmd *Command, current string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -187,10 +176,6 @@ func (r *Router) WriteCompletion(w io.Writer, shell CompletionShell) error {
 
 func (r *Router) writeBashCompletion(w io.Writer) error {
 	cmds := r.visibleCommandNames()
-	// Readline splits words on COMP_WORDBREAKS (@ : =), so the line is split
-	// here on whitespace alone and candidates are trimmed of the prefix
-	// readline leaves standing. Candidates are read one per line, never
-	// through compgen -W, which word-splits and glob-expands them.
 	names := strings.Join(append([]string{r.Name}, r.AlsoCalled...), " ")
 	fmt.Fprintf(w, `# bash completion for %s
 _%s_completions() {
@@ -314,8 +299,6 @@ _%s "$@"
 }
 
 func (r *Router) writeFishCompletion(w io.Writer) error {
-	// Every rule carries -f: fish adds filename completion to any rule that
-	// does not. Files come back on only for the prompt body past "--".
 	fmt.Fprintf(w, `# fish completion for %s
 function __%s_dynamic
     set -l tokens (commandline -opc)
@@ -394,13 +377,11 @@ func (r *Router) visibleCommandNames() []string {
 func (r *Router) writePwshCompletion(w io.Writer) error {
 	cmds := r.visibleCommandNames()
 	name := strings.TrimSuffix(r.Name, ".exe")
-	// The executable path is resolved at registration: calling `figaro` inside its completer re-enters it.
 	fmt.Fprintf(w, "# PowerShell completion for %s\n", name)
 	fmt.Fprintf(w, "$global:_FigaroExe = (Get-Command %s -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source\n", name)
 	fmt.Fprintf(w, "if (-not $global:_FigaroExe) { $global:_FigaroExe = '%s.exe' }\n", name)
 	fmt.Fprintf(w, "Register-ArgumentCompleter -Native -CommandName %s -ScriptBlock {\n",
 		strings.Join(append([]string{name}, r.AlsoCalled...), ", "))
-	// $wordToComplete splits on @ and ., so the current word is taken from the raw line.
 	fmt.Fprint(w, `    param($wordToComplete, $ast, $cursorPosition)
     $line = $ast.ToString()
     # Detect trailing space: cursor past the AST text means the user typed a space after the last token

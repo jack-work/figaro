@@ -1,4 +1,3 @@
-// Package turns is the fig IR turn arithmetic.
 package turns
 
 import (
@@ -11,14 +10,10 @@ func Opens(m message.Message) bool {
 	return m.Role == message.RoleInput && !IsSteering(m) && Text(m) != ""
 }
 
-// IsSteering accepts two shapes: the explicit flag, and the legacy shape of
-// prose riding on a tool_result message, which logs on disk still carry.
 func IsSteering(m message.Message) bool {
 	return m.Steering || HasToolResult(m)
 }
 
-// StampIDs fills TurnID where missing and returns the last turn id, the seed
-// an agent resumes minting from.
 func StampIDs(msgs []message.Message) uint64 {
 	var cur uint64
 	for i := range msgs {
@@ -34,7 +29,6 @@ func StampIDs(msgs []message.Message) uint64 {
 	return cur
 }
 
-// Span: first is the prompt's LT, the coordinate a fork takes.
 func Span(msgs []message.Message, turn uint64) (first, last uint64, ok bool) {
 	StampIDs(msgs)
 	for i := range msgs {
@@ -49,7 +43,6 @@ func Span(msgs []message.Message, turn uint64) (first, last uint64, ok bool) {
 	return first, last, ok
 }
 
-// At reports which turn owns an LT.
 func At(msgs []message.Message, lt uint64) (uint64, bool) {
 	StampIDs(msgs)
 	for i := range msgs {
@@ -60,7 +53,6 @@ func At(msgs []message.Message, lt uint64) (uint64, bool) {
 	return 0, false
 }
 
-// Text joins a message's prose blocks, skipping empty ones.
 func Text(m message.Message) string {
 	var parts []string
 	for _, c := range m.Content {

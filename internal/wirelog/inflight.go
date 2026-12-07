@@ -14,8 +14,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// RoundLog is the slog message the daemon's log ring retains regardless of
-// level.
 const RoundLog = "provider round-trip"
 
 type InFlight struct {
@@ -56,8 +54,6 @@ func arrive(seq uint64) (InFlight, bool) {
 	return f, ok
 }
 
-// departStream stamps the seq and publishes under one lock, or a reader sees
-// a zero seq.
 func departStream(s *Stream) {
 	inflight.mu.Lock()
 	defer inflight.mu.Unlock()
@@ -72,7 +68,6 @@ func arriveStream(seq uint64) {
 	delete(inflight.streams, seq)
 }
 
-// Outstanding lists requests that have not returned, oldest first.
 func Outstanding() []InFlight {
 	inflight.mu.Lock()
 	out := make([]InFlight, 0, len(inflight.m)+len(inflight.streams))
@@ -85,7 +80,6 @@ func Outstanding() []InFlight {
 	}
 	inflight.mu.Unlock()
 
-	// Outside the registry lock: Finish takes the stream mutex first.
 	for _, s := range live {
 		out = append(out, s.row())
 	}
@@ -128,7 +122,6 @@ func logRound(ctx context.Context, f InFlight, resp *http.Response, d time.Durat
 	slog.Default().Log(ctx, level, RoundLog, attrs...)
 }
 
-// RetryAfter reads only the seconds form; an HTTP-date reads as absent.
 func RetryAfter(h http.Header) time.Duration {
 	v := strings.TrimSpace(h.Get("Retry-After"))
 	if v == "" {

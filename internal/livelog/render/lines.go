@@ -10,8 +10,6 @@ import (
 	fig "github.com/jack-work/figaro/internal/render"
 )
 
-// Width is the display width of a styled row: escapes count for nothing, a
-// wide rune for its cells.
 func Width(s string) int {
 	col := 0
 	rs := []rune(s)
@@ -33,8 +31,6 @@ func Width(s string) int {
 	return col
 }
 
-// OverlayRight sets tag flush against the right edge of a row, keeping the
-// row exactly width columns wide.
 func OverlayRight(line, tag string, width int) string {
 	if tag == "" || width <= 0 {
 		return line
@@ -145,11 +141,8 @@ func inkEnd(line string) (ink, cut int, styled bool) {
 	return ink, cut, styled
 }
 
-// GutterCols is the width of the right gutter, held for the adornment glyph;
-// everything else drawn against the right edge stops short of it.
 const GutterCols = 1
 
-// OverlayGutter puts glyph in the right gutter of a row, keeping its width.
 func OverlayGutter(line, glyph string, width int) string {
 	if glyph == "" || width <= GutterCols {
 		return line
@@ -159,9 +152,6 @@ func OverlayGutter(line, glyph string, width int) string {
 	return left + strings.Repeat(" ", room-Width(left)) + glyph
 }
 
-// OverlayColumn replaces display column col of a styled row with glyph, which
-// must be one column wide; escapes pass through uncounted. A glyph already
-// there returns the row as it came, so a no-op repaint costs no copy.
 func OverlayColumn(line string, col int, glyph string) string {
 	if glyph == "" || col < 0 {
 		return line
@@ -182,7 +172,6 @@ func OverlayColumn(line string, col int, glyph string) string {
 			b.Grow(len(line) + len(glyph))
 			b.WriteString(line[:i])
 			b.WriteString(glyph)
-			// A wide rune gives up both its cells.
 			if w > 1 {
 				b.WriteString(strings.Repeat(" ", w-1))
 			}
@@ -198,9 +187,6 @@ func OverlayColumn(line string, col int, glyph string) string {
 	return line
 }
 
-// clip truncates s to width display columns and flattens control characters
-// to spaces, so every emitted row is exactly one physical line, which the
-// cursor math depends on. A reset is appended if the cut was mid-style.
 func clip(s string, width int) string {
 	if width <= 0 {
 		return ""
@@ -226,7 +212,6 @@ func clip(s string, width int) string {
 		if r < 0x20 || r == 0x7f {
 			r = ' '
 		}
-		// Cells, not runes: a wide rune occupies two columns.
 		w := runewidth.RuneWidth(r)
 		if col+w > width {
 			clipped = true
@@ -242,8 +227,6 @@ func clip(s string, width int) string {
 	return b.String()
 }
 
-// hardWrap wraps each paragraph of s to at most width columns, preserving
-// explicit newlines.
 func hardWrap(s string, width int) []string {
 	if width < 1 {
 		width = 1

@@ -1,5 +1,3 @@
-// Package compose maps a turn's message.Message blocks to livedoc nodes.
-// It must stay free of renderer dependencies: the agent composes too.
 package compose
 
 import (
@@ -13,25 +11,18 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// nodeID keys an id-less node by its IR coordinate (LT, block index), both
-// of which are stable; a render position is not.
 func nodeID(lt uint64, blockIdx int) string {
 	return fmt.Sprintf("%d.%d", lt, blockIdx)
 }
 
-// composeBashCap bounds the source lines of tool output a node carries.
 const composeBashCap = 200
 
 type ToolTiming struct {
-	// OpenedAt is when the tool block opened on the provider stream;
-	// StartedAt/FinishedAt bracket execution.
 	OpenedAt   int64
 	StartedAt  int64
 	FinishedAt int64
 }
 
-// Nodes maps a turn's messages to the live node list. argPartials carries the
-// still-streaming tool_use argument JSON per tool_call_id.
 func Nodes(msgs []message.Message, partials, argPartials map[string]string, timings ...map[string]ToolTiming) []livedoc.Node {
 	results := indexResults(msgs)
 	var toolTimings map[string]ToolTiming
@@ -56,8 +47,6 @@ func Nodes(msgs []message.Message, partials, argPartials map[string]string, timi
 			continue
 		}
 		for ci, c := range m.Content {
-			// Empty prose/thinking blocks are minted, not skipped: a block that
-			// fills later must already own its position.
 			switch c.Type {
 			case message.ContentProse:
 				nodes = append(nodes, textNode(livedoc.NodeProse, roleOutput, m.LogicalTime, ci, m.Timestamp, c.Text))
@@ -94,7 +83,6 @@ func toolNode(inv message.Content, lt uint64, block int, at int64, results map[s
 		name = "tool"
 	}
 	args := inv.Arguments
-	// A quarantined call shows the raw bytes, not the MalformedArgs envelope.
 	rawArgs, quarantined := message.MalformedArgsOf(inv)
 	if quarantined {
 		args = nil
@@ -146,7 +134,6 @@ func toolNode(inv message.Content, lt uint64, block int, at int64, results map[s
 	return n
 }
 
-// summaryFor feeds search and the clipboard, never rendering.
 func summaryFor(args map[string]any) string {
 	if len(args) == 0 {
 		return ""
@@ -168,8 +155,6 @@ func tailBound(text string) string {
 	return out
 }
 
-// tailBoundAt also returns the rune offset of the kept tail within text, so
-// a quote of the preview resolves against the whole block.
 func tailBoundAt(text string) (string, int) {
 	if text == "" {
 		return "", 0

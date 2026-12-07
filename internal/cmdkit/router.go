@@ -16,25 +16,19 @@ type Router struct {
 
 	Name string
 
-	// Version empty disables --version.
 	Version string
 
 	Extra interface{}
 
-	// AlsoCalled are other names the binary is installed under; completion scripts register them too.
 	AlsoCalled []string
 
-	// Fallback runs when no subcommand matches; nil prints usage and exits 2.
 	Fallback func(args []string, extra interface{}) error
 
-	// Stdout takes requested output (--help, --version); usage printed for bad argv goes to Stderr.
 	Stdout io.Writer
 	Stderr io.Writer
 
-	// Synopsis is extra usage lines for forms the router does not dispatch.
 	Synopsis []string
 
-	// GlobalFlags are consumed by the caller before dispatch; listed here only for help.
 	GlobalFlags []FlagDef
 
 	barePromptComplete func(*CompleteContext) []string
@@ -96,7 +90,6 @@ func (r *Router) CommandNames() []string {
 	return names
 }
 
-// CommandCandidates is CommandNames in the completion protocol's "value<TAB>description" shape.
 func (r *Router) CommandCandidates() []string {
 	out := make([]string, 0, len(r.commands))
 	for _, cmd := range r.commands {
@@ -121,13 +114,11 @@ func (r *Router) Command(name string) (*Command, bool) {
 	return cmd, ok
 }
 
-// ReservedShorts are answered by the router before any command sees them.
 var ReservedShorts = map[string]string{
 	"h": "help",
 	"V": "version",
 }
 
-// Register panics on a reserved short.
 func (r *Router) Register(cmd *Command) {
 	for _, f := range cmd.Flags {
 		if owner, taken := ReservedShorts[f.Short]; taken {
@@ -144,7 +135,6 @@ func (r *Router) Register(cmd *Command) {
 	}
 }
 
-// ValidateReservedShorts is the non-fatal form of Register's check, naming every offender.
 func (r *Router) ValidateReservedShorts() error {
 	var bad []string
 	for _, cmd := range r.commands {
@@ -160,7 +150,6 @@ func (r *Router) ValidateReservedShorts() error {
 	return nil
 }
 
-// Run dispatches args (without argv[0]) and returns the exit code.
 func (r *Router) Run(args []string) int {
 	if len(args) == 0 {
 		r.printUsageTo(r.errw())
@@ -225,7 +214,6 @@ func (r *Router) Run(args []string) int {
 	return 0
 }
 
-// errUsage: the command already printed its diagnostic; the router exits 2 silently.
 var errUsage = errors.New("usage")
 
 func (r *Router) Parse(name string, args []string) (*RunContext, error) {
@@ -236,7 +224,6 @@ func (r *Router) Parse(name string, args []string) (*RunContext, error) {
 	return r.parse(cmd, name, args)
 }
 
-// verb is the name as typed (possibly an alias), so messages echo what the user wrote.
 func (r *Router) parse(cmd *Command, verb string, args []string) (*RunContext, error) {
 	if verb == "" {
 		verb = cmd.Name
@@ -347,7 +334,6 @@ func (r *Router) parse(cmd *Command, verb string, args []string) (*RunContext, e
 			continue
 		}
 
-		// An unconsumed '-' token is never a positional; a bare "-" (stdin) is exempt.
 		if len(arg) > 1 && arg[0] == '-' {
 			return nil, unconsumedFlagError(cmd.Flags, arg)
 		}
@@ -357,7 +343,6 @@ func (r *Router) parse(cmd *Command, verb string, args []string) (*RunContext, e
 		continue
 	}
 
-	// A flag belonging to a sub-verb the caller did not type is refused, not ignored.
 	for _, fd := range cmd.Flags {
 		if len(fd.Subwords) == 0 {
 			continue
@@ -405,7 +390,6 @@ func subwordFlagError(cmd string, fd FlagDef, sub string) error {
 	return fmt.Errorf("--%s belongs to %s, not %s", fd.Long, strings.Join(where, ", "), got)
 }
 
-// A bundle reaches here only when one of its letters is unknown.
 func unconsumedFlagError(flags []FlagDef, tok string) error {
 	var unknown []string
 	for _, r := range tok[1:] {
@@ -420,11 +404,8 @@ func unconsumedFlagError(flags []FlagDef, tok string) error {
 		tok, strings.Join(unknown, ", "))
 }
 
-// ExpandBundled is the one expander; PassRaw parsers must use it too.
 func ExpandBundled(args []string, flags []FlagDef) []string { return expandBundled(args, flags) }
 
-// A value-taking short ends the bundle getopt-style (`-eOsonn5`, `-eO sonn5`);
-// a bundle with an unknown letter is left as typed.
 func expandBundled(args []string, flags []FlagDef) []string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
@@ -470,7 +451,6 @@ func findFlag(flags []FlagDef, long, short string) *FlagDef {
 	return nil
 }
 
-// Suggest returns the closest command name by Levenshtein distance, or "".
 func (r *Router) Suggest(input string) string { return r.suggest(input) }
 
 func (r *Router) suggest(input string) string {

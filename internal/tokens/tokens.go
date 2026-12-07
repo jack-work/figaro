@@ -1,4 +1,3 @@
-// Package tokens provides context-size estimation.
 package tokens
 
 import (
@@ -7,7 +6,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-// ContextFromUsage is the single definition of "context used".
 func ContextFromUsage(u *message.Usage) int {
 	if u == nil {
 		return 0
@@ -15,7 +13,6 @@ func ContextFromUsage(u *message.Usage) int {
 	return u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.OutputTokens
 }
 
-// ContextSize uses Usage as a watermark and chars/4 for messages after it.
 func ContextSize(msgs []message.Message) (tokens int, exact bool) {
 	if len(msgs) == 0 {
 		return 0, true
@@ -50,7 +47,6 @@ func ContextSize(msgs []message.Message) (tokens int, exact bool) {
 	return base + tail, false
 }
 
-// EstimateMessage is chars/4; an image is 1200 tokens.
 func EstimateMessage(m message.Message) int {
 	chars := 0
 	for _, c := range m.Content {

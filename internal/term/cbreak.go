@@ -4,9 +4,6 @@ package term
 
 import "golang.org/x/sys/unix"
 
-// MakeRaw: Ctrl-C and Ctrl-D arrive as bytes (ISIG off, matching the Windows
-// VT-input model), and IXON is off so Ctrl-S reaches the program instead of
-// stopping output.
 func MakeRaw(fd int) (func(), error) {
 	old, err := unix.IoctlGetTermios(fd, ioctlGetTermios)
 	if err != nil {

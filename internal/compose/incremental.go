@@ -5,8 +5,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-// Incremental composes the open region, memoizing the prefix that can no
-// longer change.
 type Incremental struct {
 	Names Namer
 
@@ -44,12 +42,8 @@ func (c *Incremental) Reset() {
 	c.reused = 0
 }
 
-// Stats reports messages composed and messages served from the memo since the
-// last Reset.
 func (c *Incremental) Stats() (composed, reused int) { return c.composed, c.reused }
 
-// Nodes returns the immutable prefix, the mutable suffix, and the count of
-// leading prefix nodes identical to the previous call's.
 func (c *Incremental) Nodes(msgs []message.Message, partials, argPartials map[string]string, timings map[string]ToolTiming) (prefix, suffix []livedoc.Node, stable int) {
 	bound := stableBoundary(msgs)
 	published := c.published
@@ -76,8 +70,6 @@ func (c *Incremental) Nodes(msgs []message.Message, partials, argPartials map[st
 	return c.nodes, c.Names.Nodes(Nodes(tail, partials, argPartials, timings)), published
 }
 
-// A memo that cannot be trusted is dropped, not repaired: a composed node is
-// cached per LT and goes out on the wire.
 func (c *Incremental) valid(msgs []message.Message, stable int) bool {
 	if len(c.keys) > stable || len(c.keys) > len(msgs) {
 		return false
@@ -90,7 +82,6 @@ func (c *Incremental) valid(msgs []message.Message, stable int) bool {
 	return true
 }
 
-// keyOf keys a read-back entry; an LT supplied by an appender is not final.
 func keyOf(m message.Message) memoKey {
 	k := memoKey{lt: m.LogicalTime, role: m.Role}
 	if len(m.Content) > 0 {
@@ -119,8 +110,6 @@ func (k memoKey) matches(m message.Message) bool {
 	return true
 }
 
-// stableBoundary returns the count of leading messages whose composition can
-// no longer change.
 func stableBoundary(msgs []message.Message) int {
 	if len(msgs) < 2 {
 		return 0

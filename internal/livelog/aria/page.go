@@ -7,7 +7,6 @@ import (
 	"github.com/jack-work/figaro/api/livedoc"
 )
 
-// nodeSize is a node's cost against the page budget: its serialized length.
 func nodeSize(n livedoc.Node) int {
 	b, err := json.Marshal(n)
 	if err != nil {
@@ -16,8 +15,6 @@ func nodeSize(n livedoc.Node) int {
 	return len(b)
 }
 
-// turnHeadSize is what every part of a turn carries whichever nodes it holds:
-// the question when nodes follow it, and the turn's form deltas.
 func turnHeadSize(t Turn) int {
 	n := formDeltaBytes(t.FormDeltas)
 	if len(t.Nodes) > 0 {
@@ -38,7 +35,6 @@ func formDeltaBytes(deltas map[string]livedoc.FormDelta) int {
 
 type cursor struct{ turn, node int }
 
-// units is how many positions a turn occupies; an inquiry with no nodes has one.
 func units(t Turn) int {
 	if n := len(t.Nodes); n > 0 {
 		return n
@@ -56,9 +52,6 @@ func unitSize(t Turn, i int) int {
 	return len(t.Inquiry) + 1
 }
 
-// locate resolves an anchor to a cursor, and reports whether anything lies in
-// the direction of travel. A backward read from beyond the last turn is the
-// tail; a forward read from there has nothing to give.
 func locate(turns []Turn, a Anchor, dir Direction) (cursor, bool) {
 	if len(turns) == 0 {
 		return cursor{}, false
@@ -86,7 +79,6 @@ func locate(turns []Turn, a Anchor, dir Direction) (cursor, bool) {
 		}
 		return cursor{0, 0}, true
 	}
-	// ti is the largest index whose id is <= a.Turn.
 	ti := sort.Search(len(turns), func(i int) bool { return turns[i].ID > a.Turn }) - 1
 	if ti < 0 {
 		ti = 0
@@ -101,7 +93,6 @@ func locate(turns []Turn, a Anchor, dir Direction) (cursor, bool) {
 	return cursor{ti, ni}, true
 }
 
-// step advances a cursor one node in dir; ok is false at the ends.
 func step(turns []Turn, c cursor, dir Direction) (cursor, bool) {
 	if dir == Backward {
 		if c.node > 0 {
@@ -129,8 +120,6 @@ func below(c, f cursor) bool {
 	return c.turn < f.turn || (c.turn == f.turn && c.node < f.node)
 }
 
-// floorAt resolves a floor anchor to the first position at or above it; ok is
-// false when nothing lies there.
 func floorAt(turns []Turn, f Anchor) (cursor, bool) {
 	for ti := sort.Search(len(turns), func(i int) bool { return turns[i].ID >= f.Turn }); ti < len(turns); ti++ {
 		n := uint64(units(turns[ti]))
@@ -147,8 +136,6 @@ func floorAt(turns []Turn, f Anchor) (cursor, bool) {
 	return cursor{}, false
 }
 
-// Paginate cuts one Page out of turns, walking from at in dir until budget
-// bytes are spent. Pure.
 func Paginate(turns []Turn, at Anchor, dir Direction, budget int) Page {
 	return paginate(turns, at, dir, budget, Anchor{})
 }
@@ -189,7 +176,6 @@ func paginate(turns []Turn, at Anchor, dir Direction, budget int, bound Anchor) 
 		return Page{}
 	}
 
-	// Always take the first node so a page can never be empty.
 	spent, end, entered := 0, start, -1
 	for c, ok := start, true; ok; c, ok = step(turns, c, dir) {
 		if outside(c) {
@@ -217,7 +203,6 @@ func paginate(turns []Turn, at Anchor, dir Direction, budget int, bound Anchor) 
 	next, hasNext := step(turns, hi, Forward)
 	p.More.Before, p.More.After = hasPrev, hasNext
 	if hasPrev {
-		// A backward read excludes its anchor, so Prev is the page's own first.
 		a := anchorAt(turns, lo)
 		p.Prev = &a
 	}
@@ -232,9 +217,6 @@ func anchorAt(turns []Turn, c cursor) Anchor {
 	return Anchor{Turn: turns[c.turn].ID, Node: uint64(c.node)}
 }
 
-// PaginateBefore pages backward from an anchor, excluding the anchor node when
-// it exists. floor is inclusive of its own anchor; the zero anchor is no floor.
-// A floor cut sets More.Before exactly as a budget cut would.
 func PaginateBefore(turns []Turn, at, floor Anchor, budget int) Page {
 	if len(turns) == 0 {
 		return Page{}
@@ -281,7 +263,6 @@ func assemble(turns []Turn, lo, hi cursor) []TurnPart {
 			ClippedTail: last < len(t.Nodes)-1,
 		}
 		part.Nodes = t.Nodes[first : last+1]
-		// Below Live.From the nodes are closed and can never receive a delta.
 		if t.Live != nil && uint64(last) < t.Live.From {
 			part.Live = nil
 		}

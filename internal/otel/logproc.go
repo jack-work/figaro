@@ -9,7 +9,6 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 )
 
-// capacity 0 exports inline; >0 buffers, which only a slow collector needs.
 func newLogProcessor(exp sdklog.Exporter, capacity int) sdklog.Processor {
 	if capacity <= 0 {
 		return sdklog.NewSimpleProcessor(exp)
@@ -17,7 +16,6 @@ func newLogProcessor(exp sdklog.Exporter, capacity int) sdklog.Processor {
 	return newBoundedProcessor(exp, capacity)
 }
 
-// boundedProcessor never applies backpressure: a full ring drops and counts.
 type boundedProcessor struct {
 	exp sdklog.Exporter
 
@@ -44,11 +42,9 @@ func newBoundedProcessor(exp sdklog.Exporter, capacity int) *boundedProcessor {
 	return p
 }
 
-// OnEmit copies the record: the SDK reuses the caller's.
 func (p *boundedProcessor) OnEmit(_ context.Context, r *sdklog.Record) error {
 	p.mu.Lock()
 	if p.n == len(p.ring) {
-		// Drop the oldest.
 		p.head = (p.head + 1) % len(p.ring)
 		p.n--
 		p.dropped.Add(1)
@@ -76,7 +72,6 @@ func (p *boundedProcessor) run() {
 	}
 }
 
-// drain releases the lock across the export.
 func (p *boundedProcessor) drain(ctx context.Context) {
 	for {
 		p.mu.Lock()
@@ -101,7 +96,6 @@ func (p *boundedProcessor) ForceFlush(ctx context.Context) error {
 	return p.exp.ForceFlush(ctx)
 }
 
-// Shutdown drains under a deadline so a wedged collector does not hold exit.
 func (p *boundedProcessor) Shutdown(ctx context.Context) error {
 	select {
 	case <-p.stop:

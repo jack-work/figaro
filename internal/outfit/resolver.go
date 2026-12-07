@@ -17,15 +17,12 @@ import (
 	"time"
 )
 
-// How long an epoch is trusted without re-checking the disk; zero checks on every ask.
 const defaultStaleWindow = 100 * time.Millisecond
 
-// Byte ceiling on materialized folds; an evicted fold rebuilds from the snapshot.
 const foldBudget = 64 << 20
 
 const foldIdle = 5 * time.Minute
 
-// SetStaleWindow: zero checks the disk on every ask.
 func (o *Outfitter) SetStaleWindow(d time.Duration) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -39,7 +36,6 @@ func (o *Outfitter) SetFoldBudget(bytes int) {
 	o.evictLocked(o.ep.gen)
 }
 
-// epoch is one consistent view of the outfits directory.
 type epoch struct {
 	gen     uint64
 	nodes   map[string]*node
@@ -72,8 +68,6 @@ type foldEntry struct {
 	used  time.Time
 }
 
-// snapStore holds file bytes content-addressed, so a resolution is immune to
-// an edit landing halfway through it.
 type snapStore struct {
 	dir  string
 	mu   sync.Mutex
@@ -84,7 +78,6 @@ func newSnapStore(dir string) *snapStore {
 	return &snapStore{dir: dir, have: map[string]bool{}}
 }
 
-// A write failure is not an error: an outfit that cannot be snapshotted must still be wearable.
 func (s *snapStore) put(b []byte) string {
 	if s == nil || s.dir == "" {
 		return ""
@@ -139,7 +132,6 @@ func (s *snapStore) get(id string) ([]byte, bool) {
 	return b, true
 }
 
-// reader snapshots every byte read and records every path touched for revalidation.
 type reader struct {
 	o  *Outfitter
 	ep *epoch
@@ -172,7 +164,6 @@ func walkOutfits(roots config.OutfitRoots, visit func(path string)) (config.Outf
 	return files, err
 }
 
-// Within an epoch the same path always yields the bytes the first read pinned.
 func (r *reader) read(path string) ([]byte, error) {
 	if id, ok := r.pinned(path); ok {
 		if b, ok := r.o.snaps.get(id); ok {
@@ -188,7 +179,6 @@ func (r *reader) read(path string) ([]byte, error) {
 	return b, nil
 }
 
-// The directory's own stat is recorded: adding or removing a skill changes only it.
 func (r *reader) readDir(dir string) ([]os.DirEntry, error) {
 	entries, err := os.ReadDir(dir)
 	key := ""
@@ -298,7 +288,6 @@ func (d dep) sameFile(other dep) bool {
 	return d.exists == other.exists && d.target == other.target && d.size == other.size && d.mod == other.mod
 }
 
-// current revalidates once the stale window has passed, turning the epoch over if anything moved.
 func (o *Outfitter) current() *epoch { return o.revalidate(false) }
 
 func (o *Outfitter) currentFor(names ...string) *epoch {
@@ -373,7 +362,6 @@ func (o *Outfitter) revalidate(force bool) *epoch {
 
 func (o *Outfitter) Generation() uint64 { return o.current().gen }
 
-// A fresh epoch drops the whole fold cache.
 func (o *Outfitter) rollLocked() {
 	o.folds = map[string]foldEntry{}
 	o.foldBytes = 0
@@ -403,7 +391,6 @@ func (o *Outfitter) SetRoots(roots config.OutfitRoots) {
 	o.rollLocked()
 }
 
-// Reload turns the epoch over now; nothing is read until asked for.
 func (o *Outfitter) Reload() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -515,7 +502,6 @@ func (o *Outfitter) evictLocked(gen uint64) {
 	}
 }
 
-// Warm folds a name in the background.
 func (o *Outfitter) Warm(name string) {
 	if name == "" {
 		return
@@ -543,7 +529,6 @@ func (o *Outfitter) CachedBytes() int {
 	return o.foldBytes
 }
 
-// Forget drops one name's fold; an outfit without a file is never invalidated by the disk.
 func (o *Outfitter) Forget(name string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

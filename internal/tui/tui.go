@@ -1,4 +1,3 @@
-// Package tui holds the huh-based first-run prompts.
 package tui
 
 import (
@@ -13,7 +12,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// Available reports whether a huh form can run here.
 func Available() bool {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return false
@@ -27,7 +25,6 @@ func Available() bool {
 	return true
 }
 
-// withFigaroKeymap adds ctrl+p/ctrl+n beside huh's j/k and arrows.
 func withFigaroKeymap(form *huh.Form) *huh.Form {
 	km := huh.NewDefaultKeyMap()
 	km.Input.Prev = key.NewBinding(
@@ -61,22 +58,16 @@ func withFigaroKeymap(form *huh.Form) *huh.Form {
 type PassphraseMode int
 
 const (
-	// PassphraseCreate asks twice: a typo is unrecoverable.
 	PassphraseCreate PassphraseMode = iota
 	PassphraseUnlock
 )
 
 type PassphraseRequest struct {
-	App  string
-	Mode PassphraseMode
-	// SavesToKeyring, in create mode, is the only case that may promise
-	// "you won't be asked again".
+	App            string
+	Mode           PassphraseMode
 	SavesToKeyring bool
-	// Verify, in unlock mode, enables the retry loop; nil means one attempt
-	// and the caller checks.
-	Verify func(pp []byte) error
-	// Tries bounds unlock attempts; zero means defaultPassphraseTries.
-	Tries int
+	Verify         func(pp []byte) error
+	Tries          int
 }
 
 const defaultPassphraseTries = 3
@@ -98,13 +89,10 @@ func (r PassphraseRequest) app() string {
 	return r.App
 }
 
-// ErrAborted is the user ending a prompt: a key, or a signal.
 var ErrAborted = huh.ErrUserAborted
 
-// ErrTooManyAttempts deliberately wraps no crypto error.
 var ErrTooManyAttempts = errors.New("incorrect passphrase")
 
-// PromptPassphrase returns huh.ErrUserAborted on esc/ctrl+c.
 func PromptPassphrase(req PassphraseRequest) ([]byte, error) {
 	if !Available() {
 		return promptPassphraseFallback(req)
@@ -223,7 +211,6 @@ type ProviderOption struct {
 	Hint  string
 }
 
-// PickProvider returns the chosen Key; the first option is the default.
 func PickProvider(title string, options []ProviderOption) (string, error) {
 	if !Available() {
 		return pickProviderFallback(title, options)
@@ -259,8 +246,6 @@ func PickProvider(title string, options []ProviderOption) (string, error) {
 	return chosen, nil
 }
 
-// A form ended by a signal (bubbletea quits on SIGTERM without an error)
-// leaves its fields at whatever was highlighted; only a completed form answers.
 func runForm(form *huh.Form) error {
 	if err := form.Run(); err != nil {
 		return err
@@ -271,7 +256,6 @@ func runForm(form *huh.Form) error {
 	return nil
 }
 
-// zeroString is best-effort: the runtime may hold copies.
 func zeroString(s *string) {
 	if s == nil {
 		return

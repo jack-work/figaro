@@ -18,7 +18,6 @@ func NewCache(dir string) *Cache { return &Cache{dir: dir} }
 
 func (c *Cache) path() string { return filepath.Join(c.dir, "update-check.json") }
 
-// Read returns nil on any miss: no file, unreadable, expired, unparseable.
 func (c *Cache) Read(ttl time.Duration) *Info {
 	if c == nil || c.dir == "" {
 		return nil
@@ -58,10 +57,8 @@ func (c *Cache) Write(info *Info) error {
 	return os.Rename(tmp, c.path())
 }
 
-// Check serves a fresh cache or fetches, writes and returns.
 func Check(ctx context.Context, cache *Cache, ttl time.Duration, module, currentVersion string) *Info {
 	if info := cache.Read(ttl); info != nil {
-		// The binary may have been upgraded under the cached record.
 		info.Current = currentVersion
 		info.Available = info.Latest != "" && Compare(info.Latest, currentVersion) > 0
 		return info
@@ -88,7 +85,6 @@ func Check(ctx context.Context, cache *Cache, ttl time.Duration, module, current
 	return info
 }
 
-// Nudge is one line when a newer version is available, "" otherwise.
 func Nudge(info *Info, module string) string {
 	if info == nil || !info.Available || info.Latest == "" {
 		return ""

@@ -1,6 +1,5 @@
 package auth
 
-// AnthropicOAuth is the OAuth configuration for Anthropic (Claude Pro/Max).
 var AnthropicOAuth = OAuthConfig{
 	ProviderName: "anthropic",
 	AuthorizeURL: "https://claude.ai/oauth/authorize",

@@ -1,4 +1,3 @@
-// Package term provides terminal color, width, and TTY detection.
 package term
 
 import (
@@ -40,7 +39,6 @@ func detect() {
 	mode = ColorAuto
 }
 
-// SetColorMode overrides the detected mode and returns the restore.
 func SetColorMode(m ColorMode) func() {
 	prev := mode
 	mode = m
@@ -66,7 +64,6 @@ func ReadPassword(fd int) ([]byte, error) {
 	return term.ReadPassword(fd)
 }
 
-// Width defaults to 80 off a TTY.
 func Width() int {
 	if !isTTY {
 		return 80
@@ -77,7 +74,6 @@ func Width() int {
 	return 80
 }
 
-// Height defaults to 24 off a TTY.
 func Height() int {
 	if !isTTY {
 		return 24
@@ -97,7 +93,6 @@ func sizeOr(measured, fallback int) int {
 
 const reset = "\033[0m"
 
-// A palette is one SGR body per role; roles are named for meaning, not hue.
 type palette struct {
 	dim   string
 	red   string
@@ -119,17 +114,12 @@ type palette struct {
 
 	stateDim string
 
-	// notice and caution carry their own re-light (22): they are painted
-	// inside an already-dimmed row.
-	notice  string
-	caution string
-	// noticeOnWash and cautionOnWash are one step lighter: the palette's red
-	// over the selection wash is 1.9:1.
+	notice                      string
+	caution                     string
 	noticeOnWash, cautionOnWash string
 
 	holder, holderOnWash string
 
-	// SGR bodies without a reset: the painter that splices them owns it.
 	selectWash, selectWash256   string
 	cursor, cursor256           string
 	nodeWash, nodeWashFocus     string
@@ -184,7 +174,6 @@ func TrueColor() bool {
 	return false
 }
 
-// SelectWash is a bare SGR body; the caller owns the reset.
 func SelectWash() string {
 	if !Enabled() {
 		return reverse
@@ -221,7 +210,6 @@ func CommentUnderline() string {
 	return "\033[4m"
 }
 
-// NodeWash is a bare SGR body; the caller owns the reset.
 func NodeWash(focused bool) string {
 	if !Enabled() {
 		return reverse
@@ -232,7 +220,6 @@ func NodeWash(focused bool) string {
 	return active.nodeWash
 }
 
-// Cursor is a bare SGR body; the caller owns the reset.
 func Cursor() string {
 	if !Enabled() {
 		return underline
@@ -269,8 +256,6 @@ func DiffDel(s string) string { return paint(active.diffDel, s) }
 func Present(s string) string { return paint(active.present, s) }
 func Absent(s string) string  { return paint(active.absent, s) }
 
-// NoticeInDim paints inside a row the caller has dimmed and hands the row
-// back still dim (39;2), where a full reset would drop the dim.
 func NoticeInDim(s string) string {
 	if !Enabled() {
 		return s
@@ -285,7 +270,6 @@ func CautionInDim(s string) string {
 	return active.caution + s + dimHandBack
 }
 
-// NoticeBody and CautionBody are bare SGR bodies; the caller owns the reset.
 func QuietThen(s, back string) string {
 	if !Enabled() {
 		return s
@@ -314,8 +298,6 @@ func CautionBody() string {
 	return active.caution
 }
 
-// NoticeOnWash and CautionOnWash are bare SGR bodies for text over a
-// selection wash.
 func NoticeOnWash() string {
 	if !Enabled() {
 		return ""
@@ -372,7 +354,6 @@ var roles = map[string]func(string) string{
 	"state-dim": StateDim,
 }
 
-// Paint returns s unchanged for an unknown role.
 func Paint(role, s string) string {
 	if f, ok := roles[role]; ok {
 		return f(s)
@@ -380,7 +361,6 @@ func Paint(role, s string) string {
 	return s
 }
 
-// VisibleLen counts columns ignoring ANSI escapes.
 func VisibleLen(s string) int {
 	n := 0
 	inEsc := false

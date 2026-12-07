@@ -7,15 +7,12 @@ import (
 	"strings"
 )
 
-// Default truncation limits (keep in sync with tool descriptions).
 const (
 	MaxOutputLines = 2000
-	MaxOutputBytes = 50 * 1024 // 50KB
+	MaxOutputBytes = 50 * 1024
 	MaxOutputChars = 30000
 )
 
-// maxOutputChars returns the rune cap for aggregated command output,
-// honoring the FIGARO_BASH_MAX_OUTPUT_CHARS override.
 func maxOutputChars() int {
 	if v := os.Getenv("FIGARO_BASH_MAX_OUTPUT_CHARS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -25,10 +22,6 @@ func maxOutputChars() int {
 	return MaxOutputChars
 }
 
-// truncateMiddle bounds s to max runes, eliding the middle and keeping
-// the first and last half of the budget. The dropped span is replaced
-// with a marker reporting how many runes were cut. Rune-safe: it never
-// splits a multi-byte rune. max <= 0 disables truncation.
 func truncateMiddle(s string, max int) string {
 	if max <= 0 {
 		return s
@@ -45,7 +38,6 @@ func truncateMiddle(s string, max int) string {
 		string(runes[len(runes)-tail:])
 }
 
-// TruncationResult describes what truncation did.
 type TruncationResult struct {
 	Content     string
 	Truncated   bool
@@ -62,7 +54,6 @@ type TruncationResult struct {
 	MaxBytes              int
 }
 
-// TruncatedBy says which limit was hit. Empty string means not truncated.
 type TruncatedBy string
 
 const (
@@ -71,8 +62,6 @@ const (
 	TruncatedByBytes TruncatedBy = "bytes"
 )
 
-// TruncationOptions overrides the default MaxOutputLines / MaxOutputBytes.
-// Zero values mean "use the default".
 type TruncationOptions struct {
 	MaxLines int
 	MaxBytes int
@@ -88,7 +77,6 @@ func (o TruncationOptions) withDefaults() TruncationOptions {
 	return o
 }
 
-// TruncateHead keeps the first N lines up to the byte limit.
 func TruncateHead(content string, opts TruncationOptions) TruncationResult {
 	opts = opts.withDefaults()
 	totalBytes := len(content)
@@ -159,7 +147,6 @@ func TruncateHead(content string, opts TruncationOptions) TruncationResult {
 	}
 }
 
-// TruncateTail keeps the last N lines up to the byte limit.
 func TruncateTail(content string, opts TruncationOptions) TruncationResult {
 	opts = opts.withDefaults()
 	totalBytes := len(content)
@@ -189,11 +176,10 @@ func TruncateTail(content string, opts TruncationOptions) TruncationResult {
 		line := lines[i]
 		cost := len(line)
 		if len(kept) > 0 {
-			cost++ // joining '\n' on the left of the segment we're prepending
+			cost++
 		}
 		if byteCount+cost > opts.MaxBytes {
 			truncatedBy = TruncatedByBytes
-			// Single line exceeds limit: keep UTF-8-safe tail.
 			if len(kept) == 0 {
 				tail := truncateBytesFromEnd(line, opts.MaxBytes)
 				kept = append(kept, tail)
@@ -226,20 +212,17 @@ func TruncateTail(content string, opts TruncationOptions) TruncationResult {
 	}
 }
 
-// truncateBytesFromEnd keeps the last maxBytes, UTF-8-safe.
 func truncateBytesFromEnd(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
 	start := len(s) - maxBytes
-	// Skip continuation bytes.
 	for start < len(s) && s[start]&0xC0 == 0x80 {
 		start++
 	}
 	return s[start:]
 }
 
-// FormatSize renders a byte count as B / KB / MB.
 func FormatSize(bytes int) string {
 	switch {
 	case bytes < 1024:

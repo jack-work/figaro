@@ -1,5 +1,3 @@
-// Package update surfaces new releases and the upgrade command for the
-// install channel. It never mutates the binary.
 package update
 
 import (
@@ -28,11 +26,8 @@ const (
 	ChannelUnknown   Channel = "unknown"
 )
 
-// ChannelMarker is the one-word file an installer drops beside the binary;
-// a wrong channel guess prints an upgrade command that damages the install.
 const ChannelMarker = ".figaro-channel"
 
-// Info is the result of a check; Latest is empty on failure.
 type Info struct {
 	Current    string    `json:"current"`
 	Latest     string    `json:"latest"`
@@ -68,11 +63,9 @@ func channelFor(exe string) Channel {
 			return ch
 		}
 	}
-	// The Cellar segment holds for a custom brew prefix too.
 	if strings.Contains(exe, string(os.PathSeparator)+"Cellar"+string(os.PathSeparator)) {
 		return ChannelHomebrew
 	}
-	// No `go env`: the toolchain may not be installed.
 	if gobin := os.Getenv("GOBIN"); gobin != "" && strings.HasPrefix(exe, gobin+string(os.PathSeparator)) {
 		return ChannelGoInstall
 	}
@@ -91,8 +84,6 @@ func channelFor(exe string) Channel {
 	return ChannelUnknown
 }
 
-// CurrentVersion is the module version, "dev-<rev>" for a stamped worktree
-// build, or "(devel)".
 func CurrentVersion(commitFallback string) string {
 	info, ok := debug.ReadBuildInfo()
 	if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
@@ -110,7 +101,6 @@ func CurrentVersion(commitFallback string) string {
 	return "(unknown)"
 }
 
-// FetchLatest asks proxy.golang.org for the module's latest tag.
 func FetchLatest(ctx context.Context, module string) (string, error) {
 	url := "https://proxy.golang.org/" + module + "/@latest"
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -139,8 +129,6 @@ func FetchLatest(ctx context.Context, module string) (string, error) {
 	return payload.Version, nil
 }
 
-// Compare orders vMAJOR.MINOR.PATCH strings; unparseable input is -inf so an
-// unknown never claims to be newer.
 func Compare(a, b string) int {
 	am, ap, ao, aok := parseSemver(a)
 	bm, bp, bo, bok := parseSemver(b)
@@ -214,7 +202,6 @@ func suffix(s string) string {
 	return ""
 }
 
-// UpgradeCommand is "" when the channel has no suggestion.
 func UpgradeCommand(info *Info, module string) string {
 	switch info.Channel {
 	case ChannelGoInstall:

@@ -6,22 +6,15 @@ import (
 	fwtree "github.com/jack-work/figaro/figwal/tree"
 )
 
-// Composer recomposes one node's sealed turns for an LT bracket. It must
-// return whole turns: every turn whose opening record falls in the bracket,
-// complete, and no others.
 type Composer func(node string, fromLT, toLT uint64) []Turn
 
-// ComposedCache holds every aria's composed UI IR: one tree.Cache, a node per
-// aria, one budget.
 type ComposedCache struct {
 	cache   *fwtree.Cache[Turn]
 	compose Composer
 
-	// lineage names a node's ancestry, root first; nil makes every aria a root.
 	lineage func(node string) []fwtree.Ref
 }
 
-// NewComposedCache: nil budget is unbounded; nil compose makes every miss a gap.
 func NewComposedCache(budget *fwtree.Budget, compose Composer, lineage func(node string) []fwtree.Ref) *ComposedCache {
 	cc := &ComposedCache{compose: compose, lineage: lineage}
 	cc.cache = fwtree.New[Turn](cc.fetch, budget, turnBytes, coordOf)
@@ -42,7 +35,6 @@ func (cc *ComposedCache) Recomposes() int64 {
 	return cc.cache.Recomposes()
 }
 
-// fetch answers a miss, clipped to the coord.
 func (cc *ComposedCache) fetch(co fwtree.Coord) ([]Turn, error) {
 	if cc.compose == nil {
 		return nil, nil
@@ -57,8 +49,6 @@ func (cc *ComposedCache) fetch(co fwtree.Coord) ([]Turn, error) {
 	return out, nil
 }
 
-// coordOf is the LT of the record that opened the turn; a turn no bracket
-// can recompose is keyed above phantomBase.
 func coordOf(t Turn) uint64 {
 	if len(t.LTs) > 0 && t.LTs[0] != 0 {
 		return t.LTs[0]
@@ -66,18 +56,12 @@ func coordOf(t Turn) uint64 {
 	return phantomCoord(t.ID)
 }
 
-// phantomBase reserves the top of the key space for turns nothing can
-// recompose; they are held pinned.
 const phantomBase = uint64(1) << 63
 
 func phantomCoord(id uint64) uint64 { return phantomBase | id }
 
-// DefaultUIWindowMB bounds composed UI IR; a miss costs one range recompose.
 const DefaultUIWindowMB = 16
 
-// TurnCache is one aria's sealed section: an ordered key list, and the
-// payloads in the shared tree. The newest turn is the staging slot, mutated in
-// place and published only when a newer turn displaces it.
 type TurnCache struct {
 	keys []turnKey
 	tail *Turn
@@ -87,14 +71,12 @@ type TurnCache struct {
 	cache  *fwtree.Cache[Turn]
 }
 
-// turnKey is the index entry. lo is non-decreasing across the list, phantoms
-// included (a phantom borrows its predecessor's end).
 type turnKey struct {
 	id      uint64
-	lo, hi  uint64 // the turn's LT bracket
+	lo, hi  uint64
 	at      int64
 	sealed  bool
-	phantom bool // no bracket: addressed in the reserved key space
+	phantom bool
 	bytes   int
 }
 
@@ -112,7 +94,6 @@ func (k turnKey) lts() []uint64 {
 	return []uint64{k.lo, k.hi}
 }
 
-// keyOf indexes a turn; an unbracketed turn borrows prevHi so the list stays ordered.
 func keyOf(t Turn, prevHi uint64) turnKey {
 	k := turnKey{id: t.ID, at: t.At, sealed: t.Sealed, bytes: turnBytes(t)}
 	if len(t.LTs) > 0 && t.LTs[0] != 0 {
@@ -134,7 +115,6 @@ func (c *TurnCache) prevHi() uint64 {
 	return 0
 }
 
-// NewTurnCache returns a cache on a private, unbounded node until bound.
 func NewTurnCache(shared *ComposedCache) *TurnCache {
 	c := &TurnCache{node: "local"}
 	c.attach(c.node, shared)
@@ -158,7 +138,6 @@ func (c *TurnCache) bind(node string, shared *ComposedCache) {
 	c.seed(held)
 }
 
-// Len is the number of turns known, resident or not.
 func (c *TurnCache) Len() int { return len(c.keys) }
 
 func (c *TurnCache) LastID() uint64 {
@@ -168,10 +147,8 @@ func (c *TurnCache) LastID() uint64 {
 	return c.keys[len(c.keys)-1].id
 }
 
-// Tail is the staging slot: always resident, mutated in place; nil when none.
 func (c *TurnCache) Tail() *Turn { return c.tail }
 
-// Append adds a turn at the tail, displacing the previous one into the cache.
 func (c *TurnCache) Append(t Turn) {
 	c.flushTail()
 	c.keys = append(c.keys, keyOf(t, c.prevHi()))
@@ -179,7 +156,6 @@ func (c *TurnCache) Append(t Turn) {
 	c.tail = &tc
 }
 
-// ReplaceAll adopts a fully-materialized history.
 func (c *TurnCache) ReplaceAll(turns []Turn) {
 	c.release()
 	c.keys, c.tail = nil, nil
@@ -187,7 +163,6 @@ func (c *TurnCache) ReplaceAll(turns []Turn) {
 	c.seed(turns)
 }
 
-// seed puts every turn but the newest into the cache, cut at the run target.
 func (c *TurnCache) seed(turns []Turn) {
 	if len(turns) == 0 {
 		return
@@ -234,8 +209,6 @@ func (c *TurnCache) seed(turns []Turn) {
 	}
 }
 
-// put publishes a run of this node's own turns; a turn below the fork base
-// belongs to an ancestor's node.
 func (c *TurnCache) put(from, to uint64, turns []Turn) {
 	base := c.ownBase()
 	for len(turns) > 0 && coordOf(turns[0]) < base {
@@ -250,13 +223,11 @@ func (c *TurnCache) put(from, to uint64, turns []Turn) {
 	c.cache.Put(fwtree.Coord{Node: c.node, From: from, To: to}, turns, false)
 }
 
-// putPinned holds a turn nothing below can recompose: counted, pinned per turn.
 func (c *TurnCache) putPinned(t Turn) {
 	k := phantomCoord(t.ID)
 	c.cache.Put(fwtree.Coord{Node: c.node, From: k - 1, To: k}, []Turn{t}, true)
 }
 
-// flushTail moves the staging turn into the cache.
 func (c *TurnCache) flushTail() {
 	if c.tail == nil {
 		return
@@ -276,13 +247,9 @@ func (c *TurnCache) flushTail() {
 		c.putPinned(t)
 		return
 	}
-	// A run's span is a key range, not a record range.
 	c.put(c.keys[i].lo-1, c.keys[i].lo, []Turn{t})
 }
 
-// Slice materializes turns[lo:hi+1], faulting what is missing; a turn the
-// source cannot return comes back as its index entry alone. Ids come from the
-// key list: a bracket composed in isolation numbers from 1.
 func (c *TurnCache) Slice(lo, hi int) []Turn {
 	if lo < 0 {
 		lo = 0
@@ -315,8 +282,6 @@ func (c *TurnCache) Slice(lo, hi int) []Turn {
 	return out
 }
 
-// rangeTurns reads keys[lo..hi] out of the cache, index-aligned, with a zero
-// Turn wherever the source could not answer.
 func (c *TurnCache) rangeTurns(lo, hi int) []Turn {
 	if hi < lo {
 		return nil
@@ -362,8 +327,6 @@ func (c *TurnCache) rangeTurns(lo, hi int) []Turn {
 	return out
 }
 
-// lineage is this node's ancestry with every fork base snapped to a turn
-// boundary: a base can fall inside a turn whose content differs between branches.
 func (c *TurnCache) lineage() []fwtree.Ref {
 	if c.shared == nil || c.shared.lineage == nil {
 		return []fwtree.Ref{{Node: c.node}}
@@ -380,8 +343,6 @@ func (c *TurnCache) lineage() []fwtree.Ref {
 	return out
 }
 
-// snapBase lowers a fork base to the key of the turn it falls inside, so the
-// straddling turn becomes the child's outright.
 func (c *TurnCache) snapBase(base uint64) uint64 {
 	if base == 0 || len(c.keys) == 0 {
 		return base
@@ -396,7 +357,6 @@ func (c *TurnCache) snapBase(base uint64) uint64 {
 	return base
 }
 
-// ownBase is the coordinate below which turns live in an ancestor's node.
 func (c *TurnCache) ownBase() uint64 {
 	refs := c.lineage()
 	if len(refs) < 2 {
@@ -428,14 +388,10 @@ func (c *TurnCache) IndexOf(id uint64) (int, bool) {
 	return 0, false
 }
 
-// FloorIndex is the index of the first turn at or above floor; len(keys) when
-// the floor is above every turn held.
 func (c *TurnCache) FloorIndex(floor Anchor) int {
 	return sort.Search(len(c.keys), func(i int) bool { return c.keys[i].id >= floor.Turn })
 }
 
-// ChunkFor picks the index range a byte-budgeted page walk needs around an
-// anchor, with one turn of margin each side so More stays truthful.
 func (c *TurnCache) ChunkFor(at Anchor, dir Direction, budget int) (lo, hi int) {
 	n := len(c.keys)
 	if n == 0 {
@@ -475,7 +431,6 @@ func (c *TurnCache) ChunkFor(at Anchor, dir Direction, budget int) (lo, hi int) 
 
 func (c *TurnCache) Recomposes() int { return int(c.cache.Recomposes()) }
 
-// TailMutated re-tallies the staging turn's index entry after an in-place edit.
 func (c *TurnCache) TailMutated() {
 	i := len(c.keys) - 1
 	if i < 0 || c.tail == nil {
@@ -500,8 +455,6 @@ func (c *TurnCache) release() {
 	}
 }
 
-// turnBytes estimates a turn's resident cost by string length, which
-// dominates; a reflect-walked struct size undercounts badly.
 func turnBytes(t Turn) int {
 	n := len(t.Inquiry)
 	for _, s := range t.InquirySegments {
@@ -519,13 +472,6 @@ func turnBytes(t Turn) int {
 	return n
 }
 
-// prefixBelow is what a cache seeded from this one takes for history ending at
-// base: the index entries of every turn that ends at or below it but the
-// last, the payloads of the phantoms among them (nothing else can recompose
-// those), and the last such turn's opening LT. The caller projects from there,
-// so a turn the base cuts, or a record after it, is composed whole. Other
-// payloads stay put: they fault through the lineage, which holds base's
-// history in an ancestor's node.
 func (c *TurnCache) prefixBelow(base uint64) (keys []turnKey, pinned []Turn, from uint64, ok bool) {
 	n := sort.Search(len(c.keys), func(i int) bool { return c.keys[i].hi > base })
 	if n == 0 || n == len(c.keys) && c.keys[n-1].hi != base {
@@ -549,7 +495,6 @@ func (c *TurnCache) prefixBelow(base uint64) (keys []turnKey, pinned []Turn, fro
 	return keys, pinned, last.lo, true
 }
 
-// adopt installs a prefix taken by prefixBelow into an empty cache.
 func (c *TurnCache) adopt(keys []turnKey, pinned []Turn) bool {
 	if len(c.keys) > 0 || c.tail != nil {
 		return false
@@ -561,8 +506,6 @@ func (c *TurnCache) adopt(keys []turnKey, pinned []Turn) bool {
 	return true
 }
 
-// reopenTail drops the newest turn and returns its opening LT, so the caller
-// recomposes it with whatever was appended after it.
 func (c *TurnCache) reopenTail() (from uint64, ok bool) {
 	n := len(c.keys)
 	if n == 0 {
@@ -577,7 +520,6 @@ func (c *TurnCache) reopenTail() (from uint64, ok bool) {
 	return last.lo, true
 }
 
-// appendSealed adds whole turns after the index without broadcasting.
 func (c *TurnCache) appendSealed(turns []Turn) {
 	c.seed(turns)
 }

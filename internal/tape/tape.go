@@ -1,5 +1,3 @@
-// Package tape records and replays every JSON-RPC message crossing the
-// CLI<->agent socket, with the time it crossed.
 package tape
 
 import (
@@ -13,21 +11,18 @@ import (
 	"time"
 )
 
-// FormatVersion is bumped when a record's shape changes incompatibly; a replay
-// refuses a tape it does not understand.
 const FormatVersion = 1
 
-// Header is the first line of a tape.
 type Header struct {
-	Tape    int    `json:"tape"`              // FormatVersion
-	Aria    string `json:"aria"`              // the aria id the tape was taken from
-	Started string `json:"started"`           // RFC3339Nano wall clock at record start
-	Cols    int    `json:"cols,omitempty"`    // terminal geometry at record start
-	Rows    int    `json:"rows,omitempty"`    //
-	Term    string `json:"term,omitempty"`    // $TERM
-	Binary  string `json:"binary,omitempty"`  // figaro version + build sha
-	Command string `json:"command,omitempty"` // argv that took the recording
-	Note    string `json:"note,omitempty"`    // free text: what was being hunted
+	Tape    int    `json:"tape"`
+	Aria    string `json:"aria"`
+	Started string `json:"started"`
+	Cols    int    `json:"cols,omitempty"`
+	Rows    int    `json:"rows,omitempty"`
+	Term    string `json:"term,omitempty"`
+	Binary  string `json:"binary,omitempty"`
+	Command string `json:"command,omitempty"`
+	Note    string `json:"note,omitempty"`
 	Model   *Model `json:"model,omitempty"`
 }
 
@@ -41,9 +36,7 @@ type Model struct {
 type Direction string
 
 const (
-	// In is server -> client: the half a replay must reproduce.
-	In Direction = "in"
-	// Out is client -> server: recorded because a replay has to answer it.
+	In  Direction = "in"
 	Out Direction = "out"
 )
 
@@ -55,7 +48,6 @@ type Frame struct {
 
 func (f Frame) At() time.Duration { return time.Duration(f.T * float64(time.Second)) }
 
-// Method is "" for a response.
 func (f Frame) Method() string {
 	var m struct {
 		Method string `json:"method"`
@@ -64,7 +56,6 @@ func (f Frame) Method() string {
 	return m.Method
 }
 
-// ID is -1 for a notification.
 func (f Frame) ID() int64 {
 	var m struct {
 		ID *int64 `json:"id"`
@@ -75,8 +66,6 @@ func (f Frame) ID() int64 {
 	return *m.ID
 }
 
-// Writer is safe for concurrent use: the tap runs on both goroutines of one
-// connection.
 type Writer struct {
 	mu    sync.Mutex
 	w     io.WriteCloser
@@ -86,7 +75,6 @@ type Writer struct {
 	err   error
 }
 
-// Create writes the header; its Started is the zero of every frame offset.
 func Create(path string, h Header) (*Writer, error) {
 	f, err := os.Create(path)
 	if err != nil {
@@ -114,8 +102,6 @@ func NewWriter(w io.WriteCloser, h Header) (*Writer, error) {
 	return tw, tw.buf.Flush()
 }
 
-// Frame latches recording errors for Close: the recording never takes the
-// session down.
 func (t *Writer) Frame(dir Direction, msg []byte) {
 	if t == nil {
 		return
@@ -135,7 +121,6 @@ func (t *Writer) Frame(dir Direction, msg []byte) {
 		t.err = err
 		return
 	}
-	// Flushed per frame: the tape most wanted is from a process that died.
 	if err := t.buf.Flush(); err != nil {
 		t.err = err
 	}
@@ -157,7 +142,6 @@ func (t *Writer) Close() error {
 	return err
 }
 
-// Tap wraps a connection so every NDJSON message crossing it is recorded.
 func Tap(c net.Conn, w *Writer) net.Conn {
 	if w == nil {
 		return c
@@ -167,9 +151,8 @@ func Tap(c net.Conn, w *Writer) net.Conn {
 
 type tapped struct {
 	net.Conn
-	w  *Writer
-	in lineSplitter
-	// Each direction runs on its own goroutine and needs its own remainder.
+	w   *Writer
+	in  lineSplitter
 	out lineSplitter
 }
 
@@ -189,8 +172,6 @@ func (t *tapped) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// lineSplitter reassembles newline-terminated messages out of read chunks: a
-// frame is timed when complete, not when its first byte arrived.
 type lineSplitter struct{ rem []byte }
 
 func (s *lineSplitter) feed(b []byte, emit func([]byte)) {
@@ -219,7 +200,6 @@ func indexByte(b []byte, c byte) int {
 	return -1
 }
 
-// Read loads a whole tape.
 func Read(path string) (Header, []Frame, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -231,7 +211,6 @@ func Read(path string) (Header, []Frame, error) {
 
 func ReadFrom(r io.Reader) (Header, []Frame, error) {
 	sc := bufio.NewScanner(r)
-	// A tool node's captured output exceeds the default 64 KB token.
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	var h Header
 	if !sc.Scan() {

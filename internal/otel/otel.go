@@ -1,4 +1,3 @@
-// Package otel wraps OpenTelemetry SDK init, tracing, and metrics.
 package otel
 
 import (
@@ -33,8 +32,6 @@ import (
 
 const scopeName = "figaro"
 
-// telemetryFileMax caps each telemetry .jsonl file; the active file plus one
-// rolled-over ".1" is all that lives on disk.
 const telemetryFileMax = 16 << 20
 
 type rotatingWriter struct {
@@ -92,11 +89,9 @@ func (w *rotatingWriter) Close() error {
 var (
 	requestDuration otelmetric.Float64Histogram
 
-	// returned against history says whether a bounded read is still bounded.
 	formPatchesReturned otelmetric.Int64Histogram
 	formPatchesHistory  otelmetric.Int64Histogram
 
-	// A syncBatch distribution collapsing to 1 means group commit stopped.
 	syncDuration otelmetric.Float64Histogram
 	syncBatch    otelmetric.Int64Histogram
 
@@ -173,8 +168,6 @@ func (h *leveledHandler) WithGroup(name string) slog.Handler {
 	return &leveledHandler{inner: h.inner.WithGroup(name), level: h.level}
 }
 
-// The daemon batches so a span end never blocks a turn; the CLI exports
-// synchronously because os.Exit paths skip the deferred flush.
 func newSpanProcessor(exp sdktrace.SpanExporter) sdktrace.SpanProcessor {
 	if os.Getenv("_FIGARO_DAEMON") == "1" {
 		return sdktrace.NewBatchSpanProcessor(exp)
@@ -204,19 +197,14 @@ func SetServiceVersion(v string) {
 	}
 }
 
-// configuredLevel is the [telemetry] level from config; FIGARO_LOG_LEVEL
-// overrides it.
 var configuredLevel string
 
-// SetConfiguredLevel must be called before Init.
 func SetConfiguredLevel(level string) { configuredLevel = level }
 
 func LogsAtDebug() bool { return envLogLevel() == slog.LevelDebug }
 
-// The file sink exports inline: a queue before it retains records at idle.
 const fileQueue = 0
 
-// Init wires OTel providers writing to dir and installs slog.Default().
 func Init(ctx context.Context, dir string) (func(context.Context) error, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, fmt.Errorf("state dir: %w", err)
@@ -279,7 +267,6 @@ func Init(ctx context.Context, dir string) (func(context.Context) error, error) 
 	lp := sdklog.NewLoggerProvider(logOpts...)
 	otellogglobal.SetLoggerProvider(lp)
 	bridge := otelslog.NewHandler(scopeName, otelslog.WithLoggerProvider(lp))
-	// The ring retains in addition to exporting, never instead.
 	ring := logring.New(&leveledHandler{inner: bridge, level: envLogLevel()},
 		logring.DefaultCapacity,
 		logring.Any(
@@ -460,7 +447,6 @@ func AddRestingRoutes(ctx context.Context, n int64, attrs ...attribute.KeyValue)
 	}
 }
 
-// SetMemProbe supplies the daemon-side numbers the gauges observe every reader tick.
 func SetMemProbe(fn func() MemSample) { memProbe.Store(&fn) }
 
 func rssBytes() int64 {
@@ -615,7 +601,6 @@ func WithAttributes(attrs ...attribute.KeyValue) trace.SpanStartOption {
 	return trace.WithAttributes(attrs...)
 }
 
-// Event is a no-op without an active span.
 func Event(ctx context.Context, name string, attrs ...attribute.KeyValue) {
 	span := trace.SpanFromContext(ctx)
 	if span.IsRecording() {
@@ -623,8 +608,6 @@ func Event(ctx context.Context, name string, attrs ...attribute.KeyValue) {
 	}
 }
 
-// RecordError sets the span status to Error and also emits a span event
-// named `name`, so the failure is greppable in traces.jsonl.
 func RecordError(ctx context.Context, name string, err error, attrs ...attribute.KeyValue) {
 	span := trace.SpanFromContext(ctx)
 	if !span.IsRecording() {
@@ -643,8 +626,6 @@ func RecordRequestDuration(ctx context.Context, d time.Duration, attrs ...attrib
 	requestDuration.Record(ctx, float64(d.Milliseconds()), otelmetric.WithAttributes(attrs...))
 }
 
-// retainedMessages are kept in the ring regardless of level. Keep the list
-// short: it is the memory bound.
 var retainedMessages = []string{
 	"provider round-trip",
 }
@@ -660,7 +641,6 @@ func setRecent(r *logring.Ring) {
 	recentMu.Unlock()
 }
 
-// Recent is nil before Init; callers must tolerate that.
 func Recent() *logring.Ring {
 	recentMu.Lock()
 	defer recentMu.Unlock()

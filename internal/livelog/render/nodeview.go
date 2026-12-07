@@ -7,9 +7,8 @@ import (
 
 var defaultFrames = []rune(glyph.Frames)
 
-// NodeText is a minimal NodeView: a status header and the body under a gutter.
 type NodeText struct {
-	Frames []rune // defaultFrames if nil
+	Frames []rune
 }
 
 func (r NodeText) Render(n livedoc.Node, width, tick int) []string {

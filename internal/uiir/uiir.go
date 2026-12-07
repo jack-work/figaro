@@ -1,4 +1,3 @@
-// Package uiir is the UI IR projection.
 package uiir
 
 import (
@@ -9,7 +8,6 @@ import (
 	"github.com/jack-work/figaro/internal/tool"
 )
 
-// Projector is not safe for concurrent use: the agent serialises every call.
 type Projector struct {
 	timings map[string]compose.ToolTiming
 	live    *compose.Incremental
@@ -44,7 +42,6 @@ func (p *Projector) Nodes(msgs []message.Message, tails, argPartials map[string]
 	return p.live.Nodes(msgs, tails, argPartials, p.timings)
 }
 
-// LiveStats reports messages composed and reused since the last ResetTools.
 func (p *Projector) LiveStats() (composed, reused int) {
 	if p.live == nil {
 		return 0, 0
@@ -61,8 +58,6 @@ func (p *Projector) ResetTools() {
 	p.live.Reset()
 }
 
-// ToolOpened: the first stamp wins; a re-emitted frame must not restart the
-// generation clock.
 func (p *Projector) ToolOpened(id string, at int64) {
 	t := p.at(id)
 	if t == nil || t.OpenedAt != 0 {
@@ -90,8 +85,6 @@ func (p *Projector) ToolFinished(id string, at int64) {
 	p.timings[id] = *t
 }
 
-// at creates the map on demand. A blank id has no record: the agent calls
-// through on every tool event, including ones the provider never named.
 func (p *Projector) at(id string) *compose.ToolTiming {
 	if id == "" {
 		return nil

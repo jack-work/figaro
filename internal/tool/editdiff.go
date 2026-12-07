@@ -9,26 +9,21 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 )
 
-// EditOp is a single find/replace pair.
 type EditOp struct {
 	OldText string
 	NewText string
 }
 
-// appliedEdits holds the result of matching and applying EditOps.
 type appliedEdits struct {
 	baseContent string
 	newContent  string
 }
 
-// applyEditsToNormalized matches and applies edits against LF-normalized
-// content. Falls back to fuzzy-normalized matching if needed.
 func applyEditsToNormalized(normalized string, edits []EditOp, displayPath string) (appliedEdits, error) {
 	if len(edits) == 0 {
 		return appliedEdits{}, fmt.Errorf("edits must contain at least one replacement")
 	}
 
-	// Normalize to LF.
 	normEdits := make([]EditOp, len(edits))
 	for i, e := range edits {
 		if e.OldText == "" {
@@ -40,7 +35,6 @@ func applyEditsToNormalized(normalized string, edits []EditOp, displayPath strin
 		}
 	}
 
-	// Try exact match first, fall back to fuzzy.
 	initialNeedsFuzzy := false
 	for _, e := range normEdits {
 		m := FuzzyFind(normalized, e.OldText)
@@ -131,13 +125,11 @@ func noChangeError(path string, total int) error {
 	return fmt.Errorf("no changes made to %s. The replacements produced identical content.", path)
 }
 
-// DiffResult holds a human-readable diff and the first changed line.
 type DiffResult struct {
 	Diff             string
 	FirstChangedLine int
 }
 
-// splitForDiff splits by newline, dropping trailing empty element.
 func splitForDiff(s string) []string {
 	lines := strings.Split(s, "\n")
 	if len(lines) > 1 && lines[len(lines)-1] == "" {
@@ -146,8 +138,6 @@ func splitForDiff(s string) []string {
 	return lines
 }
 
-// GenerateDiff produces a line-numbered diff. contextLines defaults
-// to 4 if <= 0.
 func GenerateDiff(oldContent, newContent string, contextLines int) DiffResult {
 	if contextLines <= 0 {
 		contextLines = 4
@@ -174,9 +164,6 @@ func GenerateDiff(oldContent, newContent string, contextLines int) DiffResult {
 	fmtLine := func(prefix string, num int, text string) string {
 		return fmt.Sprintf("%s%*d %s", prefix, width, num, text)
 	}
-
-	// Every row is `[-+ ]<n> <text>`. Elisions need no `...` marker: the jump in
-	// line numbers already says where the gap is.
 
 	for i, op := range ops {
 		if op.Tag == 'e' {

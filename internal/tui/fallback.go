@@ -10,7 +10,6 @@ import (
 	"github.com/jack-work/figaro/internal/term"
 )
 
-// Variables so a test can drive the prompts; nothing else may reassign them.
 var (
 	promptOut    io.Writer = os.Stderr
 	readPassword           = func() ([]byte, error) {

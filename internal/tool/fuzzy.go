@@ -6,12 +6,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// NormalizeForFuzzyMatch normalizes quotes, dashes, whitespace, and
-// Unicode forms so edits match despite character mangling.
 func NormalizeForFuzzyMatch(text string) string {
 	text = norm.NFKC.String(text)
 
-	// Strip trailing whitespace per line.
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = strings.TrimRight(line, " \t\r")
@@ -44,7 +41,6 @@ func NormalizeForFuzzyMatch(text string) string {
 	return b.String()
 }
 
-// FuzzyMatchResult describes a FuzzyFind result.
 type FuzzyMatchResult struct {
 	Found                 bool
 	Index                 int
@@ -53,7 +49,6 @@ type FuzzyMatchResult struct {
 	ContentForReplacement string
 }
 
-// FuzzyFind locates needle in haystack, falling back to normalized match.
 func FuzzyFind(haystack, needle string) FuzzyMatchResult {
 	if i := strings.Index(haystack, needle); i != -1 {
 		return FuzzyMatchResult{
@@ -80,7 +75,6 @@ func FuzzyFind(haystack, needle string) FuzzyMatchResult {
 	return FuzzyMatchResult{Found: false, ContentForReplacement: haystack}
 }
 
-// CountFuzzyOccurrences counts matches after normalization.
 func CountFuzzyOccurrences(haystack, needle string) int {
 	if needle == "" {
 		return 0

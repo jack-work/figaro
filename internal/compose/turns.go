@@ -8,7 +8,6 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// InquirySegmentsOf returns nil unless some prose block carries a sender.
 func InquirySegmentsOf(m message.Message) []aria.InquirySegment {
 	var out []aria.InquirySegment
 	attributed := false

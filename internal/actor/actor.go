@@ -1,4 +1,3 @@
-// Package actor is the single-writer runtime: a FIFO queue and one consumer.
 package actor
 
 import (
@@ -6,12 +5,10 @@ import (
 	"sync"
 )
 
-// Coalescer folds the head of the queue into one item.
 type Coalescer[E any] interface {
 	Coalesce(pending []E) (taken int, folded E)
 }
 
-// Queue's zero value is unusable; call Start.
 type Queue[E any] struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -22,8 +19,6 @@ type Queue[E any] struct {
 	done    chan struct{}
 }
 
-// Start drains through handle on its own goroutine; a nil handle means the
-// owner drains by calling Recv. Either way there is exactly one consumer.
 func Start[E any](ctx context.Context, handle func(E), fold Coalescer[E]) *Queue[E] {
 	q := &Queue[E]{fold: fold, done: make(chan struct{})}
 	q.cond = sync.NewCond(&q.mu)
@@ -50,7 +45,6 @@ func Start[E any](ctx context.Context, handle func(E), fold Coalescer[E]) *Queue
 	return q
 }
 
-// Send returns false when the queue is closed.
 func (q *Queue[E]) Send(item E) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -86,7 +80,6 @@ func (q *Queue[E]) Recv() (E, bool) {
 	return item, true
 }
 
-// Do replaces the pending queue with what fn returns, under the lock.
 func (q *Queue[E]) Do(fn func(pending []E) []E) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -100,7 +93,6 @@ func (q *Queue[E]) Read(fn func(pending []E)) {
 	fn(q.pending)
 }
 
-// TakeWhile removes the longest prefix satisfying keep; it never reorders.
 func (q *Queue[E]) TakeWhile(keep func(E) bool) []E {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -130,7 +122,6 @@ func (q *Queue[E]) Quiet() bool {
 	return len(q.pending) == 0 && !q.held
 }
 
-// Closed reads the done channel, not the flag, so it is safe inside Do or Read.
 func (q *Queue[E]) Closed() bool {
 	select {
 	case <-q.done:
@@ -140,7 +131,6 @@ func (q *Queue[E]) Closed() bool {
 	}
 }
 
-// Close refuses future sends; what was already accepted is still delivered.
 func (q *Queue[E]) Close() {
 	q.mu.Lock()
 	already := q.closed

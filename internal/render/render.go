@@ -1,5 +1,3 @@
-// Package render turns markdown into ANSI terminal rows: a pure function of
-// (markdown, width), no I/O.
 package render
 
 import (
@@ -12,9 +10,7 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-// Prose synth-closes a trailing unclosed fence so a streaming code block keeps a stable shape.
 func Prose(md string, width int) []string {
-	// glamour drops the ESC of an unknown escape and prints its parameter bytes.
 	md = StripEscapes(md)
 	if strings.Count(md, "```")%2 == 1 {
 		md += "\n```"
@@ -27,10 +23,8 @@ func Prose(md string, width int) []string {
 	return append([]string(nil), rows...)
 }
 
-// diffIndent matches glamour's inset for a fenced code block.
 const diffIndent = "    "
 
-// proseRows draws fenced diff regions itself and leaves the rest to glamour.
 func proseRows(md string, width int) []string {
 	if !HasDiff(md) {
 		return renderMarkdown(md, width)
@@ -63,7 +57,6 @@ func proseRows(md string, width int) []string {
 	return trimBlankEdges(out)
 }
 
-// renderMarkdown falls back to plain wrapped text on a glamour error or panic.
 func renderMarkdown(text string, width int) (rows []string) {
 	if strings.TrimSpace(text) == "" {
 		return nil
@@ -105,7 +98,6 @@ type rendererKey struct {
 	color bool
 }
 
-// Caller holds rendererMu, and keeps holding it across Render.
 func rendererForLocked(width int) *markdownRenderer {
 	key := rendererKey{width, term.Enabled()}
 	if r, ok := rendererCache[key]; ok {
@@ -149,7 +141,6 @@ func trimBlankEdges(rows []string) []string {
 	return rows
 }
 
-// visiblyBlank discounts escapes: glamour pads a block_quote with a row of styled spaces.
 func visiblyBlank(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c == 0x1b {
@@ -176,7 +167,6 @@ func cells(s string) int {
 	return n
 }
 
-// hardWrapOverlong breaks the rows glamour will not.
 func hardWrapOverlong(rows []string, width int) []string {
 	if width <= 0 {
 		return rows
@@ -202,7 +192,6 @@ func hardWrapOverlong(rows []string, width int) []string {
 	return out
 }
 
-// splitToWidth carries the active SGR run onto each continuation.
 func splitToWidth(row string, width int) []string {
 	var out []string
 	var chunk strings.Builder

@@ -1,5 +1,3 @@
-// Package toolout bounds and coalesces streamed tool text. The caller drives
-// cadence: no timers, no locks.
 package toolout
 
 import "strings"
@@ -29,7 +27,6 @@ func (g *Governor) Feed(key, chunk string) {
 
 func (g *Governor) Tail(key string) string { return g.tails[key] }
 
-// Tails is the live map itself; the caller must not mutate it.
 func (g *Governor) Tails() map[string]string { return g.tails }
 
 func (g *Governor) Dirty() bool { return g.dirty }
@@ -38,7 +35,6 @@ func (g *Governor) ClearDirty() { g.dirty = false }
 
 func (g *Governor) Drop(key string) { delete(g.tails, key) }
 
-// clampTail keeps the last n lines; a trailing partial line counts as one.
 func clampTail(s string, n int) string {
 	if s == "" {
 		return s

@@ -1,4 +1,3 @@
-// Image fitting for tool-produced imagery.
 package tool
 
 import (
@@ -11,51 +10,26 @@ import (
 	"image/jpeg"
 	"image/png"
 
-	_ "image/gif" // decode animated/static GIF (first frame)
+	_ "image/gif"
 
 	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // decode-only; re-encoded as PNG/JPEG
+	_ "golang.org/x/image/webp"
 )
 
-// ImageLimits bounds one inlined image.
 type ImageLimits struct {
-	// MaxDim is the longest edge in pixels. Anthropic scales anything above
-	// 1568px down on its own, so pixels past it cost bytes and buy nothing.
-	// It is a TARGET: an image already under the byte budget may be left
-	// larger when shrinking it would cost more bytes than it saves.
-	MaxDim int
-	// MaxBase64 caps the encoded payload: the number that actually decides
-	// whether the WAL record fits.
+	MaxDim    int
 	MaxBase64 int
-	// MaxPixels refuses a decode bomb before it is allocated: a small file can
-	// declare an enormous canvas, and decoding it would cost 4 bytes of RAM per
-	// pixel inside the tool call.
 	MaxPixels int
 }
 
 const (
-	// DefaultMaxImageDim is Anthropic's own downscale threshold. Above it the
-	// API resizes server-side, so sending more is pure waste.
-	DefaultMaxImageDim = 1568
-	// DefaultMaxSendDim is the longest edge that may reach a provider, and
-	// unlike MaxDim it is absolute. Anthropic accepts 8000px in an ordinary
-	// request and only 2000px once one carries more than twenty image or
-	// document blocks, rejecting the WHOLE request if a single image is over.
-	DefaultMaxSendDim = 2000
-	// DefaultMaxImagePixels caps decode cost at ~64Mpx (~256MB as RGBA).
+	DefaultMaxImageDim    = 1568
+	DefaultMaxSendDim     = 2000
 	DefaultMaxImagePixels = 64 << 20
-	// ProviderImageCeiling is the smallest inline-image limit across the
-	// providers figaro speaks to (Anthropic: 5MB per image), with headroom for
-	// the JSON envelope. The store's segment budget is usually stricter; the
-	// caller passes whichever binds.
-	ProviderImageCeiling = 3500 << 10
-	// minUsefulImageBytes is the floor below which a picture has been scaled
-	// into uselessness and is better refused than sent as mud.
-	minUsefulImageBytes = 8 << 10
+	ProviderImageCeiling  = 3500 << 10
+	minUsefulImageBytes   = 8 << 10
 )
 
-// DefaultImageLimits is the fallback for a caller with no configuration -
-// tests, one-off registries, `figaro read`.
 func DefaultImageLimits() ImageLimits {
 	return ImageLimits{
 		MaxDim:    DefaultMaxImageDim,
@@ -64,8 +38,6 @@ func DefaultImageLimits() ImageLimits {
 	}
 }
 
-// withDefaults fills the zero fields so a partially-specified limit set (the
-// common case: "same as default, but this many bytes") behaves.
 func (l ImageLimits) withDefaults() ImageLimits {
 	d := DefaultImageLimits()
 	if l.MaxDim <= 0 {
@@ -80,24 +52,17 @@ func (l ImageLimits) withDefaults() ImageLimits {
 	return l
 }
 
-// FittedImage is one image made to fit, plus everything a caller needs to tell
-// the model what happened to it.
 type FittedImage struct {
-	Data     string // base64 of the encoded image
+	Data     string
 	MimeType string
 	OrigW    int
 	OrigH    int
 	W        int
 	H        int
-	// Resized reports that pixels were dropped, so a coordinate read off this
-	// image does not address the original.
-	Resized bool
-	// Recoded reports a container change (webp -> png, png -> jpeg).
-	Recoded bool
+	Resized  bool
+	Recoded  bool
 }
 
-// Scale is the factor mapping a coordinate on the fitted image back onto the
-// original. 1 when nothing was resized.
 func (f FittedImage) Scale() float64 {
 	if f.W == 0 || !f.Resized {
 		return 1
@@ -105,10 +70,6 @@ func (f FittedImage) Scale() float64 {
 	return float64(f.OrigW) / float64(f.W)
 }
 
-// Note is the line handed to the model alongside the picture. It exists
-// because a model that clicks where it sees a button must be able to convert
-// that coordinate back to the real screen; without the factor, every
-// resize silently corrupts every coordinate the model derives.
 func (f FittedImage) Note() string {
 	switch {
 	case f.Resized && f.Recoded:
@@ -125,8 +86,6 @@ func (f FittedImage) Note() string {
 	return ""
 }
 
-// ErrImageUnfittable reports an image that could not be encoded under the
-// ceiling at any size worth sending.
 type ErrImageUnfittable struct {
 	W, H  int
 	Limit int
@@ -139,12 +98,8 @@ func (e ErrImageUnfittable) Error() string {
 	return fmt.Sprintf("image %dx%d cannot be encoded under %s", e.W, e.H, FormatSize(e.Limit))
 }
 
-// FitImage makes raw fit inside lim, preferring the least destructive step
-// that works:
 func FitImage(raw []byte, mime string, lim ImageLimits) (FittedImage, error) {
 	lim = lim.withDefaults()
-	// A budget too small to hold a legible picture cannot be met by shrinking;
-	// refuse it up front rather than grinding down to a 1x1 smudge.
 	if lim.MaxBase64 < minUsefulImageBytes {
 		return FittedImage{}, ErrImageUnfittable{Limit: lim.MaxBase64}
 	}
@@ -161,9 +116,6 @@ func FitImage(raw []byte, mime string, lim ImageLimits) (FittedImage, error) {
 			"image %dx%d exceeds the %d-pixel decode limit", cfg.Width, cfg.Height, lim.MaxPixels)
 	}
 
-	// Cheapest possible outcome: the bytes on disk are already acceptable and
-	// the container is one every provider takes. Re-encoding here would only
-	// lose fidelity and burn CPU.
 	fits := inlineableFormat(format) && base64.StdEncoding.EncodedLen(len(raw)) <= lim.MaxBase64
 	if fits && cfg.Width <= lim.MaxDim && cfg.Height <= lim.MaxDim {
 		return passthrough(raw, cfg, format, mime), nil
@@ -196,17 +148,15 @@ func FitImage(raw []byte, mime string, lim ImageLimits) (FittedImage, error) {
 		}
 		nw, nh := shrink(w, h)
 		if nw == w && nh == h {
-			break // 1x1 and still over budget: nothing left to try
+			break
 		}
 		w, h = nw, nh
 	}
 	return FittedImage{}, ErrImageUnfittable{W: origW, H: origH, Limit: lim.MaxBase64}
 }
 
-// withinDim reports whether both edges are inside limit.
 func withinDim(w, h, limit int) bool { return w <= limit && h <= limit }
 
-// passthrough forwards the bytes exactly as they sit on disk.
 func passthrough(raw []byte, cfg image.Config, format, mime string) FittedImage {
 	return FittedImage{
 		Data:     base64.StdEncoding.EncodeToString(raw),
@@ -216,7 +166,6 @@ func passthrough(raw []byte, cfg image.Config, format, mime string) FittedImage 
 	}
 }
 
-// encodeUnder returns the first encoding of img that lands under limit.
 func encodeUnder(img image.Image, limit int, lossy bool) (data, mime string, ok bool) {
 	tryPNG := func() (string, string, bool) {
 		var buf bytes.Buffer
@@ -253,9 +202,6 @@ func encodeUnder(img image.Image, limit int, lossy bool) (data, mime string, ok 
 	return second()
 }
 
-// flattenAlpha composites over white. JPEG has no alpha channel, and the
-// naive conversion renders every transparent pixel BLACK: which turns a
-// screenshot with a transparent titlebar into a photograph of a void.
 func flattenAlpha(img image.Image) image.Image {
 	if op, ok := img.(interface{ Opaque() bool }); ok && op.Opaque() {
 		return img
@@ -267,9 +213,6 @@ func flattenAlpha(img image.Image) image.Image {
 	return out
 }
 
-// scaleTo resamples with Catmull-Rom, which keeps text edges readable at the
-// downscales a screenshot actually undergoes. Returns src untouched when the
-// target is the current size, so the pass-through path costs nothing.
 func scaleTo(src image.Image, w, h int) image.Image {
 	b := src.Bounds()
 	if b.Dx() == w && b.Dy() == h {
@@ -280,7 +223,6 @@ func scaleTo(src image.Image, w, h int) image.Image {
 	return dst
 }
 
-// fitWithin scales (w,h) down to fit a square of max, preserving aspect.
 func fitWithin(w, h, max int) (int, int) {
 	if w <= max && h <= max {
 		return w, h
@@ -291,7 +233,6 @@ func fitWithin(w, h, max int) (int, int) {
 	return maxInt(1, int(float64(w)*float64(max)/float64(h)+0.5)), max
 }
 
-// shrink takes one 25% step down, never below 1x1.
 func shrink(w, h int) (int, int) {
 	nw, nh := maxInt(1, w*3/4), maxInt(1, h*3/4)
 	if nw == w && nh == h {
@@ -307,11 +248,6 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// inlineableFormat reports whether a decoded format can be sent to the model
-// byte-for-byte. Every provider figaro speaks to accepts all four, so an image
-// already under the ceiling is never re-encoded: WebP keeps its container and
-// an animated GIF keeps its frames. Only the RESIZE path has to recode, since
-// pure Go can encode neither WebP nor multi-frame GIF.
 func inlineableFormat(format string) bool {
 	switch format {
 	case "png", "jpeg", "gif", "webp":
@@ -320,9 +256,6 @@ func inlineableFormat(format string) bool {
 	return false
 }
 
-// canonicalMIME prefers the format the decoder actually recognised over the
-// caller's guess: a ".png" that is really a JPEG must be labelled JPEG or the
-// API rejects it.
 func canonicalMIME(format, fallback string) string {
 	switch format {
 	case "png":
@@ -337,10 +270,6 @@ func canonicalMIME(format, fallback string) string {
 	return fallback
 }
 
-// FitSendable refits an image that is already base64, which is how one looks
-// once it is on a message. changed reports whether anything had to be done;
-// ok=false means the picture cannot be made sendable at all, leaving the
-// caller to say so in words rather than send what a provider will reject.
 func FitSendable(data, mime string, lim ImageLimits) (fitted FittedImage, changed, ok bool) {
 	lim = lim.withDefaults()
 	raw, err := base64.StdEncoding.DecodeString(data)

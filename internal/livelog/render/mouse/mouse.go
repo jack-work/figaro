@@ -1,4 +1,3 @@
-// Package mouse parses xterm SGR (1006) extended mouse-report sequences.
 package mouse
 
 const (
@@ -19,7 +18,6 @@ const (
 	Right
 )
 
-// The modifier bits xterm folds into the button byte.
 const (
 	modShift = 4
 	modAlt   = 8
@@ -40,14 +38,12 @@ func (e Event) Ctrl() bool  { return e.Mod&modCtrl != 0 }
 
 var prefix = []byte{0x1b, '[', '<'}
 
-// Parse consumes a single SGR mouse sequence from the front of buf; need
-// reports a sequence cut short.
 func Parse(buf []byte) (ev Event, consumed int, ok bool, need bool) {
 	if !hasPrefixUpTo(buf, prefix) {
 		return Event{}, 0, false, false
 	}
 	if len(buf) < 2 {
-		return Event{}, 0, false, false // bare Esc is not worth waiting for
+		return Event{}, 0, false, false
 	}
 	if len(buf) < len(prefix) {
 		return Event{}, 0, false, true
@@ -137,8 +133,6 @@ func hasPrefixUpTo(buf, p []byte) bool {
 	return true
 }
 
-// readInt parses a leading run of decimal digits; done=false means the number
-// runs to end-of-buffer.
 func readInt(b []byte) (v, n int, done bool) {
 	for n < len(b) && b[n] >= '0' && b[n] <= '9' {
 		v = v*10 + int(b[n]-'0')

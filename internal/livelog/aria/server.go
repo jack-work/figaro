@@ -10,31 +10,26 @@ import (
 	"github.com/jack-work/figaro/api/livedoc"
 )
 
-// Server materializes one aria's turns and broadcasts changes as Pages.
 type Server struct {
 	mu     sync.Mutex
-	cache  *TurnCache // the sealed section; mutated only under mu
+	cache  *TurnCache
 	last   atomic.Uint64
 	open   *openTurn
 	subs   map[int]func(Page)
 	nextID int
 
-	// baseTurn/base remember where a turn's streaming region begins: the
-	// producer recomposes the whole region every frame, so a second round
-	// inside one turn must reopen at the same boundary, not after the first.
 	baseTurn uint64
 	base     uint64
 
 	announced map[string]livedoc.FormDelta
 }
 
-// openTurn is the streaming suffix of the tail turn: the nodes at ids >= from.
 type openTurn struct {
 	id     uint64
 	from   uint64
-	prefix []livedoc.Node // settled: held by reference, never edited
+	prefix []livedoc.Node
 	suffix []livedoc.Node
-	ver    int // next frame version; last emitted is ver-1
+	ver    int
 }
 
 func (o *openTurn) count() int { return len(o.prefix) + len(o.suffix) }
@@ -52,25 +47,20 @@ func (o *openTurn) nodes() []livedoc.Node {
 	return append(out, o.suffix...)
 }
 
-// NewServer returns a server whose sealed section is unbounded until BindCache.
 func NewServer() *Server {
 	return &Server{subs: map[int]func(Page){}, cache: NewTurnCache(nil)}
 }
 
-// BindCache re-seats the sealed section on the shared composed cache. Call
-// before history accumulates; an unbound server keeps every turn resident.
 func (s *Server) BindCache(node string, shared *ComposedCache) {
 	s.mu.Lock()
 	s.cache.bind(node, shared)
 	s.mu.Unlock()
 }
 
-// LastTurn is the newest known turn id, 0 if none.
 func (s *Server) LastTurn() uint64 {
 	return s.last.Load()
 }
 
-// Turns materializes the whole log; the paging path never uses it.
 func (s *Server) Turns() []Turn {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -83,7 +73,6 @@ func (s *Server) HasOpen() bool {
 	return s.open != nil
 }
 
-// Restore replaces materialized state without broadcasting.
 func (s *Server) Restore(turns []Turn) {
 	s.mu.Lock()
 	s.cache.ReplaceAll(turns)
@@ -92,8 +81,6 @@ func (s *Server) Restore(turns []Turn) {
 	s.mu.Unlock()
 }
 
-// AdoptIfEmpty seeds a server that has never materialized anything, and
-// reports whether it did; live state that appeared meanwhile is authoritative.
 func (s *Server) AdoptIfEmpty(turns []Turn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,8 +92,6 @@ func (s *Server) AdoptIfEmpty(turns []Turn) bool {
 	return true
 }
 
-// OpenTurn begins a streaming suffix on turn id, creating the turn if needed.
-// It emits no frame; the first Update carries v 0.
 func (s *Server) OpenTurn(id uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,8 +106,6 @@ func (s *Server) OpenTurn(id uint64) {
 	s.open = &openTurn{id: id, from: s.base}
 }
 
-// Update applies the suffix's new full node list and broadcasts the field
-// deltas against the prior frame. Node ids are positional: from+i.
 func (s *Server) Update(prefix, suffix []livedoc.Node, stable int) {
 	s.mu.Lock()
 	if s.open == nil {
@@ -164,7 +147,6 @@ func (s *Server) Update(prefix, suffix []livedoc.Node, stable int) {
 	}
 	v := s.open.ver
 	s.open.ver++
-	// The question rides only the frames that establish the suffix: first and close.
 	inquiry, segments := "", []InquirySegment(nil)
 	if v == 0 {
 		inquiry, segments = s.inquiryOfLocked(s.open.id)
@@ -179,7 +161,6 @@ func (s *Server) Update(prefix, suffix []livedoc.Node, stable int) {
 	deliver(subs, frame)
 }
 
-// Close folds the streaming suffix into its turn; the turn stays open.
 func (s *Server) Close() {
 	s.mu.Lock()
 	if s.open == nil {
@@ -206,8 +187,6 @@ func (s *Server) Close() {
 	deliver(subs, frame)
 }
 
-// StampTail hands the caller the newest turn under the lock, for fields only
-// a durable walk knows. Call before Seal so the sealed turn goes out complete.
 func (s *Server) StampTail(fill func(tail *Turn, prev []Turn)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,7 +201,6 @@ func (s *Server) StampTail(fill func(tail *Turn, prev []Turn)) {
 	fill(tl, prev)
 }
 
-// Seal marks the newest turn finished; every node in it is immutable from here.
 func (s *Server) Seal(lts []uint64) {
 	s.mu.Lock()
 	tl := s.cache.Tail()
@@ -247,15 +225,12 @@ func (s *Server) Seal(lts []uint64) {
 	deliver(subs, Page{Parts: []TurnPart{{Turn: sealed}}})
 }
 
-// Abandon drops the streaming suffix without folding it in. It broadcasts
-// nothing; clients keep the partial until the next turn opens.
 func (s *Server) Abandon() {
 	s.mu.Lock()
 	s.open = nil
 	s.mu.Unlock()
 }
 
-// Commit appends an already-complete turn and broadcasts it.
 func (s *Server) Commit(t Turn) {
 	s.mu.Lock()
 	s.cache.Append(t)
@@ -265,7 +240,6 @@ func (s *Server) Commit(t Turn) {
 	deliver(subs, Page{Parts: []TurnPart{{Turn: t}}})
 }
 
-// Subscribe registers a pusher for subsequent frames; no initial snapshot.
 func (s *Server) Subscribe(push func(Page)) (cancel func()) {
 	s.mu.Lock()
 	id := s.nextID
@@ -279,8 +253,6 @@ func (s *Server) Subscribe(push func(Page)) (cancel func()) {
 	}
 }
 
-// Read pages forward from at; ReadBefore pages backward. floor stops the
-// backward walk from below, inclusive; the zero anchor is no floor.
 func (s *Server) Read(at Anchor, budget int) Page {
 	return s.page(at, Anchor{}, Forward, budget)
 }
@@ -301,8 +273,6 @@ func (s *Server) page(at, bound Anchor, dir Direction, budget int) Page {
 		return Page{}
 	}
 	lo, hi := s.cache.ChunkFor(at, dir, budget)
-	// Turns under the floor are neither composed nor walked, and widening
-	// stops there: a page the floor ended would re-cut unchanged forever.
 	bottom, top := 0, n-1
 	if dir == Backward && !bound.Zero() {
 		if fi := s.cache.FloorIndex(bound); fi <= hi {
@@ -333,8 +303,6 @@ func (s *Server) page(at, bound Anchor, dir Direction, budget int) Page {
 		if covered {
 			return p
 		}
-		// A page ending at the window's edge may have been cut by the window
-		// rather than its budget; widen and re-cut.
 		touchLo := lo > bottom && len(p.Parts) > 0 && p.Parts[0].ID == turns[0].ID
 		touchHi := hi < top && len(p.Parts) > 0 && p.Parts[len(p.Parts)-1].ID == turns[len(turns)-1].ID
 		if !touchLo && !touchHi {
@@ -362,8 +330,6 @@ func (s *Server) page(at, bound Anchor, dir Direction, budget int) Page {
 	}
 }
 
-// overlayOpen copies a slice (it aliases the cache) and, when it includes the
-// tail, attaches the streaming suffix and its Live boundary.
 func (s *Server) overlayOpen(window []Turn, includesTail bool) []Turn {
 	out := append([]Turn(nil), window...)
 	if s.open == nil || !includesTail {
@@ -425,7 +391,6 @@ func delta(id uint64, old, n livedoc.Node) NodeDelta {
 		}
 		set[field] = nv
 	}
-	// streamed: cleared -> unset, first appearance -> set, otherwise a splice.
 	streamed := func(field, ov, nv string) {
 		switch {
 		case nv == ov:
@@ -492,7 +457,6 @@ func delta(id uint64, old, n livedoc.Node) NodeDelta {
 	return d
 }
 
-// fullSet is the creation delta: every non-zero field in set.
 func fullSet(id uint64, n livedoc.Node) NodeDelta {
 	set := map[string]any{"type": string(n.Type)}
 	str := func(k, v string) {
@@ -546,8 +510,6 @@ func fullSet(id uint64, n livedoc.Node) NodeDelta {
 	return NodeDelta{ID: id, Set: set}
 }
 
-// OpenInquiry records the question that opened a turn and broadcasts it with
-// the form state the turn enters with. The inquiry is turn metadata, not a node.
 func (s *Server) OpenInquiry(id uint64, inquiry string, deltas map[string]livedoc.FormDelta, segments ...InquirySegment) {
 	s.mu.Lock()
 	if s.cache.Len() == 0 || s.cache.LastID() != id {
@@ -574,8 +536,6 @@ func (s *Server) OpenInquiry(id uint64, inquiry string, deltas map[string]livedo
 	}}})
 }
 
-// TailNodeLT is where the next turn's form-state window opens; zero when the
-// newest turn drew nothing and carries no bracket.
 func (s *Server) TailNodeLT() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -599,8 +559,6 @@ func PriorBoundaryOf(t Turn) uint64 {
 	return from
 }
 
-// inquiryOfLocked answers only for the tail: materializing history for a
-// question only the tail can carry would defeat the window. Caller holds s.mu.
 func (s *Server) inquiryOfLocked(id uint64) (string, []InquirySegment) {
 	if tl := s.cache.Tail(); tl != nil && tl.ID == id {
 		return tl.Inquiry, tl.InquirySegments
@@ -608,16 +566,12 @@ func (s *Server) inquiryOfLocked(id uint64) (string, []InquirySegment) {
 	return "", nil
 }
 
-// ReleaseCache is teardown only: the key list stays, the payloads are gone
-// and nothing will fault them back.
 func (s *Server) ReleaseCache() {
 	s.mu.Lock()
 	s.cache.Release()
 	s.mu.Unlock()
 }
 
-// TailBracket is the newest turn's LT bracket end (0 when none or unbracketed),
-// without materializing anything.
 func (s *Server) TailBracket() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -628,9 +582,6 @@ func (s *Server) TailBracket() uint64 {
 	return tl.LTs[1]
 }
 
-// AdoptBelow seeds an empty server with src's turns that end at or below
-// base but the last, and returns where the caller projects from to finish:
-// see TurnCache.prefixBelow. A server already holding turns is left alone.
 func (s *Server) AdoptBelow(src *Server, base uint64) (from uint64, ok bool) {
 	if src == nil || src == s {
 		return 0, false
@@ -649,8 +600,6 @@ func (s *Server) AdoptBelow(src *Server, base uint64) (from uint64, ok bool) {
 	return from, true
 }
 
-// ReopenTail drops the newest sealed turn and returns its opening LT, for a
-// caller that recomposes it with the records appended since.
 func (s *Server) ReopenTail() (from uint64, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -660,7 +609,6 @@ func (s *Server) ReopenTail() (from uint64, ok bool) {
 	return s.cache.reopenTail()
 }
 
-// AppendSealed adds composed turns at the tail without broadcasting.
 func (s *Server) AppendSealed(turns []Turn) {
 	s.mu.Lock()
 	s.cache.appendSealed(turns)

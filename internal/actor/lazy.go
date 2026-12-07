@@ -17,8 +17,6 @@ const (
 	lazyLingering
 )
 
-// Lazy is a single-writer queue whose goroutine exists only while there is
-// work, lingering for an affinity window after draining.
 type Lazy[T any] struct {
 	mu       sync.Mutex
 	items    []T
@@ -35,14 +33,12 @@ type Lazy[T any] struct {
 	spawns atomic.Uint64
 }
 
-// NewLazy: batch caps one drain (<=0 takes everything).
 func NewLazy[T any](batch int, linger time.Duration, drain func([]T)) *Lazy[T] {
 	q := &Lazy[T]{wake: make(chan struct{}, 1), linger: linger, batch: batch, drain: drain}
 	q.settled.L = &q.mu
 	return q
 }
 
-// Submit never waits for the work.
 func (q *Lazy[T]) Submit(v T) error {
 	q.mu.Lock()
 	if q.closed {
@@ -139,8 +135,6 @@ func (q *Lazy[T]) work() {
 			if !q.st.CompareAndSwap(uint32(lazyLingering), uint32(lazyIdle)) {
 				continue
 			}
-			// A Submit between take() and the CAS saw a drainer and did not
-			// spawn; re-check after declaring idle or its item sits unrun.
 			if q.pending() > 0 && q.st.CompareAndSwap(uint32(lazyIdle), uint32(lazyRunning)) {
 				continue
 			}
@@ -149,7 +143,6 @@ func (q *Lazy[T]) work() {
 	}
 }
 
-// Close refuses further submissions; what is queued still drains.
 func (q *Lazy[T]) Close() {
 	q.mu.Lock()
 	q.closed = true

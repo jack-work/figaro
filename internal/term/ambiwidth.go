@@ -12,7 +12,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ProbeAmbiguousWide asks the terminal how wide it draws an ambiguous glyph.
 func ProbeAmbiguousWide(timeout time.Duration) (wide, ok bool) {
 	if !IsTerminal(int(os.Stdin.Fd())) || !IsTerminal(int(os.Stdout.Fd())) {
 		return false, false
@@ -84,7 +83,6 @@ func parseCursorReply(s string) (r struct {
 	return
 }
 
-// MeasureDrawn reports how many columns the terminal advanced drawing s.
 func MeasureDrawn(s string, timeout time.Duration) (int, bool) {
 	if !IsTerminal(int(os.Stdin.Fd())) || !IsTerminal(int(os.Stdout.Fd())) {
 		return 0, false

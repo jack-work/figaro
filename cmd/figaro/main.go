@@ -19,7 +19,6 @@ func main() {
 		return
 	}
 
-	// argv[0] carries the symlink name (fig, figarod) the user typed.
 	name := filepath.Base(os.Args[0])
 	if name == "figarod" || os.Getenv("_FIGARO_DAEMON") == "1" || (len(os.Args) > 1 && os.Args[1] == "--angelus") {
 		daemon.Run()

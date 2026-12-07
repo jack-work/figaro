@@ -11,7 +11,6 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-// Set with -ldflags -X; strings because -X cannot set a bool.
 var (
 	commit      = ""
 	commitTime  = ""
@@ -20,8 +19,6 @@ var (
 	build       = ""
 )
 
-// BuildRevision is empty when unknown; callers must skip the comparison rather
-// than treat it as a mismatch.
 func BuildRelease() string { return semver }
 
 func ServiceVersion() string {
