@@ -37,6 +37,7 @@ mutants = [
     ("G-credo-shadow-unnamed", "internal/config/provenance.go", "names := []string{\"keys.toml\", \"credo.md\", \"policy.toml\"}", "names := []string{\"keys.toml\", \"policy.toml\"}", "TestACredoInTwoLayersIsAShadow"),
     ("G-troupe-login-over-refused", "internal/cli/troupe_verbs.go", "if verb == \"login\" {", "if false {", "TestTroupeLoginIsNotRefused"),
     ("K-read-only-moves", "internal/boot/troupe.go", "	if loaded.ReadOnly {\n		return t, nil\n	}\n", "", "TestAReadOnlyLoadNeverMovesAKey"),
+    ("B-troupe-key-in-base", "internal/config/layers.go", "if keys, _ := filepath.Glob(filepath.Join(b, \"troupes\", \"*.key\")); len(keys) > 0 {", "if keys, _ := filepath.Glob(filepath.Join(b, \"troupes\", \"*.key\")); false && len(keys) > 0 {", "TestABaseRefusesATroupeKey"),
     ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
     ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),

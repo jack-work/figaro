@@ -163,7 +163,6 @@ func TestABaseNeverHoldsASecret(t *testing.T) {
 		"service_token = \"t\"",
 		"access_token = \"a\"",
 		"refresh_token = \"r\"",
-		"[oauth]\nclient_id = \"c\"",
 	} {
 		r := newLayerRig(t)
 		put(t, filepath.Join(r.b1, "providers", "gw.toml"), line+"\n")
@@ -425,5 +424,23 @@ func TestABaseNeverShipsASecretHeader(t *testing.T) {
 	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[headers]\nX-Org = \"fleet\"\n[transport_headers.responses]\nX-Org = \"fleet\"\n")
 	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
 		t.Fatalf("a plain header in a base was refused: %v", err)
+	}
+}
+
+func TestABaseRefusesATroupeKeyAndAGoogleKeyHeaderAndAllowsOAuthSettings(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "troupes", "estate.key"), "AGE-ENC[x]\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil || !strings.Contains(err.Error(), "troupe key") {
+		t.Fatalf("a troupe key in a base: %v", err)
+	}
+	r = newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[headers]\nX-Goog-Api-Key = \"k\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err == nil || !strings.Contains(err.Error(), "never holds a secret") {
+		t.Fatalf("x-goog-api-key in a base: %v", err)
+	}
+	r = newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nissuer = \"https://i\"\nclient_id = \"c\"\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
+		t.Fatalf("OAuth settings, which hold no secret, were refused: %v", err)
 	}
 }
