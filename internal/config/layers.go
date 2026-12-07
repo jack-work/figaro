@@ -87,13 +87,7 @@ func (l *Loaded) Origin(key string) string {
 	if l == nil {
 		return ""
 	}
-	if o, ok := l.origin[key]; ok {
-		return o
-	}
-	if len(l.Bases) == 0 && l.ConfigPath != "" {
-		return l.ConfigPath
-	}
-	return ""
+	return l.origin[key]
 }
 
 func (l *Loaded) BaseOrigins(key string) []string {

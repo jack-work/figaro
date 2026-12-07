@@ -1121,6 +1121,11 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 			return nil, fmt.Errorf("read config: %w", err)
 		}
 		data = raw
+		flat := map[string]any{}
+		if _, err := toml.Decode(string(raw), &flat); err == nil {
+			origin = map[string]string{}
+			mergeTOML(map[string]any{}, flat, "", configPath, origin)
+		}
 	} else {
 		if err := refuseInBase(bases); err != nil {
 			return nil, err
