@@ -17,6 +17,10 @@ func refuseConfigSkew(cli map[string]string) error {
 	if !ok {
 		return nil
 	}
+	return configSkew(cli, daemon)
+}
+
+func configSkew(cli, daemon map[string]string) error {
 	if !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {
 		return fmt.Errorf("the daemon reads %s=%q and this shell has %q, so a refusal the daemon's bases would make is not seen here; run it where the daemon's environment is set, or restart the daemon", config.BaseEnv, daemon[config.BaseEnv], cli[config.BaseEnv])
 	}
