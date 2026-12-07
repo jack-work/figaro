@@ -103,7 +103,7 @@ func (l *compactingStumpLog) dropSealed(x *xwal.XWAL, last uint64) error {
 	if err != nil {
 		return err
 	}
-	if first >= active {
+	if first >= active || l.store.stumpHosts(l.stump) {
 		return nil
 	}
 	if err := l.loadBase(x, last); err != nil {
@@ -140,4 +140,13 @@ func (b *XwalBackend) reservedForm(stump string) (*Form, error) {
 	}
 	b.reserved[stump] = f
 	return f, nil
+}
+
+func (s *XwalStore) stumpHosts(name string) bool {
+	for _, st := range s.trunks.Stumps() {
+		if st.Name == name {
+			return len(st.Children) > 0
+		}
+	}
+	return false
 }
