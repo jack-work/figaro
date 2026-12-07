@@ -250,6 +250,10 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 			return nil, err
 		}
 	}
+	if err := b.inheritForkWatermarksAtOpen(); err != nil {
+		b.Close()
+		return nil, err
+	}
 	return b, nil
 }
 

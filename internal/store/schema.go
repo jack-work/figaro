@@ -86,6 +86,7 @@ type schemaFile struct {
 	QuotaMirror  bool           `json:"quota-mirror,omitempty"`
 	GrantsMoved  bool           `json:"grants-moved,omitempty"`
 	LibrettosOut bool           `json:"librettos-out,omitempty"`
+	Inherited    bool           `json:"inherited-watermarks,omitempty"`
 	Repairs      []string       `json:"repairs,omitempty"`
 }
 

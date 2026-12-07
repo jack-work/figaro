@@ -100,6 +100,9 @@ func PlanSteps(root string) (Plan, error) {
 	if !f.LibrettosOut {
 		p.Steps = append(p.Steps, "librettos-out")
 	}
+	if !f.Inherited {
+		p.Steps = append(p.Steps, "inherited-watermarks")
+	}
 	return p, nil
 }
 
