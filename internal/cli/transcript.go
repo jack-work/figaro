@@ -269,6 +269,8 @@ func (t *transcript) resize(w, h int) {
 		t.completeRows()
 	}
 	anchor, within := t.viewportAnchor()
+	_, endOffset := t.layout(len(t.footLines()))
+	pinnedToEnd := !t.follow && t.offset >= endOffset
 	var pinCur, pinAnchor visualPin
 	if t.visual.active() {
 		t.buildIndex()
@@ -292,6 +294,9 @@ func (t *transcript) resize(w, h int) {
 		t.visualClampCol()
 	}
 	t.restoreViewportAnchor(anchor, within)
+	if pinnedToEnd {
+		_, t.offset = t.layout(len(t.footLines()))
+	}
 	if t.showing(pitQueue) {
 		t.refreshQueuePit()
 	}
