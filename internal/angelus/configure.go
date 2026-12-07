@@ -100,6 +100,9 @@ func (h *handlers) configure(_ context.Context, params json.RawMessage) (interfa
 		if err != nil {
 			return nil, fmt.Errorf("configure: write outfit: %w", err)
 		}
+		if path, err = loaded.WriteTarget(path); err != nil {
+			return nil, fmt.Errorf("configure: write outfit: %w", err)
+		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, fmt.Errorf("configure: %w", err)
 		}

@@ -144,3 +144,29 @@ func TestAStoreLinkedOutfitIsKeptAndANewOutfitLandsBesideIt(t *testing.T) {
 		t.Fatalf("default_outfit with linked outfits and no base: %v", err)
 	}
 }
+
+func TestAnOutfitCreateThroughAnOutfitsLinkIntoABaseIsRefused(t *testing.T) {
+	r := newReloadRig(t)
+	base, overlay := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "providers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "providers"), filepath.Join(overlay, "outfits")); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.LoadLayers(overlay, []string{base}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.a.Settings = loaded
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	r.a.Handlers = angelus.NewHandlers(angelus.ServerConfig{Angelus: r.a, Config: loaded, Ctx: ctx}).Map
+	err = r.configure(rpc.ConfigureRequest{Outfit: "gw", Body: "base_url = \"http://x\"\n"})
+	if err == nil || !strings.Contains(err.Error(), "config base") {
+		t.Fatalf("an outfit create through a link into a base: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "providers", "gw.toml")); !os.IsNotExist(err) {
+		t.Fatalf("the outfit create wrote into the base: %v", err)
+	}
+}
