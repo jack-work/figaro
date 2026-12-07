@@ -278,17 +278,29 @@ let
     }
     {
       ok =
-        off.home.sessionVariables.FIGARO_CONFIG_BASE == "/home/u/.local/share/figaro/base"
-        && off.home.sessionVariables.FIGARO_CONFIG_DIR == "/home/u/.config/figaro"
-        && builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" env
-        && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" env;
-      why = "the session and the daemon name both the base and the overlay, so neither reads a base alone";
+        !(off.home.sessionVariables ? FIGARO_CONFIG_BASE)
+        && !(off.home.sessionVariables ? FIGARO_CONFIG_DIR)
+        && !(off.xdg.dataFile ? "figaro/base");
+      why = "with no declared outfits and no base a session gets nothing new";
+    }
+    {
+      ok =
+        dressed.home.sessionVariables.FIGARO_CONFIG_BASE == "/home/u/.local/share/figaro/base"
+        && !(dressed.home.sessionVariables ? FIGARO_CONFIG_DIR);
+      why = "a session gets the base, which a CLI needs for its refusals, and never FIGARO_CONFIG_DIR, whose default is the same path";
+    }
+    {
+      ok =
+        builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" env
+        && !(builtins.any (lib.hasPrefix "\"FIGARO_CONFIG_BASE=") env);
+      why = "with no declared outfits the unit names its overlay and no base";
     }
     {
       ok =
         builtins.elem "\"FIGARO_CONFIG_BASE=/home/u/.local/share/figaro/base\"" dressedUnit.systemd.user.services.figaro.Service.Environment
         && builtins.elem "\"FIGARO_CONFIG_DIR=/home/u/.config/figaro\"" dressedUnit.systemd.user.services.figaro.Service.Environment
-        && dressedUnit.systemd.user.services.figaro.Unit.X-SwitchMethod == "restart";
+        && dressedUnit.systemd.user.services.figaro.Unit.X-SwitchMethod == "restart"
+        && !(dressedUnit.home.sessionVariables ? FIGARO_CONFIG_DIR);
       why = "with declared outfits the unit carries the base and the overlay and restarts on a switch, so the switch that moves outfits into the base restarts the daemon into them";
     }
     {

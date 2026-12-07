@@ -14,10 +14,8 @@ let
   );
   configBase = "${config.xdg.dataHome}/figaro/base";
   configOverlay = "${config.xdg.configHome}/figaro";
-  configLayers = {
-    FIGARO_CONFIG_BASE = configBase;
-    FIGARO_CONFIG_DIR = configOverlay;
-  };
+  sessionLayers = lib.optionalAttrs (cfg.outfits != { }) { FIGARO_CONFIG_BASE = configBase; };
+  configLayers = sessionLayers // { FIGARO_CONFIG_DIR = configOverlay; };
   daemonEnvironment = lib.mapAttrsToList (n: v: systemdQuote "${n}=${v}") (
     {
       FIGARO_NO_SELF_SPAWN = "1";
@@ -205,8 +203,8 @@ in
           }
         ];
         home.packages = [ cfg.package ] ++ lib.optional (cfg.roleApplications != { }) roleApplications;
-        xdg.dataFile."figaro/base".source = baseDir;
-        home.sessionVariables = configLayers;
+        xdg.dataFile = lib.mkIf (cfg.outfits != { }) { "figaro/base".source = baseDir; };
+        home.sessionVariables = sessionLayers;
         home.activation.figaroConfigOverlay = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "writeBoundary" ] ''
           run mkdir -p -m 700 ${lib.escapeShellArg configOverlay}
         '';
