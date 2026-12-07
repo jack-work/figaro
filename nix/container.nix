@@ -122,13 +122,15 @@ in
       default = { };
       example = { anthropic = "/run/secrets/figaro-anthropic-key"; };
       description = ''
-        Credential id -> host path. Copied at container start into a 0700
-        runtime directory, passed into the container by --load-credential, and
-        imported by the angelus unit there. The plaintext copies live in a
-        root-only directory under /run for as long as the container runs. A
-        path missing at start passes an empty credential instead of failing
-        the container; the provider naming it refuses requests as not
-        provisioned. Ids are letters, digits, dot, dash and underscore.
+        Credential id -> host path. The path is trusted configuration: root
+        reads it, following symlinks, at every container start and copies it
+        into a 0700 runtime directory, from which --load-credential passes it
+        into the container and the angelus unit there imports it. The
+        plaintext copies live in that root-only directory under /run for as
+        long as the container runs. A path missing at start passes an empty
+        credential instead of failing the container; the provider naming it
+        refuses requests as not provisioned. Ids are letters, digits, dot,
+        dash and underscore, and do not start with a dot or dash.
       '';
     };
 
@@ -182,8 +184,8 @@ in
         message = "services.figaro-container.credentials take host PATHS, never values.";
       }
       {
-        assertion = lib.all (id: builtins.match "[A-Za-z0-9._-]+" id != null) (lib.attrNames cfg.credentials);
-        message = "services.figaro-container.credentials ids must be letters, digits, dot, dash or underscore: they ride an unquoted nspawn flag.";
+        assertion = lib.all (id: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" id != null) (lib.attrNames cfg.credentials);
+        message = "services.figaro-container.credentials ids are letters, digits, dot, dash and underscore, not starting with a dot or dash: they name files and ride an unquoted nspawn flag.";
       }
     ];
 

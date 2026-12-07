@@ -268,7 +268,43 @@
             ];
           };
         in map (a: a.message) (builtins.filter (a: !a.assertion) eval.config.assertions);
+        credentialIdRefusals = module: option: creds: let
+          eval = nixpkgs.lib.nixosSystem {
+            system = pkgs.stdenv.hostPlatform.system;
+            modules = [
+              module
+              (nixpkgs.lib.setAttrByPath option ({ enable = true; credentials = creds; }
+                // nixpkgs.lib.optionalAttrs (option == [ "services" "figaro-container" ]) { externalInterface = "eth0"; }))
+              {
+                boot.loader.grub.enable = false;
+                fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+                system.stateVersion = "26.05";
+              }
+            ];
+          };
+        in builtins.filter (m: nixpkgs.lib.hasInfix "credentials ids" m)
+          (map (a: a.message) (builtins.filter (a: !a.assertion) eval.config.assertions));
         evals = nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          credential-ids-eval = let
+            both = creds: {
+              container = credentialIdRefusals self.nixosModules.container [ "services" "figaro-container" ] creds;
+              host = credentialIdRefusals self.nixosModules.default [ "services" "figaro" ] creds;
+            };
+            refused = {
+              plain = both { anthropic = "/run/secrets/a"; "_x.y-z" = "/run/secrets/b"; "9" = ""; };
+              dot = both { "." = "/run/secrets/a"; };
+              dotdot = both { ".." = "/run/secrets/a"; };
+              hidden = both { ".key" = "/run/secrets/a"; };
+              dash = both { "-x" = "/run/secrets/a"; };
+              slash = both { "a/b" = "/run/secrets/a"; };
+              space = both { "a b" = "/run/secrets/a"; };
+            };
+            ok = r: r.container == [ ] && r.host == [ ];
+            no = r: r.container != [ ] && r.host != [ ];
+          in
+            assert ok refused.plain;
+            assert nixpkgs.lib.all no (with refused; [ dot dotdot hidden dash slash space ]);
+            pkgs.writeText "credential-ids-eval" (builtins.toJSON refused);
           container-owner-socket-eval = let
             refused = {
               declared = ownerSocketRefusals { user = "owner"; };

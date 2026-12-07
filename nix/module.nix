@@ -278,8 +278,11 @@ in
       description = ''
         Credential id -> source. An empty source imports a system credential
         of that id (what a container receives from systemd-nspawn
-        --load-credential); otherwise it is a host path, copied in plaintext
-        into a root-only directory under /run for as long as the unit runs.
+        --load-credential); otherwise it is a host path. The path is trusted
+        configuration: root reads it, following symlinks, at every start and
+        copies it in plaintext into a root-only directory under /run for as
+        long as the unit runs. Ids are letters, digits, dot, dash and
+        underscore, and do not start with a dot or dash.
         figaro reads a provider's key from $CREDENTIALS_DIRECTORY/<provider>.
         A host path that is missing or unreadable at start leaves the
         credential empty instead of failing the unit: the provider naming it
@@ -309,6 +312,10 @@ in
 
   config = lib.mkIf cfg.enable {
     assertions = [
+      {
+        assertion = lib.all (id: builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]*" id != null) (lib.attrNames cfg.credentials);
+        message = "services.figaro.credentials ids are letters, digits, dot, dash and underscore, not starting with a dot or dash: they name files under the credential directories.";
+      }
       {
         assertion = cfg.mode != "house" || cfg.owner != null;
         message = "services.figaro.mode = \"house\" needs services.figaro.owner: the daemon runs as ${cfg.user}, which is not a person.";
