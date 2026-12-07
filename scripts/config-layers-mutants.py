@@ -15,6 +15,11 @@ mutants = [
     ("L5-secret-admitted", "internal/config/layers.go", "if len(held) > 0 {", "if false && len(held) > 0 {", "TestABaseNeverHoldsASecret"),
     ("L6-profile-below-bases", "internal/config/layers.go", "order = append(order, d)", "order = append([]doc{d}, order...)", "TestAConfigProfileSits"),
     ("L7-lock-ignored", "internal/config/locks.go", "if matches {", "if false && matches {", "TestAPolicyLockCovers"),
+    ("L9-provider-key-set-allowed", "internal/config/layers.go", "if (k == key || strings.HasPrefix(k, key+\".\")) && l.IsBase(filepath.Dir(p)) {", "if false && (k == key || strings.HasPrefix(k, key+\".\")) && l.IsBase(filepath.Dir(p)) {", "TestBaseFileAndProviderKeyRefusals"),
+    ("L10-secret-header-admitted", "internal/config/layers.go", "if secretHeader(name) {", "if false && secretHeader(name) {", "TestABaseNeverShipsASecretHeader"),
+    ("L11-profile-labelled-base", "internal/config/provenance.go", "if strings.HasPrefix(dir+string(filepath.Separator), profiles) {", "if false && strings.HasPrefix(dir+string(filepath.Separator), profiles) {", "TestEveryKeyIsLabelledWithTheLayerThatSetsIt"),
+    ("L12-flat-origin-dropped", "internal/config/config.go", "mergeTOML(map[string]any{}, flat, \"\", configPath, origin)", "_ = flat", "TestAFlatConfigNamesOnlyTheKeysItSets"),
+    ("C1-layer-skew-ignored", "internal/cli/daemon_config_env.go", "if !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {", "if false && !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {", "TestAConfigWriteIsRefusedWhenTheShellAndTheDaemonDisagree"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
 ]
 with tempfile.TemporaryDirectory(prefix="figaro-cl-mutants-") as temp:
@@ -31,7 +36,8 @@ with tempfile.TemporaryDirectory(prefix="figaro-cl-mutants-") as temp:
             raise SystemExit(f"{name}: expected one edit, got {src.count(old)}")
         try:
             f.write_text(src.replace(old, new))
-            r = subprocess.run(["go", "test", "./internal/config", "-run", test, "-count=1"], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            pkg = "./" + str(pathlib.Path(path).parent)
+            r = subprocess.run(["go", "test", pkg, "-run", test, "-count=1"], cwd=root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if r.returncode == 0:
                 print(f"{name}: SURVIVED", flush=True)
                 raise SystemExit(1)
