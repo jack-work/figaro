@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -96,15 +97,24 @@ func TestPromoteOnlyWithTheCapability(t *testing.T) {
 }
 
 // A trunkless figaro writes no presentation state.
-func TestTrunklessWritesNoPstate(t *testing.T) {
-	b, root := backend(t, false)
-	l, _ := b.CreateOutfit("d", patch("system.model", "m"))
-	conv, _ := b.CreateConversation(l)
-	if _, _, err := b.Fork(conv); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "trunks.json")); !os.IsNotExist(err) {
-		t.Fatalf("a trunkless figaro wrote a trunk pstate (err=%v)", err)
+func TestTrunklessWritesNoTopologyStump(t *testing.T) {
+	for _, trunks := range []bool{false, true} {
+		b, root := backend(t, trunks)
+		l, _ := b.CreateOutfit("d", patch("system.model", "m"))
+		conv, _ := b.CreateConversation(l)
+		if _, _, err := b.Fork(conv); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		filepath.Walk(root, func(p string, _ os.FileInfo, err error) error {
+			if err == nil && strings.Contains(p, "@topology") {
+				found = true
+			}
+			return nil
+		})
+		if found != trunks {
+			t.Errorf("trunks=%v: a @topology stump on disk = %v", trunks, found)
+		}
 	}
 }
 
