@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 )
 
-// edition is the unit of publication: snapshot and dirty travel together under
-// one atomic pointer store.
 type edition struct {
 	snapshot Snapshot
 	dirty    bool
@@ -36,8 +34,6 @@ func Open(path string) (*State, error) {
 		return s, nil
 	}
 	var snap Snapshot
-	// Direct: json.Unmarshal pre-scans the whole document before handing it
-	// to an Unmarshaler.
 	if err := snap.UnmarshalJSON(data); err != nil {
 		return nil, fmt.Errorf("form.Open: parse %s: %w", path, err)
 	}
@@ -100,7 +96,6 @@ func (s *State) Save() error {
 		os.Remove(tmp)
 		return fmt.Errorf("form.Save: rename: %w", err)
 	}
-	// A failed swap means newer state exists and is still dirty.
 	s.published.CompareAndSwap(old, &edition{snapshot: old.snapshot})
 	return nil
 }

@@ -91,8 +91,6 @@ func incantationString(raw json.RawMessage) (string, bool) {
 	return s, true
 }
 
-// incantationObject refuses a non-object wholesale, drops a non-string field
-// alone, and names unknown keys in the warning.
 func incantationObject(raw json.RawMessage, key string, known []string) (map[string]string, bool) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {

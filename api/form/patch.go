@@ -216,8 +216,6 @@ func (l *ListPatch) apply(v Value) Value {
 	return enc
 }
 
-// applyOrder fills the seats the declared keys occupied, in declared order;
-// undeclared keys keep their position.
 func applyOrder(cur []string, o *Order) []string {
 	if o == nil || len(o.Declared) == 0 {
 		return cur
@@ -461,7 +459,6 @@ func removeKey(order []string, key string) []string {
 	return out
 }
 
-// encodeObject writes the members' bytes verbatim.
 func encodeObject(m map[string]Value) Value {
 	raw := make(map[string]json.RawMessage, len(m))
 	for k, v := range m {
@@ -470,7 +467,6 @@ func encodeObject(m map[string]Value) Value {
 	return NewValue(encodeRawObject(raw))
 }
 
-// decodeList reads an array of {Key, Value}.
 func decodeList(v Value) ([]KeyedValue, error) {
 	if len(v.Raw()) == 0 {
 		return nil, nil
@@ -529,7 +525,6 @@ func (p Patch) Entries() []Entry {
 	return out
 }
 
-// expand yields a set value as its leaf paths.
 func expand(v Value, prefix string, out *[]Entry) {
 	obj, isObj := asObject(v)
 	if !isObj || len(obj) == 0 {

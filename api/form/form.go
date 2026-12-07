@@ -204,9 +204,6 @@ func diffTrees(prev, next ptree) *ObjectPatch {
 	return nonEmpty(out)
 }
 
-// rangeUnshared visits the entries of n's tree outside every subtree it shares
-// with other: a node is immutable, so finding it at its own key in other
-// means everything under it is the same in both.
 func rangeUnshared(n, other *node, visit func(*node)) {
 	if n == nil || lookupExact(other, n.key) == n {
 		return
@@ -364,8 +361,6 @@ func applyObjectToTree(t ptree, o *ObjectPatch, record bool) (ptree, *ObjectPatc
 	return t, nonEmpty(applied)
 }
 
-// settleRepeat records a key the patch names more than once by comparing
-// where it started with where it ended.
 func settleRepeat(applied, o *ObjectPatch, k string, before, after ptree) *ObjectPatch {
 	if o.names(k) == 1 {
 		return applied
@@ -463,8 +458,6 @@ func treeFromJSON(raw json.RawMessage) (ptree, error) {
 	return ptree{}, json.Unmarshal(raw, &m)
 }
 
-// jsonTree builds a tree from JSON already known to be valid, in one pass:
-// nested objects become branches, every other value keeps its bytes.
 type jsonTree struct {
 	b []byte
 	i int
@@ -697,8 +690,6 @@ func decodeStringOrRaw(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// encodeRawObject writes values verbatim, invalid JSON included, so
-// MarshalJSON can refuse it where the caller can be told.
 func encodeRawObject(m map[string]json.RawMessage) []byte {
 	keys := make([]string, 0, len(m))
 	for k := range m {

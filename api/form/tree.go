@@ -5,13 +5,10 @@ import (
 	"sort"
 )
 
-// ptree is an immutable AVL map; the zero ptree is empty.
 type ptree struct {
 	root *node
 }
 
-// node is one path segment holding a leaf or a subtree, never both; a key
-// containing a dot is a single segment at its level.
 type node struct {
 	key    string
 	value  Value
@@ -213,8 +210,6 @@ func nodeSize(n *node) int {
 	return n.size
 }
 
-// entry resolves longest segment first, so a key containing a dot resolves
-// to itself.
 func (t ptree) entry(path string) (*node, bool) {
 	cur, rest := t, path
 	for {
@@ -339,8 +334,6 @@ func rangeEntries(n *node, yield func(*node) bool) bool {
 	return rangeEntries(n.right, yield)
 }
 
-// leafOrBranch makes every object a branch, so the storage shape and the
-// read shape agree.
 func leafOrBranch(key string, v Value) *node {
 	members, isObj := v.members()
 	if !isObj {

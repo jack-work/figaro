@@ -14,15 +14,13 @@ import (
 // zero Value is null.
 type Value struct {
 	raw json.RawMessage
-	c   *canonBox // nil only for the zero Value
+	c   *canonBox
 	o   *objBox
 }
 
-// canonBox is shared by every copy of a Value; sync.Once makes concurrent
-// readers safe, since snapshots cross goroutines.
 type canonBox struct {
 	once  sync.Once
-	bytes []byte // nil if raw is not valid JSON
+	bytes []byte
 }
 
 type objBox struct {
@@ -58,7 +56,6 @@ func (v Value) Raw() json.RawMessage {
 
 func (v Value) String() string { return string(v.Raw()) }
 
-// canonical is nil when raw is not exactly one JSON value.
 func (v Value) canonical() []byte {
 	if v.c == nil {
 		return nil
@@ -127,8 +124,6 @@ func (v *Value) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// canonicalJSON compacts data with keys sorted recursively; it fails on
-// anything but exactly one JSON value.
 func canonicalJSON(data []byte) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

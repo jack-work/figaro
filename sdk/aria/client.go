@@ -14,23 +14,17 @@ import (
 type Client struct {
 	mu sync.Mutex
 
-	store       *Store
-	closedLimit int
-	closedRev   uint64
-	rev         uint64
-	heard       bool
-	// Highest fully sealed turn.
+	store           *Store
+	closedLimit     int
+	closedRev       uint64
+	rev             uint64
+	heard           bool
 	lastCommittedLT int
 
-	// emitted[turn] is how many of a turn's nodes have been released as closed
-	// messages. It only rises; what is merely held (Store.OpenHead) falls.
 	emitted map[int]int
-	// inquiry[turn] is held while any part of the turn is retained.
 	inquiry map[int]Inquiry
 	fetch   Fetcher
 
-	// offered counts nodes handed to appendUnits. Insert clips duplicates, so
-	// this counter is the only witness to a node offered twice.
 	offered int
 
 	OnClosed  func(Message)
@@ -319,8 +313,6 @@ func (c *Client) Apply(p Page, f Fold) []Message {
 	return finalized
 }
 
-// fold reports the messages it closed and the turn to re-read from on a
-// version mismatch (-1 for none). Caller holds c.mu.
 func (c *Client) fold(p Page) (finalized []Message, desync int) {
 	desync = -1
 
@@ -329,7 +321,6 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 		staged := c.claimsOpen(part)
 
 		if part.Inquiry != "" || len(part.FormDeltas) > 0 || part.ForkedFrom != "" {
-			// Text, deltas and LT arrive on different parts; each is sticky.
 			q := c.inquiry[id]
 			if part.Inquiry != "" {
 				q.Text, q.Segments = part.Inquiry, part.InquirySegments
@@ -344,13 +335,11 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 				q.LT = part.LTs[0]
 			}
 			c.inquiry[id] = q
-			// A part clipped at the head may not claim the open slots.
 			if staged && !part.ClippedHead {
 				c.store.ClaimOpen(id)
 			}
 		}
 
-		// reclaimed is the old head when this part lowered it by a backward read.
 		reclaimed := -1
 		if len(part.Nodes) > 0 && staged {
 			c.store.ClaimOpen(id)
@@ -370,7 +359,6 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 					c.store.FoldAt(nd)
 				}
 			}
-			// Everything below Live.From is closed for good; release it now.
 			if lo, n := c.openStart(id), int(c.store.LiveFrom()); n > lo && n <= c.store.OpenLen() {
 				finalized = c.appendUnits(finalized, id, lo, c.store.OpenSlice(lo, n))
 				c.emitted[id] = n
@@ -380,20 +368,14 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 			case len(part.Live.Nodes) > 0 || len(part.Nodes) > 0:
 				c.store.SetOpenV(part.Live.V)
 			case c.store.OpenV() != part.Live.V:
-				// A close marker for a version never reached: frames were missed.
 				desync = c.lastCommittedLT
 			}
 		}
 
-		// A backward read can hand back nodes below the release cursor that
-		// the server has already closed; release them downward too, or they
-		// sit under Live.From held and invisible.
 		if reclaimed >= 0 && staged {
 			lo := c.store.OpenHead()
 			if hi := min(reclaimed, int(c.store.LiveFrom())); hi > lo {
 				finalized = c.appendUnits(finalized, id, lo, c.store.OpenSlice(lo, hi))
-				// The cursor only ever rises, or the next live frame re-offers
-				// everything between.
 				if hi > c.emitted[id] {
 					c.emitted[id] = hi
 				}
@@ -404,7 +386,6 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 			continue
 		}
 		if staged {
-			// A seal often arrives as a bare marker; the buffer is the fuller record.
 			nodes := part.Nodes
 			if c.store.OpenLen() >= len(nodes) {
 				nodes = c.store.OpenNodes()
@@ -447,16 +428,12 @@ func (c *Client) fold(p Page) (finalized []Message, desync int) {
 	return finalized, desync
 }
 
-// adoptMoreAfter takes the page's More.After only when the page's last node is
-// at or above the highest anchor the store covers; a page from the middle says
-// nothing about the tail.
 func (c *Client) adoptMoreAfter(p Page) {
 	if len(p.Parts) == 0 {
 		return
 	}
 	_, top := p.Span()
 	covered, ok := c.store.Top()
-	// The open tail is coverage too, and Top() cannot see it.
 	if id := c.store.OpenTurn(); id != 0 && c.store.OpenLen() > c.store.OpenHead() {
 		liveTop := Anchor{Turn: uint64(id), Node: uint64(c.store.OpenLen() - 1)}
 		if !ok || covered.Less(liveTop) {
@@ -470,11 +447,8 @@ func (c *Client) adoptMoreAfter(p Page) {
 	}
 }
 
-// unitChars bounds one materialized message's payload. A node is never split.
 const unitChars = 40000
 
-// appendUnits appends nodes as one message, or as several when they exceed
-// unitChars. Caller holds c.mu.
 func (c *Client) appendUnits(dst []Message, turn, from int, nodes []livedoc.Node) []Message {
 	c.offered += len(nodes)
 	size := func(n livedoc.Node) int { return len(n.Markdown) + len(n.Output) + len(n.Summary) }
@@ -497,7 +471,6 @@ func (c *Client) appendUnits(dst []Message, turn, from int, nodes []livedoc.Node
 	return dst
 }
 
-// claimsOpen reports whether a part is entitled to the open-turn slots.
 func (c *Client) claimsOpen(part TurnPart) bool {
 	id := int(part.ID)
 	switch {
@@ -515,8 +488,6 @@ func (c *Client) claimsOpen(part TurnPart) bool {
 	return true
 }
 
-// turnRole: a message with nodes speaks in the agent's voice; one without (an
-// inquiry whose turn produced nothing) in the user's.
 func turnRole(nodes []livedoc.Node) string {
 	if len(nodes) == 0 {
 		return livedoc.RoleInput
@@ -524,7 +495,6 @@ func turnRole(nodes []livedoc.Node) string {
 	return livedoc.RoleOutput
 }
 
-// message builds one slice of a turn. Only the slice at node 0 carries the question.
 func (c *Client) message(turn, from int, nodes []livedoc.Node) Message {
 	m := Message{Turn: turn, From: uint64(from), Role: turnRole(nodes), Nodes: nodes}
 	if from == 0 {
@@ -537,7 +507,6 @@ func (c *Client) message(turn, from int, nodes []livedoc.Node) Message {
 	return m
 }
 
-// openStart is the release cursor, floored by what the store actually holds.
 func (c *Client) openStart(turn int) int {
 	e := c.emitted[turn]
 	if c.store.OpenTurn() != turn {
@@ -549,14 +518,12 @@ func (c *Client) openStart(turn int) int {
 	return e
 }
 
-// openMessage is the open turn's suffix as a message. Caller holds c.mu.
 func (c *Client) openMessage() Message {
 	turn := c.store.OpenTurn()
 	e := c.openStart(turn)
 	return c.message(turn, c.store.OpenBase(e), c.store.OpenSuffix(e))
 }
 
-// trimClosed enforces the retention limit; a turn no longer retained keeps no inquiry.
 func (c *Client) trimClosed() {
 	if c.closedLimit <= 0 || c.store.Count() <= c.closedLimit {
 		return
@@ -740,8 +707,6 @@ func asInt64(v any) int64 {
 	}
 }
 
-// asUint64s, asSrcs and asFormDeltas accept both the in-process value and its
-// JSON echo: a delta reaches the fold constructed locally or decoded off the wire.
 func asUint64s(v any) []uint64 {
 	switch t := v.(type) {
 	case []uint64:

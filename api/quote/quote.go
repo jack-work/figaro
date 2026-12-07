@@ -94,7 +94,6 @@ func parseBody(body string) (Range, error) {
 		return Range{}, errors.New("a coordinate has no spaces")
 	}
 	var r Range
-	// "lt[.block]" [":" start "-" [lt.block ":"] end]
 	head, tail, hasOffsets := strings.Cut(body, ":")
 	lt, block, hasBlock, err := parseCoord(head)
 	if err != nil {

@@ -57,8 +57,6 @@ func Diff(old, new string) (Delta, bool) {
 		z++
 	}
 
-	// Both boundaries back off to a rune start; the common regions are
-	// identical in old and new, so aligning on old aligns new.
 	for a > 0 && a < oLen && !utf8.RuneStart(old[a]) {
 		a--
 	}

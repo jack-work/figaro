@@ -30,8 +30,6 @@ func diffObject(a, b map[string]Value) Patch {
 		av, had := a[k]
 		switch {
 		case !had:
-			// A new object is described by its leaves, so two patches adding
-			// different fields under one parent do not clobber each other.
 			if inner, isObj := asObject(bv); isObj && len(inner) > 0 {
 				child := diffObject(map[string]Value{}, inner)
 				if !child.IsIdentity() {
@@ -102,8 +100,6 @@ func diffList(a, b []KeyedValue) Patch {
 			out.Delete = append(out.Delete, it)
 		}
 	}
-	// The window is over the sequence as Apply will see it: after creates
-	// are appended and deletes removed.
 	fwdFrom := intermediate(a, bi, out.Create)
 	fwdTo := keysOf(b)
 	revFrom := intermediate(b, ai, out.Delete)
@@ -124,7 +120,6 @@ func diffList(a, b []KeyedValue) Patch {
 	return Patch{List: out}
 }
 
-// intermediate is the sequence Apply produces before Order runs.
 func intermediate(from []KeyedValue, survives map[string]Value, created []KeyedValue) []string {
 	var out []string
 	for _, it := range from {
@@ -146,8 +141,6 @@ func keysOf(items []KeyedValue) []string {
 	return out
 }
 
-// windowFor is the positions where from and to disagree, widened by one
-// neighbour either side. A far move marks every key it passed as moved.
 func windowFor(from, to []string) *Order {
 	if len(from) != len(to) {
 		return nil
@@ -184,7 +177,6 @@ func windowFor(from, to []string) *Order {
 
 func asObject(v Value) (map[string]Value, bool) { return v.members() }
 
-// asList accepts only a keyed list; a bare array is a scalar.
 func asList(v Value) ([]KeyedValue, bool) {
 	raw := v.Raw()
 	if len(raw) == 0 || firstToken(raw) != '[' {

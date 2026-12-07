@@ -1,9 +1,5 @@
 package rpc
 
-// A fork point is sealed and snapped to a turn boundary, so the shared prefix
-// is coordinate-identical in both arias and a client can keep every turn
-// below the divergence across a subject switch.
-
 type LineageRequest struct {
 	FigaroID string `json:"figaro_id"`
 	// Against is the other aria; with it the answer carries the divergence.

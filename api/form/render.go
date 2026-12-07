@@ -70,8 +70,6 @@ func Render(p Patch, prev Snapshot, tmpls *template.Template) ([]RenderedEntry, 
 	if p.IsIdentity() {
 		return nil, nil
 	}
-	// Limits come off the same bound form as the render, so a cold retranslation
-	// reproduces these bytes exactly.
 	limits := ReadDeltaLimits(prev)
 	entries := PatchEntries(p, prev)
 	out := make([]RenderedEntry, 0, len(entries))
@@ -103,7 +101,6 @@ func Render(p Patch, prev Snapshot, tmpls *template.Template) ([]RenderedEntry, 
 	return out, nil
 }
 
-// genericBody is empty for a removal.
 func genericBody(e Entry) string {
 	if e.IsRemoval() {
 		return ""

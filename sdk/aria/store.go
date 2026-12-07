@@ -9,8 +9,6 @@ import (
 	"github.com/jack-work/figaro/api/livedoc"
 )
 
-// The contract is skills/figaro/contributing/range-store.md.
-
 // Range is a contiguous run: it holds every node in [From, To], inclusive.
 type Range struct {
 	From, To Anchor
@@ -53,12 +51,9 @@ type Pending struct {
 	At   time.Time
 }
 
-// openTail is the one streaming suffix, disjoint from every range; turn == 0
-// means nothing is open. base is the lowest ordinal delivered (the read may
-// have met the turn partway up); from (Live.From) is the lowest still mutable.
 type openTail struct {
 	turn  int
-	base  uint64 // meaningless until held
+	base  uint64
 	held  bool
 	from  uint64
 	v     int
@@ -66,11 +61,11 @@ type openTail struct {
 }
 
 type Store struct {
-	ranges  []Range // sorted by From; non-overlapping; never adjacent
+	ranges  []Range
 	more    More
 	open    openTail
 	pending []Pending
-	ends    map[uint64]uint64 // turn -> anchors it occupies, once known
+	ends    map[uint64]uint64
 }
 
 // Complete reports whether a turn's extent is known, which it is once sealed.
@@ -88,8 +83,6 @@ var ErrStalled = errors.New("aria: the hole stopped shrinking")
 
 const ensureRounds = 64
 
-// spanEnd is the last node ordinal a message covers. A node-less message
-// still occupies exactly one anchor, its own (Turn, From).
 func spanEnd(m Message) uint64 {
 	if len(m.Nodes) == 0 {
 		return m.From
@@ -102,8 +95,6 @@ func msgSpan(m Message) (Anchor, Anchor) {
 	return Anchor{Turn: t, Node: m.From}, Anchor{Turn: t, Node: spanEnd(m)}
 }
 
-// sliceNodes cuts a message down to [lo, hi]. The inquiry survives only at
-// offset 0, or a later slice would print the question again.
 func sliceNodes(m Message, lo, hi uint64) Message {
 	if len(m.Nodes) == 0 || (lo <= m.From && hi >= spanEnd(m)) {
 		return m
@@ -135,7 +126,6 @@ func (s *Store) SetTurnLen(turn uint64, n uint64) {
 	}
 	s.ends[turn] = n
 	if n == 0 {
-		// An empty turn can bridge ranges arbitrarily far apart.
 		s.coalesce()
 		return
 	}
@@ -147,9 +137,6 @@ func (s *Store) TurnLen(turn uint64) (uint64, bool) {
 	return n, ok
 }
 
-// adjacent reports whether nothing can exist strictly between a and b. Unknown
-// turn extents answer false: a false gap is honest, a false adjacency fabricates
-// neighbours.
 func (s *Store) adjacent(a, b Anchor) bool {
 	if !a.Less(b) {
 		return false
@@ -163,7 +150,6 @@ func (s *Store) adjacent(a, b Anchor) bool {
 	if n, ok := s.ends[a.Turn]; !ok || a.Node+1 != n {
 		return false
 	}
-	// An intervening turn is a hole until proven empty.
 	for t := a.Turn + 1; t < b.Turn; t++ {
 		if n, ok := s.ends[t]; !ok || n != 0 {
 			return false
@@ -172,7 +158,6 @@ func (s *Store) adjacent(a, b Anchor) bool {
 	return true
 }
 
-// mergeAt fuses ranges i and i+1 if they are adjacent, reporting whether it did.
 func (s *Store) mergeAt(i int) bool {
 	if i < 0 || i+1 >= len(s.ranges) {
 		return false
@@ -188,8 +173,6 @@ func (s *Store) mergeAt(i int) bool {
 	return true
 }
 
-// consume drops a turn extent once its boundary is interior to a range, so
-// `ends` stays proportional to range boundaries rather than turns.
 func (s *Store) consume(boundary, to Anchor) {
 	if boundary.Turn < to.Turn {
 		delete(s.ends, boundary.Turn)
@@ -204,8 +187,6 @@ func (s *Store) coalesce() {
 	}
 }
 
-// coalesceAround merges only the neighbourhood of one turn: learning its extent
-// can only join a range that ends in it to its successor.
 func (s *Store) coalesceAround(turn uint64) {
 	i := sort.Search(len(s.ranges), func(k int) bool { return turn < s.ranges[k].From.Turn }) - 1
 	if i < 0 {
@@ -220,7 +201,6 @@ func (s *Store) coalesceAround(turn uint64) {
 // Insert folds messages into the store and returns what was new: held parts
 // are dropped, partial overlaps clipped to their novel part.
 func (s *Store) Insert(msgs ...Message) []Message {
-	// When every message goes in whole, the answer is the caller's own slice.
 	var out []Message
 	same := 0
 	keep := func(i int, m Message, whole bool) {
@@ -234,7 +214,6 @@ func (s *Store) Insert(msgs ...Message) []Message {
 		out = append(out, m)
 	}
 	for i, m := range msgs {
-		// The append case must cost what appending to a slice costs.
 		if n := len(s.ranges); n > 0 {
 			last := &s.ranges[n-1]
 			if f, t := msgSpan(m); last.To.Less(f) && s.adjacent(last.To, f) {
@@ -297,7 +276,6 @@ func (s *Store) subtractHeld(m Message) []Message {
 	return out
 }
 
-// firstRangeAtOrAfter is the index of the first range that can hold or follow a.
 func (s *Store) firstRangeAtOrAfter(a Anchor) int {
 	return sort.Search(len(s.ranges), func(k int) bool { return !s.ranges[k].To.Less(a) })
 }
@@ -309,8 +287,6 @@ func firstMsgAtOrAfter(msgs []Message, a Anchor) int {
 	})
 }
 
-// insertRange splices in a range known to overlap nothing; the sort and
-// coalesce invariants are re-established here and nowhere else.
 func (s *Store) insertRange(nr Range) {
 	i := sort.Search(len(s.ranges), func(k int) bool { return nr.From.Less(s.ranges[k].From) })
 	s.ranges = append(s.ranges, Range{})
@@ -351,7 +327,6 @@ func (s *Store) Evict(from, to Anchor) {
 // closed nodes are immutable and shared.
 func (s *Store) CloneBelow(turn uint64) *Store {
 	out := NewStore()
-	// More.After is set only when something was actually dropped.
 	out.more = More{Before: s.more.Before, After: s.more.After}
 	if turn == 0 {
 		return out
@@ -377,8 +352,6 @@ func (s *Store) CloneBelow(turn uint64) *Store {
 		})
 		if cutHere {
 			out.more.After = true
-			// A cut proves the turn below it is whole, which is what lets the
-			// suffix that arrives next be declared the prefix's neighbour.
 			out.ends[head.To.Turn] = head.To.Node + 1
 		}
 	}
@@ -390,8 +363,6 @@ func (s *Store) CloneBelow(turn uint64) *Store {
 	return out
 }
 
-// keep cuts the part of r inside [lo, hi], clipping the boundary messages;
-// nil when nothing survives.
 func (s *Store) keep(r Range, lo, hi Anchor) *Range {
 	if hi.Less(lo) {
 		return nil
@@ -462,8 +433,6 @@ func (s *Store) ForEach(fn func(Message) bool) {
 
 // Query reports what the store holds over [from, to]. It never fetches.
 func (s *Store) Query(from, to Anchor) []Segment {
-	// There is no coordinate below (1, 0): turns are numbered from one, and a
-	// client that believes in a hole there asks the wire for it forever.
 	if from.Turn == 0 {
 		from = Anchor{Turn: 1}
 	}
@@ -479,7 +448,6 @@ func (s *Store) Query(from, to Anchor) []Segment {
 		}
 		return nil
 	}
-	// Beyond the outermost edges nothing is missing unless More says so.
 	if lo := s.ranges[0].From; from.Less(lo) && !s.more.Before {
 		from = lo
 	}
@@ -527,8 +495,6 @@ func (s *Store) Query(from, to Anchor) []Segment {
 	return fuseGaps(segs)
 }
 
-// window is the part of r inside [lo, hi], copying only when a boundary
-// message has to be cut.
 func (s *Store) window(r Range, lo, hi Anchor) []Message {
 	if lo == r.From && hi == r.To {
 		return r.Msgs
@@ -555,7 +521,6 @@ func (s *Store) window(r Range, lo, hi Anchor) []Message {
 	return nil
 }
 
-// fuseGaps rewrites [ {gap} {msgs} ] into [ {msgs-so-far, gap} ... ].
 func fuseGaps(in []Segment) []Segment {
 	out := make([]Segment, 0, len(in))
 	for _, seg := range in {
@@ -570,8 +535,6 @@ func fuseGaps(in []Segment) []Segment {
 
 const fillLimit = 30
 
-// bound clamps a queried interval the way Query does; the two walkers must
-// agree on it or a hole appears below the first turn.
 func (s *Store) bound(from, to Anchor) (Anchor, Anchor, bool) {
 	if from.Turn == 0 {
 		from = Anchor{Turn: 1}
@@ -602,7 +565,6 @@ func (s *Store) firstGap(from, to Anchor) (Gap, bool) {
 	return Gap{}, false
 }
 
-// fillAt is the anchor a backward read closes a hole from: the first thing after it.
 func fillAt(g Gap) Anchor { return g.To.Next() }
 
 // ForEachIn walks the retained messages whose span touches [from, to], in
@@ -761,9 +723,6 @@ func (s *Store) More() More { return s.more }
 
 func (s *Store) Pending() []Pending { return append([]Pending(nil), s.pending...) }
 
-// Nodes below Live.From are released into the head range rather than held in
-// both, which is what keeps the open tail disjoint from every range.
-
 func (s *Store) OpenTurn() int        { return s.open.turn }
 func (s *Store) OpenV() int           { return s.open.v }
 func (s *Store) SetOpenV(v int)       { s.open.v = v }
@@ -814,8 +773,6 @@ func (s *Store) OpenHead() int {
 	return int(s.open.base)
 }
 
-// noteHeld records that [from, end) has been delivered. A run that does not
-// reach the head is refused: a head below a hole would show padding as content.
 func (s *Store) noteHeld(from, end uint64) {
 	if !s.open.held {
 		s.open.base, s.open.held = from, true
