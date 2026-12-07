@@ -14,5 +14,9 @@ func readDaemonConfigEnv() (map[string]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return pickConfigEnv(data), true
+	env := pickConfigEnv(data)
+	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil {
+		env[daemonCwdKey] = cwd
+	}
+	return env, true
 }

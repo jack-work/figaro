@@ -114,3 +114,17 @@ func TestAConfigVerbInADressedSessionReadsTheBaseAndTheOverlay(t *testing.T) {
 		t.Fatalf("a base without FIGARO_CONFIG_DIR is house mode: %v %v", bare, err)
 	}
 }
+
+func TestTheLayerCheckComparesBasesAsTheLoaderReadsThem(t *testing.T) {
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	cli := map[string]string{config.BaseEnv: "rel", "FIGARO_CONFIG_DIR": "/o"}
+	same := map[string]string{config.BaseEnv: filepath.Join(cwd, "rel"), "FIGARO_CONFIG_DIR": "/o"}
+	if err := configSkew(cli, same); err != nil {
+		t.Fatalf("a relative shell base equal to the daemon's absolute one tripped: %v", err)
+	}
+	fromDaemonCwd := map[string]string{config.BaseEnv: "rel", "FIGARO_CONFIG_DIR": "/o", daemonCwdKey: "/elsewhere"}
+	if err := configSkew(cli, fromDaemonCwd); err == nil {
+		t.Fatal("a daemon base relative to another cwd matched")
+	}
+}

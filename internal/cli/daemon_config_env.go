@@ -10,6 +10,8 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
+const daemonCwdKey = "cwd"
+
 var daemonConfigEnv = readDaemonConfigEnv
 
 func refuseConfigSkew(cli map[string]string) error {
@@ -21,7 +23,12 @@ func refuseConfigSkew(cli map[string]string) error {
 }
 
 func configSkew(cli, daemon map[string]string) error {
-	if !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {
+	cwd, _ := os.Getwd()
+	daemonCwd := daemon[daemonCwdKey]
+	if daemonCwd == "" {
+		daemonCwd = cwd
+	}
+	if !slices.Equal(splitBases(cli[config.BaseEnv], cwd), splitBases(daemon[config.BaseEnv], daemonCwd)) {
 		return fmt.Errorf("the daemon reads %s=%q and this shell has %q, so a refusal the daemon's bases would make is not seen here; run it where the daemon's environment is set, or restart the daemon", config.BaseEnv, daemon[config.BaseEnv], cli[config.BaseEnv])
 	}
 	if d := daemon["FIGARO_CONFIG_DIR"]; d != "" && filepath.Clean(d) != filepath.Clean(cli["FIGARO_CONFIG_DIR"]) {
@@ -30,12 +37,16 @@ func configSkew(cli, daemon map[string]string) error {
 	return nil
 }
 
-func splitBases(v string) []string {
+func splitBases(v, cwd string) []string {
 	var out []string
 	for _, d := range filepath.SplitList(v) {
-		if d != "" {
-			out = append(out, filepath.Clean(d))
+		if d == "" {
+			continue
 		}
+		if !filepath.IsAbs(d) {
+			d = filepath.Join(cwd, d)
+		}
+		out = append(out, filepath.Clean(d))
 	}
 	return out
 }
