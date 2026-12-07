@@ -511,8 +511,8 @@ is unset, a fork made by a figaro is born with `system.scopes =
 ["send:parent", "read:aria:self", "write:aria:self#@self",
 "delete:aria:self#@self"]`: it can report to its parent, by id or by any role
 that resolves to it, read its own form, write and remove its own self-class
-keys (its mantra, its notes), and nothing else, until someone holding a grant
-on it widens it. Its lineage, owner and runtime keys stay out of its reach. A fork the owner makes keeps its
+keys, and nothing else, until someone holding a grant on it widens it. Its
+plain keys (its mantra, its notes) need no grant at all. Its lineage, owner and runtime keys stay out of its reach. A fork the owner makes keeps its
 parent's scopes as before.
 
 `system.grants` was the key's old name; it is now an owner-held
@@ -545,7 +545,14 @@ The claim is the CLI's stamp (`FIGARO_ARIA`). On the local door with
 figaro whatever it stamps, and is never the owner
 ([peer-check.md](peer-check.md)); otherwise a tool can drop the claim and be
 judged by its principal alone: the owner on the local door, the box in a box.
-A claim only ever narrows, so a forged one gains nothing. On the box door a
+A claim only ever narrows, with one exception, the figaro's own board: a call
+proven to come from a figaro (its tool cgroup on the local door, or a claim
+the box door keeps) sets and removes plain keys, anything outside `system.*`
+and `runtime.*`, on that figaro's own form with no grant from the policy or
+its scopes. A patch that also names a system key or outfits, and a write to
+any other form (its parent, its fork, a role it holds), is judged as before.
+The box door cannot tell the figaros in one box apart, so a forged claim
+there reaches a sibling's plain keys. On the box door a
 claim counts only for a figaro that runs in that box; any other (an unknown
 id, another box's figaro, an unboxed one) is dropped and the call is judged
 as the box. `[sandbox.boxes.<name>] figaro_claim = "required"` refuses those

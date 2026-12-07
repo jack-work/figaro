@@ -45,6 +45,17 @@ ancestor) writes yours, and it gives only what it holds itself. The owner, at th
 terminal without `FIGARO_ARIA`, writes anything; a figaro's tool shell is
 never the owner ([peer-check.md](peer-check.md)).
 
+## Your own board
+
+Plain keys on your own form, anything outside `system.*` and `runtime.*`
+(your mantra, your notes), are yours to set and remove with no grant: no
+policy role and no scope is consulted. "Yours" means the daemon knows the
+call is from you: your tool cgroup on the local door, or your claim on your
+box's door. A patch that also names a `system.*` key or an outfit is judged
+whole as below, and so is every write to another form, your parent, your
+forks and any role you hold included. Owner-held and protected plain keys
+(`succession-policy`, `target-aria`) stay with their writers.
+
 ## Key grants
 
 A `set` or `delete` grant may name keys after `#`. Then the grant covers only
@@ -52,8 +63,8 @@ those keys, and a write is checked key by key: one key outside the grant
 refuses the whole patch.
 
 ```
-write:aria:self#mantra              your own mantra only
-write:aria:self#notes.**            notes and everything under it
+write:children#mantra               your children's mantras only
+write:children#notes.**             their notes and everything under them
 write:aria:self#@self               every self-class key on yourself
 delete:aria:self#@self              and removing them
 set:children#system.scopes          your children's scopes (protected)

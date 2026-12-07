@@ -232,6 +232,7 @@ type Request struct {
 	Method   string
 	Aria     string
 	Params   json.RawMessage
+	Tool     string
 }
 
 type Decision struct {
@@ -239,6 +240,7 @@ type Decision struct {
 	Reason    string
 	Hidden    bool
 	DropClaim bool
+	OwnBoard  bool
 }
 
 func NotFound(method, id string) error {
@@ -294,6 +296,7 @@ func Guard(handlers map[string]jkrpc.HandlerFunc, authn Authenticator, policy Po
 				Aria:     rpc.AriaOf(params),
 				Params:   params,
 			}
+			req.Tool, _ = ToolOf(ctx)
 			d := policy.Check(req)
 			if !d.Allow {
 				if d.Hidden {
@@ -304,6 +307,9 @@ func Guard(handlers map[string]jkrpc.HandlerFunc, authn Authenticator, policy Po
 			if d.DropClaim {
 				id.FigaroID = ""
 				ctx = withIdentity(ctx, id)
+			}
+			if d.OwnBoard {
+				ctx = withOwnBoard(ctx)
 			}
 			start := time.Now()
 			res, err := next(ctx, params)
@@ -384,6 +390,11 @@ func Enforce(p *Policies) Policy {
 				return Deny("%s: %s holds no grant that reads or lists a figaro", r.Method, r.Subject.Principal)
 			}
 			return decided(Allow())
+		}
+		if writesOwnBoard(r, p.provenFigaro(r, figaro)) {
+			d := decided(Allow())
+			d.OwnBoard = true
+			return d
 		}
 		res := Daemon
 		if r.Aria != "" {

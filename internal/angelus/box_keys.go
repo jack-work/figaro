@@ -234,9 +234,9 @@ func (h *handlers) refuseKeysBeyondGrants(ctx context.Context, line lineage, bef
 	if keyGrantsWaived(ctx) {
 		return nil
 	}
-	view := p.Figaro(f)
+	view, own := p.Figaro(f), authz.WritesOwnBoard(ctx) && line.of == f
 	for _, key := range writtenPaths(before, patch, after) {
-		if judgedByLifetime(f, line, key, after) {
+		if judgedByLifetime(f, line, key, after) || own && authz.OwnBoardKey(key) {
 			continue
 		}
 		verb := rpc.VerbSet

@@ -21,7 +21,7 @@ func TestEachEnforcementSwitchRefusesWhenOnAndOnlyCountsWhenOff(t *testing.T) {
 	rows := map[string]switchRow{
 		"a key its scopes do not reach": {authz.KeyGrants, func(t *testing.T, r lineageRig) error {
 			r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#mantra"}})
-			return r.setAs(t, r.dial(t), r.child, r.child, *heldPatch(t, map[string]any{"note": "x"}))
+			return r.setAs(t, r.dial(t), r.child, r.child, *heldPatch(t, map[string]any{"system.verbosity": "x"}))
 		}},
 		"an owner-held key through a label on the local door": {authz.KeyGrants, func(t *testing.T, r lineageRig) error {
 			kid := r.forkAsFigaro(t, r.parent)

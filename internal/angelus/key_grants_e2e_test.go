@@ -29,34 +29,53 @@ func (r lineageRig) forkAsFigaro(t *testing.T, figaro string) string {
 	return out.Alternative
 }
 
-// Defends the per-key write check: skip it and the child writes any key on
-// its own form.
+// Defends the per-key write check: skip it and the child writes any system
+// key on its own form. Plain keys on its own board need no grant, so the
+// check is seen on self-class system keys.
 func TestAWriteIsCheckedKeyByKey(t *testing.T) {
+	const granted, other = "system.thinking_effort", "system.verbosity"
 	r := newLineageRig(t, "")
 	c := r.dial(t)
-	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#mantra", "delete:aria:self#mantra"}})
-	if err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{"mantra": "mine"})); err != nil {
+	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#" + granted, "delete:aria:self#" + granted}})
+	if err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{granted: "low"})); err != nil {
 		t.Fatalf("a granted key was refused: %v", err)
 	}
-	err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{"note": "x"}))
+	err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{other: "x"}))
 	if err == nil || !strings.Contains(err.Error(), "do not reach that key") {
 		t.Fatalf("an ungranted key was written: %v", err)
 	}
-	both := *heldPatch(t, map[string]any{"mantra": "again", "note": "x"})
+	both := *heldPatch(t, map[string]any{granted: "high", other: "x"})
 	if err := r.setAs(t, c, r.child, r.child, both); err == nil {
 		t.Fatal("a patch with one ungranted key landed")
 	}
-	if v, _ := keyOn(t, r.grantRig, r.child, "mantra"); string(v) != `"mine"` {
-		t.Fatalf("the refused patch landed in part: mantra %s", v)
+	if v, _ := keyOn(t, r.grantRig, r.child, granted); string(v) != `"low"` {
+		t.Fatalf("the refused patch landed in part: %s %s", granted, v)
 	}
-	drop := form.Build(form.Snapshot{}, nil, []string{"mantra"})
-	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#mantra"}})
-	if err := r.setAs(t, c, r.child, r.child, drop); err == nil || !strings.Contains(err.Error(), "may not delete mantra") {
+	drop := form.Build(form.Snapshot{}, nil, []string{granted})
+	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#" + granted}})
+	if err := r.setAs(t, c, r.child, r.child, drop); err == nil || !strings.Contains(err.Error(), "may not delete "+granted) {
 		t.Fatalf("a removal passed on write alone: %v", err)
 	}
-	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#mantra", "delete:aria:self#mantra"}})
+	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#" + granted, "delete:aria:self#" + granted}})
 	if err := r.setAs(t, c, r.child, r.child, drop); err != nil {
 		t.Fatalf("delete granted and refused: %v", err)
+	}
+}
+
+// The figaro's own board: with scopes that reach none of its plain keys it
+// still writes and removes them.
+func TestScopesDoNotNarrowAFigarosOwnPlainKeys(t *testing.T) {
+	r := newLineageRig(t, "")
+	c := r.dial(t)
+	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:aria:self"}})
+	if err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{"mantra": "mine", "notes.today": "x"})); err != nil {
+		t.Fatalf("own plain keys: %v", err)
+	}
+	if err := r.setAs(t, c, r.child, r.child, form.Build(form.Snapshot{}, nil, []string{"mantra"})); err != nil {
+		t.Fatalf("own plain key removed: %v", err)
+	}
+	if err := r.setAs(t, c, r.child, r.child, *heldPatch(t, map[string]any{"system.thinking_effort": "low"})); err == nil {
+		t.Fatal("a system key its scopes do not reach was written")
 	}
 }
 
