@@ -18,6 +18,8 @@ let
   sockets = lib.optionals cfg.socketActivation (
     [ "figaro.socket" ] ++ lib.optional (webSocket != null) "figaro-web.socket"
   );
+  hostCredentials = lib.filterAttrs (_: src: src != "") cfg.credentials;
+  credentialRelay = "/run/figaro-credentials";
   valetBox = u: "valet-${u}";
   valetDoor = u: "${cfg.runtimeDir}/boxes/${valetBox u}/door.sock";
   valetGroup = u: "figaro-valet-${u}";
@@ -274,9 +276,10 @@ in
       default = { };
       example = { anthropic = ""; };
       description = ''
-        Credential id -> source for LoadCredential. An empty source imports
-        a system credential of that id (what a container receives from
-        systemd-nspawn --load-credential); otherwise it is a host path.
+        Credential id -> source. An empty source imports a system credential
+        of that id (what a container receives from systemd-nspawn
+        --load-credential); otherwise it is a host path, copied in plaintext
+        into a root-only directory under /run for as long as the unit runs.
         figaro reads a provider's key from $CREDENTIALS_DIRECTORY/<provider>.
         A host path that is missing or unreadable at start leaves the
         credential empty instead of failing the unit: the provider naming it
@@ -417,12 +420,36 @@ in
       };
     };
 
+    systemd.services.figaro-credentials = lib.mkIf (hostCredentials != { }) {
+      description = "figaro's host credentials, empty where the file is missing";
+      partOf = [ "figaro.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        RuntimeDirectory = lib.removePrefix "/run/" credentialRelay;
+        RuntimeDirectoryMode = "0700";
+        UMask = "0077";
+      };
+      script = lib.concatStrings (
+        lib.mapAttrsToList (id: src: ''
+          if [ -f ${lib.escapeShellArg src} ] && [ -r ${lib.escapeShellArg src} ]; then
+            install -m 0400 ${lib.escapeShellArg src} ${lib.escapeShellArg "${credentialRelay}/${id}"}
+          else
+            echo ${lib.escapeShellArg "figaro: credential ${id} has no readable file at ${src}; passing it empty"} >&2
+            install -m 0400 /dev/null ${lib.escapeShellArg "${credentialRelay}/${id}"}
+          fi
+        '') hostCredentials
+      );
+    };
+
     systemd.services.figaro = {
       description = "figaro angelus";
       wantedBy = lib.optional (cfg.importFrom == null) "multi-user.target";
-      after = [ "network-online.target" ] ++ sockets;
+      after = [ "network-online.target" ] ++ sockets
+        ++ lib.optional (hostCredentials != { }) "figaro-credentials.service";
       wants = [ "network-online.target" ];
-      requires = sockets;
+      requires = sockets
+        ++ lib.optional (hostCredentials != { }) "figaro-credentials.service";
       stopIfChanged = false;
       startLimitIntervalSec = lib.mkIf cfg.socketActivation 0;
       restartTriggers = map (s: config.systemd.units.${s}.unit) sockets;
@@ -463,8 +490,7 @@ in
         ProtectControlGroups = false;
         RestrictSUIDSGID = true;
         UMask = "0077";
-        LoadCredential = lib.mapAttrsToList (id: src: "${id}:${src}") (lib.filterAttrs (_: src: src != "") cfg.credentials);
-        SetCredential = lib.mapAttrsToList (id: _: "${id}:") (lib.filterAttrs (_: src: src != "") cfg.credentials);
+        LoadCredential = map (id: "${id}:${credentialRelay}/${id}") (lib.attrNames hostCredentials);
         ImportCredential = lib.attrNames (lib.filterAttrs (_: src: src == "") cfg.credentials);
       } // lib.optionalAttrs cfg.socketActivation {
         Sockets = lib.concatStringsSep " " sockets;

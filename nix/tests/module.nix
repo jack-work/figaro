@@ -12,7 +12,13 @@ pkgs.testers.runNixOSTest {
         };
         greeting = "multi\nline \"quoted\" value";
       };
+      credentials.present = "/run/secrets/figaro-present";
+      credentials.later = "/run/secrets/figaro-later";
     };
+    systemd.tmpfiles.rules = [
+      "d /run/secrets 0750 root root -"
+      "f /run/secrets/figaro-present 0400 root root - present-credential"
+    ];
   };
 
   testScript = ''
@@ -47,5 +53,16 @@ pkgs.testers.runNixOSTest {
 
     # An outfit the module did not declare is refused, not silently empty.
     machine.fail("runuser -u figaro -- env HOME=/var/lib/figaro figaro form new -O undeclared -S probe=1 -j")
+
+    # A host credential whose file is missing starts the angelus with it
+    # empty; a restart once the file exists hands over its value.
+    creds = "/run/credentials/figaro.service"
+    machine.wait_until_succeeds("systemctl is-active figaro.service")
+    assert machine.succeed(f"cat {creds}/present").strip() == "present-credential"
+    assert machine.succeed(f"wc -c < {creds}/later").strip() == "0"
+    machine.succeed("printf later-credential > /run/secrets/figaro-later && chmod 0400 /run/secrets/figaro-later")
+    machine.succeed("systemctl restart figaro.service")
+    machine.wait_until_succeeds("systemctl is-active figaro.service")
+    assert machine.succeed(f"cat {creds}/later").strip() == "later-credential"
   '';
 }
