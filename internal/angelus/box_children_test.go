@@ -10,7 +10,6 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/provider"
-	"github.com/jack-work/jkauthz"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,9 +44,23 @@ func childrenRig(t *testing.T, hostUsesHost bool) grantRig {
 	})
 }
 
-func asHostFigaro(id string) context.Context {
-	ctx := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal("host")})
-	return authz.WithToolOf(ctx, id)
+func hostBox() context.Context {
+	return authz.WithDoor(as("sandbox", "host@"+authz.BoxScope), authz.DoorBox)
+}
+
+type claimant struct {
+	ctx    context.Context
+	figaro string
+}
+
+func asHostFigaro(id string) claimant { return claimant{hostBox(), id} }
+
+func (r grantRig) callAs(c claimant, method string, req any) (any, error) {
+	raw, err := rpc.WithCaller(req, c.figaro, nil)
+	if err != nil {
+		return nil, err
+	}
+	return r.h[method](c.ctx, raw)
 }
 
 func (r grantRig) hostSeated(t *testing.T, grants ...string) string {
@@ -70,14 +83,14 @@ func TestEveryBirthFromABoxWithChildrenLandsInItsChildrensBox(t *testing.T) {
 
 	births := map[string]func() (string, error){
 		"fork": func() (string, error) {
-			out, err := r.call(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+			out, err := r.callAs(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
 			if err != nil {
 				return "", err
 			}
 			return out.(rpc.ForkResponse).Alternative, nil
 		},
 		"fork naming host": func() (string, error) {
-			out, err := r.call(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent, Patch: sandboxPatch("host")})
+			out, err := r.callAs(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent, Patch: sandboxPatch("host")})
 			if err != nil {
 				return "", err
 			}
@@ -91,29 +104,28 @@ func TestEveryBirthFromABoxWithChildrenLandsInItsChildrensBox(t *testing.T) {
 			return out.(rpc.ForkResponse).Alternative, nil
 		},
 		"new": func() (string, error) {
-			out, err := r.call(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+			out, err := r.callAs(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
 			if err != nil {
 				return "", err
 			}
 			return out.(rpc.CreateResponse).FigaroID, nil
 		},
 		"new dressed for host": func() (string, error) {
-			out, err := r.call(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"host-seat"}, Cwd: r.cwd})
+			out, err := r.callAs(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"host-seat"}, Cwd: r.cwd})
 			if err != nil {
 				return "", err
 			}
 			return out.(rpc.CreateResponse).FigaroID, nil
 		},
 		"new by the box, claiming no figaro": func() (string, error) {
-			box := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal("host")})
-			out, err := r.call(box, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+			out, err := r.call(hostBox(), rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
 			if err != nil {
 				return "", err
 			}
 			return out.(rpc.CreateResponse).FigaroID, nil
 		},
 		"mint": func() (string, error) {
-			out, err := r.call(from, rpc.MethodFormBind, rpc.FormBindRequest{Outfits: []string{"mock"}})
+			out, err := r.callAs(from, rpc.MethodFormBind, rpc.FormBindRequest{Outfits: []string{"mock"}})
 			if err != nil {
 				return "", err
 			}
@@ -137,7 +149,7 @@ func TestAFigaroInABoxWithChildrenMintingThroughTheOwnersSocketBearsIntoItsChild
 	parent := r.hostSeated(t, "mock")
 	_, err := r.h[rpc.MethodSet](asOwner(), withAria(t, parent, rpc.SetRequest{Patch: *heldPatch(t, map[string]any{form.ScopesKey: []string{"*:*"}})}))
 	require.NoError(t, err)
-	out, err := r.call(authz.WithToolOf(asOwner(), parent), rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+	out, err := r.callAs(claimant{asOwner(), parent}, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
 	require.NoError(t, err)
 	require.Equal(t, "sandbox", r.sandboxOf(t, out.(rpc.CreateResponse).FigaroID))
 }
@@ -145,7 +157,7 @@ func TestAFigaroInABoxWithChildrenMintingThroughTheOwnersSocketBearsIntoItsChild
 func TestTheOwnerMovesAChildOfABoxWithChildrenBackIntoThatBox(t *testing.T) {
 	r := childrenRig(t, true)
 	parent := r.hostSeated(t)
-	out, err := r.call(asHostFigaro(parent), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	out, err := r.callAs(asHostFigaro(parent), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
 	require.NoError(t, err)
 	child := out.(rpc.ForkResponse).Alternative
 	require.Equal(t, "sandbox", r.sandboxOf(t, child))
@@ -164,7 +176,7 @@ func (r grantRig) seatOn(t *testing.T, holder string, keys map[string]any) strin
 
 func (r grantRig) seatFork(t *testing.T, holder, role string, outfits ...string) (string, error) {
 	t.Helper()
-	out, err := r.call(asHostFigaro(holder), rpc.MethodFork, rpc.ForkRequest{FigaroID: holder, Seat: role, Outfits: outfits})
+	out, err := r.callAs(asHostFigaro(holder), rpc.MethodFork, rpc.ForkRequest{FigaroID: holder, Seat: role, Outfits: outfits})
 	if err != nil {
 		return "", err
 	}
