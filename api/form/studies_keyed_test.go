@@ -1,0 +1,48 @@
+package form
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
+	cases := []struct {
+		name  string
+		in    map[string]string
+		want  map[string][]string
+		notes bool
+	}{
+		{name: "a list of whole-form studies", in: map[string]string{StudiesKey: `["@a","@b"]`},
+			want: map[string][]string{"@a": {"**"}, "@b": {"**"}}},
+		{name: "a study with globs", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `["queue.**","brief"]`},
+			want: map[string][]string{"@a": {"brief", "queue.**"}}},
+		{name: "the legacy alias", in: map[string]string{"system.studies": `["@a"]`},
+			want: map[string][]string{"@a": {"**"}}},
+		{name: "already keyed", in: map[string]string{StudyPath("@a"): `true`, StudyGlobPath("@a", "queue.**"): `true`},
+			want: map[string][]string{"@a": {"queue.**"}}},
+		{name: "an unknown shape", in: map[string]string{StudiesKey: `7`},
+			want: map[string][]string{}, notes: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := migrationSnap(c.in)
+			p, note := StudiesKeyed(s)
+			got := s.Apply(p)
+			if (note != "") != c.notes {
+				t.Fatalf("note %q, want a note: %v", note, c.notes)
+			}
+			ids := Studies(got)
+			if len(ids) != len(c.want) {
+				t.Fatalf("studies %v, want %v", ids, c.want)
+			}
+			for id, globs := range c.want {
+				if g := StudyGlobs(got, id); !slices.Equal(g, globs) {
+					t.Fatalf("%s globs %v, want %v", id, g, globs)
+				}
+			}
+			if again, note := StudiesKeyed(got); !again.IsIdentity() || (note != "") != c.notes {
+				t.Fatalf("a second run changed the form or its note: %q", note)
+			}
+		})
+	}
+}

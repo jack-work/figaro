@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/jack-work/figaro/internal/mark"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -887,14 +888,34 @@ func (h *handlers) normalize(ctx context.Context, params json.RawMessage) (inter
 
 func importedKeys(p form.Patch) map[string]json.RawMessage {
 	keys := map[string]json.RawMessage{}
-	studies := form.RuntimeDrops(figaro.StudiesKey)
 	for _, e := range p.Entries() {
-		if e.IsRemoval() || (form.WriterOf(e.Key) == form.WriterRuntime && !slices.Contains(studies, e.Key)) {
+		if e.IsRemoval() || studyKeyPath(e.Key) || form.WriterOf(e.Key) == form.WriterRuntime {
 			continue
 		}
 		keys[e.Key] = e.New
 	}
 	return keys
+}
+
+func studyKeyPath(k string) bool {
+	for _, root := range append(form.RuntimeDrops(figaro.StudiesKey), form.StudyKeysKey) {
+		if k == root || strings.HasPrefix(k, root+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func importedStudies(p form.Patch) map[string][]string {
+	snap := form.Snapshot{}.Apply(p)
+	if keyed, _ := form.StudiesKeyed(snap); !keyed.IsIdentity() {
+		snap = snap.Apply(keyed)
+	}
+	out := map[string][]string{}
+	for _, f := range form.Studies(snap) {
+		out[f] = form.StudyKeys(snap, f)
+	}
+	return out
 }
 
 func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (interface{}, error) {
@@ -912,11 +933,7 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 		if err := h.refuseCallerKeys(ctx, lineage{}, form.Snapshot{}, &req.OutfitPatch); err != nil {
 			return nil, fmt.Errorf("import: outfit %q: %w", req.Outfit, err)
 		}
-		keys := importedKeys(req.Form)
-		for _, k := range form.RuntimeDrops(figaro.StudiesKey) {
-			delete(keys, k)
-		}
-		imported := form.Build(form.Snapshot{}, keys, nil)
+		imported := form.Build(form.Snapshot{}, importedKeys(req.Form), nil)
 		if err := h.refuseCallerKeys(ctx, rootBirth(), form.Snapshot{}, &imported); err != nil {
 			return nil, fmt.Errorf("import: %w", err)
 		}
@@ -947,31 +964,7 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 	// The form last, as one patch; aria_id is re-stamped because the export
 	// carries the id it had in the source store.
 	keys := importedKeys(req.Form)
-	var studies []string
-	for _, k := range form.RuntimeDrops(figaro.StudiesKey) {
-		raw, ok := keys[k]
-		if !ok {
-			continue
-		}
-		if studies == nil {
-			if err := json.Unmarshal(raw, &studies); err != nil {
-				return nil, fmt.Errorf("import: %s: %w", k, err)
-			}
-		}
-		delete(keys, k)
-	}
-	studyKeys := map[string][]string{}
-	for k, raw := range keys {
-		fid, ok := strings.CutPrefix(k, form.StudyKeysKey+".")
-		if !ok {
-			continue
-		}
-		var held []string
-		if json.Unmarshal(raw, &held) == nil {
-			studyKeys[fid] = held
-		}
-		delete(keys, k)
-	}
+	studies := importedStudies(req.Form)
 	if b, mErr := json.Marshal(id); mErr == nil {
 		keys["aria_id"] = b
 	}
@@ -986,8 +979,8 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 		h.discardBirth(id)
 		return nil, fmt.Errorf("import: %w", err)
 	}
-	for _, formID := range studies {
-		if _, err := studyThroughStore(h.angelus.Backend, id, formID, studyKeys[formID], false); err != nil {
+	for _, formID := range slices.Sorted(maps.Keys(studies)) {
+		if _, err := studyThroughStore(h.angelus.Backend, id, formID, studies[formID], false); err != nil {
 			slog.Warn("import: could not restore a study",
 				"aria", id, "form", formID, "err", err)
 		}

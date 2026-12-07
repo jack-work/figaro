@@ -17,6 +17,7 @@ type FormMigration struct {
 
 var formMigrations = []FormMigration{
 	{Name: "grants-moved", Kinds: []string{"", string(KindConversation), string(KindForm)}, Transform: moveListedGrants},
+	{Name: "studies-keyed", Kinds: []string{"", string(KindConversation)}, Transform: form.StudiesKeyed},
 }
 
 const quotaMirrorName = "quota-mirror"
