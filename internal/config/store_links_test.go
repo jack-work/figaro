@@ -86,3 +86,65 @@ func TestNoGuardTripsWithTheOverlaySetAndNoBase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func linkTo(t *testing.T, target, body string) string {
+	t.Helper()
+	put(t, target, body)
+	link := filepath.Join(t.TempDir(), filepath.Base(target))
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}
+
+func TestAnEditThroughALinkToAWritableFileWritesTheTargetAndKeepsTheLink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "dotfiles", "config.toml")
+	link := linkTo(t, target, "# mine\ndefault_outfit = \"seat\"\n")
+	if err := os.Chmod(target, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetDefaultOutfit(link, "other"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatalf("the link was replaced: %q %v", got, err)
+	}
+	data, _ := os.ReadFile(target)
+	if string(data) != "# mine\ndefault_outfit = \"other\"\n" {
+		t.Fatalf("target holds %q", data)
+	}
+	if fi, _ := os.Stat(target); fi.Mode().Perm() != 0o640 {
+		t.Fatalf("the target's mode changed to %v", fi.Mode().Perm())
+	}
+}
+
+func TestAnEditThroughALinkIntoTheStoreIsRefusedEvenWhenTheTargetIsWritable(t *testing.T) {
+	store := t.TempDir()
+	was := nixStore
+	nixStore = store + string(filepath.Separator)
+	t.Cleanup(func() { nixStore = was })
+	target := filepath.Join(store, "config.toml")
+	link := linkTo(t, target, "default_outfit = \"seat\"\n")
+	err := SetDefaultOutfit(link, "other")
+	if err == nil || !strings.Contains(err.Error(), "Nix store") {
+		t.Fatalf("got %v", err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "default_outfit = \"seat\"\n" {
+		t.Fatalf("the store file changed: %q", data)
+	}
+}
+
+func TestAnEditThroughALinkToAReadOnlyFileIsRefused(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "config.toml")
+	link := linkTo(t, target, "default_outfit = \"seat\"\n")
+	if err := os.Chmod(target, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	err := SetDefaultOutfit(link, "other")
+	if err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("got %v", err)
+	}
+	if got, lerr := os.Readlink(link); lerr != nil || got != target {
+		t.Fatalf("the link was replaced: %q %v", got, lerr)
+	}
+}

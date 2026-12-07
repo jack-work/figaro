@@ -20,6 +20,10 @@ mutants = [
     ("L11-profile-labelled-base", "internal/config/provenance.go", "if strings.HasPrefix(dir+string(filepath.Separator), profiles) {", "if false && strings.HasPrefix(dir+string(filepath.Separator), profiles) {", "TestEveryKeyIsLabelledWithTheLayerThatSetsIt"),
     ("L12-flat-origin-dropped", "internal/config/config.go", "mergeTOML(map[string]any{}, flat, \"\", configPath, origin)", "_ = flat", "TestAFlatConfigNamesOnlyTheKeysItSets"),
     ("C1-layer-skew-ignored", "internal/cli/daemon_config_env.go", "if !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {", "if false && !slices.Equal(splitBases(cli[config.BaseEnv]), splitBases(daemon[config.BaseEnv])) {", "TestAConfigWriteIsRefusedWhenTheShellAndTheDaemonDisagree"),
+    ("W1-store-link-written", "internal/config/write_target.go", "if strings.HasPrefix(target, nixStore) {", "if false && strings.HasPrefix(target, nixStore) {", "TestAnEditThroughALinkIntoTheStore"),
+    ("W2-read-only-link-written", "internal/config/write_target.go", "if tfi.Mode().Perm()&0o200 == 0 || !dirWritable(filepath.Dir(target)) {", "if false && (tfi.Mode().Perm()&0o200 == 0 || !dirWritable(filepath.Dir(target))) {", "TestAnEditThroughALinkToAReadOnlyFile"),
+    ("W3-link-replaced", "internal/config/write_target.go", "\treturn target, nil\n}", "\treturn path, nil\n}", "TestAnEditThroughALinkToAWritableFile"),
+    ("W4-target-mode-reset", "internal/config/tomledit.go", "mode = keepMode(path, mode)", "_ = keepMode", "TestAnEditThroughALinkToAWritableFile"),
     ("L8-house-overlay-read", "internal/config/config.go", "if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "readOnly = false; if readOnly {\n\t\tconfigDir = bases[len(bases)-1]", "TestAReadOnlyLoadNeverReads"),
 ]
 with tempfile.TemporaryDirectory(prefix="figaro-cl-mutants-") as temp:

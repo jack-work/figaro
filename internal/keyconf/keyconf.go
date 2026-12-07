@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/jack-work/figaro/internal/config"
 )
 
 type Layer struct {
@@ -84,8 +86,9 @@ func (f *File) Forget(layer, keys string) bool {
 }
 
 func Save(path string, before, after File) error {
-	if target, err := os.Readlink(path); err == nil {
-		return fmt.Errorf("%s is a link to %s; figaro will not replace it or write through it, so change it at its source", path, target)
+	path, err := config.WriteTarget(path)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
