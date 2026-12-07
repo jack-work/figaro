@@ -15,9 +15,10 @@ type Deriver struct {
 	form    Form
 	studies map[string]Form
 
-	lastForm  uint64
-	lastStudy map[string]uint64
-	snap      form.Snapshot
+	lastForm    uint64
+	lastStudy   map[string]uint64
+	lastStudyLT map[string]uint64
+	snap        form.Snapshot
 
 	heldAt    uint64
 	heldForm  bool
@@ -42,6 +43,7 @@ type formStater interface {
 func (d *Deriver) SeedAt(log arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage]) {
 	d.lastForm = 0
 	d.lastStudy = map[string]uint64{}
+	d.lastStudyLT = map[string]uint64{}
 	d.snap = form.Snapshot{}
 	if rows == nil {
 		return
@@ -54,6 +56,7 @@ func (d *Deriver) SeedAt(log arialog.Log[message.Message], rows arialog.Log[[]js
 		d.lastForm = at.FormChannelVersion
 		for fid, v := range at.StudyVersions {
 			d.lastStudy[fid] = v
+			d.lastStudyLT[fid] = at.LT
 		}
 	}
 	switch {
@@ -166,6 +169,24 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 	// A window may only close on an entry that can carry the block.
 	if carriesBlocks(msg) {
 		for fid, upTo := range entry.StudyVersions {
+			if windows, ok := d.form.(interface {
+				StudyWindow(uint64, uint64, string) ([]message.Patch, int, bool)
+			}); ok {
+				if ps, elided, cached := windows.StudyWindow(d.lastStudyLT[fid], entry.LT, fid); cached {
+					if msg.StudyPatches == nil {
+						msg.StudyPatches = map[string][]message.Patch{}
+						msg.StudyAt = map[string]uint64{}
+					}
+					msg.StudyPatches[fid], msg.StudyAt[fid] = ps, upTo
+					if elided > 0 {
+						if msg.StudyElisions == nil {
+							msg.StudyElisions = map[string]int{}
+						}
+						msg.StudyElisions[fid] = elided
+					}
+					continue
+				}
+			}
 			acc := d.studies[fid]
 			if acc == nil {
 				continue
@@ -213,6 +234,10 @@ func (d *Deriver) Commit(entry arialog.Entry[message.Message], msg message.Messa
 			continue
 		}
 		d.lastStudy[fid] = maxVersion(d.lastStudy[fid], upTo)
+		if d.lastStudyLT == nil {
+			d.lastStudyLT = map[string]uint64{}
+		}
+		d.lastStudyLT[fid] = entry.LT
 	}
 	d.snap = form.Fold(d.snap, msg.Patches)
 }
@@ -252,6 +277,10 @@ func (d *Deriver) Skip(entry arialog.Entry[message.Message]) {
 	d.lastForm = maxVersion(d.lastForm, entry.FormChannelVersion)
 	for fid, upTo := range entry.StudyVersions {
 		d.lastStudy[fid] = maxVersion(d.lastStudy[fid], upTo)
+		if d.lastStudyLT == nil {
+			d.lastStudyLT = map[string]uint64{}
+		}
+		d.lastStudyLT[fid] = entry.LT
 	}
 }
 

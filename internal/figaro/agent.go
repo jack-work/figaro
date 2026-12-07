@@ -1415,3 +1415,12 @@ func StudyAccessorsFor(backend store.Backend, ariaID string) map[string]provider
 	}
 	return studyAccessors(backend, StudiesFromSnapshot(snap))
 }
+
+func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) ([]message.Patch, int, bool) {
+	if b, ok := v.backend.(interface {
+		StudyWindow(string, uint64, uint64, string) ([]message.Patch, int, bool)
+	}); ok {
+		return b.StudyWindow(v.id, afterLT, upToLT, fid)
+	}
+	return nil, 0, false
+}

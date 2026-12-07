@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -360,32 +359,7 @@ func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedFor
 	if sf.role {
 		kind = livedoc.FormRole
 	}
-	for _, ent := range p.Entries() {
-		k, v := ent.Key, ent.New
-		if ent.IsRemoval() {
-			continue
-		}
-		if k == form.KeyLibrettoAlive {
-			if strings.TrimSpace(string(v)) == "false" {
-				deltas[fid] = livedoc.FormDelta{Kind: kind, Event: livedoc.FormDeleted, Form: fid}
-			}
-			continue
-		}
-		if !form.StudyKeyShown(k, keys) {
-			continue
-		}
-		put(deltas, fid+"."+k, livedoc.FormDelta{Value: v, Prev: ent.Old, Kind: kind, Event: livedoc.FormSet, Form: fid})
-	}
-	for _, ent := range p.Entries() {
-		if !ent.IsRemoval() {
-			continue
-		}
-		k := ent.Key
-		if k == form.KeyLibrettoAlive || !form.StudyKeyShown(k, keys) {
-			continue
-		}
-		put(deltas, fid+"."+k, livedoc.FormDelta{Prev: ent.Old, Kind: kind, Event: livedoc.FormRemoved, Form: fid})
-	}
+	livedoc.FoldStudy(deltas, fid, kind, keys, p)
 }
 
 func maxU64(a, b uint64) uint64 {
@@ -575,8 +549,7 @@ func openStudyRows(b Backend, ariaID string, entries []arialog.Entry[message.Mes
 	}
 	first, last := entries[0].LT, entries[len(entries)-1].LT
 	r := studyRows{b: sb, aria: ariaID, byLT: map[uint64][]json.RawMessage{}}
-	rows, _ := log.ReadPage(first, last+1, int(last-first+1))
-	for _, e := range rows {
+	for _, e := range store.StudyRowsBetween(log, first-1, last) {
 		if e.FigaroLT >= first && e.FigaroLT <= last {
 			r.byLT[e.FigaroLT] = e.Payload
 		}
@@ -608,36 +581,7 @@ func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta) error {
 }
 
 func elide(deltas map[string]livedoc.FormDelta, limits form.DeltaLimits) map[string]livedoc.FormDelta {
-	if limits.TotalBytes <= 0 || len(deltas) == 0 {
-		return deltas
-	}
-	byForm := map[string][]string{}
-	for k, d := range deltas {
-		if d.Event != livedoc.FormDeleted && d.Event != livedoc.FormElided {
-			byForm[d.Form] = append(byForm[d.Form], k)
-		}
-	}
-	for fid, keys := range byForm {
-		slices.Sort(keys)
-		spent, cut := 0, 0
-		var kind livedoc.FormKind
-		for _, k := range keys {
-			d := deltas[k]
-			kind = d.Kind
-			size := len(k) + len(d.Value) + len(d.Prev)
-			if spent > 0 && spent+size > limits.TotalBytes {
-				delete(deltas, k)
-				cut++
-				continue
-			}
-			spent += size
-		}
-		if cut > 0 {
-			hint, _ := json.Marshal(form.ElisionHint(fid, cut))
-			deltas[fid+elidedSuffix] = livedoc.FormDelta{Value: hint, Kind: kind, Event: livedoc.FormElided, Form: fid, Count: cut}
-		}
-	}
-	return deltas
+	return livedoc.BoundStudyDeltas(deltas, limits)
 }
 
 const elidedSuffix = ".…"

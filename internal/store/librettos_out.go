@@ -60,6 +60,9 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 		start := time.Now()
 		var rep LibrettosOut
 		if b.holdsLibrettos() {
+			if err := b.materializeLegacyUI(); err != nil {
+				return err
+			}
 			if rep, err = b.foldLibrettos(); err != nil {
 				return err
 			}

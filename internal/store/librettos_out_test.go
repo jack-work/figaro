@@ -98,7 +98,7 @@ func stampLegacy(t *testing.T, b *XwalBackend, aria string, cursors map[string]u
 
 func buildLegacyStore(t *testing.T, dir string) legacyFixture {
 	t.Helper()
-	b, err := NewXwalBackend(dir, 0)
+	b, err := NewXwalBackend(dir, legacySegment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func requireFolded(t *testing.T, fx legacyFixture, b *XwalBackend) {
 func TestLibrettosFoldIntoTheirForms(t *testing.T) {
 	dir := t.TempDir()
 	fx := buildLegacyStore(t, dir)
-	b, err := NewXwalBackend(dir, 0)
+	b, err := NewXwalBackend(dir, legacySegment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestLibrettoFoldChild(t *testing.T) {
 	if dir == "" {
 		t.Skip("child half of TestLibrettoFoldSurvivesAKillAnywhere")
 	}
-	b, err := NewXwalBackend(dir, 0)
+	b, err := NewXwalBackend(dir, legacySegment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestLibrettoFoldSurvivesAKillAnywhere(t *testing.T) {
 		for kills := 0; kills <= trial%3; kills++ {
 			runFoldChild(t, dir, time.Duration(rng.Int63n(int64(whole)))+time.Millisecond)
 		}
-		b, err := NewXwalBackend(dir, 0)
+		b, err := NewXwalBackend(dir, legacySegment)
 		if err != nil {
 			t.Fatalf("trial %d: the store does not open after the kills: %v", trial, err)
 		}
@@ -305,3 +305,76 @@ func copyTree(t *testing.T, from, to string) {
 		t.Fatalf("copy: %v: %s", err, out)
 	}
 }
+
+func compactLiveSources(t *testing.T, fx legacyFixture) {
+	t.Helper()
+	b, err := NewXwalBackend(fx.dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	for _, src := range fx.live {
+		head, err := b.FormVersion(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, n := range b.store.trunks.Nodes() {
+			if n.Trunk != src {
+				continue
+			}
+			if _, err := b.store.trunks.RetainBelow(key, chanForm, head, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.dropForm(src)
+		if _, err := b.FormStateAt(src, fx.stamped[src][0].version); err == nil {
+			t.Fatalf("%s kept its early history: the fixture does not compact", src)
+		}
+	}
+	f, err := readSchema(fx.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.LibrettosOut = false
+	if err := writeSchema(fx.dir, f); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAFoldKeepsWhatALibrettoShowedOfAFormWhoseHistoryWasCompacted(t *testing.T) {
+	dir := t.TempDir()
+	fx := buildLegacyStore(t, dir)
+	compactLiveSources(t, fx)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	log, err := b.OpenFigIR(fx.aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := map[string]form.Snapshot{}
+	lastLT := uint64(0)
+	seen := map[string]int{}
+	for _, e := range log.Read() {
+		if len(e.StudyVersions) == 0 {
+			continue
+		}
+		for src := range e.StudyVersions {
+			ps, _, ok := b.StudyWindow(fx.aria, lastLT, e.LT, src)
+			if !ok {
+				t.Fatalf("record %d has no kept window for %s", e.LT, src)
+			}
+			state[src] = form.Fold(state[src], ps)
+			want := fx.stamped[src][seen[src]]
+			seen[src]++
+			if got := userKeys(state[src]); got != want.state {
+				t.Fatalf("%s at record %d: kept rows fold to %s, the libretto showed %s", src, e.LT, got, want.state)
+			}
+		}
+		lastLT = e.LT
+	}
+}
+
+const legacySegment = 4 << 10

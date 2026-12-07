@@ -46,6 +46,12 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				if rm, ok := fold["removed"]; ok {
 					body["removed"] = rm
 				}
+				if note, ok := fold["elided"]; ok {
+					body["elided"] = note
+				}
+				if n := msg.StudyElisions[msg.Study.FormID]; n > 0 {
+					body["elided"] = form.ElisionHint(msg.Study.FormID, n)
+				}
 				begun = msg.Study.FormID
 			}
 		}
@@ -61,7 +67,14 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 			if fid == begun {
 				continue // its state rode the mark
 			}
-			if body := studyFold(fid, msg.StudyPatches[fid], form.StudyKeys(declared, fid), limits); body != nil {
+			body := studyFold(fid, msg.StudyPatches[fid], form.StudyKeys(declared, fid), limits)
+			if n := msg.StudyElisions[fid]; n > 0 {
+				if body == nil {
+					body = map[string]any{}
+				}
+				body["elided"] = form.ElisionHint(fid, n)
+			}
+			if body != nil {
 				if v, ok := msg.StudyAt[fid]; ok {
 					body["version"] = v
 				}

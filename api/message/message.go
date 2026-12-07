@@ -177,7 +177,8 @@ type Message struct {
 
 	// StudyAt is the version each observed form stood at when this message
 	// was stamped: the upper bound of the window StudyPatches folds.
-	StudyAt map[string]uint64 `json:"-"`
+	StudyAt       map[string]uint64 `json:"-"`
+	StudyElisions map[string]int    `json:"-"`
 
 	// Assistant-only. Model and provider are form values, not fields here.
 	Usage      *Usage     `json:"usage,omitempty"`
