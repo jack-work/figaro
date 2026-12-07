@@ -191,8 +191,11 @@ func TestASupersededDefaultFormADeclaredStudierReadsStays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	declared, _ := json.Marshal([]string{old})
-	if _, err := be.ApplyFormPrivileged(studier, form.Build(form.Snapshot{}, map[string]json.RawMessage{StudiesKey: declared}, nil)); err != nil {
+	declared := map[string]json.RawMessage{
+		form.StudyPath(old):                         json.RawMessage("true"),
+		form.StudyGlobPath(old, form.WholeFormGlob): json.RawMessage("true"),
+	}
+	if _, err := be.ApplyFormPrivileged(studier, form.Build(form.Snapshot{}, declared, nil)); err != nil {
 		t.Fatal(err)
 	}
 	current, cv, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())

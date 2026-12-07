@@ -11,18 +11,79 @@ const KeyLibrettoAlive = "system.libretto.alive"
 
 const KeyMovedTo = "system.libretto.moved_to"
 
-func StudyKeys(snap interface {
-	Get(string) (json.RawMessage, bool)
-}, sourceFormID string) []string {
+const studyGlobLeaf = "$"
+
+const WholeFormGlob = "**"
+
+func StudyPath(sourceFormID string) string { return StudiesKey + "." + sourceFormID }
+
+func StudyGlobPath(sourceFormID, glob string) string {
+	return StudyKeysKey + "." + sourceFormID + "." + glob + "." + studyGlobLeaf
+}
+
+func Studies(snap KeyGetter) []string {
+	raw, ok := snap.Get(StudiesKey)
+	if !ok {
+		return nil
+	}
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	var ids []string
+	for id, v := range entries {
+		if string(v) == "true" {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func StudyGlobs(snap KeyGetter, sourceFormID string) []string {
 	raw, ok := snap.Get(StudyKeysKey + "." + sourceFormID)
 	if !ok {
 		return nil
 	}
-	var keys []string
-	if json.Unmarshal(raw, &keys) != nil {
+	var tree map[string]json.RawMessage
+	if json.Unmarshal(raw, &tree) != nil {
 		return nil
 	}
-	return NormalizeStudyKeys(keys)
+	var globs []string
+	collectGlobLeaves(tree, nil, &globs)
+	slices.Sort(globs)
+	return globs
+}
+
+func collectGlobLeaves(tree map[string]json.RawMessage, prefix []string, out *[]string) {
+	for seg, v := range tree {
+		if seg == studyGlobLeaf {
+			if string(v) == "true" && len(prefix) > 0 {
+				*out = append(*out, strings.Join(prefix, "."))
+			}
+			continue
+		}
+		var sub map[string]json.RawMessage
+		if json.Unmarshal(v, &sub) == nil {
+			collectGlobLeaves(sub, append(append([]string(nil), prefix...), seg), out)
+		}
+	}
+}
+
+func StudyKeys(snap KeyGetter, sourceFormID string) []string {
+	globs := StudyGlobs(snap, sourceFormID)
+	if slices.Contains(globs, WholeFormGlob) {
+		return nil
+	}
+	return globs
+}
+
+func StudyGlobsFor(keys []string) []string {
+	keys = NormalizeStudyKeys(keys)
+	if len(keys) == 0 {
+		return []string{WholeFormGlob}
+	}
+	return keys
 }
 
 func NormalizeStudyKeys(keys []string) []string {

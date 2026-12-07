@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"github.com/jack-work/figaro/internal/progress"
 	"strings"
 
@@ -10,19 +9,7 @@ import (
 
 const StudiesKey = form.StudiesKey
 
-func studiesOf(snap interface {
-	Get(string) (json.RawMessage, bool)
-}) []string {
-	raw, ok := form.RuntimeGet(snap, StudiesKey)
-	if !ok {
-		return nil
-	}
-	var ids []string
-	if err := json.Unmarshal(raw, &ids); err != nil {
-		return nil
-	}
-	return ids
-}
+func studiesOf(snap form.KeyGetter) []string { return form.Studies(snap) }
 
 const legacyLibrettoPrefix = "@libretto::"
 

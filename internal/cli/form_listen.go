@@ -481,7 +481,16 @@ func (v *formView) Items(width int) []pitRow {
 				row.hint = h
 			}
 		}
+		fid, studiedLeaf := studiedFormEntry(n.path)
+		if studiedLeaf && n.leaf() {
+			row.to = fid
+		}
 		out = append(out, row)
+		if studiedLeaf && n.leaf() && v.opener != nil && v.open[n.path] {
+			out = append(out, v.mountRowsLocked(n.path, fid, n.cont+"   ", width)...)
+			pointers[n.path] = true
+			continue
+		}
 		if _, head := shape.head(n.path); head && shape.mountKey() != "" {
 			pointers[n.path] = true
 		}
@@ -498,15 +507,7 @@ func (v *formView) Items(width int) []pitRow {
 			for i, entry := range entries {
 				id := fmt.Sprintf("%s\x00%d", n.path, i)
 				row := pitRow{text: indent + entry, yank: entry, id: id}
-				studied := studiedFormPath(n.path)
-				if studied {
-					row.to = entry
-				}
 				out = append(out, row)
-				if studied && v.opener != nil && v.open[id] {
-					out = append(out, v.mountRowsLocked(id, entry, indent, width)...)
-					pointers[id] = true
-				}
 			}
 			continue
 		}
@@ -821,16 +822,14 @@ func listEntries(raw json.RawMessage) ([]string, bool) {
 	return out, true
 }
 
-func studiedFormPath(path string) bool {
-	return path == form.StudiesKey || path == "system.studies"
+func studiedFormEntry(path string) (string, bool) {
+	fid, ok := strings.CutPrefix(path, form.StudiesKey+".")
+	return fid, ok && fid != "" && !strings.Contains(fid, ".")
 }
 
 func (v *formView) studiedEntry(id string) bool {
-	i := strings.IndexByte(id, 0)
-	if i < 0 || v.opener == nil {
-		return false
-	}
-	return studiedFormPath(id[:i]) && !strings.Contains(id, mountSep)
+	_, ok := studiedFormEntry(id)
+	return ok && v.opener != nil && !strings.Contains(id, mountSep)
 }
 
 func (v *formView) expandStudied(id string) bool {

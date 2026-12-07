@@ -29,18 +29,7 @@ type studiesPit struct {
 	current int
 }
 
-func studiedForms(snap form.Snapshot) []string {
-	for _, key := range []string{form.StudiesKey, "system.studies"} {
-		raw, ok := snap.Get(key)
-		if !ok {
-			continue
-		}
-		if entries, ok := listEntries(raw); ok {
-			return entries
-		}
-	}
-	return nil
-}
+func studiedForms(snap form.Snapshot) []string { return form.Studies(snap) }
 
 func studyKeyIndex(b byte) int {
 	if b == '0' {

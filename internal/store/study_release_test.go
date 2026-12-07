@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/arialog"
 )
@@ -166,11 +168,11 @@ func TestAReconcileBetweenDeclareAndIndexLeavesTheStudyPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, err := b.FormAt(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.setStudies(w, []string{s.f}, studyKeysEdit{}, at.Version); err != nil {
+	declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudyPath(s.f):                         json.RawMessage("true"),
+		form.StudyGlobPath(s.f, form.WholeFormGlob): json.RawMessage("true"),
+	}, nil)
+	if _, err := b.declareStudyPaths(w, declare); err != nil {
 		t.Fatal(err)
 	}
 	b.ReconcileStudyIndex()
@@ -327,12 +329,11 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 			return
 		}
 		fired = true
-		at, err := b.FormAt(w)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		if _, err := b.setStudies(w, []string{s.f}, studyKeysEdit{}, at.Version); err != nil {
+		declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+			form.StudyPath(s.f):                         json.RawMessage("true"),
+			form.StudyGlobPath(s.f, form.WholeFormGlob): json.RawMessage("true"),
+		}, nil)
+		if _, err := b.declareStudyPaths(w, declare); err != nil {
 			t.Error(err)
 		}
 	}

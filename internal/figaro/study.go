@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
@@ -24,17 +23,7 @@ import (
 // while the studied form is never copied.
 const StudiesKey = store.StudiesKey
 
-func StudiesFromSnapshot(snap form.Snapshot) []string {
-	raw, ok := form.RuntimeGet(snap, StudiesKey)
-	if !ok {
-		return nil
-	}
-	var ids []string
-	if err := json.Unmarshal(raw, &ids); err != nil {
-		return nil
-	}
-	return ids
-}
+func StudiesFromSnapshot(snap form.Snapshot) []string { return form.Studies(snap) }
 
 // resumeStudies re-declares the observed set from the bound form, the durable truth.
 func (a *Agent) resumeStudies() {
@@ -97,20 +86,23 @@ func (a *Agent) declareStudy(formID string, keys []string, drop bool) (store.Stu
 	return decl, nil
 }
 
-// publishStudies mirrors a declaration that won and refuses one that lost.
 func (a *Agent) publishStudies(decl store.StudyDecl) {
-	raw, err := json.Marshal(decl.Studies)
-	if err != nil {
-		slog.Error("study: marshal declared set", "aria", a.id, "err", err)
-		return
-	}
 	a.studiesMu.Lock()
 	defer a.studiesMu.Unlock()
 	if decl.Version <= a.studiesVersion {
 		return
 	}
 	a.studiesVersion = decl.Version
-	a.form.Apply(form.RuntimeSet(a.form.Snapshot(), map[string]json.RawMessage{StudiesKey: raw}))
+	set := map[string]json.RawMessage{}
+	var remove []string
+	for k, raw := range decl.Declared {
+		if raw == nil {
+			remove = append(remove, k)
+			continue
+		}
+		set[k] = raw
+	}
+	a.form.Apply(form.Build(a.form.Snapshot(), set, remove))
 	if a.backend != nil {
 		a.backend.SetObservedForms(a.id, decl.Studies)
 	}

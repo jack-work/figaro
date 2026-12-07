@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -487,11 +488,11 @@ func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
 	}
 	writeLegacyLibretto(t, be, src)
 	w := newWatchers(t, be, 1)[0]
-	at, err := be.FormAt(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := be.setStudies(w, []string{src}, studyKeysEdit{}, at.Version); err != nil {
+	declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudyPath(src):                         json.RawMessage("true"),
+		form.StudyGlobPath(src, form.WholeFormGlob): json.RawMessage("true"),
+	}, nil)
+	if _, err := be.declareStudyPaths(w, declare); err != nil {
 		t.Fatal(err)
 	}
 	be.CollectHusks()
@@ -508,12 +509,11 @@ func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
 // only now.
 func landStudyPastItsChecks(t *testing.T, be *XwalBackend, w, src string) {
 	t.Helper()
-	at, err := be.FormAt(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := append(studiesOf(at.Snapshot), src)
-	if _, err := be.setStudies(w, next, studyKeysEdit{source: src}, at.Version); err != nil {
+	declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudyPath(src):                         json.RawMessage("true"),
+		form.StudyGlobPath(src, form.WholeFormGlob): json.RawMessage("true"),
+	}, nil)
+	if _, err := be.declareStudyPaths(w, declare); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := be.retainStudy(src, w, 1); err != nil {
@@ -810,11 +810,11 @@ func TestAStudyLandingJustAfterADeletesScanIsRefused(t *testing.T) {
 			return
 		}
 		landed = true
-		at, err := be.FormAt(w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := be.setStudies(w, append(studiesOf(at.Snapshot), src), studyKeysEdit{source: src}, at.Version); err != nil {
+		declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+			form.StudyPath(src):                         json.RawMessage("true"),
+			form.StudyGlobPath(src, form.WholeFormGlob): json.RawMessage("true"),
+		}, nil)
+		if _, err := be.declareStudyPaths(w, declare); err != nil {
 			t.Fatal(err)
 		}
 		if be.goneOrGoing(src) {

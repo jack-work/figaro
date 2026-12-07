@@ -2,24 +2,28 @@ package store
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 )
 
 type StudyDecl struct {
-	Studies []string // the declared set as it stands
-	Version uint64   // bound form version this set landed at; 0 if nothing was written
-	Changed bool     // whether this call wrote
+	Studies  []string
+	Version  uint64
+	Changed  bool
+	Declared map[string]json.RawMessage
 }
 
 func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) (StudyDecl, error) {
-	keys = form.NormalizeStudyKeys(keys)
+	globs := form.StudyGlobsFor(keys)
+	for _, g := range globs {
+		if slices.Contains(strings.Split(g, "."), "$") {
+			return StudyDecl{}, fmt.Errorf("study: %q: '$' is not a glob segment", g)
+		}
+	}
 	if b.Buried(sourceFormID) {
 		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
 	}
@@ -30,88 +34,61 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if err != nil {
 		return StudyDecl{}, fmt.Errorf("%s: no such form: %w", sourceFormID, err)
 	}
-	from := src.Version
-	for attempt := 0; attempt < studyAttempts; attempt++ {
-		at, err := b.FormAt(observerID)
-		if err != nil {
-			return StudyDecl{}, err
-		}
-		studies, version := studiesOf(at.Snapshot), at.Version
-		if slices.Contains(studies, sourceFormID) {
-			if held := form.StudyKeys(at.Snapshot, sourceFormID); !slices.Equal(held, keys) {
-				return StudyDecl{}, fmt.Errorf("already studying %s with keys %s: drop it first to change them", sourceFormID, describeKeys(held))
-			}
-			if _, err := b.retainStudy(sourceFormID, observerID, from); err != nil {
-				slog.Warn("study: declared, the index entry left for the sweep",
-					"aria", observerID, "form", sourceFormID, "err", err)
-			}
-			return StudyDecl{Studies: studies}, nil
-		}
-		next := append(append([]string(nil), studies...), sourceFormID)
-		landed, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, keys: keys}, version)
-		if err == nil {
-			if _, err := b.retainStudy(sourceFormID, observerID, from); err != nil {
-				slog.Warn("study: declared but not indexed; the next sweep indexes it",
-					"aria", observerID, "form", sourceFormID, "err", err)
-			}
-			if hook := b.studyLanded; hook != nil {
-				hook(observerID, sourceFormID)
-			}
-			if b.goneOrGoing(sourceFormID) {
-				b.withdrawStudy(observerID, sourceFormID)
-				if b.goingNow(sourceFormID) {
-					return StudyDecl{}, fmt.Errorf("%w: %s", ErrSourceGoing, sourceFormID)
-				}
-				return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
-			}
-			return StudyDecl{Studies: next, Version: landed, Changed: true}, nil
-		}
-		if !errors.Is(err, ErrFormMoved) {
-			return StudyDecl{}, err
-		}
-		backoff(attempt)
+	set := map[string]json.RawMessage{form.StudyPath(sourceFormID): json.RawMessage("true")}
+	for _, g := range globs {
+		set[form.StudyGlobPath(sourceFormID, g)] = json.RawMessage("true")
 	}
-	return StudyDecl{}, fmt.Errorf("study: the bound form would not hold still after %d attempts",
-		studyAttempts)
-}
-
-var studyAttempts = 32
-
-// backoff breaks the lockstep of N writers of one bound form; tiny because the
-// writes themselves are milliseconds.
-func backoff(attempt int) {
-	d := time.Duration(attempt+1) * 200 * time.Microsecond
-	if d > 5*time.Millisecond {
-		d = 5 * time.Millisecond
+	decl, err := b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, set, nil))
+	if err != nil {
+		return StudyDecl{}, err
 	}
-	time.Sleep(d)
+	if _, err := b.retainStudy(sourceFormID, observerID, src.Version); err != nil {
+		slog.Warn("study: declared but not indexed; the next sweep indexes it",
+			"aria", observerID, "form", sourceFormID, "err", err)
+	}
+	if hook := b.studyLanded; hook != nil {
+		hook(observerID, sourceFormID)
+	}
+	if b.goneOrGoing(sourceFormID) {
+		b.withdrawStudy(observerID, sourceFormID)
+		if b.goingNow(sourceFormID) {
+			return StudyDecl{}, fmt.Errorf("%w: %s", ErrSourceGoing, sourceFormID)
+		}
+		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
+	}
+	return decl, nil
 }
 
 func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, error) {
-	for attempt := 0; attempt < studyAttempts; attempt++ {
-		at, err := b.FormAt(observerID)
-		if err != nil {
-			return StudyDecl{}, err
-		}
-		studies := studiesOf(at.Snapshot)
-		idx := slices.Index(studies, sourceFormID)
-		if idx < 0 {
-			return StudyDecl{Studies: studies}, nil
-		}
-		if err := b.dropStudy(sourceFormID, observerID); err != nil {
-			return StudyDecl{}, err
-		}
-		next := slices.Delete(append([]string(nil), studies...), idx, idx+1)
-		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, at.Version)
-		if err == nil {
-			return StudyDecl{Studies: next, Version: v, Changed: true}, nil
-		}
-		if !errors.Is(err, ErrFormMoved) {
-			return StudyDecl{}, err
-		}
-		backoff(attempt)
+	at, err := b.FormAt(observerID)
+	if err != nil {
+		return StudyDecl{}, err
 	}
-	return StudyDecl{}, fmt.Errorf("drop: the bound form would not hold still after %d attempts", studyAttempts)
+	if !slices.Contains(studiesOf(at.Snapshot), sourceFormID) {
+		return StudyDecl{Studies: studiesOf(at.Snapshot)}, nil
+	}
+	if err := b.dropStudy(sourceFormID, observerID); err != nil {
+		return StudyDecl{}, err
+	}
+	remove := []string{form.StudyPath(sourceFormID), form.StudyKeysKey + "." + sourceFormID}
+	return b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, nil, remove))
+}
+
+func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (StudyDecl, error) {
+	version, applied, err := b.ApplyFormEffectPrivilegedIf(observerID, patch, 0)
+	if err != nil {
+		return StudyDecl{}, err
+	}
+	snap, err := b.FormState(observerID)
+	if err != nil {
+		return StudyDecl{}, err
+	}
+	declared := map[string]json.RawMessage{}
+	for _, k := range []string{form.StudiesKey, form.StudyKeysKey} {
+		raw, _ := snap.Get(k)
+		declared[k] = raw
+	}
+	return StudyDecl{Studies: form.Studies(snap), Version: version, Changed: !applied.IsIdentity(), Declared: declared}, nil
 }
 
 // KindWord: both halves of study, the agent's and the hub's, must agree about
@@ -179,47 +156,7 @@ func (b *XwalBackend) studiesOfBoundForm(observerID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return studiesOf(snap), nil
-}
-
-// setStudies is guarded by the bound form version so two arias studying at once
-// cannot overwrite each other's declaration.
-func (b *XwalBackend) setStudies(observerID string, ids []string, edit studyKeysEdit, ifVersion uint64) (uint64, error) {
-	slices.Sort(ids)
-	ids = slices.Compact(ids)
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return 0, err
-	}
-	set := map[string]json.RawMessage{StudiesKey: raw}
-	var remove []string
-	switch {
-	case len(edit.keys) > 0:
-		k, err := json.Marshal(edit.keys)
-		if err != nil {
-			return 0, err
-		}
-		set[studyKeysPath(edit.source)] = k
-	case edit.clear && edit.last:
-		remove = append(remove, form.StudyKeysKey)
-	case edit.clear:
-		remove = append(remove, studyKeysPath(edit.source))
-	}
-	if snap, err := b.FormState(observerID); err == nil {
-		if old, ok := form.LegacyName(StudiesKey); ok && snap.Has(old) {
-			remove = append(remove, old)
-		}
-	}
-	version, _, err := b.ApplyFormEffectPrivilegedIf(observerID,
-		form.Build(form.Snapshot{}, set, remove), ifVersion)
-	return version, err
-}
-
-type studyKeysEdit struct {
-	source string
-	keys   []string
-	clear  bool
-	last   bool
+	return form.Studies(snap), nil
 }
 
 func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {

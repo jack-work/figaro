@@ -57,7 +57,7 @@ func TestStateListEntriesTakeOneLineEach(t *testing.T) {
 
 func studiedRig(t *testing.T) (*transcript, *formView, *[]string, *[]string) {
 	t.Helper()
-	tr, v := stateRig(t, map[string]string{"runtime.studies": `["@role1","@plain1"]`}, "runtime", "runtime.studies")
+	tr, v := stateRig(t, map[string]string{"runtime.studies": `{"@role1":true,"@plain1":true}`}, "runtime", "runtime.studies")
 	var opened, attended []string
 	v.opener = func(addr string) (*formView, actOn, func(), <-chan struct{}, error) {
 		opened = append(opened, addr)
@@ -70,7 +70,7 @@ func studiedRig(t *testing.T) (*transcript, *formView, *[]string, *[]string) {
 
 func TestStudiesAreRowsYouCanExpandIntoTheStudiedForm(t *testing.T) {
 	tr, v, opened, _ := studiedRig(t)
-	tr.pit.focus("runtime.studies\x001")
+	tr.pit.focus("runtime.studies.@plain1")
 	tr.key('l')
 	var got []string
 	for i := 0; i < 50 && !strings.Contains(strings.Join(got, "\n"), "inner brief"); i++ {
@@ -91,7 +91,7 @@ func TestStudiesAreRowsYouCanExpandIntoTheStudiedForm(t *testing.T) {
 
 func TestEnterOnAStudiedRoleAttendsIt(t *testing.T) {
 	tr, _, _, attended := studiedRig(t)
-	tr.pit.focus("runtime.studies\x000")
+	tr.pit.focus("runtime.studies.@role1")
 	tr.key('\r')
 	if len(*attended) != 1 || (*attended)[0] != "@role1" {
 		t.Fatalf("attended %q", *attended)

@@ -94,8 +94,14 @@ func TestStudyKeysRideTheDeclarationAndLeaveWithTheDrop(t *testing.T) {
 	if _, err := be.StudyForm(child, parent, []string{"mantra", "comments"}); err != nil {
 		t.Fatalf("the same keys again must be a no-op: %v", err)
 	}
-	if _, err := be.StudyForm(child, parent, []string{"comments"}); err == nil || !strings.Contains(err.Error(), "drop it first") {
-		t.Fatalf("changing the keys of a standing study: %v", err)
+	if _, err := be.StudyForm(child, parent, []string{"brief"}); err != nil {
+		t.Fatalf("widening a standing study: %v", err)
+	}
+	if snap, err = be.FormState(child); err != nil {
+		t.Fatal(err)
+	}
+	if got := form.StudyKeys(snap, parent); !slices.Equal(got, []string{"brief", "comments", "mantra"}) {
+		t.Fatalf("widened keys = %v", got)
 	}
 
 	if _, err := be.DropForm(child, parent); err != nil {
@@ -105,8 +111,8 @@ func TestStudyKeysRideTheDeclarationAndLeaveWithTheDrop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, ok := snap.Get(form.StudyKeysKey); ok {
-		t.Fatalf("the drop left the keys behind: %s", raw)
+	if got := form.StudyGlobs(snap, parent); len(got) != 0 {
+		t.Fatalf("the drop left the keys behind: %v", got)
 	}
 	if _, err := be.StudyForm(child, parent, nil); err != nil {
 		t.Fatalf("after a drop the study starts fresh: %v", err)

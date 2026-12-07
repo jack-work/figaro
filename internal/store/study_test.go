@@ -124,18 +124,13 @@ func TestAStudyThatFailsLeavesNoEntryButKeepsAnEarlierOne(t *testing.T) {
 	if _, err := be.StudyForm(w[0], sourceID, []string{"a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := be.StudyForm(w[0], sourceID, []string{"b"}); err == nil {
-		t.Fatal("a study with other keys was accepted")
+	if _, err := be.StudyForm(w[0], sourceID, []string{"b"}); err != nil {
+		t.Fatalf("widening a standing study: %v", err)
 	}
 	if got := studiers(be, sourceID); len(got) != 1 {
-		t.Fatalf("a refused repeat took the standing entry: %v", got)
+		t.Fatalf("a widening took a second entry: %v", got)
 	}
-	saved := studyAttempts
-	studyAttempts = 0
-	other := newWatchers(t, be, 1)
-	_, err := be.StudyForm(other[0], sourceID, nil)
-	studyAttempts = saved
-	if err == nil {
+	if _, err := be.StudyForm("@nobody-here", sourceID, nil); err == nil {
 		t.Fatal("a study that never declared reported success")
 	}
 	if got := studiers(be, sourceID); len(got) != 1 {
@@ -285,28 +280,6 @@ func TestStudyAndDropRaceOnOneForm(t *testing.T) {
 	}
 	if got := studiers(be, sourceID); len(got) != 0 {
 		t.Fatalf("studiers after every drop = %v", got)
-	}
-	requireIndexAgrees(t, be)
-}
-
-func TestDropThatCannotUndeclareKeepsItsEntry(t *testing.T) {
-	be, src, _ := studyFixture(t)
-	aria, _, err := be.ForkWith("", 0, patchOf(t, map[string]string{"aria_id": `"a1"`}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := be.StudyForm(aria, src, nil); err != nil {
-		t.Fatal(err)
-	}
-	saved := studyAttempts
-	studyAttempts = 0
-	dropDecl, err := be.DropForm(aria, src)
-	studyAttempts = saved
-	if err == nil || dropDecl.Changed {
-		t.Fatalf("a drop that never undeclared: err %v, changed %v", err, dropDecl.Changed)
-	}
-	if got := studiers(be, src); len(got) != 1 {
-		t.Fatalf("the entry went while the bound form still names the study: %v", got)
 	}
 	requireIndexAgrees(t, be)
 }

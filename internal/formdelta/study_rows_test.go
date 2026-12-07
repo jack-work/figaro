@@ -155,14 +155,20 @@ func TestABigStudyWindowIsBoundedToTheDeltaLimitWithOneElidedRow(t *testing.T) {
 	if !ok || el.Event != livedoc.FormElided {
 		t.Fatalf("no elided row among %d rows", len(got))
 	}
-	spent := 0
+	spent := map[string]int{}
 	for k, d := range got {
 		if d.Event != livedoc.FormElided {
-			spent += len(k) + len(d.Value) + len(d.Prev)
+			owner, _, _ := strings.Cut(k, ".")
+			spent[owner] += len(k) + len(d.Value) + len(d.Prev)
 		}
 	}
-	if spent > form.DefaultDeltaBytes || spent == 0 {
-		t.Fatalf("rows hold %d bytes, want at most the %d byte limit", spent, form.DefaultDeltaBytes)
+	for formID, n := range spent {
+		if n > form.DefaultDeltaBytes {
+			t.Fatalf("the rows of %s hold %d bytes, want at most the %d byte limit", formID, n, form.DefaultDeltaBytes)
+		}
+	}
+	if spent[src] == 0 {
+		t.Fatal("no row of the studied form was shown")
 	}
 	shown := 0
 	for k := range got {

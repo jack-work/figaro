@@ -14,8 +14,11 @@ import (
 )
 
 func studiedSnap(ids ...string) form.Snapshot {
-	raw, _ := json.Marshal(ids)
-	return form.FromMap(formKeys(form.StudiesKey, string(raw)))
+	kv := []string{}
+	for _, id := range ids {
+		kv = append(kv, form.StudyPath(id), "true")
+	}
+	return form.FromMap(formKeys(kv...))
 }
 
 type studyOpens struct {
@@ -115,13 +118,6 @@ func TestNoStudiesAndNoSuchTabAreSaidNotOpened(t *testing.T) {
 	}
 	if _, refusal := s.choose("fig", studiedSnap("@a"), 3); !strings.Contains(refusal, "no study 4") {
 		t.Fatalf("out of range: %q", refusal)
-	}
-}
-
-func TestStudyListFallsBackToTheLegacySystemKey(t *testing.T) {
-	snap := form.FromMap(formKeys("system.studies", `["@old"]`))
-	if got := studiedForms(snap); len(got) != 1 || got[0] != "@old" {
-		t.Fatalf("%q", got)
 	}
 }
 

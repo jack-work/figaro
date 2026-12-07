@@ -56,10 +56,7 @@ func declaredBy(t *testing.T, be *store.XwalBackend, w string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := form.RuntimeGet(snap, form.StudiesKey)
-	var ids []string
-	_ = json.Unmarshal(raw, &ids)
-	return ids
+	return form.Studies(snap)
 }
 
 func toldOf(t *testing.T, be *store.XwalBackend, w, src, tail string) (deaths int, sawTail bool) {
