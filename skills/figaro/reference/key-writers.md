@@ -22,6 +22,7 @@ Set or removed only by the owner: the local endpoint, an in-process call, or the
 - `system.retirement` and everything under it
 - `system.succession_failed` and everything under it
 - `system.grants` and everything under it
+- `system.role_studies` and everything under it
 - `system.keep` and everything under it
 - `system.ttl` and everything under it
 - `system.reap_if_empty` and everything under it
@@ -71,4 +72,5 @@ Written by the daemon alone. An unprivileged patch that names one, to set or to 
 Managed apply refuses every `system.*` path, except these, which the owner at the terminal may name (and everything under them). A figaro caller may not; the writer rules above still judge the patch.
 
 - `system.grants.outfits`
+- `system.role_studies`
 - `system.fanout`

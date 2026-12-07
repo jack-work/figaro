@@ -155,3 +155,13 @@ func TestANonOwnerIsToldOperatorPathsAreOwnerOnlyAndOtherSystemPathsReserved(t *
 		t.Fatalf("plain system path: %v", err)
 	}
 }
+func TestManagedApplyMaySetARolesDeclaredStudies(t *testing.T) {
+	desired := form.FromMap(map[string]json.RawMessage{form.RoleStudiesPath("@queue"): json.RawMessage(`["queue.**"]`)})
+	patch, err := Plan(form.Snapshot{}, desired, []string{form.RoleStudiesKey}, nil, OperatorPrefixes)
+	if err != nil {
+		t.Fatalf("managed apply refuses %s: %v", form.RoleStudiesKey, err)
+	}
+	if patch.IsIdentity() {
+		t.Fatal("managed apply planned nothing for a declared study")
+	}
+}
