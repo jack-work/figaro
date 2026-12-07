@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,4 +55,36 @@ func TestADelegationRefusesToChangeABasePolicyPath(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(base, "policy.toml"))
 	require.NoError(t, err)
 	require.Equal(t, basePolicy, string(data))
+}
+
+func TestADelegationOverABasePolicyCopiesItUpAndDoctorNamesTheShadow(t *testing.T) {
+	b, o := t.TempDir(), t.TempDir()
+	basePolicy := "[roles.reader]\npermissions = [\"read:*\"]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(b, "policy.toml"), []byte(basePolicy), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(o, "config.toml"), []byte(fmt.Sprintf("[authz]\npolicy = %q\n", filepath.Join(b, "policy.toml"))), 0o600))
+	loaded, err := config.LoadLayers(o, []string{b}, false)
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.NoError(t, writeDelegation(&out, loaded, "estate", delegateAll, "user:1000"))
+
+	after, err := os.ReadFile(filepath.Join(b, "policy.toml"))
+	require.NoError(t, err)
+	require.Equal(t, basePolicy, string(after), "the delegation wrote into the base")
+	up, err := os.ReadFile(filepath.Join(o, "policy.toml"))
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(up), basePolicy), "the copy lost the base's grants:\n%s", up)
+
+	reloaded, err := loaded.Reload()
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(o, "policy.toml"), reloaded.PolicyPath())
+	var shadow *config.Shadow
+	for _, s := range reloaded.Shadows() {
+		if s.Name == "policy.toml" {
+			s := s
+			shadow = &s
+		}
+	}
+	require.NotNil(t, shadow, "doctor does not name the copied-up policy")
+	require.Equal(t, filepath.Join(o, "policy.toml"), shadow.Wins)
+	require.Equal(t, []string{filepath.Join(b, "policy.toml")}, shadow.Hidden)
 }
