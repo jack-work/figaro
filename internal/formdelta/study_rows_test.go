@@ -194,3 +194,75 @@ func TestStudyRowsAreWrittenWhenTheRecordIsDeliveredBeforeAnyRead(t *testing.T) 
 		t.Fatalf("record %d has no study row at delivery: %+v", e.LT, row)
 	}
 }
+
+func TestAnEarlyPageOfALongLogFindsItsRowsByRecord(t *testing.T) {
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 60; i++ {
+		if i%3 == 0 {
+			if _, err := be.ApplyForm(src, patchOf(map[string]string{"step": fmt.Sprintf(`"%d"`, i)})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		appendRecord(t, log, message.RoleInput)
+	}
+	entries := log.Read()
+	PerRecord(be, aria, entries)
+	seed := SeedFrom(entries[2])
+	cb := &countingBackend{XwalBackend: be}
+	first := PerRecordFrom(cb, aria, seed, entries[3:15])
+	if cb.opened != 0 {
+		t.Fatalf("an early page of a long log opened the studied form %d times: its rows were looked up by the wrong number", cb.opened)
+	}
+	if len(first) == 0 {
+		t.Fatal("the page carried no deltas: the fixture proves nothing")
+	}
+}
+
+func TestEveryRecordKeepsOneStudyRow(t *testing.T) {
+	be, aria, _ := studiedLog(t, 8)
+	be.SetStudyFolder(func(id string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
+		return RecordDelivered(be, id, log, e)
+	})
+	log, _ := be.OpenFigIR(aria)
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			PerRecord(be, aria, log.Read())
+		}()
+	}
+	wg.Wait()
+	appendRecord(t, log, message.RoleInput)
+	PerRecord(be, aria, log.Read())
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[uint64]int{}
+	for _, r := range store.StudyRowsBetween(rows, 0, ^uint64(0)) {
+		seen[r.FigaroLT]++
+	}
+	for lt, n := range seen {
+		if n != 1 {
+			t.Fatalf("record %d holds %d study rows, want 1", lt, n)
+		}
+	}
+}
