@@ -80,6 +80,7 @@ func newRigProviding(t *testing.T, policyText, extraConfig string, factory func(
 	for name, body := range map[string]string{
 		"mock":             "[system]\nprovider = \"mock\"\nmodel = \"m\"\n",
 		"judged":           "[system]\nprovider = \"mock\"\nmodel = \"m\"\nsandbox = \"judge\"\n",
+		"host-seat":        hostSeat,
 		"judged-chat":      "[system]\nprovider = \"mock\"\nmodel = \"m\"\nsandbox = \"judge\"\nttl = \"24h\"\nkeepalive = \"24h\"\n",
 		"long-lived":       "[system]\nprovider = \"mock\"\nmodel = \"m\"\nttl = \"24h\"\n",
 		"short-lived":      "[system]\nprovider = \"mock\"\nmodel = \"m\"\nttl = \"1m\"\n",

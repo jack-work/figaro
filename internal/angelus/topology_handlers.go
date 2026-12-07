@@ -219,7 +219,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		}
 	}()
 	{
-		if err := h.grantSandboxOn(ctx, id); err != nil {
+		if err := h.grantSandboxOn(ctx, id, h.childrenBoxOf(ctx)); err != nil {
 			return nil, err
 		}
 		if err := h.dropHostCwdInBox(id, patchTouches(dress, "system.cwd")); err != nil {
@@ -438,6 +438,10 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 	if err != nil {
 		return nil, err
 	}
+	pinned := h.childrenBoxOf(ctx, req.FigaroID)
+	if req.Seat != "" {
+		pinned = h.heirBoxOf(ctx, req.Outfits, req.FigaroID)
+	}
 	if heir {
 		seat, err := h.seatLifetimeBoard(req.Seat)
 		if err != nil {
@@ -535,7 +539,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		markStep()
 		markStep = mark.Span("fork.step", "step", "sandbox")
-		if gerr := h.grantSandboxOn(ctx, alt); gerr != nil {
+		if gerr := h.grantSandboxOn(ctx, alt, pinned); gerr != nil {
 			h.discardBirth(alt)
 			alt = ""
 			return gerr
@@ -968,7 +972,7 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 	if _, err := h.angelus.Backend.ApplyForm(id, form.Build(form.Snapshot{}, keys, nil)); err != nil {
 		return nil, fmt.Errorf("import: form: %w", err)
 	}
-	if err := h.grantSandboxOn(ctx, id); err != nil {
+	if err := h.grantSandboxOn(ctx, id, h.childrenBoxOf(ctx)); err != nil {
 		h.discardBirth(id)
 		return nil, fmt.Errorf("import: %w", err)
 	}

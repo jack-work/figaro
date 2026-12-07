@@ -1,0 +1,251 @@
+package angelus_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/jkauthz"
+	"github.com/stretchr/testify/require"
+)
+
+const childrenPolicy = `
+[roles.owner]
+permissions = ["*:*"]
+
+[[bind]]
+role = "owner"
+principals = ["user:SELF"]
+
+[roles.host]
+permissions = ["create:*", "mint:*", "fork:*", "read:*", "set:*", "succeed:*", "use:sandbox:sandbox"%s]
+
+[[bind]]
+role = "host"
+principals = ["sandbox:host@local:box"]
+`
+
+const hostSeat = "[system]\nprovider = \"mock\"\nmodel = \"m\"\nsandbox = \"host\"\n"
+
+func childrenRig(t *testing.T, hostUsesHost bool) grantRig {
+	t.Helper()
+	host, sandbox := serveBox(t), serveBox(t)
+	use := ""
+	if hostUsesHost {
+		use = `, "use:sandbox:host"`
+	}
+	boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
+	return newRigProviding(t, fmt.Sprintf(childrenPolicy, use), boxes, func(string, provider.Knobs) (provider.Provider, error) {
+		return &mockProviderForIntegration{}, nil
+	})
+}
+
+func asHostFigaro(id string) context.Context {
+	ctx := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal("host")})
+	return authz.WithToolOf(ctx, id)
+}
+
+func (r grantRig) hostSeated(t *testing.T, grants ...string) string {
+	t.Helper()
+	made, err := r.create(asOwner(), "host-seat")
+	require.NoError(t, err)
+	require.Equal(t, "host", r.sandboxOf(t, made.FigaroID), "canary: the owner seats a figaro in host")
+	if len(grants) > 0 {
+		raw := withAria(t, made.FigaroID, rpc.SetRequest{Patch: *heldPatch(t, map[string]any{form.OutfitGrantsKey: grants})})
+		_, err := r.h[rpc.MethodSet](asOwner(), raw)
+		require.NoError(t, err)
+	}
+	return made.FigaroID
+}
+
+func TestEveryBirthFromABoxWithChildrenLandsInItsChildrensBox(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t, "host-seat", "mock")
+	from := asHostFigaro(parent)
+
+	births := map[string]func() (string, error){
+		"fork": func() (string, error) {
+			out, err := r.call(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.ForkResponse).Alternative, nil
+		},
+		"fork naming host": func() (string, error) {
+			out, err := r.call(from, rpc.MethodFork, rpc.ForkRequest{FigaroID: parent, Patch: sandboxPatch("host")})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.ForkResponse).Alternative, nil
+		},
+		"fork by the owner": func() (string, error) {
+			out, err := r.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.ForkResponse).Alternative, nil
+		},
+		"new": func() (string, error) {
+			out, err := r.call(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.CreateResponse).FigaroID, nil
+		},
+		"new dressed for host": func() (string, error) {
+			out, err := r.call(from, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"host-seat"}, Cwd: r.cwd})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.CreateResponse).FigaroID, nil
+		},
+		"new by the box, claiming no figaro": func() (string, error) {
+			box := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal("host")})
+			out, err := r.call(box, rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.CreateResponse).FigaroID, nil
+		},
+		"mint": func() (string, error) {
+			out, err := r.call(from, rpc.MethodFormBind, rpc.FormBindRequest{Outfits: []string{"mock"}})
+			if err != nil {
+				return "", err
+			}
+			return out.(rpc.FormBindResponse).FigaroID, nil
+		},
+	}
+	for name, birth := range births {
+		id, err := birth()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := r.sandboxOf(t, id); got != "sandbox" {
+			t.Errorf("%s: born in %q, want sandbox", name, got)
+		}
+	}
+}
+
+func TestAFigaroInABoxWithChildrenMintingThroughTheOwnersSocketBearsIntoItsChildrensBox(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t, "mock")
+	_, err := r.h[rpc.MethodSet](asOwner(), withAria(t, parent, rpc.SetRequest{Patch: *heldPatch(t, map[string]any{form.ScopesKey: []string{"*:*"}})}))
+	require.NoError(t, err)
+	out, err := r.call(authz.WithToolOf(asOwner(), parent), rpc.MethodCreate, rpc.CreateRequest{Outfits: []string{"mock"}, Cwd: r.cwd})
+	require.NoError(t, err)
+	require.Equal(t, "sandbox", r.sandboxOf(t, out.(rpc.CreateResponse).FigaroID))
+}
+
+func TestTheOwnerMovesAChildOfABoxWithChildrenBackIntoThatBox(t *testing.T) {
+	r := childrenRig(t, true)
+	parent := r.hostSeated(t)
+	out, err := r.call(asHostFigaro(parent), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	require.NoError(t, err)
+	child := out.(rpc.ForkResponse).Alternative
+	require.Equal(t, "sandbox", r.sandboxOf(t, child))
+	_, err = r.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: *sandboxPatch("host")}))
+	require.NoError(t, err)
+	require.Equal(t, "host", r.sandboxOf(t, child), "the owner's move did not land")
+}
+
+func (r grantRig) seatOn(t *testing.T, holder string, keys map[string]any) string {
+	t.Helper()
+	keys["target-aria"] = holder
+	id, _, err := r.backend.CreateForm("", *heldPatch(t, keys))
+	require.NoError(t, err)
+	return id
+}
+
+func (r grantRig) seatFork(t *testing.T, holder, role string, outfits ...string) (string, error) {
+	t.Helper()
+	out, err := r.call(asHostFigaro(holder), rpc.MethodFork, rpc.ForkRequest{FigaroID: holder, Seat: role, Outfits: outfits})
+	if err != nil {
+		return "", err
+	}
+	return out.(rpc.ForkResponse).Alternative, nil
+}
+
+func TestASuccessorFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUse(t *testing.T) {
+	t.Run("no outfit", func(t *testing.T) {
+		r := childrenRig(t, true)
+		holder := r.hostSeated(t, "host-seat")
+		next, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat"}))
+		require.NoError(t, err)
+		require.Equal(t, "sandbox", r.sandboxOf(t, next), "the successor inherited host")
+	})
+	t.Run("the outfit, granted, with use", func(t *testing.T) {
+		r := childrenRig(t, true)
+		holder := r.hostSeated(t, "host-seat")
+		next, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat"}), "host-seat")
+		require.NoError(t, err)
+		require.Equal(t, "host", r.sandboxOf(t, next))
+	})
+	t.Run("the role's outfit, granted, with use", func(t *testing.T) {
+		r := childrenRig(t, true)
+		holder := r.hostSeated(t, "host-seat")
+		next, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat", "succession-policy": map[string]any{"outfit": "host-seat"}}))
+		require.NoError(t, err)
+		require.Equal(t, "host", r.sandboxOf(t, next))
+	})
+	t.Run("the outfit, not granted", func(t *testing.T) {
+		r := childrenRig(t, true)
+		holder := r.hostSeated(t)
+		_, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat"}), "host-seat")
+		if err == nil || !strings.Contains(err.Error(), "not granted") {
+			t.Fatalf("err %v, want the outfit refused", err)
+		}
+	})
+	t.Run("the role's outfit, not granted", func(t *testing.T) {
+		r := childrenRig(t, true)
+		holder := r.hostSeated(t)
+		next, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat", "succession-policy": map[string]any{"outfit": "host-seat"}}))
+		require.NoError(t, err)
+		require.Equal(t, "sandbox", r.sandboxOf(t, next))
+	})
+	t.Run("the outfit, granted, without use on host", func(t *testing.T) {
+		r := childrenRig(t, false)
+		holder := r.hostSeated(t, "host-seat")
+		next, err := r.seatFork(t, holder, r.seatOn(t, holder, map[string]any{"name": "seat"}), "host-seat")
+		require.NoError(t, err)
+		require.Equal(t, "sandbox", r.sandboxOf(t, next), "a successor took a box its caller holds no use on")
+	})
+}
+
+func TestADaemonSuccessionFromABoxWithChildrenTakesTheBoxOnlyFromAnOutfitItMayUse(t *testing.T) {
+	for name, c := range map[string]struct {
+		outfit string
+		grants []string
+		want   string
+	}{
+		"no outfit":                      {want: "sandbox"},
+		"the role's outfit, granted":     {outfit: "host-seat", grants: []string{"host-seat"}, want: "host"},
+		"the role's outfit, not granted": {outfit: "host-seat", want: "sandbox"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host, sandbox := serveBox(t), serveBox(t)
+			boxes := fmt.Sprintf("[sandbox.boxes.host]\nexec = %q\nchildren = \"sandbox\"\noutfits = [\"*\"]\n[sandbox.boxes.sandbox]\nexec = %q\noutfits = [\"*\"]\n", host.sock, sandbox.sock)
+			r := successionDaemonConfigured(t, boxes, map[string]string{"host-seat": "[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\nsandbox = \"host\"\n"})
+			r.a.Policies.SetBoxes([]string{"host", "sandbox"})
+			require.NoError(t, r.a.Policies.Reload(""))
+			old := r.aria(succeeding(nil))
+			keys := map[string]any{"system.sandbox": "host"}
+			if c.grants != nil {
+				keys[form.OutfitGrantsKey] = c.grants
+			}
+			ownerSets(t, r.a, old, keys)
+			role := map[string]any{"name": "warden"}
+			if c.outfit != "" {
+				role["succession-policy"] = map[string]any{"outfit": c.outfit}
+			}
+			r.role(old, role)
+			next := r.heldAtItsRamp(old)
+			require.Equal(t, c.want, r.key(next, "system.sandbox"))
+		})
+	}
+}

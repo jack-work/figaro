@@ -612,6 +612,16 @@ answered without a claim, and a claim on one counts by the same rule as in
 the box. The host door must sit outside every box's door directory, since a
 box reaches its own; the daemon refuses one inside any of them.
 
+**Box children.** `[sandbox.boxes.<name>] children = "<box>"` pins every
+aria born from a figaro in that box into `<box>`: a fork of one of its
+figaros, and a new or a mint by one (through its door or with its figaro
+claim), whatever the parent's form or the call names. A successor is pinned
+the same way, and lands back in a box only when an outfit it is dressed in
+(passed on succeed, or the role's `succession-policy.outfit`) sets
+`system.sandbox` to it, the caller may dress in that outfit, and the caller
+holds `use` on that box. The owner can move a child afterwards with an
+ordinary write. `<box>` must be another declared box.
+
 **Box purge grace.** `[sandbox.boxes.<name>] purge_grace = "1h"` is how long
 a reaped or killed figaro in that box waits before it is purged, in place of
 `[memory] reaped_grace_hours` and `kill_grace_hours`. Its reaped and killed

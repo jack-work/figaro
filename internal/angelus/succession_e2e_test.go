@@ -105,12 +105,20 @@ type successionRig struct {
 
 func successionDaemon(t *testing.T, opts ...func(*angelus.ServerConfig)) *successionRig {
 	t.Helper()
+	return successionDaemonConfigured(t, "", nil, opts...)
+}
+
+func successionDaemonConfigured(t *testing.T, extraConfig string, outfits map[string]string, opts ...func(*angelus.ServerConfig)) *successionRig {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(dir+"/outfits", 0o700))
 	require.NoError(t, os.WriteFile(dir+"/outfits/mock.toml", []byte("[system]\nprovider = \"mock\"\nmodel = \"mock-model\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(dir+"/outfits/heir.toml", []byte("[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(dir+"/outfits/tooled.toml", []byte("[system]\nprovider = \"mock\"\nmodel = \"heir-model\"\ntools = [\"bash\"]\n"), 0o600))
-	require.NoError(t, os.WriteFile(dir+"/config.toml", []byte("default_outfit = \"mock\"\n"), 0o600))
+	for name, body := range outfits {
+		require.NoError(t, os.WriteFile(dir+"/outfits/"+name+".toml", []byte(body), 0o600))
+	}
+	require.NoError(t, os.WriteFile(dir+"/config.toml", []byte("default_outfit = \"mock\"\n"+extraConfig), 0o600))
 	p := newSuccessionProvider()
 	tree := t.TempDir()
 	a, acli, ctx, hs := daemonWithProvider(t, dir, func(_ *angelus.Angelus, b *store.XwalBackend) {
