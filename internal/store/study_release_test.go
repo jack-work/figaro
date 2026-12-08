@@ -290,3 +290,54 @@ func TestAReconcileThatCannotWriteCountsNothing(t *testing.T) {
 		t.Fatalf("a write that failed was counted: %+v", audit)
 	}
 }
+
+func TestAReconcileWhoseScanMissedAFreshStudyKeepsItsPin(t *testing.T) {
+	s := studiedParent(t)
+	b := s.b
+	const pinned = 3
+	if err := b.putStudyEntry(s.f, s.p, StudyEntry{From: pinned}); err != nil {
+		t.Fatal(err)
+	}
+	var audit StudyIndexAudit
+	b.reconcileSource(bare(s.f), map[string]string{}, &audit)
+	if from, ok := startOf(b, s.f, s.p); !ok || from != pinned {
+		t.Fatalf("a sweep that scanned before the study landed lifted the declared studier's pin: from %d (present %v), want %d; audit %+v", from, ok, pinned, audit)
+	}
+	if audit.Removed != 0 {
+		t.Fatalf("the sweep counted a declared studier as stray: %+v", audit)
+	}
+}
+
+func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
+	s := studiedParent(t)
+	b := s.b
+	w := newWatchers(t, b, 1)[0]
+	if err := b.putStudyEntry(s.f, w, StudyEntry{From: 1}); err != nil {
+		t.Fatal(err)
+	}
+	fired := false
+	saved := beforeStudyEntryRemoved
+	beforeStudyEntryRemoved = func(source, studier string) {
+		if fired || studier != w {
+			return
+		}
+		fired = true
+		at, err := b.FormAt(w)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := b.setStudies(w, []string{s.f}, studyKeysEdit{}, at.Version); err != nil {
+			t.Error(err)
+		}
+	}
+	defer func() { beforeStudyEntryRemoved = saved }()
+	var audit StudyIndexAudit
+	b.reconcileSource(bare(s.f), map[string]string{}, &audit)
+	if !fired {
+		t.Fatal("the sweep never removed the stray entry")
+	}
+	if _, ok := startOf(b, s.f, w); !ok {
+		t.Fatalf("a study declared between the sweep's check and its remove was left unpinned (audit %+v)", audit)
+	}
+}

@@ -118,6 +118,7 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 		return err
 	}
 	path := b.studyEntryPath(source, studier)
+	beforeStudyEntryRemoved(source, studier)
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -126,6 +127,8 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 	}
 	return syncDir(filepath.Dir(path))
 }
+
+var beforeStudyEntryRemoved = func(source, studier string) {}
 
 func writeJSONSynced(path string, v any) error {
 	dir := filepath.Dir(path)
@@ -353,13 +356,14 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 			continue
 		}
 		if !isDeclared && !e.Dropped {
-			if err := b.removeStudyEntry(source, studier); err != nil {
+			removed, err := b.removeStrayEntry(source, studier)
+			if err != nil {
 				slog.Warn("study index: a stray entry not removed", "form", source, "aria", studier, "err", err)
-				held[studier] = true
+			}
+			if removed {
+				audit.Removed++
 				continue
 			}
-			audit.Removed++
-			continue
 		}
 		held[studier] = true
 	}
@@ -373,6 +377,40 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		}
 		audit.Added++
 	}
+}
+
+func (b *XwalBackend) removeStrayEntry(source, studier string) (bool, error) {
+	if b.studierDeclares(studier, source) {
+		return false, nil
+	}
+	if err := b.removeStudyEntry(source, studier); err != nil {
+		return false, err
+	}
+	return !b.repinIfDeclared(source, studier), nil
+}
+
+func (b *XwalBackend) repinIfDeclared(source, studier string) bool {
+	if !b.studierDeclares(studier, source) {
+		return false
+	}
+	id := sourceID(b, strings.TrimPrefix(studier, "@"))
+	if _, err := b.retainStudy(source, studier, b.studyStart(id, sourceID(b, source))); err != nil {
+		slog.Warn("study index: a studier that declared again not re-pinned", "aria", id, "form", source, "err", err)
+	}
+	return true
+}
+
+func (b *XwalBackend) studierDeclares(studier, source string) bool {
+	id, live := b.liveSource(strings.TrimPrefix(studier, "@"))
+	if !live {
+		return false
+	}
+	snap, err := b.FormState(id)
+	if err != nil {
+		return true
+	}
+	want := strings.TrimPrefix(source, "@")
+	return slices.ContainsFunc(studiesOf(snap), func(s string) bool { return strings.TrimPrefix(s, "@") == want })
 }
 
 func sourceID(b *XwalBackend, bare string) string {
