@@ -57,11 +57,18 @@ func fieldFor(fields map[string]reflect.Type, key string) (string, bool) {
 var errUnreadable = errors.New("unreadable")
 
 func refuseFoldedTwins(raw json.RawMessage, t reflect.Type) error {
-	err := walkTwins(json.NewDecoder(bytes.NewReader(raw)), t, "")
-	if errors.Is(err, errUnreadable) {
+	if t := bytes.TrimSpace(raw); len(t) == 0 || bytes.Equal(t, []byte("null")) {
 		return nil
 	}
-	return err
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := walkTwins(dec, t, ""); err != nil {
+		if errors.Is(err, errUnreadable) {
+			return errors.New("the request could not be read to check its field names")
+		}
+		return err
+	}
+	return nil
 }
 
 func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
@@ -180,6 +187,7 @@ type idKeys struct {
 
 func misspelledIDKey(params json.RawMessage) (string, bool) {
 	dec := json.NewDecoder(bytes.NewReader(params))
+	dec.UseNumber()
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return "", false
 	}

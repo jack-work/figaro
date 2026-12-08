@@ -727,7 +727,8 @@ func TestAPinnedWriteThatLosesARaceIsJudgedAgainAndLands(t *testing.T) {
 
 // The id keys are read by exact name where the daemon resolves and places
 // them, and by any case where a handler decodes them. Every method's door
-// refuses two members that fold to one key and an id key not spelled exactly.
+// refuses two members that fold to one key and an id key not spelled exactly,
+// and a number its scan cannot read does not end the scan early.
 func TestEveryDoorRefusesTwinAndFoldedIDKeys(t *testing.T) {
 	d := boxDoorRig(t, "true")
 	inBox, err := d.create(asOwner(), "judged")
@@ -745,11 +746,13 @@ func TestEveryDoorRefusesTwinAndFoldedIDKeys(t *testing.T) {
 		params string
 		want   string
 	}{
-		"kill with a figaro_id twin":  {rpc.MethodKill, `{"figaro_id":"` + inBox.FigaroID + `","FIGARO_ID":"` + outside.FigaroID + `","now":true}`, "name one field"},
-		"kill with a NOW twin":        {rpc.MethodKill, `{"figaro_id":"` + inBox.FigaroID + `","now":true,"NOW":false}`, "name one field"},
-		"study with FORM_ID":          {rpc.MethodStudy, `{"figaro_id":"` + inBox.FigaroID + `","FORM_ID":"` + role + `"}`, "spelled exactly"},
-		"study with form_id twice":    {rpc.MethodStudy, `{"figaro_id":"` + inBox.FigaroID + `","form_id":"` + role + `","form_ıd":"x","fOrm_id":"` + role + `"}`, "name one field"},
-		"cast with role_ıd untouched": {rpc.MethodCast, `{"figaro_id":"` + inBox.FigaroID + `","form_id":"` + role + `","role_ıd":"x"}`, ""},
+		"kill with a figaro_id twin":   {rpc.MethodKill, `{"figaro_id":"` + inBox.FigaroID + `","FIGARO_ID":"` + outside.FigaroID + `","now":true}`, "name one field"},
+		"kill with a NOW twin":         {rpc.MethodKill, `{"figaro_id":"` + inBox.FigaroID + `","now":true,"NOW":false}`, "name one field"},
+		"study with FORM_ID":           {rpc.MethodStudy, `{"figaro_id":"` + inBox.FigaroID + `","FORM_ID":"` + role + `"}`, "spelled exactly"},
+		"study with form_id twice":     {rpc.MethodStudy, `{"figaro_id":"` + inBox.FigaroID + `","form_id":"` + role + `","form_ıd":"x","fOrm_id":"` + role + `"}`, "name one field"},
+		"kill with a twin after 1e999": {rpc.MethodKill, `{"figaro_id":"` + inBox.FigaroID + `","pad":1e999,"FIGARO_ID":"` + outside.FigaroID + `","now":true}`, "figaro_id"},
+		"study after 1e999":            {rpc.MethodStudy, `{"figaro_id":"` + inBox.FigaroID + `","pad":[1e999],"FORM_ID":"` + role + `"}`, "FORM_ID"},
+		"cast with role_ıd untouched":  {rpc.MethodCast, `{"figaro_id":"` + inBox.FigaroID + `","form_id":"` + role + `","role_ıd":"x"}`, ""},
 	} {
 		err := c.Call(context.Background(), tc.method, json.RawMessage(tc.params), nil)
 		switch {
