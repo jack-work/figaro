@@ -61,6 +61,9 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 
 func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, error) {
 	if err := checkIndexIDs(sourceFormID, observerID); err != nil {
+		if decl, dropped, derr := b.dropMalformedStudy(observerID, sourceFormID); dropped || derr != nil {
+			return decl, derr
+		}
 		return StudyDecl{}, err
 	}
 	at, err := b.FormAt(observerID)
@@ -87,6 +90,44 @@ func RefuseKeyedCastStudy(snap form.KeyGetter, roleID string) error {
 		return fmt.Errorf("already studying %s with keys %s: drop it first to cast it", roleID, strings.Join(keys, ","))
 	}
 	return nil
+}
+
+func (b *XwalBackend) dropMalformedStudy(observerID, member string) (StudyDecl, bool, error) {
+	at, err := b.FormAt(observerID)
+	if err != nil {
+		return StudyDecl{}, false, err
+	}
+	set := map[string]json.RawMessage{}
+	for _, key := range []string{form.StudiesKey, form.StudyKeysKey} {
+		raw, ok := at.Snapshot.Get(key)
+		if !ok {
+			continue
+		}
+		var members map[string]json.RawMessage
+		if json.Unmarshal(raw, &members) != nil {
+			continue
+		}
+		if _, held := members[member]; !held {
+			continue
+		}
+		delete(members, member)
+		obj, err := json.Marshal(members)
+		if err != nil {
+			return StudyDecl{}, false, err
+		}
+		set[key] = obj
+	}
+	if len(set) == 0 {
+		return StudyDecl{}, false, nil
+	}
+	if _, _, err := b.ApplyFormEffectPrivilegedIf(observerID, form.Build(at.Snapshot, set, nil), at.Version); err != nil {
+		return StudyDecl{}, false, fmt.Errorf("drop %q: the bound form moved; drop it again: %w", member, err)
+	}
+	after, err := b.FormState(observerID)
+	if err != nil {
+		return StudyDecl{}, true, err
+	}
+	return StudyDecl{Studies: form.Studies(after), Changed: true}, true, nil
 }
 
 func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (StudyDecl, error) {

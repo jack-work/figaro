@@ -32,12 +32,16 @@ func Studies(snap KeyGetter) []string {
 	}
 	var ids []string
 	for id, v := range entries {
-		if string(v) == "true" {
+		if string(v) == "true" && OneSegmentID(id) {
 			ids = append(ids, id)
 		}
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+func OneSegmentID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, ".[]")
 }
 
 func StudyGlobs(snap KeyGetter, sourceFormID string) []string {

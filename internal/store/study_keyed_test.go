@@ -1,8 +1,10 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -233,5 +235,44 @@ func TestAStudiedFormIDMustBeOnePathSegment(t *testing.T) {
 	}
 	if got := globsOf(t, be, w, src); !slices.Equal(got, []string{"queue.**"}) {
 		t.Fatalf("globs = %v after dotted calls, want [queue.**]", got)
+	}
+}
+
+func TestAMalformedLiteralStudyMemberIsInertAndDroppable(t *testing.T) {
+	be, src, w := keyedFixture(t)
+	if _, err := be.StudyForm(w, src, []string{"brief"}); err != nil {
+		t.Fatal(err)
+	}
+	bad := src + ".secret"
+	snap, err := be.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := snap.Get(form.StudiesKey)
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		t.Fatal(err)
+	}
+	entries[bad] = json.RawMessage("true")
+	obj, _ := json.Marshal(entries)
+	if _, err := be.ApplyFormPrivileged(w, form.Build(form.Snapshot{}, map[string]json.RawMessage{form.StudiesKey: obj}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ = be.FormState(w); slices.Contains(form.Studies(snap), bad) {
+		t.Fatalf("a malformed member reads as a study: %v", form.Studies(snap))
+	}
+	if _, err := be.DropForm(w, bad); err != nil {
+		t.Fatalf("the malformed member could not be dropped: %v", err)
+	}
+	snap, err = be.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = snap.Get(form.StudiesKey)
+	if strings.Contains(string(raw), "secret") {
+		t.Fatalf("the malformed member is still on the form: %s", raw)
+	}
+	if got := form.StudyKeys(snap, src); !slices.Equal(got, []string{"brief"}) {
+		t.Fatalf("the well-formed study changed: %v", got)
 	}
 }

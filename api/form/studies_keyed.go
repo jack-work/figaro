@@ -8,9 +8,50 @@ import (
 var StudiesKeyed = Chain(
 	ListToSet(StudiesKey, StudiesKey, json.RawMessage("true")),
 	ListToSet("system.studies", StudiesKey, json.RawMessage("true")),
+	endMalformedStudies,
 	studyKeyListsToLeaves,
 	wholeFormStudiesGetStarStar,
 )
+
+func endMalformedStudies(s Snapshot) (Patch, string) {
+	set := map[string]json.RawMessage{}
+	var notes []string
+	for _, key := range []string{StudiesKey, StudyKeysKey} {
+		raw, ok := s.Get(key)
+		if !ok {
+			continue
+		}
+		var members map[string]json.RawMessage
+		if json.Unmarshal(raw, &members) != nil {
+			continue
+		}
+		kept := map[string]json.RawMessage{}
+		for id, v := range members {
+			if OneSegmentID(id) {
+				kept[id] = v
+				continue
+			}
+			if key == StudiesKey {
+				notes = append(notes, "study of "+id+" ended: not a form id")
+			} else {
+				notes = append(notes, StudyKeysKey+" for "+id+" removed: not a form id")
+			}
+		}
+		if len(kept) == len(members) {
+			continue
+		}
+		obj, err := json.Marshal(kept)
+		if err != nil {
+			notes = append(notes, err.Error())
+			continue
+		}
+		set[key] = obj
+	}
+	if len(set) == 0 {
+		return Patch{}, joinNotes(notes)
+	}
+	return Build(s, set, nil), joinNotes(notes)
+}
 
 func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 	raw, ok := s.Get(StudyKeysKey)
@@ -25,6 +66,9 @@ func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 	var remove []string
 	var notes []string
 	for fid, v := range all {
+		if !OneSegmentID(fid) {
+			continue
+		}
 		var globs []string
 		if json.Unmarshal(v, &globs) != nil {
 			var one string
