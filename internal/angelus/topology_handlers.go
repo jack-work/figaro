@@ -371,7 +371,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			return nil, fmt.Errorf("fork: %w", err)
 		}
 	}
-	if err := h.refuseUnheldSandbox(ctx, req.Patch); err != nil {
+	if err := h.refuseUnheldSandbox(ctx, inherited, req.Patch); err != nil {
 		return nil, fmt.Errorf("fork: %w", err)
 	}
 	_, boxed := callerBox(ctx)

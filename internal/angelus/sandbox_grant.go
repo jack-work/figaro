@@ -123,22 +123,6 @@ func (h *handlers) discardBirth(id string) error {
 	return err
 }
 
-func patchReaches(p form.Patch, key string) bool {
-	for _, e := range p.Entries() {
-		if e.Key == "" || e.Key == key || strings.HasPrefix(key, e.Key+".") || strings.HasPrefix(e.Key, key+".") {
-			return true
-		}
-	}
-	return false
-}
-
-func patchMayChange(p form.Patch, keys ...string) bool {
-	if p.Scalar != nil || p.List != nil {
-		return true
-	}
-	return slices.ContainsFunc(keys, func(k string) bool { return patchReaches(p, k) })
-}
-
 func patchTouches(p form.Patch, key string) bool {
 	for _, e := range p.Entries() {
 		if e.Key == key {
@@ -302,7 +286,7 @@ func (h *handlers) checkFormWrite(ctx context.Context, id string, patch form.Pat
 	if h.angelus.Policies == nil {
 		return nil
 	}
-	if !patchMayChange(patch, "system.cwd", "system.sandbox", "target-aria") {
+	if patch.IsIdentity() {
 		return nil
 	}
 	snap, err := h.angelus.Backend.FormState(id)
@@ -326,12 +310,12 @@ func (h *handlers) checkFormWrite(ctx context.Context, id string, patch form.Pat
 	return nil
 }
 
-func (h *handlers) refuseUnheldSandbox(ctx context.Context, patch *form.Patch) error {
-	if patch == nil || !patchMayChange(*patch, "system.sandbox") {
+func (h *handlers) refuseUnheldSandbox(ctx context.Context, inherited form.Snapshot, patch *form.Patch) error {
+	if patch == nil {
 		return nil
 	}
-	born := form.Snapshot{}.Apply(*patch)
-	if !keyChanged(form.Snapshot{}, born, "system.sandbox") {
+	born := inherited.Apply(*patch)
+	if !keyChanged(inherited, born, "system.sandbox") {
 		return nil
 	}
 	pin, err := h.grantSandbox(ctx, born)

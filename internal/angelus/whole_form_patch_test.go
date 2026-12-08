@@ -383,3 +383,58 @@ func TestAClientMayNotNameATopLevelMemberWithADot(t *testing.T) {
 		t.Fatalf("the owner deleting a dotted member already on the form: %v", err)
 	}
 }
+
+// An object Set replaces a whole branch, while the patch's entries name only
+// the leaves of the new value: a smaller system names no sandbox and still
+// drops it. The sandbox check judges the form the write makes, and a birth
+// patch the form the child inherits.
+func TestReplacingSystemWithLessIsJudgedByTheSandboxItDrops(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	fork := func(p *form.Patch) (string, error) {
+		var forked rpc.ForkResponse
+		err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID, Patch: p})), &forked)
+		return forked.Alternative, err
+	}
+	smaller := func(id string) form.Patch {
+		snap, err := d.backend.FormState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sys map[string]json.RawMessage
+		raw, _ := snap.Get("system")
+		if err := json.Unmarshal(raw, &sys); err != nil {
+			t.Fatal(err)
+		}
+		delete(sys, "sandbox")
+		delete(sys, "cwd")
+		less, _ := json.Marshal(sys)
+		return form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"system": form.NewValue(less)}}}
+	}
+	child, err := fork(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := smaller(child)
+	if err := c.Call(context.Background(), rpc.MethodSet, claimed(t, parent.FigaroID, withAria(t, child, rpc.SetRequest{Patch: p})), nil); err == nil {
+		t.Fatal("a set replacing system with less was taken")
+	}
+	if err := c.Call(context.Background(), rpc.MethodQua, claimed(t, parent.FigaroID, withAria(t, child, rpc.QuaRequest{Form: &rpc.FormInput{Patch: &p}})), nil); err == nil || !strings.Contains(err.Error(), "holds use on") {
+		t.Fatalf("a qua replacing system with less: %v", err)
+	}
+	if got := d.sandboxOf(t, child); got != "judge" {
+		t.Fatalf("the child moved to %q", got)
+	}
+	birth := smaller(parent.FigaroID)
+	if _, err := fork(&birth); err == nil || !strings.Contains(err.Error(), "holds use on") {
+		t.Fatalf("a fork whose birth patch replaces system with less: %v", err)
+	}
+	drop := form.Build(form.Snapshot{}, nil, []string{"system.sandbox"})
+	if _, err := fork(&drop); err == nil || !strings.Contains(err.Error(), "holds use on") {
+		t.Fatalf("a fork whose birth patch deletes system.sandbox: %v", err)
+	}
+}
