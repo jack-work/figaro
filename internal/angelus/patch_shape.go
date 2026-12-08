@@ -38,55 +38,56 @@ func refusingShapelessPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 type clientPatch struct {
 	field string
 	patch *form.Patch
+	paths bool
 }
 
 var clientPatchesOf = map[string]func(json.RawMessage) ([]clientPatch, error){
 	rpc.MethodSet: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.SetRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", &req.Patch}}, err
+		return []clientPatch{{"patch", &req.Patch, false}}, err
 	},
 	rpc.MethodQua: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.QuaRequest
 		if err := json.Unmarshal(raw, &req); err != nil || req.Form == nil {
 			return nil, err
 		}
-		return []clientPatch{{"form.patch", req.Form.Patch}}, nil
+		return []clientPatch{{"form.patch", req.Form.Patch, false}}, nil
 	},
 	rpc.MethodCreate: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.CreateRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch}}, err
+		return []clientPatch{{"patch", req.Patch, false}}, err
 	},
 	rpc.MethodFork: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.ForkRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch}}, err
+		return []clientPatch{{"patch", req.Patch, false}}, err
 	},
 	rpc.MethodFormCreate: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.FormCreateRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch}}, err
+		return []clientPatch{{"patch", req.Patch, false}}, err
 	},
 	rpc.MethodFormBind: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.FormBindRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch}}, err
+		return []clientPatch{{"patch", req.Patch, false}}, err
 	},
 	rpc.MethodCast: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.CastRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"role_patch", req.RolePatch}}, err
+		return []clientPatch{{"role_patch", req.RolePatch, false}}, err
 	},
 	rpc.MethodReroute: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.RerouteRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"pins", req.Pins}}, err
+		return []clientPatch{{"pins", req.Pins, true}}, err
 	},
 	rpc.MethodImport: func(raw json.RawMessage) ([]clientPatch, error) {
 		var req rpc.ImportRequest
 		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"outfit_patch", &req.OutfitPatch}, {"form", &req.Form}}, err
+		return []clientPatch{{"outfit_patch", &req.OutfitPatch, false}, {"form", &req.Form, false}}, err
 	},
 }
 
@@ -110,7 +111,7 @@ func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 			case c.patch.List != nil:
 				return nil, fmt.Errorf("%s: %s is a list patch at its root, and a form is not a list; send an object patch that names the keys it changes", method, c.field)
 			}
-			if name, dotted := dottedMember(*c.patch); dotted {
+			if name, dotted := dottedMember(*c.patch); dotted && !c.paths {
 				return nil, fmt.Errorf("%s: %s names the top-level member %q, and a dot there reads as a path once the form is reloaded; nest it instead", method, c.field, name)
 			}
 		}
