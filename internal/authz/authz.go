@@ -128,8 +128,8 @@ func pinnedToTool(ctx context.Context, params json.RawMessage) json.RawMessage {
 		slog.Info("authz: a tool caller's claim replaced by the figaro whose cgroup it runs in", "claimed", claimed, "figaro", f)
 	}
 	id, _ := json.Marshal(f)
+	rpc.DropFolded(fields, rpc.CallerKey, rpc.CallerLabelKey)
 	fields[rpc.CallerKey] = id
-	delete(fields, rpc.CallerLabelKey)
 	out, err := json.Marshal(fields)
 	if err != nil {
 		return params

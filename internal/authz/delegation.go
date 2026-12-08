@@ -391,7 +391,7 @@ func pinnedToDelegate(ctx context.Context, params json.RawMessage) json.RawMessa
 			return params
 		}
 	}
-	delete(fields, rpc.CallerKey)
+	rpc.DropFolded(fields, rpc.CallerKey, rpc.CallerLabelKey)
 	label, _ := json.Marshal(rpc.CallerRef{Label: c.onBehalf.name})
 	fields[rpc.CallerLabelKey] = label
 	out, err := json.Marshal(fields)
@@ -410,11 +410,10 @@ func withoutLabel(params json.RawMessage) json.RawMessage {
 	if json.Unmarshal(params, &fields) != nil {
 		return params
 	}
+	rpc.DropFolded(fields, rpc.CallerLabelKey)
 	if ref.Duke {
 		kept, _ := json.Marshal(rpc.CallerRef{Duke: true})
 		fields[rpc.CallerLabelKey] = kept
-	} else {
-		delete(fields, rpc.CallerLabelKey)
 	}
 	out, err := json.Marshal(fields)
 	if err != nil {
