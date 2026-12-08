@@ -80,6 +80,8 @@ type Config struct {
 	// ProviderFactory rebinds the provider when system.provider changes; nil pins it.
 	ProviderFactory ProviderFactory
 	Tools           *tool.Registry
+	Toolbox         Toolbox
+	ToolboxIn       ToolboxFactory
 	Projector       Projector
 	Backend         store.Backend // nil = ephemeral
 	CreatedAt       time.Time
@@ -126,7 +128,8 @@ type Agent struct {
 	defaultForm func() form.Snapshot
 	tellFailure func(FailureNotice)
 	turnEnded   func(TurnEnd)
-	tools       *tool.Registry
+	toolbox     atomic.Pointer[Toolbox]
+	toolboxIn   ToolboxFactory
 	proj        Projector
 	// figLog is read directly and written through journal only; see journal.go.
 	figLog  arialog.Log[message.Message]
@@ -247,7 +250,7 @@ func NewAgent(cfg Config) *Agent {
 	a := &Agent{
 		id:          cfg.ID,
 		provFactory: cfg.ProviderFactory,
-		tools:       cfg.Tools,
+		toolboxIn:   cfg.ToolboxIn,
 		proj:        cfg.Projector,
 		backend:     cfg.Backend,
 		form:        cfg.Form,
@@ -273,6 +276,7 @@ func NewAgent(cfg Config) *Agent {
 		a.form, _ = form.Open("")
 	}
 	a.bindProvider(cfg.Provider)
+	a.bindToolbox(cfg.Toolbox, cfg.Tools)
 	a.inbox = NewInbox(ctx)
 	a.inbox.onPersist = a.persistSpool
 
@@ -905,6 +909,7 @@ func (a *Agent) Kill() {
 	for _, fn := range teardown {
 		fn()
 	}
+	a.toolbox.Swap(nil).close()
 
 	if a.form != nil {
 		if err := a.form.Close(); err != nil {
@@ -1345,12 +1350,13 @@ func (a *Agent) publishMetadata() {
 }
 
 func (a *Agent) toolDefs(snap form.Snapshot) []provider.Tool {
-	if a.tools == nil {
+	reg := a.tools()
+	if reg == nil {
 		return nil
 	}
 	allowed := toolsAllowed(snap)
 	var defs []provider.Tool
-	for _, t := range a.tools.List() {
+	for _, t := range reg.List() {
 		if allowed.allows(t.Name()) {
 			defs = append(defs, provider.Tool{Name: t.Name(), Description: t.Description(), Parameters: t.Parameters()})
 		}

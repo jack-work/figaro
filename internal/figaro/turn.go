@@ -342,6 +342,10 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		a.endTurn("error: " + err.Error())
 		return true
 	}
+	if err := a.syncToolbox(turnCtx); err != nil {
+		a.endTurn("error: " + err.Error())
+		return true
+	}
 	prov := a.provider()
 	if prov == nil {
 		a.endTurn("error: no provider configured (set system.provider)")
@@ -1217,7 +1221,8 @@ func (s *specDispatcher) dispatch(turnCtx context.Context, a *Agent, tc message.
 			})
 			return
 		}
-		t, ok := a.tools.Get(tc.ToolName)
+		reg := a.tools()
+		t, ok := reg.Get(tc.ToolName)
 		if !ok {
 			emitEnd(toolOutcome{
 				content: []message.Content{message.TextContent(fmt.Sprintf("Unknown tool: %s", tc.ToolName))},
@@ -1253,7 +1258,7 @@ func (s *specDispatcher) dispatch(turnCtx context.Context, a *Agent, tc message.
 		)
 		figOtel.RecordTool(turnCtx, time.Since(started),
 			attribute.String("tool", tc.ToolName),
-			attribute.String("sandbox", a.tools.Sandbox()),
+			attribute.String("sandbox", reg.Sandbox()),
 			attribute.Bool("err", err != nil))
 		if err != nil {
 			emitEnd(toolOutcome{

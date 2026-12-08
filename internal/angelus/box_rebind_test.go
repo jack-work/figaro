@@ -1,0 +1,176 @@
+package angelus_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/provider"
+)
+
+type roundsProvider struct {
+	rounds []string
+	turns  chan []string
+}
+
+func (*roundsProvider) Name() string        { return "mock" }
+func (*roundsProvider) Fingerprint() string { return "rounds/v1" }
+func (*roundsProvider) SetModel(string)     {}
+func (*roundsProvider) Models(context.Context) ([]provider.ModelInfo, error) {
+	return nil, nil
+}
+
+func (p *roundsProvider) Send(_ context.Context, in provider.SendInput, bus provider.Bus) error {
+	var results []string
+	for _, e := range in.FigLog.Read() {
+		var got []string
+		for _, c := range e.Payload.Content {
+			if c.Type == message.ContentToolResult {
+				got = append(got, strings.TrimSpace(c.Text))
+			}
+		}
+		if e.Payload.Role == message.RoleInput && len(got) == 0 {
+			results = results[:0]
+		}
+		results = append(results, got...)
+	}
+	var msg message.Message
+	if n := len(results); n < len(p.rounds) {
+		call := message.Content{Type: message.ContentToolInvoke, ToolCallID: fmt.Sprintf("c%d-%d", time.Now().UnixNano(), n), ToolName: "bash",
+			Arguments: map[string]interface{}{"command": p.rounds[n]}}
+		bus.PushToolInvokeStart(call.ToolCallID, call.ToolName)
+		bus.PushToolReady(call)
+		msg = message.Message{Role: message.RoleOutput, Content: []message.Content{call}, StopReason: message.StopToolInvoke}
+	} else {
+		msg = message.Message{Role: message.RoleOutput, Content: []message.Content{message.TextContent("done")}, StopReason: message.StopEnd}
+		out := append([]string(nil), results...)
+		defer func() { p.turns <- out }()
+	}
+	bus.PushMessageEnd(string(msg.StopReason))
+	bus.PushFigaro(msg)
+	return nil
+}
+
+type twoBoxes struct {
+	grantRig
+	judge, alpha servedBox
+	p            *roundsProvider
+}
+
+func twoBoxRig(t *testing.T, rounds ...string) twoBoxes {
+	t.Helper()
+	judge, alpha := serveBox(t), serveBox(t)
+	p := &roundsProvider{rounds: rounds, turns: make(chan []string, 4)}
+	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\n", judge.sock, alpha.sock)
+	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
+	return twoBoxes{grantRig: r, judge: judge, alpha: alpha, p: p}
+}
+
+func (b twoBoxes) turn(t *testing.T, id string) []string {
+	t.Helper()
+	if _, err := b.h[rpc.MethodQua](asOwner(), withAria(t, id, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-b.p.turns:
+		return out
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not finish")
+		return nil
+	}
+}
+
+func (b twoBoxes) move(t *testing.T, id string, to any) {
+	t.Helper()
+	req := rpc.SetRequest{Patch: unsetPatch("system.sandbox")}
+	if to != nil {
+		req = rpc.SetRequest{Patch: *heldPatch(t, map[string]any{"system.sandbox": to})}
+	}
+	if _, err := b.h[rpc.MethodSet](asOwner(), withAria(t, id, req)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ranIn(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("tool results %q, want %d", got, len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("round %d ran in %q, want %q (all: %q)", i, got[i], want[i], got)
+		}
+	}
+}
+
+func TestMovingALiveAriaToAnotherBoxMovesItsNextToolCall(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	moved, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stays, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, moved.FigaroID), b.judge.ws)
+	ranIn(t, b.turn(t, stays.FigaroID), b.judge.ws)
+
+	b.move(t, moved.FigaroID, "alpha")
+	ranIn(t, b.turn(t, moved.FigaroID), b.alpha.ws)
+	ranIn(t, b.turn(t, stays.FigaroID), b.judge.ws)
+}
+
+func TestUnsettingALiveAriasBoxRunsItsToolsOnTheHostAsConfigured(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	b.move(t, id.FigaroID, nil)
+	host, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), host)
+}
+
+func TestAMoveDuringARunningToolLetsItFinishAndMovesTheNextRound(t *testing.T) {
+	gate := filepath.Join(t.TempDir(), "gate")
+	started := gate + ".started"
+	b := twoBoxRig(t, fmt.Sprintf("touch %q; while [ ! -e %q ]; do sleep 0.02; done; pwd", started, gate), "pwd")
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first tool never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	b.move(t, id.FigaroID, "alpha")
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-b.p.turns:
+		ranIn(t, out, b.judge.ws, b.alpha.ws)
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not finish")
+	}
+}

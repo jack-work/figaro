@@ -257,7 +257,8 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		Provider:        prov,
 		ProviderFactory: h.factoryIn(formStr("system.sandbox")),
 		Models:          h.angelus.Models,
-		Tools:           reg,
+		Toolbox:         figaro.Toolbox{Box: formStr("system.sandbox"), Tools: reg, Close: func() { box.Close() }},
+		ToolboxIn:       h.toolboxFor(id, cbState),
 		Projector:       uiir.New(reg).Naming(h.angelus.senderName),
 		Backend:         backend,
 		Form:            cbState,
@@ -273,12 +274,10 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 
 	if err := h.angelus.Registry.Register(agent); err != nil {
 		agent.Kill()
-		box.Close()
 		return nil, err
 	}
 
 	agent.OnTeardown(h.bindAgentToHub(id, agent))
-	agent.OnTeardown(func() { box.Close() })
 	agent.Redeliver()
 
 	slog.Info("created figaro",

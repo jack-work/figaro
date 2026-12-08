@@ -139,24 +139,23 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		lastActive = time.UnixMilli(ts)
 	}
 	loaded, _ := h.settings()
-	reg, closeBox := tool.NewRegistry(), func() {}
+	box := figaro.Toolbox{Tools: tool.NewRegistry()}
+	var toolboxIn figaro.ToolboxFactory
 	if !logged {
-		box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, cbStr("system.sandbox"), ariaID, cbStr("system.cwd"))
-		if err != nil {
+		toolboxIn = h.toolboxFor(ariaID, cb)
+		var err error
+		if box, err = toolboxIn(ctx, cbStr("system.sandbox")); err != nil {
 			return nil, fmt.Errorf("restore %s: sandbox: %w", ariaID, err)
 		}
-		reg = h.toolsIn(cbStr("system.sandbox"), ariaID, func() *tool.Registry {
-			return tool.DefaultRegistry(box, cwdFromForm(cb, box), tool.WithImageBudget(loaded.InlineImageBudget()))
-		})
-		closeBox = func() { box.Close() }
 	}
 	agent := figaro.NewAgent(figaro.Config{
 		ID:              ariaID,
 		Provider:        prov,
 		ProviderFactory: factory,
 		Models:          h.angelus.Models,
-		Tools:           reg,
-		Projector:       uiir.New(reg).Naming(h.angelus.senderName),
+		Toolbox:         box,
+		ToolboxIn:       toolboxIn,
+		Projector:       uiir.New(box.Tools).Naming(h.angelus.senderName),
 		Backend:         h.angelus.Backend,
 		Form:            cb,
 		CreatedAt:       createdAt,
@@ -174,12 +173,10 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 
 	if err := h.angelus.Registry.Register(agent); err != nil {
 		agent.Kill()
-		closeBox()
 		return nil, fmt.Errorf("restore %s: register: %w", ariaID, err)
 	}
 
 	agent.OnTeardown(h.bindAgentToHub(ariaID, agent))
-	agent.OnTeardown(closeBox)
 	agent.Redeliver()
 
 	slog.Info("restored figaro",
