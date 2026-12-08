@@ -855,3 +855,30 @@ func TestAHungBoxDoesNotStarveTheKillOfAnotherBox(t *testing.T) {
 		t.Fatalf("judge is still listed as not reached after the kill reached it: %q", marker)
 	}
 }
+
+func TestAWakeForgetsABoundBoxThisNodeDoesNotHave(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	eventually(t, 5*time.Second, "the aria hibernates", func() bool {
+		return b.a.Registry.Hibernate(id.FigaroID) == nil
+	})
+	elsewhere, _ := json.Marshal("elsewhere")
+	if _, err := b.backend.ApplyFormPrivileged(id.FigaroID, form.Build(form.Snapshot{}, map[string]json.RawMessage{form.SandboxBoundKey: elsewhere}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	if _, ok := b.unreaped(t, id.FigaroID, "elsewhere"); ok {
+		t.Fatal("a box another node had is listed as left with sessions on this one")
+	}
+	snap, err := b.backend.FormState(id.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup(form.SandboxBoundKey); v == nil || *v != "judge" {
+		t.Fatalf("bound box %v after the wake, want judge", v)
+	}
+}

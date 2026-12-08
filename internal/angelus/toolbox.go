@@ -3,8 +3,10 @@ package angelus
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/sandbox"
 	"github.com/jack-work/figaro/internal/tool"
@@ -89,4 +91,21 @@ func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFa
 		cb.Apply(drop)
 		return opened, nil
 	}
+}
+
+func (h *handlers) forgetForeignBound(ariaID string, cb *form.State, loaded *config.Loaded) {
+	bound := cb.Snapshot().Lookup(form.SandboxBoundKey)
+	if bound == nil || *bound == "local" {
+		return
+	}
+	if _, here := loaded.Box(*bound); here {
+		return
+	}
+	drop := form.Build(form.Snapshot{}, nil, []string{form.SandboxBoundKey})
+	if _, err := h.angelus.Backend.ApplyFormPrivileged(ariaID, drop); err != nil {
+		slog.Warn("could not forget a bound box this node does not have", "aria", ariaID, "box", *bound, "err", err)
+		return
+	}
+	cb.Apply(drop)
+	slog.Info("the box this aria's tools were last bound to is not configured on this node, so its sessions there were the other node's to end; forgotten", "aria", ariaID, "box", *bound)
 }
