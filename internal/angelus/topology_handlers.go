@@ -24,9 +24,7 @@ import (
 	"github.com/jack-work/figaro/internal/gc"
 	"github.com/jack-work/figaro/internal/hierarchy"
 	figOtel "github.com/jack-work/figaro/internal/otel"
-	"github.com/jack-work/figaro/internal/sandbox"
 	"github.com/jack-work/figaro/internal/store"
-	"github.com/jack-work/figaro/internal/tool"
 	"github.com/jack-work/figaro/internal/uiir"
 )
 
@@ -183,11 +181,6 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		attribute.String("figaro.model", knobs.Model),
 	)
 
-	prov, err := h.factory(provName, knobs)
-	if err != nil {
-		return nil, fmt.Errorf("create provider %q: %w", provName, err)
-	}
-
 	cwd := birthCwd(req.Cwd)
 	owner, err := h.createdFor(ctx)
 	if err != nil {
@@ -236,30 +229,25 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		cbState.Apply(snap.AsPatch())
 	}
 
-	formStr := func(key string) string {
-		if s := cbState.Snapshot().Lookup(key); s != nil {
-			return *s
-		}
-		return ""
+	knobs.Sandbox = figaro.SandboxOf(cbState.Snapshot())
+	prov, err := h.boxedFactory()(provName, knobs)
+	if err != nil {
+		return nil, fmt.Errorf("create provider %q: %w", provName, err)
 	}
-	if err := h.providerAllowedIn(formStr("system.sandbox"), provName); err != nil {
-		return nil, err
-	}
-	box, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, formStr("system.sandbox"), id, formStr("system.cwd"))
+	toolboxIn := h.toolboxFor(id, cbState)
+	box, err := toolboxIn(ctx, knobs.Sandbox)
 	if err != nil {
 		return nil, fmt.Errorf("sandbox: %w", err)
 	}
 	born = true
-	reg := tool.DefaultRegistry(box, cwdFromForm(cbState, box),
-		tool.WithImageBudget(loaded.InlineImageBudget()))
 	agent := figaro.NewAgent(figaro.Config{
 		ID:              id,
 		Provider:        prov,
 		ProviderFactory: h.boxedFactory(),
 		Models:          h.angelus.Models,
-		Toolbox:         figaro.Toolbox{Box: figaro.SandboxOf(cbState.Snapshot()), Tools: reg, Leave: h.leaveBox(id, figaro.SandboxOf(cbState.Snapshot())), Close: func() { box.Close() }},
-		ToolboxIn:       h.toolboxFor(id, cbState),
-		Projector:       uiir.New(reg).Naming(h.angelus.senderName),
+		Toolbox:         box,
+		ToolboxIn:       toolboxIn,
+		Projector:       uiir.New(box.Tools).Naming(h.angelus.senderName),
 		Backend:         backend,
 		Form:            cbState,
 		Settings:        loaded,

@@ -1,6 +1,7 @@
 package angelus_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,7 +37,12 @@ func ledgerIn(t *testing.T, dir string) *workerpool.Ledger {
 func leaseTo(t *testing.T, l *workerpool.Ledger, worker, key string, generation uint64, to workerpool.State) {
 	t.Helper()
 	steps := []func() error{
-		func() error { return l.Begin("groups", worker, key, generation, brokerHolder) },
+		func() error {
+			if err := l.Begin("groups", worker, key, generation, brokerHolder); err != nil {
+				return err
+			}
+			return l.Opens("groups", key, generation, fmt.Sprintf("groups/%s-g%d", worker, generation))
+		},
 		func() error { return l.GoLive("groups", key, generation, "bearer-of-"+worker) },
 		func() error { _, err := l.Release("groups", key, generation); return err },
 		func() error { return l.Released("groups", key, generation) },

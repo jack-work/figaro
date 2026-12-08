@@ -66,8 +66,8 @@ func newRigWith(t *testing.T, policyText string) grantRig {
 
 func newRigConfigured(t *testing.T, policyText, extraConfig string) grantRig {
 	t.Helper()
-	return newRigProviding(t, policyText, extraConfig, func(string, provider.Knobs) (provider.Provider, error) {
-		return &mockProviderForIntegration{}, nil
+	return newRigProviding(t, policyText, extraConfig, func(_ string, knobs provider.Knobs) (provider.Provider, error) {
+		return &leasedMock{lease: knobs.Lease}, nil
 	})
 }
 

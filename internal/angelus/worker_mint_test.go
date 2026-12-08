@@ -200,6 +200,12 @@ func TestTheMintBearsNothingThePolicyDoesNotGrantItsLease(t *testing.T) {
 // figaro.
 func TestTheProvisionerPlacesOnlyWhatItsMintJustBoreAndOnlyUnderItsPool(t *testing.T) {
 	r, box := mintRig(t)
+	if err := r.a.Workers.Ledger.Opens("groups", "chat:10", 1, "groups/"+box); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.a.Workers.Ledger.GoLive("groups", "chat:10", 1, strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(filepath.Dir(r.policy), "outfits", "boxed.toml"), []byte("[system]\nprovider = \"mock\"\nmodel = \"m\"\nsandbox = \""+box+"\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

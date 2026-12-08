@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/angelus"
+	"github.com/jack-work/figaro/internal/workerpool"
 )
 
 const mockPoolConfig = `
@@ -33,6 +35,13 @@ func leasedRig(t *testing.T) (grantRig, string) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(r.policy), "outfits", "boxed.toml"), []byte(outfit), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	workers, err := angelus.OpenWorkerPools(t.TempDir(), r.a.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.a.Workers = workers
+	r.a.Policies.SetLeases(workers)
+	leaseTo(t, workers.Ledger, "worker0", "chat:10", 1, workerpool.Live)
 	return r, box
 }
 

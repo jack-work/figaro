@@ -13,17 +13,7 @@ import (
 
 func provisionedRig(t *testing.T) (grantRig, string) {
 	t.Helper()
-	r, box := leasedRig(t)
-	workers, err := angelus.OpenWorkerPools(t.TempDir(), r.a.Settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.a.Workers = workers
-	r.a.Policies.SetLeases(workers)
-	if err := workers.Ledger.Begin("groups", "worker0", "chat:10", 1, brokerHolder); err != nil {
-		t.Fatal(err)
-	}
-	return r, box
+	return leasedRig(t)
 }
 
 func asProvisionerServing(box string) context.Context {
