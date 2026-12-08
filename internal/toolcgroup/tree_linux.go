@@ -19,25 +19,26 @@ import (
 const Mount = "/sys/fs/cgroup"
 
 type Tree struct {
-	mount string
-	reg   *Registry
-	lim   Limits
-	mu    sync.Mutex
-	root  string
-	err   error
-	done  bool
-	cpu   bool
-	fds   map[string]int
-	rmdir func(string) error
-	move  func(pid, toDir string) error
+	mount  string
+	reg    *Registry
+	lim    Limits
+	mu     sync.Mutex
+	root   string
+	err    error
+	done   bool
+	cpu    bool
+	fds    map[string]int
+	forget map[string]func()
+	rmdir  func(string) error
+	move   func(pid, toDir string) error
 }
 
 func Own(reg *Registry, lim Limits) *Tree {
-	return &Tree{mount: Mount, reg: reg, lim: lim, fds: map[string]int{}, rmdir: unix.Rmdir, move: moveTo}
+	return &Tree{mount: Mount, reg: reg, lim: lim, fds: map[string]int{}, forget: map[string]func(){}, rmdir: unix.Rmdir, move: moveTo}
 }
 
 func At(mount, root string, reg *Registry, lim Limits) *Tree {
-	return &Tree{mount: mount, root: root, reg: reg, lim: lim, fds: map[string]int{}, rmdir: unix.Rmdir, move: moveTo}
+	return &Tree{mount: mount, root: root, reg: reg, lim: lim, fds: map[string]int{}, forget: map[string]func(){}, rmdir: unix.Rmdir, move: moveTo}
 }
 
 func (t *Tree) Root() (string, error) {
@@ -226,8 +227,8 @@ func (t *Tree) cgroupOf(root, figaro string) string {
 }
 
 func (t *Tree) FD(figaro string) (int, error) {
-	if figaro == "" || filepath.Base(figaro) != figaro || figaro == "." || figaro == ".." {
-		return -1, fmt.Errorf("toolcgroup: %q is not a figaro id", figaro)
+	if err := scopeName(figaro); err != nil {
+		return -1, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -251,17 +252,18 @@ func (t *Tree) FD(figaro string) (int, error) {
 	if err != nil {
 		return -1, fmt.Errorf("toolcgroup: open %s: %w", dir, err)
 	}
-	if _, err := t.reg.Register(cg, figaro); err != nil {
+	forget, err := t.reg.Register(cg, figaro)
+	if err != nil {
 		unix.Close(fd)
 		return -1, err
 	}
-	t.fds[figaro] = fd
+	t.fds[figaro], t.forget[figaro] = fd, forget
 	return fd, nil
 }
 
 func (t *Tree) Kill(figaro string) error {
-	if figaro == "" || filepath.Base(figaro) != figaro || figaro == "." || figaro == ".." {
-		return fmt.Errorf("toolcgroup: %q is not a figaro id", figaro)
+	if err := scopeName(figaro); err != nil {
+		return err
 	}
 	t.mu.Lock()
 	root, err := t.placed()
@@ -271,6 +273,37 @@ func (t *Tree) Kill(figaro string) error {
 	}
 	if err := writeFile(filepath.Join(t.mount, t.cgroupOf(root, figaro), "cgroup.kill"), "1"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("toolcgroup: kill the tools of %s: %w", figaro, err)
+	}
+	return nil
+}
+
+func (t *Tree) Release(figaro string) error {
+	if err := scopeName(figaro); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	root, err := t.placed()
+	if err != nil {
+		return err
+	}
+	if err := t.rmdir(filepath.Join(t.mount, t.cgroupOf(root, figaro))); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("toolcgroup: release %s: %w", figaro, err)
+	}
+	if fd, ok := t.fds[figaro]; ok {
+		unix.Close(fd)
+		delete(t.fds, figaro)
+	}
+	if forget, ok := t.forget[figaro]; ok {
+		forget()
+		delete(t.forget, figaro)
+	}
+	return nil
+}
+
+func scopeName(figaro string) error {
+	if figaro == "" || figaro == "." || figaro == ".." || strings.ContainsAny(figaro, "/\x00") {
+		return fmt.Errorf("toolcgroup: %q is not a figaro id", figaro)
 	}
 	return nil
 }

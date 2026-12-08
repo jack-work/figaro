@@ -474,7 +474,7 @@ func Run() {
 		if lim.Parented() {
 			_, _ = tools.Root()
 		}
-		a.Sessions.Tools = tools
+		a.Sessions.Tools = peerChecked{tools}
 		a.ToolCgroups = reg
 	}
 	a.Policies = authz.NewPolicies(a.Owner, angelus.StoreFacts(backend))
@@ -766,4 +766,14 @@ func catalogProviders(loaded *config.Loaded) []string {
 		return out
 	}
 	return providerPkg.ConfiguredNames(loaded)
+}
+
+type peerChecked struct{ *toolcgroup.Tree }
+
+func (p peerChecked) FD(figaro string) (int, error) {
+	fd, err := p.Tree.FD(figaro)
+	if err != nil {
+		return fd, fmt.Errorf("%w; [authz] peer_check = false runs tools unattributed", err)
+	}
+	return fd, nil
 }

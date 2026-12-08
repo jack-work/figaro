@@ -123,7 +123,7 @@ func (s *Sandbox) Exec(ctx context.Context, req sandbox.ExecRequest) (sandbox.Pr
 	if s.Cgroup != nil {
 		var err error
 		if fd, err = s.Cgroup(); err != nil {
-			return nil, fmt.Errorf("%w; [authz] peer_check = false runs tools unattributed", err)
+			return nil, err
 		}
 	}
 	if s.started != nil {

@@ -16,6 +16,8 @@ func (t *Tree) FD(string) (int, error) { return -1, errUnsupported }
 
 func (t *Tree) Kill(string) error { return errUnsupported }
 
+func (t *Tree) Release(string) error { return errUnsupported }
+
 func Delegated() bool { return false }
 
 func ProcCgroupOf(int) (string, error) { return "", errUnsupported }

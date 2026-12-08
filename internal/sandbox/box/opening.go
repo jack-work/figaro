@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 
 	"github.com/jack-work/jkrpc"
@@ -78,8 +79,9 @@ func (s *Server) ServeConn(ctx context.Context, nc net.Conn, read []byte) {
 	}
 	s.serveConn(ctx, nc)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for scope := range s.scopes {
-		s.host.KillScope(scope)
+	scopes := maps.Clone(s.scopes)
+	s.mu.Unlock()
+	for scope := range scopes {
+		s.end(scope)
 	}
 }

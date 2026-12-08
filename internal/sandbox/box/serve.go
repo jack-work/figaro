@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"os"
@@ -33,8 +34,14 @@ type Server struct {
 	env    map[string]string
 	root   string
 	host   *local.Host
+	tree   ScopeTree
 	mu     sync.Mutex
 	scopes map[string]bool
+}
+
+type ScopeTree interface {
+	local.ToolCgroups
+	Release(scope string) error
 }
 
 func NewServer(workspace string) (*Server, error) {
@@ -48,8 +55,23 @@ func NewServer(workspace string) (*Server, error) {
 	return &Server{root: root, host: local.NewHost(local.DefaultTTL), scopes: map[string]bool{}}, nil
 }
 
-func (s *Server) ScopeCgroups(t local.ToolCgroups) {
-	s.host.Tools = t
+func (s *Server) ScopeCgroups(t ScopeTree) {
+	s.host.Tools, s.tree = t, t
+}
+
+func (s *Server) end(scope string) (int, bool) {
+	n, contained := s.host.KillScope(scope)
+	s.release(scope)
+	return n, contained
+}
+
+func (s *Server) release(scope string) {
+	if s.tree == nil || s.host.Running(scope) > 0 {
+		return
+	}
+	if err := s.tree.Release(scope); err != nil {
+		slog.Debug("box: a scope's cgroup stays until its processes exit", "scope", scope, "err", err)
+	}
 }
 
 func (s *Server) CallBackThrough(door string) error {
@@ -71,10 +93,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	defer func() {
 		wg.Wait()
 		s.mu.Lock()
-		for scope := range s.scopes {
-			s.host.KillScope(scope)
-		}
+		scopes := maps.Clone(s.scopes)
 		s.mu.Unlock()
+		for scope := range scopes {
+			s.end(scope)
+		}
 	}()
 	for {
 		nc, err := ln.Accept()
@@ -121,9 +144,13 @@ func (s *Server) serveConn(parent context.Context, nc net.Conn) {
 	c.mu.Lock()
 	procs := c.procs
 	c.procs = map[string]running{}
+	scope, opened := c.scope, c.box != nil
 	c.mu.Unlock()
 	for _, r := range procs {
 		<-r.proc.Done()
+	}
+	if opened {
+		s.release(scope)
 	}
 }
 
@@ -159,14 +186,14 @@ func (c *serverConn) handlers() map[string]jkrpc.HandlerFunc {
 			if _, err := c.opened(); err != nil {
 				return nil, err
 			}
-			n, _ := c.srv.host.KillScope(c.scope)
+			n, _ := c.srv.end(c.scope)
 			return n, nil
 		}),
 		mEnd: handle(func(struct{}) (any, error) {
 			if _, err := c.opened(); err != nil {
 				return nil, err
 			}
-			n, contained := c.srv.host.KillScope(c.scope)
+			n, contained := c.srv.end(c.scope)
 			return endResp{Killed: n, Contained: contained}, nil
 		}),
 		mRemove: handle(c.sessionDo(func(b sandbox.Sandbox, id string) (any, error) { return nil, b.Sessions().Remove(id) })),
