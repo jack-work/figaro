@@ -15,29 +15,37 @@ import (
 
 var hushAgentMu sync.RWMutex
 
-func ReviveHushAgent(h *managed.Hush) error {
-	return ensureHushReadyWith(h, lockedEnsure(h.EnsureReady))
+func ReviveHushAgent(ctx context.Context, h *managed.Hush) error {
+	return ensureHushReadyWith(ctx, h, lockedEnsure(h.EnsureReady))
 }
 
 func EnsureHushReady(h *managed.Hush) error {
-	return ensureHushReadyWith(h, h.EnsureReady)
+	return EnsureHushReadyCtx(context.Background(), h)
 }
 
-func ensureHushReadyWith(h *managed.Hush, ensure func() error) error {
+func EnsureHushReadyCtx(ctx context.Context, h *managed.Hush) error {
+	return ensureHushReadyWith(ctx, h, h.EnsureReady)
+}
+
+func EnsureHushGrant(h *managed.Hush, grant string) error {
+	return ensureHushReadyWith(context.Background(), h, func() error { return h.EnsureGrant(grant) })
+}
+
+func ensureHushReadyWith(ctx context.Context, h *managed.Hush, ensure func() error) error {
 	cfg := h.Config()
 	embedded := cfg != nil && h.Mode() == managed.ModeEmbedded
 	runtimeDir := ""
 	if embedded {
 		runtimeDir = cfg.RuntimeDir
 	}
-	return ensureStarted(ensure, embedded, runtimeDir)
+	return ensureStarted(ctx, ensure, embedded, runtimeDir)
 }
 
-func ensureStarted(ensure func() error, embedded bool, runtimeDir string) error {
+func ensureStarted(ctx context.Context, ensure func() error, embedded bool, runtimeDir string) error {
 	if !embedded {
 		return ensure()
 	}
-	return ensureReadyAfterTheHolderLetsGo(ensure, runtimeDir, hushStartWait)
+	return ensureReadyAfterTheHolderLetsGo(ctx, ensure, runtimeDir, hushStartWait)
 }
 
 func lockedEnsure(ensure func() error) func() error {
@@ -50,15 +58,17 @@ func lockedEnsure(ensure func() error) func() error {
 
 var hushStartWait = hushAgentDrainCeiling + 10*time.Second
 
-func ensureReadyAfterTheHolderLetsGo(ensure func() error, runtimeDir string, within time.Duration) error {
+func ensureReadyAfterTheHolderLetsGo(ctx context.Context, ensure func() error, runtimeDir string, within time.Duration) error {
 	err := ensure()
 	if err == nil {
 		return nil
 	}
-	held, settled, pid := waitOutHushHolder(runtimeDir, within)
+	held, settled, pid := waitOutHushHolder(ctx, runtimeDir, within)
 	switch {
 	case !held:
 		return err
+	case !settled && ctx.Err() != nil:
+		return fmt.Errorf("%w; waiting for the agent (pid %s) that holds %s was cancelled: %v", err, pid, filepath.Join(runtimeDir, "agent.pid"), ctx.Err())
 	case !settled:
 		return fmt.Errorf("%w; the agent (pid %s) holds %s and does not answer, and did not let go in %s: figaro does not signal it, stop it yourself", err, pid, filepath.Join(runtimeDir, "agent.pid"), within)
 	}
@@ -118,5 +128,5 @@ func reviveUsedHush() error {
 	if h == nil {
 		return errors.New("hush: no agent in use")
 	}
-	return ReviveHushAgent(h)
+	return ReviveHushAgent(context.Background(), h)
 }

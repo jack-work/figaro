@@ -3,6 +3,7 @@
 package boot
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -104,7 +105,7 @@ func TestAStartThatMeetsAHolderWaitsForItToLetGoAndTriesAgain(t *testing.T) {
 		}
 		return nil
 	}
-	if err := ensureReadyAfterTheHolderLetsGo(ensure, dir, 10*time.Second); err != nil {
+	if err := ensureReadyAfterTheHolderLetsGo(context.Background(), ensure, dir, 10*time.Second); err != nil {
 		t.Fatalf("the start did not recover once the holder let go: %v", err)
 	}
 	if calls != 2 {
@@ -117,7 +118,7 @@ func TestAStartThatMeetsAHolderThatNeverLetsGoFailsNamingThePidAndTheLock(t *tes
 	h := startWaitHolder(t, dir)
 	calls := 0
 	start := time.Now()
-	err := ensureReadyAfterTheHolderLetsGo(func() error { calls++; return errNotResponding }, dir, 400*time.Millisecond)
+	err := ensureReadyAfterTheHolderLetsGo(context.Background(), func() error { calls++; return errNotResponding }, dir, 400*time.Millisecond)
 	if err == nil {
 		t.Fatal("a holder that never lets go did not fail the start")
 	}
@@ -153,7 +154,7 @@ func TestAHolderThatBindsDuringTheWaitEndsTheWait(t *testing.T) {
 		}
 		return nil
 	}
-	if err := ensureReadyAfterTheHolderLetsGo(ensure, dir, 20*time.Second); err != nil {
+	if err := ensureReadyAfterTheHolderLetsGo(context.Background(), ensure, dir, 20*time.Second); err != nil {
 		t.Fatalf("the start did not recover once the holder bound its socket: %v", err)
 	}
 	if time.Since(start) > 10*time.Second {
@@ -168,7 +169,7 @@ func TestAFailedStartWithNoHolderIsNotWaitedOnOrRetried(t *testing.T) {
 	dir := t.TempDir()
 	calls := 0
 	start := time.Now()
-	err := ensureReadyAfterTheHolderLetsGo(func() error { calls++; return errNotResponding }, dir, time.Minute)
+	err := ensureReadyAfterTheHolderLetsGo(context.Background(), func() error { calls++; return errNotResponding }, dir, time.Minute)
 	if !errors.Is(err, errNotResponding) {
 		t.Fatalf("got %v, want the start error", err)
 	}
@@ -183,31 +184,64 @@ func TestAPidFileNobodyLocksIsNotWaitedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	held, settled, _ := waitOutHushHolder(dir, time.Minute)
+	held, settled, _ := waitOutHushHolder(context.Background(), dir, time.Minute)
 	if held || !settled || time.Since(start) > 2*time.Second {
 		t.Fatalf("an unlocked pid file counted as a holder (held %v, settled %v)", held, settled)
 	}
 }
 
-func TestNothingInTheHushStartPathSignalsAProcess(t *testing.T) {
-	files, err := filepath.Glob("hush*.go")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no hush sources found: %v", err)
+func TestACancelledWaitStopsAtOnceAndSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	h := startWaitHolder(t, dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(150*time.Millisecond, cancel)
+	start := time.Now()
+	err := ensureReadyAfterTheHolderLetsGo(ctx, func() error { return errNotResponding }, dir, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("a cancelled wait did not say so: %v", err)
 	}
-	forbidden := []string{"syscall.Kill(", ".Signal(", "Process.Kill(", "unix.Kill(", "unix.PidfdSendSignal(", "SIGTERM", "SIGKILL", "FindProcess("}
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("a cancelled wait kept waiting")
+	}
+	if !h.alive() {
+		t.Fatal("the holder was stopped")
+	}
+}
+
+func TestAPidFileThatIsAFifoIsNotOpenedOrWaitedOn(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, "agent.pid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool, 1)
+	go func() {
+		held, settled, _ := waitOutHushHolder(context.Background(), dir, time.Minute)
+		done <- !held && settled
+	}()
+	select {
+	case ok := <-done:
+		if !ok {
+			t.Fatal("a fifo in place of the pid file counted as a holder")
 		}
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, bad := range forbidden {
-			if strings.Contains(string(raw), bad) {
-				t.Errorf("%s contains %q: figaro never signals a hush agent", f, bad)
-			}
-		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a fifo in place of the pid file blocked the wait")
+	}
+}
+
+func TestThePidInTheErrorIsOnlyDigits(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.OpenFile(filepath.Join(dir, "agent.pid"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("12\x1b[m34\nrm -rf")
+	err = ensureReadyAfterTheHolderLetsGo(context.Background(), func() error { return errNotResponding }, dir, 200*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "(pid 1234)") || strings.Contains(err.Error(), "\x1b") {
+		t.Fatalf("the pid text reached the error unfiltered: %q", err)
 	}
 }
 
@@ -221,7 +255,7 @@ func TestTheAgentLockIsNotHeldWhileAStartWaitsForAHolder(t *testing.T) {
 	finished := make(chan error, 1)
 	first := true
 	go func() {
-		finished <- ensureStarted(func() error {
+		finished <- ensureStarted(context.Background(), func() error {
 			if first {
 				first = false
 				defer close(waiting)

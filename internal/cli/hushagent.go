@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/jack-work/hush/client"
 
@@ -28,7 +29,11 @@ func retireHushAgent() (sock string, stopped bool, heldBy []string, err error) {
 	}
 
 	os.Remove(filepath.Join(boot.HushUsersDir(sock), boot.HushUserKey(boot.AngelusRuntimeDir())))
-	defer os.Remove(boot.HushClaimPath())
+	defer func() {
+		if !errors.Is(err, errHushAgentStuck) {
+			os.Remove(boot.HushClaimPath())
+		}
+	}()
 
 	heldBy, err = otherLiveHushUsers(sock)
 	if err != nil {
@@ -114,6 +119,11 @@ func reportRetiredHushAgent() {
 	case len(heldBy) > 0:
 		fmt.Fprintf(stderrw, "hush agent left running: still in use by %s\n", strings.Join(heldBy, ", "))
 	case stopped:
-		fmt.Fprintln(stderrw, "hush agent retired")
+		dir := filepath.Dir(sock)
+		if pid, held := boot.AwaitHushAgentExit(dir, 3*time.Second); held {
+			fmt.Fprintf(stderrw, "hush agent is draining: pid %s still holds %s\n", pid, filepath.Join(dir, "agent.pid"))
+		} else {
+			fmt.Fprintln(stderrw, "hush agent retired")
+		}
 	}
 }

@@ -131,7 +131,7 @@ func keepHushAlive(ctx context.Context, h *managed.Hush) {
 		}
 		claimed = true
 	}
-	if err := boot.ReviveHushAgent(h); err != nil {
+	if err := boot.ReviveHushAgent(ctx, h); err != nil {
 		slog.Warn("hush keep-alive: initial ensure failed", "err", err)
 	} else {
 		claim()

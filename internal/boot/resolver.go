@@ -230,7 +230,7 @@ func ensureExchangeCredential(loaded *config.Loaded, mh *managed.Hush, reg *prov
 		return nil
 	}
 
-	if err := mh.EnsureGrant(reg.ExchangeGrant); err != nil {
+	if err := EnsureHushGrant(mh, reg.ExchangeGrant); err != nil {
 		return err
 	}
 

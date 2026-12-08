@@ -11,6 +11,7 @@ import (
 	hush "github.com/jack-work/hush/client"
 
 	"github.com/jack-work/figaro/internal/auth"
+	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/config"
 )
 
@@ -58,7 +59,7 @@ func runAzureLogin(ctx context.Context, loaded *config.Loaded, c auth.Console) e
 	if err != nil {
 		return err
 	}
-	if err := MustHush().EnsureGrant(entraGrant); err != nil {
+	if err := boot.EnsureHushGrant(MustHush(), entraGrant); err != nil {
 		return azureGrantError(err)
 	}
 	tok, err := auth.LoginAzure(ctx, cfg, c)
