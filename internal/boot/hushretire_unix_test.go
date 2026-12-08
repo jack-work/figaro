@@ -111,7 +111,7 @@ func shortRetireWait(t *testing.T) {
 
 func TestAnAgentOutsideTheRuntimeDirIsAskedToShutDownThenTheStartProceeds(t *testing.T) {
 	shortRetireWait(t)
-	oldDir, newDir := filepath.Join(t.TempDir(), "old"), filepath.Join(t.TempDir(), "new")
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	old := startOldAgent(t, oldDir, true, false)
 	isolatedClaim(t, oldDir)
 	calls := 0
@@ -137,7 +137,7 @@ func TestAnAgentOutsideTheRuntimeDirIsAskedToShutDownThenTheStartProceeds(t *tes
 
 func TestAnOldAgentThatIgnoresTheShutdownRefusesTheStartNamingIt(t *testing.T) {
 	shortRetireWait(t)
-	oldDir, newDir := filepath.Join(t.TempDir(), "old"), filepath.Join(t.TempDir(), "new")
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	startOldAgent(t, oldDir, false, false)
 	isolatedClaim(t, oldDir)
 	calls := 0
@@ -157,7 +157,7 @@ func TestAnOldAgentThatIgnoresTheShutdownRefusesTheStartNamingIt(t *testing.T) {
 
 func TestAnOldAgentThatDoesNotAnswerRefusesTheStartNamingIt(t *testing.T) {
 	shortRetireWait(t)
-	oldDir, newDir := filepath.Join(t.TempDir(), "old"), filepath.Join(t.TempDir(), "new")
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	startOldAgent(t, oldDir, false, true)
 	isolatedClaim(t, oldDir)
 	err := ensureStarted(context.Background(), func() error { return nil }, true, newDir)
@@ -168,7 +168,7 @@ func TestAnOldAgentThatDoesNotAnswerRefusesTheStartNamingIt(t *testing.T) {
 
 func TestAnAgentInTheRuntimeDirItselfIsLeftAlone(t *testing.T) {
 	shortRetireWait(t)
-	dir := filepath.Join(t.TempDir(), "run")
+	dir := filepath.Join(shortTempDir(t), "run")
 	agent := startOldAgent(t, dir, true, false)
 	isolatedClaim(t, dir)
 	if err := ensureStarted(context.Background(), func() error { return nil }, true, dir); err != nil {
@@ -190,7 +190,7 @@ func TestAStartWithNoClaimAsksNobodyToShutDown(t *testing.T) {
 
 func TestAClaimNamingAnAgentThatIsGoneIsIgnored(t *testing.T) {
 	shortRetireWait(t)
-	oldDir := filepath.Join(t.TempDir(), "old")
+	oldDir := filepath.Join(shortTempDir(t), "old")
 	isolatedClaim(t, oldDir)
 	calls := 0
 	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, filepath.Join(t.TempDir(), "run")); err != nil || calls != 1 {

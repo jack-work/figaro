@@ -21,7 +21,10 @@ import (
 
 func TestRetireHushAgentNeverSignalsAnAgentThatDoesNotAnswerTheShutdown(t *testing.T) {
 	isolateRuntime(t)
-	run := filepath.Join(t.TempDir(), "run")
+	short, err := os.MkdirTemp("", "hs")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(short) })
+	run := filepath.Join(short, "run")
 	require.NoError(t, os.MkdirAll(run, 0o700))
 	ln, err := net.Listen("unix", boot.HushAgentSocket(run))
 	require.NoError(t, err)

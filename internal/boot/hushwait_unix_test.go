@@ -18,6 +18,16 @@ import (
 
 const waitHolderEnv = "FIGARO_HUSH_WAIT_HOLDER"
 
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", "hw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	return d
+}
+
 func TestHushWaitHolderProcess(t *testing.T) {
 	dir := os.Getenv(waitHolderEnv)
 	if dir == "" {
@@ -143,7 +153,7 @@ func TestAStartThatMeetsAHolderThatNeverLetsGoFailsNamingThePidAndTheLock(t *tes
 }
 
 func TestAHolderThatBindsDuringTheWaitEndsTheWait(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortTempDir(t)
 	h := startWaitHolder(t, dir, waitHolderEnv+"_LISTEN_MS=300")
 	start := time.Now()
 	calls := 0
