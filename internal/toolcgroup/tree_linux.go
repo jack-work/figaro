@@ -259,6 +259,27 @@ func (t *Tree) FD(figaro string) (int, error) {
 	return fd, nil
 }
 
+func (t *Tree) Kill(figaro string) error {
+	if figaro == "" || filepath.Base(figaro) != figaro || figaro == "." || figaro == ".." {
+		return fmt.Errorf("toolcgroup: %q is not a figaro id", figaro)
+	}
+	t.mu.Lock()
+	root, err := t.placed()
+	t.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(t.mount, t.cgroupOf(root, figaro), "cgroup.kill"), "1"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("toolcgroup: kill the tools of %s: %w", figaro, err)
+	}
+	return nil
+}
+
+func Delegated() bool {
+	own, err := ProcCgroupOf(os.Getpid())
+	return err == nil && writable(filepath.Join(Mount, own), own) == nil
+}
+
 func ProcCgroupOf(pid int) (string, error) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cgroup")
 	if err != nil {

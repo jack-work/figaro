@@ -1,0 +1,129 @@
+//go:build linux
+
+package local
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jack-work/figaro/api/sandbox"
+	"github.com/jack-work/figaro/internal/toolcgroup"
+)
+
+func cgroupTree(t *testing.T) *toolcgroup.Tree {
+	t.Helper()
+	own, err := toolcgroup.ProcCgroupOf(os.Getpid())
+	if err != nil {
+		t.Skipf("no unified cgroup: %v", err)
+	}
+	root := filepath.Join(own, fmt.Sprintf("reaptest-%d-%d", os.Getpid(), time.Now().UnixNano()))
+	dir := filepath.Join(toolcgroup.Mount, root)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Skipf("this test's cgroup is not delegated: %v", err)
+	}
+	t.Cleanup(func() {
+		subs, _ := filepath.Glob(filepath.Join(dir, "tools-*"))
+		for _, sub := range subs {
+			os.WriteFile(filepath.Join(sub, "cgroup.kill"), []byte("1"), 0o644)
+			for range 50 {
+				if os.Remove(sub) == nil {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		os.Remove(dir)
+	})
+	return toolcgroup.At(toolcgroup.Mount, root, toolcgroup.NewRegistry(), toolcgroup.Limits{})
+}
+
+func pidIn(t *testing.T, path string) int {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if raw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(raw)) != "" {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+			return pid
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s was never written", path)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func gone(pid int, within time.Duration) bool {
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil || strings.Contains(string(raw), ") Z ") {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+func strays(t *testing.T, host *Host, scope string) (orphan, escapee int) {
+	t.Helper()
+	dir := t.TempDir()
+	box, err := Provider{Host: host}.Open(context.Background(), sandbox.Spec{Figaro: scope, Workspace: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := fmt.Sprintf("sleep 300 >/dev/null 2>&1 & echo $! > %q; setsid sleep 300 >/dev/null 2>&1 & echo $! > %q",
+		filepath.Join(dir, "orphan"), filepath.Join(dir, "escapee"))
+	sess, err := box.Sessions().Start(sandbox.ExecRequest{Command: cmd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan, escapee = pidIn(t, filepath.Join(dir, "orphan")), pidIn(t, filepath.Join(dir, "escapee"))
+	select {
+	case <-sess.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session's leader did not exit")
+	}
+	if gone(orphan, 100*time.Millisecond) || gone(escapee, 100*time.Millisecond) {
+		t.Fatal("canary: a stray is gone before the scope was reaped")
+	}
+	return orphan, escapee
+}
+
+func TestReapingAScopeEndsItsOrphansAndEscapeesInItsCgroup(t *testing.T) {
+	host := NewHost(DefaultTTL)
+	host.Tools = cgroupTree(t)
+	orphan, escapee := strays(t, host, "aria-a")
+	other := NewHost(DefaultTTL)
+	other.Tools = host.Tools
+	bystander, _ := strays(t, other, "aria-b")
+	host.KillScope("aria-a")
+	if !gone(orphan, 5*time.Second) {
+		t.Errorf("the orphan %d of an exited leader outlived the reap", orphan)
+	}
+	if !gone(escapee, 5*time.Second) {
+		t.Errorf("the setsid escapee %d outlived the reap", escapee)
+	}
+	if gone(bystander, 200*time.Millisecond) {
+		t.Errorf("another scope's process %d died with this one", bystander)
+	}
+}
+
+func TestReapingAScopeWithoutACgroupSignalsTheGroupOfAnExitedLeader(t *testing.T) {
+	host := NewHost(DefaultTTL)
+	orphan, _ := strays(t, host, "aria-a")
+	host.KillScope("aria-a")
+	if !gone(orphan, 5*time.Second) {
+		t.Errorf("the orphan %d of an exited leader outlived the reap", orphan)
+	}
+}

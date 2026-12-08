@@ -378,7 +378,7 @@ func (b twoBoxes) startSession(t *testing.T, id, pids string) int {
 func pidGone(pid int, within time.Duration) bool {
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
+		if raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err != nil || strings.Contains(string(raw), ") Z ") {
 			return true
 		}
 		time.Sleep(20 * time.Millisecond)

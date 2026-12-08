@@ -48,6 +48,10 @@ func NewServer(workspace string) (*Server, error) {
 	return &Server{root: root, host: local.NewHost(local.DefaultTTL), scopes: map[string]bool{}}, nil
 }
 
+func (s *Server) ScopeCgroups(t local.ToolCgroups) {
+	s.host.Tools = t
+}
+
 func (s *Server) CallBackThrough(door string) error {
 	abs, err := filepath.Abs(door)
 	if err != nil {

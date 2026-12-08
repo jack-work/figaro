@@ -2,6 +2,7 @@ package local
 
 import (
 	"fmt"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ type Host struct {
 
 type ToolCgroups interface {
 	FD(figaro string) (int, error)
+	Kill(figaro string) error
 }
 
 func NewHost(ttl time.Duration) *Host {
@@ -65,6 +67,11 @@ func (h *Host) KillScope(scope string) int {
 	h.mu.Unlock()
 	for _, s := range victims {
 		s.Kill()
+	}
+	if h.Tools != nil {
+		if err := h.Tools.Kill(scope); err != nil {
+			slog.Warn("processes of the scope that left its process group may outlive it", "scope", scope, "err", err)
+		}
 	}
 	return len(victims)
 }
@@ -174,12 +181,7 @@ func (s *session) Kill() error {
 	s.mu.Lock()
 	s.killed = true
 	s.mu.Unlock()
-	select {
-	case <-s.Done():
-		return nil
-	default:
-		return s.Process.Kill()
-	}
+	return s.Process.Kill()
 }
 
 func (s *session) Poll() []byte {

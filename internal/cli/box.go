@@ -11,6 +11,7 @@ import (
 	"github.com/jack-work/figaro/api/sandbox"
 	"github.com/jack-work/figaro/internal/cmdkit"
 	"github.com/jack-work/figaro/internal/sandbox/box"
+	"github.com/jack-work/figaro/internal/toolcgroup"
 )
 
 var boxVerb = verb("box", &cmdkit.Command{
@@ -72,6 +73,12 @@ func runBoxServe(sock, workspace, door string) error {
 		if err := srv.CallBackThrough(door); err != nil {
 			return err
 		}
+	}
+	if toolcgroup.Delegated() {
+		srv.ScopeCgroups(toolcgroup.Own(toolcgroup.NewRegistry(), toolcgroup.Limits{}))
+		fmt.Fprintln(stderrw, "box: each scope runs in its own cgroup, ended whole when the scope is reaped")
+	} else {
+		fmt.Fprintln(stderrw, "box: no delegated cgroup (Delegate=yes on this unit): a reaped scope's processes that left its process group (setsid) outlive it")
 	}
 	ln, err := box.Listen(sock)
 	if err != nil {
