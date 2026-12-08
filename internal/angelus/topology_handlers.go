@@ -257,7 +257,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		Provider:        prov,
 		ProviderFactory: h.boxedFactory(),
 		Models:          h.angelus.Models,
-		Toolbox:         figaro.Toolbox{Box: figaro.SandboxOf(cbState.Snapshot()), Tools: reg, Close: func() { box.Close() }},
+		Toolbox:         figaro.Toolbox{Box: figaro.SandboxOf(cbState.Snapshot()), Tools: reg, Leave: h.leaveBox(id, figaro.SandboxOf(cbState.Snapshot())), Close: func() { box.Close() }},
 		ToolboxIn:       h.toolboxFor(id, cbState),
 		Projector:       uiir.New(reg).Naming(h.angelus.senderName),
 		Backend:         backend,

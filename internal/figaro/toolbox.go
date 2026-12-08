@@ -14,6 +14,7 @@ const sandboxKey = "system.sandbox"
 type Toolbox struct {
 	Box   string
 	Tools *tool.Registry
+	Leave func()
 	Close func()
 }
 
@@ -37,6 +38,12 @@ func (a *Agent) tools() *tool.Registry {
 		return t.Tools
 	}
 	return nil
+}
+
+func (t *Toolbox) leave() {
+	if t != nil && t.Leave != nil {
+		t.Leave()
+	}
 }
 
 func (a *Agent) toolboxMoved() (bool, string) {
@@ -63,6 +70,7 @@ func (a *Agent) syncToolbox(ctx context.Context) error {
 	}
 	next.Box = want
 	a.toolbox.Store(&next)
+	cur.leave()
 	cur.close()
 	from := ""
 	if cur != nil {

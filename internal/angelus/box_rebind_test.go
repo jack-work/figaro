@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -320,5 +322,59 @@ func waitFor(t *testing.T, path string) {
 			t.Fatalf("%s never appeared", path)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func hostSession(t *testing.T) (twoBoxes, string, int) {
+	t.Helper()
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	b := twoBoxRig(t, fmt.Sprintf("bg:[ -e %q ] || echo $$ > %q; exec sleep 300", pidfile, pidfile))
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.turn(t, id.FigaroID)
+	waitFor(t, pidfile)
+	raw, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if syscall.Kill(pid, 0) != nil {
+		t.Fatalf("canary: the host session %d is not running", pid)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	return b, id.FigaroID, pid
+}
+
+func pidGone(pid int, within time.Duration) bool {
+	deadline := time.Now().Add(within)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(pid, 0) != nil {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+func TestMovingAHostAriaIntoABoxEndsItsHostSessions(t *testing.T) {
+	b, id, pid := hostSession(t)
+	b.move(t, id, "judge")
+	b.turn(t, id)
+	if !pidGone(pid, 5*time.Second) {
+		t.Fatalf("host session %d outlived the move into a box", pid)
+	}
+}
+
+func TestSettingLocalOnAHostAriaIsNoMove(t *testing.T) {
+	b, id, pid := hostSession(t)
+	b.move(t, id, "local")
+	b.turn(t, id)
+	if pidGone(pid, 500*time.Millisecond) {
+		t.Fatalf("setting local on a host aria ended its host session %d", pid)
 	}
 }
