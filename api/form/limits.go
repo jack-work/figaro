@@ -12,7 +12,10 @@ const (
 	// DeltaKeyBytesKey caps one property's rendered value.
 	DeltaKeyBytesKey = "system.delta_key_bytes"
 	// DeltaBytesKey caps the whole rendered block for one form at one stamp,
-	// before the elision tail.
+	// before the elision tail. Set on the bound form, it counts every byte of
+	// the block (key names, punctuation, the removed list); unset, the default
+	// counts value bytes only, so a stamp rendered before it was set keeps its
+	// bytes on a cold retranslation.
 	DeltaBytesKey = "system.delta_bytes"
 )
 
@@ -24,12 +27,17 @@ const (
 type DeltaLimits struct {
 	KeyBytes   int
 	TotalBytes int
+	// CountAll: TotalBytes counts key names, punctuation and the removed list,
+	// not values alone. True when the bound form sets DeltaBytesKey.
+	CountAll bool
 }
 
 func ReadDeltaLimits(snap Snapshot) DeltaLimits {
+	_, set := snap.Get(DeltaBytesKey)
 	return DeltaLimits{
 		KeyBytes:   readIntKey(snap, DeltaKeyBytesKey, DefaultDeltaKeyBytes),
 		TotalBytes: readIntKey(snap, DeltaBytesKey, DefaultDeltaBytes),
+		CountAll:   set,
 	}
 }
 

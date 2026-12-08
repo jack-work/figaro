@@ -69,8 +69,13 @@ whole changed value, so keep studied values small if context matters.
   another figaro; anyone else hears "not found". A figaro cannot study
   itself, and `cast` still takes unbound forms only. To change the keys, drop and study again.
 - `system.study_incantation` on **your own bound form**: `{onstudy, onupdate,
-  ondrop}` (a bare string is `onstudy` alone), a sentence added to each event so a figaro is told what the change
-  MEANS to it, not just what changed.
+  ondrop, ontruncate}` (a bare string is `onstudy` alone), a sentence added to each event so a figaro is told what the change
+  MEANS to it, not just what changed. `ontruncate` is said instead of the elision note when a block was cut to fit
+  `system.delta_bytes` / `system.delta_key_bytes`; fetch what you need one key or prefix at a time:
+  `figaro get --id <form> -j <key|prefix>`.
+- `system.delta_bytes` (block) and `system.delta_key_bytes` (one value) on your bound form bound each study block. Set,
+  `delta_bytes` counts every byte of the block (key names, punctuation, the removed list); unset, it defaults to 8192
+  value bytes.
 - Without `--keys` every key but `system.*` is mirrored.
 
 **Recommended**: put a short primer in your **base outfit**, every key an
