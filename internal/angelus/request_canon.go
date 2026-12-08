@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -62,7 +63,7 @@ func refuseFoldedTwins(raw json.RawMessage, t reflect.Type) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := walkTwins(dec, t, ""); err != nil {
+	if err := walkTwins(dec, t, make([]step, 0, 16)); err != nil {
 		if errors.Is(err, errUnreadable) {
 			return errors.New("the request could not be read to check its field names")
 		}
@@ -71,7 +72,7 @@ func refuseFoldedTwins(raw json.RawMessage, t reflect.Type) error {
 	return nil
 }
 
-func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
+func walkTwins(dec *json.Decoder, t reflect.Type, at []step) error {
 	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -91,7 +92,8 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
 		if t.Kind() == reflect.Struct {
 			fields = jsonFields(t)
 		}
-		seen := map[string]string{}
+		var held [8]seenName
+		seen := held[:0]
 		for dec.More() {
 			tok, err := dec.Token()
 			if err != nil {
@@ -104,11 +106,13 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
 			} else if f, ok := fieldFor(fields, key); ok {
 				name, inner = f, fields[f]
 			}
-			if prior, twice := seen[name]; twice {
-				return fmt.Errorf("%s%q and %q name one field; send it once", at, prior, key)
+			for _, prior := range seen {
+				if prior.name == name {
+					return fmt.Errorf("%s%q and %q name one field; send it once", stepsText(at), prior.key, key)
+				}
 			}
-			seen[name] = key
-			if err := walkTwins(dec, inner, at+key+"."); err != nil {
+			seen = append(seen, seenName{name: name, key: key})
+			if err := walkTwins(dec, inner, append(at, step{key: key})); err != nil {
 				return err
 			}
 		}
@@ -125,7 +129,7 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
 			return skipRest(dec, tok)
 		}
 		for i := 0; dec.More(); i++ {
-			if err := walkTwins(dec, t.Elem(), fmt.Sprintf("%s%d.", at, i)); err != nil {
+			if err := walkTwins(dec, t.Elem(), append(at, step{index: i, item: true})); err != nil {
 				return err
 			}
 		}
@@ -135,6 +139,27 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
 		return nil
 	}
 	return skipValue(dec)
+}
+
+type seenName struct{ name, key string }
+
+type step struct {
+	key   string
+	index int
+	item  bool
+}
+
+func stepsText(at []step) string {
+	var b strings.Builder
+	for _, s := range at {
+		if s.item {
+			b.WriteString(strconv.Itoa(s.index))
+		} else {
+			b.WriteString(s.key)
+		}
+		b.WriteByte('.')
+	}
+	return b.String()
 }
 
 func skipValue(dec *json.Decoder) error {
