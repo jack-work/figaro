@@ -8,25 +8,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 )
 
 func awaitAgentGone(ctx context.Context, runtimeDir string, within time.Duration) error {
 	pid := filepath.Join(runtimeDir, "agent.pid")
-	f, err := os.Open(pid)
+	f, err := openOwnPidFile(pid)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("hush: the pid file %s cannot be shown to be this user's, so the old agent's exit cannot be shown: %w", pid, err)
 	}
 	defer f.Close()
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
 	for deadline := time.Now().Add(within); ; {
-		if syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil {
-			syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		if lockFree(f) {
 			return nil
 		}
 		if time.Now().After(deadline) {

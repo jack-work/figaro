@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -83,5 +84,22 @@ func TestARenewalStopsWaitingWhenItsDaemonStops(t *testing.T) {
 	}
 	if waited := time.Since(start); waited > 10*time.Second {
 		t.Fatalf("waited %s after its context ended", waited)
+	}
+}
+
+func TestTheRenewalWaitDoesNotBlockOnAFifoPidFile(t *testing.T) {
+	dir := shortTempDir(t)
+	if err := syscall.Mkfifo(filepath.Join(dir, "agent.pid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- awaitAgentGone(context.Background(), dir, time.Minute) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "cannot be shown to be this user's") {
+			t.Fatalf("a fifo pid file did not stop the renewal wait with a reason: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a fifo in place of the pid file blocked the renewal's wait")
 	}
 }
