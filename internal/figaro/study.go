@@ -287,3 +287,33 @@ func (a *Agent) Cast(ctx context.Context, roleID string, rolePatch *form.Patch) 
 func (a *Agent) StudyList() []string {
 	return StudiesFromSnapshot(a.form.Snapshot())
 }
+
+type studyManyBackend interface {
+	StudyForms(observerID string, studies []store.StudySpec) (store.StudyDecl, error)
+}
+
+// StudyMany declares several studies in one write of the bound form and
+// states each in the IR.
+func (a *Agent) StudyMany(studies []store.StudySpec) ([]string, error) {
+	for _, s := range studies {
+		if err := a.requireStudyTarget(s.Form); err != nil {
+			return nil, err
+		}
+	}
+	sb, ok := a.backend.(studyManyBackend)
+	if !ok {
+		return nil, fmt.Errorf("study: this backend cannot study")
+	}
+	decl, err := sb.StudyForms(a.id, studies)
+	if err != nil {
+		return nil, err
+	}
+	if !decl.Changed {
+		return decl.Studies, nil
+	}
+	a.publishStudies(decl)
+	for _, s := range studies {
+		a.appendStudyMark(s.Form, true)
+	}
+	return decl.Studies, nil
+}

@@ -308,3 +308,31 @@ func TestTheDaemonSaysItAppliesRoleStudies(t *testing.T) {
 		t.Fatalf("hello does not advertise %s: a new CLI would warn that every cast's role studies went unapplied", rpc.CapRoleStudies)
 	}
 }
+
+func TestACastWritesTheHoldersFormOnceForAllTheRolesStudies(t *testing.T) {
+	r := newStudyRig(t)
+	holder := r.figaro(t)
+	declared := map[string]string{}
+	for i := 0; i < 4; i++ {
+		declared[r.queue(t)] = `["queue.**"]`
+	}
+	role := r.role(t, declared)
+	r.cast(t, holder, r.role(t, nil))
+	before, err := r.b.FormVersion(holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res := r.cast(t, holder, role)
+
+	after, err := r.b.FormVersion(holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.RoleStudies) != 4 {
+		t.Fatalf("cast added %v, want the four declared forms", res.RoleStudies)
+	}
+	if writes := after - before; writes > 2 {
+		t.Fatalf("the holder's form took %d writes for one cast: one for the role and one for all its studies is the most", writes)
+	}
+}

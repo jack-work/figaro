@@ -40,18 +40,6 @@ func (h *handlers) holderMayRead(holder string, d form.DeclaredStudy) string {
 	return ""
 }
 
-func (h *handlers) studyAsHolder(ctx context.Context, holder, formID string, keys []string) error {
-	params, err := json.Marshal(rpc.StudyRequest{FormID: formID, Keys: keys})
-	if err != nil {
-		return err
-	}
-	if params, err = rpc.WithAria(params, holder); err != nil {
-		return err
-	}
-	_, err = h.hubFor(holder).route(ctx, rpc.MethodStudy, params)
-	return err
-}
-
 func (h *handlers) applyRoleStudies(ctx context.Context, role, holder string) (applied, warnings []string) {
 	rsnap, err := h.angelus.Backend.FormState(role)
 	if err != nil {
@@ -61,6 +49,16 @@ func (h *handlers) applyRoleStudies(ctx context.Context, role, holder string) (a
 	if err != nil {
 		return nil, []string{fmt.Sprintf("%s's declared studies were not applied: %v", role, err)}
 	}
+	if len(declared) == 0 {
+		return nil, nil
+	}
+	hsnap, err := h.angelus.Backend.FormState(holder)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("%s's declared studies were not applied to %s: %v", role, holder, err)}
+	}
+	held := form.Studies(hsnap)
+	var take []store.StudySpec
+	var fresh []string
 	for _, d := range declared {
 		if why := h.holderMayRead(holder, d); why != "" {
 			if p := h.angelus.Policies; p != nil && !p.Enforces(authz.KeyGrants) {
@@ -70,34 +68,68 @@ func (h *handlers) applyRoleStudies(ctx context.Context, role, holder string) (a
 				continue
 			}
 		}
-		added, err := h.applyOneRoleStudy(ctx, holder, d)
-		if err != nil {
+		if err := store.RequireStudyTarget(h.angelus.Backend, holder, d.Form); err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s declares a study of %s that %s did not take: %v", role, d.Form, holder, err))
 			continue
 		}
-		if added {
-			applied = append(applied, d.Form)
+		had := slices.Contains(held, d.Form)
+		if had && covers(form.StudyGlobs(hsnap, d.Form), form.StudyGlobsFor(d.Keys)) {
+			continue
+		}
+		take = append(take, store.StudySpec{Form: d.Form, Keys: d.Keys})
+		if !had {
+			fresh = append(fresh, d.Form)
 		}
 	}
-	return applied, warnings
+	if len(take) == 0 {
+		return nil, warnings
+	}
+	if err := h.studyManyAsHolder(holder, take); err != nil {
+		names := make([]string, len(take))
+		for i, s := range take {
+			names[i] = s.Form
+		}
+		warnings = append(warnings, fmt.Sprintf("%s declares studies of %s that %s did not take: %v", role, strings.Join(names, ", "), holder, err))
+		after, rerr := h.angelus.Backend.FormState(holder)
+		if rerr != nil {
+			return nil, warnings
+		}
+		now := form.Studies(after)
+		fresh = slices.DeleteFunc(fresh, func(f string) bool { return !slices.Contains(now, f) })
+	}
+	return fresh, warnings
 }
 
-func (h *handlers) applyOneRoleStudy(ctx context.Context, holder string, d form.DeclaredStudy) (added bool, err error) {
-	if err := store.RequireStudyTarget(h.angelus.Backend, holder, d.Form); err != nil {
-		return false, err
+type studiesMany interface {
+	StudyMany(studies []store.StudySpec) ([]string, error)
+}
+
+type storeStudiesMany interface {
+	StudyForms(observerID string, studies []store.StudySpec) (store.StudyDecl, error)
+}
+
+func (h *handlers) studyManyAsHolder(holder string, take []store.StudySpec) error {
+	if hb := h.angelus.Hubs.get(holder); hb != nil {
+		if agent, ok := hb.boundAgent().(studiesMany); ok {
+			_, err := agent.StudyMany(take)
+			return err
+		}
 	}
-	hsnap, err := h.angelus.Backend.FormState(holder)
+	sb, ok := h.angelus.Backend.(storeStudiesMany)
+	if !ok {
+		return fmt.Errorf("study: this backend cannot study")
+	}
+	decl, err := sb.StudyForms(holder, take)
 	if err != nil {
-		return false, err
+		return err
 	}
-	held := slices.Contains(form.Studies(hsnap), d.Form)
-	if held && covers(form.StudyGlobs(hsnap, d.Form), form.StudyGlobsFor(d.Keys)) {
-		return false, nil
+	if decl.Changed {
+		h.angelus.Backend.SetObservedForms(holder, decl.Studies)
+		for _, s := range take {
+			h.markStudyForHub(holder, s.Form, true)
+		}
 	}
-	if err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {
-		return false, err
-	}
-	return !held, nil
+	return nil
 }
 
 func covers(have, want []string) bool {
