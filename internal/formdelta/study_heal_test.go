@@ -219,3 +219,49 @@ func TestAWindowOfAFormThatIsGoneIsMarkedAndDeliveryGoesOn(t *testing.T) {
 		t.Fatalf("the window of a gone form is not marked resync: %v", ds)
 	}
 }
+
+type countingLog struct {
+	arialog.Log[message.Message]
+	read int
+}
+
+func (l *countingLog) ReadPage(from, to uint64, limit int) ([]arialog.Entry[message.Message], int) {
+	es, next := l.Log.ReadPage(from, to, limit)
+	l.read += len(es)
+	return es, next
+}
+
+func TestSealsOfRecordsThatDoNotAdvanceTheStudyReadAConstantEach(t *testing.T) {
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	inner, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &countingLog{Log: inner}
+	const n = 400
+	for i := 0; i < n; i++ {
+		e := appendRecord(t, inner, message.RoleOutput)
+		if len(e.StudyVersions) == 0 {
+			t.Fatalf("record %d carries no study versions", e.LT)
+		}
+		if err := RecordDelivered(be, aria, log, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if log.read > 4*n {
+		t.Fatalf("%d seals read %d IR entries: each seal re-reads every record since the study last changed", n, log.read)
+	}
+}

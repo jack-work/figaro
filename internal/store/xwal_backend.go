@@ -158,8 +158,9 @@ func transEntrySize(e arialog.Entry[[]json.RawMessage]) int {
 }
 
 type ariaHandle struct {
-	ir    *treeLog[message.Message]
-	trans map[string]*treeLog[[]json.RawMessage]
+	ir          *treeLog[message.Message]
+	trans       map[string]*treeLog[[]json.RawMessage]
+	studySealed atomic.Uint64
 }
 
 type metaCache struct {
@@ -443,16 +444,32 @@ func (b *XwalBackend) PutStudyRow(ariaID string, lt uint64, row json.RawMessage)
 	return fmt.Errorf("%w: record %d", ErrStudyRowBehind, lt)
 }
 
-func (b *XwalBackend) StudyRowsThrough(ariaID string) uint64 {
+func (b *XwalBackend) StudySealedThrough(ariaID string) uint64 {
+	sealed := uint64(0)
+	if h, err := b.handle(ariaID); err == nil {
+		sealed = h.studySealed.Load()
+	}
 	log, err := b.OpenStudyDeltas(ariaID)
 	if err != nil {
-		return 0
+		return sealed
 	}
-	tail, ok := log.PeekTail()
-	if !ok {
-		return 0
+	if tail, ok := log.PeekTail(); ok {
+		sealed = max(sealed, tail.FigaroLT)
 	}
-	return tail.FigaroLT
+	return sealed
+}
+
+func (b *XwalBackend) MarkStudySealed(ariaID string, lt uint64) {
+	h, err := b.handle(ariaID)
+	if err != nil {
+		return
+	}
+	for {
+		cur := h.studySealed.Load()
+		if lt <= cur || h.studySealed.CompareAndSwap(cur, lt) {
+			return
+		}
+	}
 }
 
 func (b *XwalBackend) openRowLog(ariaID, key, ch string) (arialog.Log[[]json.RawMessage], error) {

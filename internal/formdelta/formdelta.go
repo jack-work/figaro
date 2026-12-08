@@ -127,8 +127,9 @@ func Materialize(b Backend, ariaID string, entries []arialog.Entry[message.Messa
 	return err
 }
 
-type rowsTail interface {
-	StudyRowsThrough(ariaID string) uint64
+type sealedThrough interface {
+	StudySealedThrough(ariaID string) uint64
+	MarkStudySealed(ariaID string, lt uint64)
 }
 
 func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
@@ -136,8 +137,9 @@ func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message],
 		return nil
 	}
 	from := e.LT
-	if rt, ok := b.(rowsTail); ok {
-		from = min(from, rt.StudyRowsThrough(ariaID)+1)
+	sealed, memo := b.(sealedThrough)
+	if memo {
+		from = min(from, sealed.StudySealedThrough(ariaID)+1)
 	}
 	seed := Seed{}
 	if prev, _ := log.ReadPage(0, from, 1); len(prev) > 0 {
@@ -147,8 +149,13 @@ func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message],
 	if len(entries) == 0 || entries[len(entries)-1].LT != e.LT {
 		entries = append(entries, e)
 	}
-	_, err := assemble(b, ariaID, seed, entries, true)
-	return err
+	if _, err := assemble(b, ariaID, seed, entries, true); err != nil {
+		return err
+	}
+	if memo {
+		sealed.MarkStudySealed(ariaID, e.LT)
+	}
+	return nil
 }
 
 func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], heals bool) (map[uint64]map[string]livedoc.FormDelta, error) {
