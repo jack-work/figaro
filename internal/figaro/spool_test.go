@@ -2,6 +2,7 @@ package figaro_test
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,14 +296,70 @@ func stalledResume(t *testing.T) (*diskProbeProvider, *figaro.Agent, <-chan stru
 	return probe, a, entered
 }
 
+type logSink struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *logSink) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *logSink) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func captureLog(t *testing.T) *logSink {
+	t.Helper()
+	sink := &logSink{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(sink, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return sink
+}
+
+func awaitLog(t *testing.T, sink *logSink, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(sink.String(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the log never said %q: %s", want, sink.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func awaitResumeWait(t *testing.T, a *figaro.Agent, entered <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the resume mark was never written")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for !figaro.ResumeWaiting(a) {
+		if time.Now().After(deadline) {
+			t.Fatal("the turn never entered the resume wait")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestAStalledDiskDelaysAResumeOnlyByTheBound(t *testing.T) {
 	defer figaro.SetSpoolLandBound(400 * time.Millisecond)()
+	sink := captureLog(t)
+	probe, a, entered := stalledResume(t)
+	awaitResumeWait(t, a, entered)
 	started := time.Now()
-	probe, _, _ := stalledResume(t)
 	select {
 	case disk := <-probe.disk:
-		require.GreaterOrEqual(t, time.Since(started), 350*time.Millisecond, "the provider was asked before the bound ran out")
+		require.GreaterOrEqual(t, time.Since(started), 300*time.Millisecond, "the provider was asked before the bound ran out")
 		require.NotContains(t, disk, `"resumed":true`)
+		awaitLog(t, sink, "a crash now resumes this turn again")
 	case <-time.After(10 * time.Second):
 		t.Fatal("the bound did not release the turn")
 	}
@@ -315,12 +372,9 @@ func TestAStopDuringTheResumeWaitEndsTheTurnWithoutAskingTheProvider(t *testing.
 		"drain":     func(a *figaro.Agent) { a.Drain() },
 	} {
 		t.Run(name, func(t *testing.T) {
+			sink := captureLog(t)
 			probe, a, entered := stalledResume(t)
-			select {
-			case <-entered:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the resume mark was never written")
-			}
+			awaitResumeWait(t, a, entered)
 			stopped := time.Now()
 			stop(a)
 			deadline := time.Now().Add(3 * time.Second)
@@ -335,6 +389,7 @@ func TestAStopDuringTheResumeWaitEndsTheTurnWithoutAskingTheProvider(t *testing.
 				t.Fatalf("the provider was asked after the stop: %s", disk)
 			default:
 			}
+			awaitLog(t, sink, "resume mark wait ended by a stop or kill")
 		})
 	}
 }

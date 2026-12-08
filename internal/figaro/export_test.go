@@ -30,3 +30,9 @@ func HoldResumeMarkWrite(s *Spool, gate <-chan struct{}, entered chan<- struct{}
 		<-gate
 	}
 }
+
+func ResumeWaiting(a *Agent) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.resumeWait != nil
+}
