@@ -3,6 +3,7 @@ package formdelta
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -263,5 +264,74 @@ func TestSealsOfRecordsThatDoNotAdvanceTheStudyReadAConstantEach(t *testing.T) {
 	}
 	if log.read > 4*n {
 		t.Fatalf("%d seals read %d IR entries: each seal re-reads every record since the study last changed", n, log.read)
+	}
+}
+
+type flakyStudies struct {
+	*store.XwalBackend
+	down bool
+}
+
+func (f *flakyStudies) Studied(id string) (*store.Studied, error) {
+	if f.down {
+		return nil, errors.New("studied form briefly unreadable")
+	}
+	return f.XwalBackend.Studied(id)
+}
+
+func TestAWindowNotProducedForNowIsLeftForTheNextDeliveryToWrite(t *testing.T) {
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"k": `"v0"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb := &flakyStudies{XwalBackend: be}
+	e0 := appendRecord(t, log, message.RoleInput)
+	if err := RecordDelivered(fb, aria, log, e0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, patchOf(map[string]string{"k": `"v1"`})); err != nil {
+		t.Fatal(err)
+	}
+	fb.down = true
+	held := appendRecord(t, log, message.RoleOutput)
+	if err := RecordDelivered(fb, aria, log, held); err == nil {
+		t.Fatal("a delivery whose window could not be read reported success")
+	}
+	fb.down = false
+	if _, err := be.ApplyForm(src, patchOf(map[string]string{"k": `"v2"`})); err != nil {
+		t.Fatal(err)
+	}
+	next := appendRecord(t, log, message.RoleOutput)
+	if err := RecordDelivered(fb, aria, log, next); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, ok := rows.Lookup(held.LT)
+	if !ok || len(row.Payload) != 1 {
+		t.Fatalf("the held window at %d was never written", held.LT)
+	}
+	var ds map[string]livedoc.FormDelta
+	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := ds[src+".k"]; !ok || string(d.Value) != `"v1"` {
+		t.Fatalf("the window not produced for now was written without its change: %v", ds)
 	}
 }
