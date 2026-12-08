@@ -7,10 +7,11 @@ import (
 
 func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
 	cases := []struct {
-		name  string
-		in    map[string]string
-		want  map[string][]string
-		notes bool
+		name       string
+		in         map[string]string
+		want       map[string][]string
+		notes      bool
+		notesAgain bool
 	}{
 		{name: "a list of whole-form studies", in: map[string]string{StudiesKey: `["@a","@b"]`},
 			want: map[string][]string{"@a": {"**"}, "@b": {"**"}}},
@@ -21,6 +22,12 @@ func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
 		{name: "already keyed", in: map[string]string{StudyPath("@a"): `true`, StudyGlobPath("@a", "queue.**"): `true`},
 			want: map[string][]string{"@a": {"queue.**"}}},
 		{name: "an unknown shape", in: map[string]string{StudiesKey: `7`},
+			want: map[string][]string{}, notes: true, notesAgain: true},
+		{name: "globs that all drop end the study rather than widen it", in: map[string]string{StudiesKey: `["@a","@b"]`, StudyKeysKey + ".@a": `["queue.$", "  "]`},
+			want: map[string][]string{"@b": {"**"}}, notes: true},
+		{name: "a string study_keys value is its one glob", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `"queue.**"`},
+			want: map[string][]string{"@a": {"queue.**"}}},
+		{name: "any other scalar study_keys value ends the study", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `7`},
 			want: map[string][]string{}, notes: true},
 	}
 	for _, c := range cases {
@@ -40,7 +47,7 @@ func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
 					t.Fatalf("%s globs %v, want %v", id, g, globs)
 				}
 			}
-			if again, note := StudiesKeyed(got); !again.IsIdentity() || (note != "") != c.notes {
+			if again, note := StudiesKeyed(got); !again.IsIdentity() || (note != "") != c.notesAgain {
 				t.Fatalf("a second run changed the form or its note: %q", note)
 			}
 		})

@@ -22,14 +22,22 @@ func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 		return Patch{}, StudyKeysKey + " is not an object: left in place"
 	}
 	set := map[string]json.RawMessage{}
+	var remove []string
 	var notes []string
 	for fid, v := range all {
 		var globs []string
 		if json.Unmarshal(v, &globs) != nil {
-			if ShapeObject().Check(v) != nil {
-				notes = append(notes, StudyKeysKey+"."+fid+" is neither a list nor keyed leaves: left in place")
+			var one string
+			switch {
+			case json.Unmarshal(v, &one) == nil:
+				globs = []string{one}
+			case ShapeObject().Check(v) == nil:
+				continue
+			default:
+				notes = append(notes, "study of "+fid+" ended: "+StudyKeysKey+"."+fid+" is "+string(v)+", not a glob list")
+				remove = append(remove, StudyPath(fid), StudyKeysKey+"."+fid)
+				continue
 			}
-			continue
 		}
 		tree := map[string]any{}
 		for _, g := range NormalizeStudyKeys(globs) {
@@ -39,6 +47,11 @@ func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 			}
 			putLeaf(tree, strings.Split(g, "."))
 		}
+		if len(tree) == 0 {
+			notes = append(notes, "study of "+fid+" ended: none of its globs survive, and a study with none would show the whole form")
+			remove = append(remove, StudyPath(fid), StudyKeysKey+"."+fid)
+			continue
+		}
 		obj, err := json.Marshal(tree)
 		if err != nil {
 			notes = append(notes, err.Error())
@@ -46,10 +59,10 @@ func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 		}
 		set[StudyKeysKey+"."+fid] = obj
 	}
-	if len(set) == 0 {
+	if len(set) == 0 && len(remove) == 0 {
 		return Patch{}, joinNotes(notes)
 	}
-	return Build(s, set, nil), joinNotes(notes)
+	return Build(s, set, remove), joinNotes(notes)
 }
 
 func wholeFormStudiesGetStarStar(s Snapshot) (Patch, string) {
