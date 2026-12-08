@@ -3,7 +3,9 @@ package boot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -20,7 +22,28 @@ func ReviveHushAgent(h *managed.Hush) error {
 }
 
 func EnsureHushReady(h *managed.Hush) error {
-	return h.EnsureReady()
+	cfg := h.Config()
+	if cfg == nil || h.Mode() != managed.ModeEmbedded {
+		return h.EnsureReady()
+	}
+	return ensureReadyAfterTheHolderLetsGo(h.EnsureReady, cfg.RuntimeDir, hushStartWait)
+}
+
+var hushStartWait = hushAgentDrainCeiling + 10*time.Second
+
+func ensureReadyAfterTheHolderLetsGo(ensure func() error, runtimeDir string, within time.Duration) error {
+	err := ensure()
+	if err == nil {
+		return nil
+	}
+	held, settled, pid := waitOutHushHolder(runtimeDir, within)
+	switch {
+	case !held:
+		return err
+	case !settled:
+		return fmt.Errorf("%w; the agent (pid %s) holds %s and does not answer, and did not let go in %s: figaro does not signal it, stop it yourself", err, pid, filepath.Join(runtimeDir, "agent.pid"), within)
+	}
+	return ensure()
 }
 
 func RenewHushAgent(ctx context.Context, h *managed.Hush, margin time.Duration) (renewed bool, err error) {

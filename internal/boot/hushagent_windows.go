@@ -22,3 +22,7 @@ func awaitAgentGone(ctx context.Context, runtimeDir string, within time.Duration
 	}
 	return nil
 }
+
+func waitOutHushHolder(string, time.Duration) (held, settled bool, pid string) {
+	return false, true, ""
+}
