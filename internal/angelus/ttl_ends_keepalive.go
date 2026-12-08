@@ -40,14 +40,8 @@ func (h *handlers) endKeepaliveWithAnotherFigarosTTL(ctx context.Context, method
 		return params, nil
 	}
 	zero := form.Build(snap, map[string]json.RawMessage{store.SystemKeepaliveKey: json.RawMessage(`"0"`)}, nil)
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(params, &fields); err != nil {
-		return params, err
-	}
-	patch, err := json.Marshal(form.Merge(req.Patch, zero))
-	if err != nil {
-		return params, err
-	}
-	fields["patch"] = patch
-	return json.Marshal(fields)
+	return editRequest(params, func(req *rpc.SetRequest) error {
+		req.Patch = form.Merge(req.Patch, zero)
+		return nil
+	})
 }

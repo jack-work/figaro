@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
@@ -93,49 +92,40 @@ func (h *handlers) pinToJudgedVersion(ctx context.Context, method string, params
 			return params, false, nil
 		}
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(params, &fields); err != nil {
-		return nil, false, err
+	pinned := false
+	pin := func(asked *uint64) error {
+		switch {
+		case *asked != 0 && *asked != version:
+			return fmt.Errorf("%s: %w: the board is at version %d, not %d, retry", method, store.ErrFormMoved, version, *asked)
+		case *asked == 0:
+			*asked, pinned = version, true
+		}
+		return nil
 	}
-	at, under := fields, ""
-	if method == rpc.MethodQua {
-		var req rpc.QuaRequest
-		if err := json.Unmarshal(params, &req); err != nil {
-			return nil, false, err
-		}
-		if req.Form == nil || req.Form.Patch == nil {
-			return params, false, nil
-		}
-		if err := json.Unmarshal(fields["form"], &at); err != nil {
-			return nil, false, err
-		}
-		under = "form."
-	}
-	if sent, ok := at["if_version"]; ok {
-		asked, err := strconv.ParseUint(string(sent), 10, 64)
-		if err != nil {
-			return nil, false, fmt.Errorf("%s: %sif_version %s is not a version", method, under, sent)
-		}
-		if asked != 0 && asked != version {
-			return nil, false, fmt.Errorf("%s: %w: the board is at version %d, not %d, retry", method, store.ErrFormMoved, version, asked)
-		}
-		if asked != 0 {
-			return params, false, nil
-		}
-	}
-	at["if_version"] = json.RawMessage(strconv.FormatUint(version, 10))
+	var out json.RawMessage
+	var err error
 	if method == rpc.MethodSet {
-		delete(fields, "seq")
+		out, err = editRequest(params, func(req *rpc.SetRequest) error {
+			if err := pin(&req.IfVersion); err != nil {
+				return err
+			}
+			if pinned {
+				req.Seq = 0
+			}
+			return nil
+		})
+	} else {
+		out, err = editRequest(params, func(req *rpc.QuaRequest) error {
+			if req.Form == nil || req.Form.Patch == nil {
+				return nil
+			}
+			return pin(&req.Form.IfVersion)
+		})
 	}
-	if method == rpc.MethodQua {
-		inner, err := json.Marshal(at)
-		if err != nil {
-			return nil, false, err
-		}
-		fields["form"] = inner
+	if err != nil || !pinned {
+		return params, false, err
 	}
-	out, err := json.Marshal(fields)
-	return out, true, err
+	return out, true, nil
 }
 
 func (h *handlers) refuseForkOfAMovedBoard(ctx context.Context, parent string, judged uint64) error {

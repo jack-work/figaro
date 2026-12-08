@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -41,54 +42,53 @@ type clientPatch struct {
 	paths bool
 }
 
-var clientPatchesOf = map[string]func(json.RawMessage) ([]clientPatch, error){
-	rpc.MethodSet: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.SetRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", &req.Patch, false}}, err
-	},
-	rpc.MethodQua: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.QuaRequest
-		if err := json.Unmarshal(raw, &req); err != nil || req.Form == nil {
-			return nil, err
+type clientRequest func(json.RawMessage) (json.RawMessage, []clientPatch, error)
+
+func canonicalRequest[T any](patches func(*T) []clientPatch) clientRequest {
+	return func(raw json.RawMessage) (json.RawMessage, []clientPatch, error) {
+		if err := refuseFoldedTwins(raw, reflect.TypeFor[T](), ""); err != nil {
+			return nil, nil, err
 		}
-		return []clientPatch{{"form.patch", req.Form.Patch, false}}, nil
-	},
-	rpc.MethodCreate: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.CreateRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch, false}}, err
-	},
-	rpc.MethodFork: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.ForkRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch, false}}, err
-	},
-	rpc.MethodFormCreate: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.FormCreateRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch, false}}, err
-	},
-	rpc.MethodFormBind: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.FormBindRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"patch", req.Patch, false}}, err
-	},
-	rpc.MethodCast: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.CastRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"role_patch", req.RolePatch, false}}, err
-	},
-	rpc.MethodReroute: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.RerouteRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"pins", req.Pins, true}}, err
-	},
-	rpc.MethodImport: func(raw json.RawMessage) ([]clientPatch, error) {
-		var req rpc.ImportRequest
-		err := json.Unmarshal(raw, &req)
-		return []clientPatch{{"outfit_patch", &req.OutfitPatch, false}, {"form", &req.Form, false}}, err
-	},
+		var req T
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, nil, err
+		}
+		canonical, err := reencoded(raw, &req)
+		return canonical, patches(&req), err
+	}
+}
+
+var clientPatchesOf = map[string]clientRequest{
+	rpc.MethodSet: canonicalRequest(func(r *rpc.SetRequest) []clientPatch {
+		return []clientPatch{{"patch", &r.Patch, false}}
+	}),
+	rpc.MethodQua: canonicalRequest(func(r *rpc.QuaRequest) []clientPatch {
+		if r.Form == nil {
+			return nil
+		}
+		return []clientPatch{{"form.patch", r.Form.Patch, false}}
+	}),
+	rpc.MethodCreate: canonicalRequest(func(r *rpc.CreateRequest) []clientPatch {
+		return []clientPatch{{"patch", r.Patch, false}}
+	}),
+	rpc.MethodFork: canonicalRequest(func(r *rpc.ForkRequest) []clientPatch {
+		return []clientPatch{{"patch", r.Patch, false}}
+	}),
+	rpc.MethodFormCreate: canonicalRequest(func(r *rpc.FormCreateRequest) []clientPatch {
+		return []clientPatch{{"patch", r.Patch, false}}
+	}),
+	rpc.MethodFormBind: canonicalRequest(func(r *rpc.FormBindRequest) []clientPatch {
+		return []clientPatch{{"patch", r.Patch, false}}
+	}),
+	rpc.MethodCast: canonicalRequest(func(r *rpc.CastRequest) []clientPatch {
+		return []clientPatch{{"role_patch", r.RolePatch, false}}
+	}),
+	rpc.MethodReroute: canonicalRequest(func(r *rpc.RerouteRequest) []clientPatch {
+		return []clientPatch{{"pins", r.Pins, true}}
+	}),
+	rpc.MethodImport: canonicalRequest(func(r *rpc.ImportRequest) []clientPatch {
+		return []clientPatch{{"outfit_patch", &r.OutfitPatch, false}, {"form", &r.Form, false}}
+	}),
 }
 
 func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
@@ -97,7 +97,7 @@ func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 		return next
 	}
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
-		patches, err := patchesOf(params)
+		canonical, patches, err := patchesOf(params)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", method, err)
 		}
@@ -115,7 +115,7 @@ func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 				return nil, fmt.Errorf("%s: %s names the top-level member %q, and a dot there reads as a path once the form is reloaded; nest it instead", method, c.field, name)
 			}
 		}
-		return next(ctx, params)
+		return next(ctx, canonical)
 	}
 }
 

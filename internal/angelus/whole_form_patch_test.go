@@ -446,7 +446,8 @@ func TestReplacingSystemWithLessIsJudgedByTheSandboxItDrops(t *testing.T) {
 // which changes nothing on the version it read; if the owner changes
 // system.max_tokens between the judge and the commit, the copy writes the
 // owner's key back. Every judged write, through set or qua, commits only on
-// the version it was judged on, and is judged again if the form moved.
+// the version it was judged on, and is judged again if the form moved; an
+// if_version spelled in another case, or with ſ for s, does not lift the pin.
 func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
 	d := boxDoorRig(t, "true")
 	go func() {
@@ -476,7 +477,15 @@ func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	for _, method := range []string{rpc.MethodSet, rpc.MethodQua} {
+	for _, tc := range []struct{ method, ifVersion string }{
+		{rpc.MethodSet, ""},
+		{rpc.MethodQua, ""},
+		{rpc.MethodSet, "IF_VERSION"},
+		{rpc.MethodSet, "if_verſion"},
+		{rpc.MethodQua, "If_Version"},
+		{rpc.MethodQua, "if_verſion"},
+	} {
+		method := tc.method
 		child = forkedChild
 		if method == rpc.MethodQua {
 			child = created.FigaroID
@@ -490,9 +499,16 @@ func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
 			}
 			sys, _ := snap.Get("system")
 			copyBack := form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"system": form.NewValue(sys)}}}
-			req := any(rpc.SetRequest{Patch: copyBack})
+			req := any(map[string]any{"patch": copyBack})
 			if method == rpc.MethodQua {
-				req = rpc.QuaRequest{Form: &rpc.FormInput{Patch: &copyBack}}
+				req = map[string]any{"form": map[string]any{"patch": copyBack}}
+			}
+			if tc.ifVersion != "" {
+				if method == rpc.MethodSet {
+					req.(map[string]any)[tc.ifVersion] = 0
+				} else {
+					req.(map[string]any)["form"].(map[string]any)[tc.ifVersion] = 0
+				}
 			}
 			var wg sync.WaitGroup
 			wg.Add(2)
@@ -512,7 +528,65 @@ func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
 			ownerSets(100)
 		}
 		if reverted > 0 {
-			t.Errorf("%s: in %d of 40 trials the box's copy, judged harmless, wrote the owner's system.max_tokens back", method, reverted)
+			t.Errorf("%s with %q: in %d of 40 trials the box's copy, judged harmless, wrote the owner's system.max_tokens back", method, tc.ifVersion, reverted)
 		}
+	}
+}
+
+// encoding/json fills a field from a member named in any case, the last one
+// winning, so two members that name one field let the guard read one value
+// and the commit another. The door refuses them.
+func TestTwoMembersNamingOneFieldAreRefused(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatal(err)
+	}
+	child := forked.Alternative
+	ttl := func(v string) form.Patch {
+		return form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.ttl": json.RawMessage(`"` + v + `"`)}, nil)
+	}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: ttl("2h")})); err != nil {
+		t.Fatal(err)
+	}
+	raw := func(members ...string) json.RawMessage {
+		return json.RawMessage("{" + strings.Join(members, ",") + "}")
+	}
+	member := func(k string, v any) string {
+		kb, _ := json.Marshal(k)
+		vb, _ := json.Marshal(v)
+		return string(kb) + ":" + string(vb)
+	}
+	for name, tc := range map[string]struct {
+		method string
+		params json.RawMessage
+	}{
+		"patch then PATCH":       {rpc.MethodSet, raw(member("patch", ttl("99h")), member("PATCH", ttl("2h")))},
+		"PATCH then patch":       {rpc.MethodSet, raw(member("PATCH", ttl("2h")), member("patch", ttl("99h")))},
+		"patch twice":            {rpc.MethodSet, raw(member("patch", ttl("99h")), member("patch", ttl("2h")))},
+		"if_version and ſ":       {rpc.MethodSet, raw(member("patch", ttl("2h")), member("if_version", 5), member("if_verſion", 0))},
+		"form and Form":          {rpc.MethodQua, raw(member("form", map[string]any{"patch": ttl("99h")}), member("Form", map[string]any{"patch": ttl("2h")}))},
+		"form.patch and PATCH":   {rpc.MethodQua, raw(member("form", json.RawMessage(raw(member("patch", ttl("99h")), member("PATCH", ttl("2h"))))))},
+		"Set and set in a patch": {rpc.MethodSet, raw(member("patch", json.RawMessage(`{"object":{"Set":{"mantra":"a"},"set":{"mantra":"b"}}}`)))},
+	} {
+		params := append(json.RawMessage(nil), tc.params[:len(tc.params)-1]...)
+		params = append(params, ","+member(rpc.AriaKey, child)+","+member(rpc.CallerKey, parent.FigaroID)+"}"...)
+		err = c.Call(context.Background(), tc.method, params, nil)
+		if err == nil || !strings.Contains(err.Error(), "send it once") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	snap, _ := d.backend.FormState(child)
+	if got, _ := snap.Get("system.ttl"); string(got) != `"2h"` {
+		t.Fatalf("system.ttl is %s, want the owner's 2h", got)
+	}
+	mantras := form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"Mantra": form.NewValue(json.RawMessage(`"x"`)), "mantra": form.NewValue(json.RawMessage(`"y"`))}}}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: mantras})); err != nil {
+		t.Fatalf("members of a form are data, and Mantra and mantra are two of them: %v", err)
 	}
 }

@@ -41,5 +41,5 @@ func (h *handlers) keepGrantsBesideScopes(method, id string, params json.RawMess
 		}
 	}
 	req.Patch = form.Build(snap, set, drops)
-	return remarshalWithSender(params, req)
+	return reencoded(params, req)
 }
