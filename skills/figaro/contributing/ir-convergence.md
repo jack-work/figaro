@@ -24,8 +24,9 @@ The north star is to **converge them** so the fig IR carries (or trivially
 projects to) the UI shape, and the live-turn machinery is shared. We are not
 there yet; the blocker is tool handling (below). Today the UI projection is
 materialized in `aria.Server` and recomputed from canonical IR when a dormant
-figaro hydrates. A linked `ui` xwal channel remains an optional derived cache, not
-current storage.
+figaro hydrates. The `ui` xwal channel holds one row per record that closed a studied-form
+window: what that record showed of the form. It is canonical since v2, because a
+studier's history older than its pin may be gone from the form itself.
 
 > **The convergence now has a plan and a shared coordinate.** See
 > [../reference/turns.md](../reference/turns.md). Both IRs carry a **turn id**; **LT

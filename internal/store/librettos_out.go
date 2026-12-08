@@ -148,7 +148,7 @@ func (b *XwalBackend) librettoCursors(stump string) ([]legacyCursor, error) {
 	err := log.RangePatches(1, 0, func(index uint64, payload []byte) error {
 		var rec formRecord
 		if err := json.Unmarshal(payload, &rec); err != nil {
-			return err
+			return fmt.Errorf("libretto %s record %d: %w", stump, index, err)
 		}
 		if e, ok := rec.Patch.Entry(legacyLibrettoAtKey); ok && !e.IsRemoval() {
 			var at uint64
@@ -252,7 +252,7 @@ func (b *XwalBackend) loadLegacyCursors() error {
 func (b *XwalBackend) markLegacyDead(stump string) error {
 	f, err := OpenForm(&stumpFormLog{store: b.store, stump: stump})
 	if err != nil {
-		return err
+		return fmt.Errorf("libretto %s: %w", stump, err)
 	}
 	defer f.Close()
 	if raw, ok := f.Read().Snapshot.Get(form.KeyLibrettoAlive); ok && string(raw) == "false" {

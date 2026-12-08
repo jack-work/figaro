@@ -482,7 +482,6 @@ observer's mouth.
 | `figaro doctor admission [-j]` | Compare the daemon's cached fan-out counts with the tree. |
 | `figaro doctor unit [-j]` / `doctor mode [-j]` | Whether the daemon on the socket is the systemd unit's; home or house mode, whether user namespaces let a valet fence tools, and whether the valet and each box answer. |
 | `figaro doctor misread-lineage [--from <store>] [-j]` | Read-only: the nodes whose stored chain has a falling fork base, and what a translations v4 to v5 open does to them. |
-| `figaro doctor librettos [-n]` | Recount derived-form observers. |
 | `figaro scopes [<id>] [-j]` | What a figaro may do: its effective scopes, the policy's `[figaros]` ceiling, and the `system.scopes` each figaro on its lineage sets. Alias `grants`. See [reference/permissions.md](reference/permissions.md). |
 | `figaro valet grant <figaro\|*> <path> ro\|rw [--for 8h]` / `valet grants` / `valet revoke` / `valet serve` | Let the valet run a figaro's tools as you, fenced to the paths you grant (table at `~/.local/state/figaro-valet/grants.toml`). To the daemon the valet is a box. |
 | `figaro serve [-l <addr>] [-p <providers>]` | A stateless model router on loopback (default `127.0.0.1:8788`) that forwards each request to a provider with figaro's credential for it. Touches no figaro or store. |

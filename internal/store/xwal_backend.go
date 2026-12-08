@@ -1556,9 +1556,6 @@ func (b *XwalBackend) metaCache(ariaID string) *metaCache {
 	return c
 }
 
-// Remove buries, then unlinks. The burial runs inside RemoveLeaf after its
-// refusal and before its repair, so a refused delete leaves nothing sealed
-// and an interrupted one leaves forms that say they are dead.
 func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteSet(ariaID) }
 
 // bury tombstones each doomed form, then forgets the aria's caches, for every
@@ -1592,8 +1589,6 @@ func (b *XwalBackend) buryAs(reason string, doomed []string, husk bool) {
 		} else if _, err := f.Tombstone(reason); err != nil {
 			slog.Warn("tombstone: not recorded", "aria", id, "err", err)
 		} else if !f.Reclaimable() {
-			// Deferred reclamation is not built: the unlink goes ahead and the
-			// reader learns from the tombstone.
 			slog.Info("tombstone: unlinking a form still being read", "aria", id)
 		}
 		b.dropHandle(id)
