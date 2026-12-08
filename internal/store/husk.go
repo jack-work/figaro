@@ -21,18 +21,29 @@ func (b *XwalBackend) huskSet(id string, owed func(string) bool) []string {
 	return nil
 }
 
-func (b *XwalBackend) studyOwed() func(string) bool {
-	var declared map[string][]string
-	var blind bool
-	return func(id string) bool {
-		if b.studied(id) {
-			return true
-		}
-		if declared == nil {
-			declared, blind = b.studiersBySource()
-		}
-		return b.repinStudiers(id, "", declared[strings.TrimPrefix(id, "@")]) || blind
+type owedCheck struct {
+	b        *XwalBackend
+	declared map[string][]string
+	blind    bool
+}
+
+func (c *owedCheck) scan() {
+	if c.declared == nil {
+		c.declared, c.blind = c.b.studiersBySource()
 	}
+}
+
+func (c *owedCheck) owed(id string) bool {
+	if c.b.studied(id) {
+		return true
+	}
+	c.scan()
+	return c.b.repinStudiers(id, "", c.declared[strings.TrimPrefix(id, "@")]) || c.blind
+}
+
+func (b *XwalBackend) studyOwed() func(string) bool {
+	c := &owedCheck{b: b}
+	return c.owed
 }
 
 func (b *XwalBackend) studied(id string) bool {

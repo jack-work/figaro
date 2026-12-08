@@ -134,13 +134,59 @@ func (e *hierarchyEngine) MoveStorage(id, under string) error {
 	return e.s().move(id, under)
 }
 
+type preparedRemove struct {
+	marked []string
+	owed   func(string) bool
+}
+
+func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
+	if e.b.closed.Load() {
+		return func() {}
+	}
+	marked := e.b.markRemoving(id)
+	c := &owedCheck{b: e.b}
+	c.scan()
+	p := &preparedRemove{marked: marked, owed: c.owed}
+	if _, taken := e.b.preparedRemoves.LoadOrStore(id, p); taken {
+		e.b.unmarkRemoving(marked)
+		return func() {}
+	}
+	return func() {
+		e.b.preparedRemoves.CompareAndDelete(id, p)
+		e.b.unmarkRemoving(marked)
+	}
+}
+
+func (e *hierarchyEngine) prepared(id string) (*preparedRemove, []string, bool) {
+	v, ok := e.b.preparedRemoves.Load(id)
+	if !ok {
+		return nil, nil, false
+	}
+	p := v.(*preparedRemove)
+	taken := orSelf(e.b.store.tree.DeleteSet(id), id)
+	for _, t := range taken {
+		if !slices.Contains(p.marked, t) {
+			return nil, nil, false
+		}
+	}
+	return p, taken, true
+}
+
 func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string) error {
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
-	owed := e.b.studyOwed()
-	marked := e.b.markRemoving(id)
-	defer e.b.unmarkRemoving(marked)
+	var owed func(string) bool
+	if p, taken, ok := e.prepared(id); ok {
+		owed = p.owed
+		if expect == nil {
+			expect = taken
+		}
+	} else {
+		owed = e.b.studyOwed()
+		marked := e.b.markRemoving(id)
+		defer e.b.unmarkRemoving(marked)
+	}
 	e.b.atRemoveStage(id, "marked")
 	set := e.b.huskSet(id, owed)
 	e.b.atRemoveStage(id, "decided")

@@ -298,7 +298,19 @@ func (h *Hierarchy) Draws() bool {
 	return !ok || d.Draws()
 }
 
+type removePreparer interface {
+	PrepareRemove(id string) (release func())
+}
+
+func (h *Hierarchy) prepareRemove(p Plan) func() {
+	if pr, ok := h.eng.(removePreparer); ok && p.Op.Deletes() && p.Node != "" {
+		return pr.PrepareRemove(p.Node)
+	}
+	return func() {}
+}
+
 func (h *Hierarchy) Apply(ctx context.Context, by Principal, p Plan) (Plan, error) {
+	defer h.prepareRemove(p)()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if p.Op.committedByCaller() {
@@ -456,6 +468,7 @@ func (h *Hierarchy) Under(ctx context.Context, by Principal, p Plan, commit func
 	if !p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotUnder, p.Op)
 	}
+	defer h.prepareRemove(p)()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p.Consent = nil

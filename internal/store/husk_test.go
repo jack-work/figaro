@@ -2,14 +2,18 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
+	"github.com/jack-work/figaro/internal/hierarchy"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 )
 
 func studiedUnboundForm(t *testing.T) (*XwalBackend, string, string, uint64) {
@@ -563,5 +567,31 @@ func TestAStudyLandingAfterTheCollectorDecidesLeavesNoDanglingStudy(t *testing.T
 	}
 	for _, h := range husks {
 		requireNoDanglingStudy(t, be, ws[1], h)
+	}
+}
+
+func TestADeleteScansTheDeclarationsOutsideTheHierarchyLock(t *testing.T) {
+	be, src, _ := racingStudyDelete(t)
+	h := hierarchy.New(be.HierarchyEngine(), hierarchytest.Open{})
+	scans := 0
+	be.scanningDeclarations = func() {
+		scans++
+		free := make(chan struct{})
+		go h.WithLock(func() error { close(free); return nil })
+		select {
+		case <-free:
+		case <-time.After(2 * time.Second):
+			t.Error("the delete scanned the bound forms while it held the hierarchy lock")
+		}
+	}
+	if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: src}); err != nil {
+		t.Fatal(err)
+	}
+	be.scanningDeclarations = nil
+	if scans != 1 {
+		t.Fatalf("the delete scanned the bound forms %d times", scans)
+	}
+	if _, err := be.Studied(src); err == nil {
+		t.Fatal("an unstudied form outlived its delete")
 	}
 }
