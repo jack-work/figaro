@@ -257,3 +257,29 @@ func TestALeafBecomingABranchIsStillAnEdit(t *testing.T) {
 		t.Fatalf("note is %v", snap.Lookup("note"))
 	}
 }
+
+// A birth patch that sets system as one value names only system; the fork's
+// sandbox check judges the system.sandbox it would give the child.
+func TestABirthPatchSettingSystemWholeIsJudgedByItsSandbox(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	snap, _ := d.backend.FormState(parent.FigaroID)
+	was, _ := snap.Get("system")
+	for _, to := range []string{"local", "nowhere"} {
+		now, _ := snap.Apply(form.Build(snap, map[string]json.RawMessage{"system.sandbox": json.RawMessage(`"` + to + `"`)}, nil)).Get("system")
+		p := form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Scalar: &form.ScalarPatch{Before: form.NewValue(was), After: form.NewValue(now)}}}}}
+		fork := withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID, Patch: &p})
+		err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, fork), nil)
+		if err == nil || !strings.Contains(err.Error(), "holds use on") {
+			t.Fatalf("a fork whose birth patch sets system whole with sandbox %s: %v", to, err)
+		}
+	}
+	keep := form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"child"`)}, nil)
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID, Patch: &keep})), nil); err != nil {
+		t.Fatalf("a plain fork from the box: %v", err)
+	}
+}

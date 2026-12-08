@@ -327,10 +327,14 @@ func (h *handlers) checkFormWrite(ctx context.Context, id string, patch form.Pat
 }
 
 func (h *handlers) refuseUnheldSandbox(ctx context.Context, patch *form.Patch) error {
-	if patch == nil || !patchTouches(*patch, "system.sandbox") {
+	if patch == nil || !patchMayChange(*patch, "system.sandbox") {
 		return nil
 	}
-	pin, err := h.grantSandbox(ctx, form.Snapshot{}.Apply(*patch))
+	born := form.Snapshot{}.Apply(*patch)
+	if !keyChanged(form.Snapshot{}, born, "system.sandbox") {
+		return nil
+	}
+	pin, err := h.grantSandbox(ctx, born)
 	if err != nil {
 		return err
 	}
