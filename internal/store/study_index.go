@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/jack-work/figaro/api/rpc"
 )
 
 type StudyEntry struct {
@@ -42,7 +44,22 @@ func (b *XwalBackend) studyEntryPath(source, studier string) string {
 	return filepath.Join(b.studyIndexDir(source), strings.TrimPrefix(studier, "@")+".json")
 }
 
+func checkIndexIDs(ids ...string) error {
+	for _, id := range ids {
+		if err := rpc.ValidateAriaID(id); err != nil {
+			return fmt.Errorf("study index: %w", err)
+		}
+		if bare := strings.TrimPrefix(id, "@"); bare == "" || strings.Contains(bare, "@") {
+			return fmt.Errorf("study index: %q is not a node id", id)
+		}
+	}
+	return nil
+}
+
 func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
+	if err := checkIndexIDs(source); err != nil {
+		return StudyIndex{}, err
+	}
 	ix := StudyIndex{Studiers: map[string]StudyEntry{}}
 	dir := b.studyIndexDir(source)
 	ents, err := os.ReadDir(dir)
@@ -79,6 +96,9 @@ func readStudyEntry(path string) (StudyEntry, error) {
 }
 
 func (b *XwalBackend) studyEntry(source, studier string) (StudyEntry, bool, error) {
+	if err := checkIndexIDs(source, studier); err != nil {
+		return StudyEntry{}, false, err
+	}
 	e, err := readStudyEntry(b.studyEntryPath(source, studier))
 	if errors.Is(err, os.ErrNotExist) {
 		return StudyEntry{}, false, nil
@@ -87,10 +107,16 @@ func (b *XwalBackend) studyEntry(source, studier string) (StudyEntry, bool, erro
 }
 
 func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error {
+	if err := checkIndexIDs(source, studier); err != nil {
+		return err
+	}
 	return writeJSONSynced(b.studyEntryPath(source, studier), e)
 }
 
 func (b *XwalBackend) removeStudyEntry(source, studier string) error {
+	if err := checkIndexIDs(source, studier); err != nil {
+		return err
+	}
 	path := b.studyEntryPath(source, studier)
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -298,22 +324,40 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 }
 
 func (b *XwalBackend) reconcileSource(source string, declared map[string]string, audit *StudyIndexAudit) {
+	if err := checkIndexIDs(source); err != nil {
+		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
+		return
+	}
 	dir := b.studyIndexDir(source)
-	ents, _ := os.ReadDir(dir)
+	ents, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
+		return
+	}
 	held := map[string]bool{}
 	for _, ent := range ents {
 		studier, ok := strings.CutSuffix(ent.Name(), ".json")
-		if !ok {
+		if !ok || checkIndexIDs(studier) != nil {
 			continue
 		}
+		_, isDeclared := declared[studier]
 		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
 		if err != nil {
-			_ = b.removeStudyEntry(source, studier)
-			audit.Rebuilt++
+			rebuilt := StudyEntry{From: b.studyStart(studier, sourceID(b, source)), Dropped: !isDeclared}
+			if werr := b.putStudyEntry(source, studier, rebuilt); werr != nil {
+				slog.Warn("study index: an unreadable entry not rebuilt", "form", source, "aria", studier, "err", werr)
+			} else {
+				audit.Rebuilt++
+			}
+			held[studier] = true
 			continue
 		}
-		if _, ok := declared[studier]; !ok && !e.Dropped {
-			_ = b.removeStudyEntry(source, studier)
+		if !isDeclared && !e.Dropped {
+			if err := b.removeStudyEntry(source, studier); err != nil {
+				slog.Warn("study index: a stray entry not removed", "form", source, "aria", studier, "err", err)
+				held[studier] = true
+				continue
+			}
 			audit.Removed++
 			continue
 		}
@@ -323,9 +367,11 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		if held[bare] {
 			continue
 		}
-		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStart(id, sourceID(b, source))}); err == nil {
-			audit.Added++
+		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStart(id, sourceID(b, source))}); err != nil {
+			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", id, "err", err)
+			continue
 		}
+		audit.Added++
 	}
 }
 

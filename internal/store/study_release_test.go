@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jack-work/figaro/api/message"
@@ -202,5 +204,89 @@ func TestTheHuskCollectorRepinsAForkTheIndexLost(t *testing.T) {
 	}
 	if _, ok := startOf(be, src, c); !ok {
 		t.Fatal("the collector did not re-pin the declared fork")
+	}
+}
+
+func TestASettleAfterTheStudierStudiedAgainKeepsThePin(t *testing.T) {
+	be, src, w, _ := studiedUnboundForm(t)
+	if _, err := be.DropForm(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SettleDroppedStudy(w, src); err != nil {
+		t.Fatal(err)
+	}
+	e, ok, err := be.studyEntry(src, w)
+	if err != nil || !ok || e.Dropped {
+		t.Fatalf("after a re-study the settle took the pin: entry %+v present %v err %v", e, ok, err)
+	}
+}
+
+func TestADropOfAFormNotDeclaredWritesNothing(t *testing.T) {
+	be, src, _, _ := studiedUnboundForm(t)
+	other := newWatchers(t, be, 1)[0]
+	if _, err := be.DropForm(other, src); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := be.studyEntry(src, other); ok {
+		t.Fatal("a drop of a form the figaro never studied wrote an index entry")
+	}
+}
+
+func TestAStudyOfANonNodeWritesNothing(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	w := newWatchers(t, be, 1)[0]
+	for _, id := range []string{"@../../escape", "@0123456789abcdef0123456789abcdef", "@a/b"} {
+		if _, err := be.StudyForm(w, id, nil); err == nil {
+			t.Errorf("a study of %q was accepted", id)
+		}
+	}
+	if ents, _ := os.ReadDir(filepath.Join(be.root, "_studiers")); len(ents) != 0 {
+		t.Fatalf("a refused study wrote under _studiers: %v", ents)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(be.root), "escape")); err == nil {
+		t.Fatal("a study id escaped the index directory")
+	}
+}
+
+func TestAnUnreadableEntryOwedATailKeepsItsPin(t *testing.T) {
+	be, src, w, _ := studiedUnboundForm(t)
+	if _, err := be.DropForm(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(be.studyEntryPath(src, w), []byte(`{"from": `), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	be.ReconcileStudyIndex()
+	e, ok, err := be.studyEntry(src, w)
+	if err != nil || !ok || !e.Dropped {
+		t.Fatalf("an unreadable owed entry was rebuilt away: %+v present %v err %v", e, ok, err)
+	}
+}
+
+func TestAReconcileThatCannotWriteCountsNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the directory mode")
+	}
+	be, src, w, _ := studiedUnboundForm(t)
+	if err := be.releaseStudy(src, w); err != nil {
+		t.Fatal(err)
+	}
+	dir := be.studyIndexDir(src)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if audit := be.ReconcileStudyIndex(); audit.Added != 0 {
+		t.Fatalf("a write that failed was counted: %+v", audit)
 	}
 }

@@ -23,10 +23,14 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if b.Buried(sourceFormID) {
 		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
 	}
-	from := uint64(0)
-	if at, err := b.FormAt(sourceFormID); err == nil {
-		from = at.Version
+	if err := checkIndexIDs(sourceFormID, observerID); err != nil {
+		return StudyDecl{}, err
 	}
+	src, err := b.FormAt(sourceFormID)
+	if err != nil {
+		return StudyDecl{}, fmt.Errorf("%s: no such form: %w", sourceFormID, err)
+	}
+	from := src.Version
 	for attempt := 0; attempt < studyAttempts; attempt++ {
 		at, err := b.FormAt(observerID)
 		if err != nil {
@@ -77,12 +81,12 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 			return StudyDecl{}, err
 		}
 		studies := studiesOf(at.Snapshot)
-		if err := b.dropStudy(sourceFormID, observerID); err != nil {
-			return StudyDecl{}, err
-		}
 		idx := slices.Index(studies, sourceFormID)
 		if idx < 0 {
 			return StudyDecl{Studies: studies}, nil
+		}
+		if err := b.dropStudy(sourceFormID, observerID); err != nil {
+			return StudyDecl{}, err
 		}
 		next := slices.Delete(append([]string(nil), studies...), idx, idx+1)
 		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, at.Version)
