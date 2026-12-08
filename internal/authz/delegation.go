@@ -315,15 +315,22 @@ func emptySegment(key string) bool {
 	return key == "" || strings.HasPrefix(key, ".") || strings.HasSuffix(key, ".") || strings.Contains(key, "..") || strings.Contains(key, ".[")
 }
 
+func namesIdentity(key string) string {
+	switch rootSegment(key) {
+	case "name", "role-name":
+		return "names the form for @name resolution"
+	case "aria_id":
+		return "is the figaro's own identity"
+	}
+	return ""
+}
+
 func userUnwritable(key string) string {
 	if emptySegment(key) {
 		return fmt.Sprintf("%q has an empty path segment", key)
 	}
-	if root := rootSegment(key); root == "name" || root == "role-name" {
-		return key + " names the form for @name resolution: a delegated caller may not set or unset it"
-	}
-	if rootSegment(key) == "aria_id" {
-		return key + " is the figaro's own identity: a delegated caller may not set or unset it"
+	if why := namesIdentity(key); why != "" {
+		return key + " " + why + ": a delegated caller may not set or unset it"
 	}
 	if row, under := form.UnderExactRow(key); under {
 		return fmt.Sprintf("%s is under %s, a runtime row that takes no children: a delegated caller may not write it", key, row)

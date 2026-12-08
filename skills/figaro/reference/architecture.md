@@ -547,12 +547,16 @@ figaro whatever it stamps, and is never the owner
 judged by its principal alone: the owner on the local door, the box in a box.
 A claim only ever narrows, with one exception, the figaro's own board: a call
 proven to come from a figaro (its tool cgroup on the local door, or a claim
-the box door keeps) sets and removes plain keys, anything outside `system.*`
-and `runtime.*`, on that figaro's own form with no grant from the policy or
-its scopes. A patch that also names a system key or outfits, and a write to
-any other form (its parent, its fork, a role it holds), is judged as before.
-The box door cannot tell the figaros in one box apart, so a forged claim
-there reaches a sibling's plain keys. On the box door a
+the box door keeps) sets and removes its self-class keys outside `system.*`
+and `runtime.*` on that figaro's own form with no grant from the policy or
+its scopes. `name`, `role-name` and `aria_id` are not among them, nor is any
+owner, lineage or runtime key or a key above one. A patch that names any of
+those, or outfits, and a write to any other form (its parent, its fork, a
+role it holds), is judged as before, which under `protected_keys = "open"`
+means by grants alone. The host door proves no figaro: its callers are host
+services and their claims bind nothing. The box door cannot tell the figaros
+in one box apart, so a forged claim there reaches a sibling's own-board keys.
+On the box door a
 claim counts only for a figaro that runs in that box; any other (an unknown
 id, another box's figaro, an unboxed one) is dropped and the call is judged
 as the box. `[sandbox.boxes.<name>] figaro_claim = "required"` refuses those

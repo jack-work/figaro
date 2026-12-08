@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -18,7 +19,7 @@ func (p *Policies) provenFigaro(r Request, figaro string) string {
 		}
 		return ""
 	}
-	if (r.Door == DoorBox || r.Door == DoorHost) && p.pinnedToBox(r.Subject, figaro) {
+	if r.Door == DoorBox && p.pinnedToBox(r.Subject, figaro) {
 		return figaro
 	}
 	return ""
@@ -45,8 +46,24 @@ func writesOwnBoard(r Request, self string) bool {
 }
 
 func OwnBoardKey(key string) bool {
-	root := rootSegment(key)
-	return !emptySegment(key) && root != "system" && root != form.RuntimeRoot
+	if emptySegment(key) || namesIdentity(key) != "" || form.WriterOf(key) != form.WriterSelf {
+		return false
+	}
+	if root := rootSegment(key); root == "system" || root == form.RuntimeRoot {
+		return false
+	}
+	return !holdsAnotherWritersKey(key)
+}
+
+func holdsAnotherWritersKey(key string) bool {
+	for _, w := range []form.Writer{form.WriterOwner, form.WriterLineage, form.WriterRuntime} {
+		for _, root := range form.RootsOf(w) {
+			if strings.HasPrefix(root, key+".") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type ownBoardKey struct{}

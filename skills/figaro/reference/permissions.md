@@ -47,14 +47,16 @@ never the owner ([peer-check.md](peer-check.md)).
 
 ## Your own board
 
-Plain keys on your own form, anything outside `system.*` and `runtime.*`
-(your mantra, your notes), are yours to set and remove with no grant: no
-policy role and no scope is consulted. "Yours" means the daemon knows the
-call is from you: your tool cgroup on the local door, or your claim on your
-box's door. A patch that also names a `system.*` key or an outfit is judged
-whole as below, and so is every write to another form, your parent, your
-forks and any role you hold included. Owner-held and protected plain keys
-(`succession-policy`, `target-aria`) stay with their writers.
+Self-class keys on your own form outside `system.*` and `runtime.*` (your
+mantra, your notes) are yours to set and remove with no grant: no policy
+role and no scope is consulted. "Yours" means the daemon knows the call is
+from you: your tool cgroup on the local door, or your claim on your box's
+door. A host door claim proves nothing. `name`, `role-name`, `aria_id`, and
+every owner-held, protected or runtime key (`succession-policy`,
+`target-aria`) or key above one, are not yours this way. A patch that names
+one of them, a `system.*` key or an outfit is judged whole as below, and so
+is every write to another form, your parent, your forks and any role you
+hold included.
 
 ## Key grants
 

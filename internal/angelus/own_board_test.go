@@ -107,6 +107,9 @@ func boxedFigaroWritesItsOwnBoard(t *testing.T, enforced bool) {
 		"its parent's mantra":       {fork, self.FigaroID, *mantraPatch("parent")},
 		"a role form it holds":      {self.FigaroID, role, *mantraPatch("seat")},
 		"its own mantra unclaimed":  {"", self.FigaroID, *mantraPatch("anon")},
+		"its own name":              {self.FigaroID, self.FigaroID, *heldPatch(t, map[string]any{"name": "taken"})},
+		"its own role-name":         {self.FigaroID, self.FigaroID, *heldPatch(t, map[string]any{"role-name": "taken"})},
+		"its own aria_id":           {self.FigaroID, self.FigaroID, *heldPatch(t, map[string]any{"aria_id": sibling.FigaroID})},
 		"its own target-aria":       {self.FigaroID, self.FigaroID, *heldPatch(t, map[string]any{"target-aria": sibling.FigaroID})},
 		"its own succession-policy": {self.FigaroID, self.FigaroID, *heldPatch(t, map[string]any{"succession-policy": map[string]any{"outfit": "x"}})},
 	} {
@@ -115,7 +118,7 @@ func boxedFigaroWritesItsOwnBoard(t *testing.T, enforced bool) {
 		}
 	}
 	for _, id := range []string{self.FigaroID, sibling.FigaroID} {
-		for _, key := range []string{"mantra", store.SystemTTLKey, "target-aria", "succession-policy"} {
+		for _, key := range []string{"mantra", store.SystemTTLKey, "target-aria", "succession-policy", "name", "role-name"} {
 			if v, ok := keyOn(t, d.grantRig, id, key); ok {
 				t.Errorf("a refused write left %s = %s on %s", key, v, id)
 			}
@@ -139,5 +142,37 @@ func TestABoxClaimingAFigaroOutsideItWritesNothingOnItsBoard(t *testing.T) {
 	}
 	if v, ok := keyOn(t, d.grantRig, outside.FigaroID, "mantra"); ok {
 		t.Fatalf("mantra %s landed", v)
+	}
+}
+
+// With protected_keys open the per-path guard no longer holds lineage keys,
+// so the own-board rule itself must keep every key a figaro does not write
+// out of reach: a scoped tool caller still cannot set its own target-aria.
+func TestOpenProtectedKeysLeaveAFigarosLineageKeysToItsScopes(t *testing.T) {
+	r := newRigConfigured(t, defaultPolicy, protectedOpen)
+	r.a.Policies.SetEnforcement(enforcingAllBut(authz.KeyGrants, true))
+	a, err := r.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.h[rpc.MethodSet](localOwner(), withAria(t, a.FigaroID, rpc.SetRequest{Patch: *heldPatch(t, map[string]any{form.ScopesKey: []string{"read:aria:self"}})})); err != nil {
+		t.Fatal(err)
+	}
+	set := func(kv map[string]any) error {
+		_, err := r.h[rpc.MethodSet](toolOf(a.FigaroID), withAria(t, a.FigaroID, rpc.SetRequest{Patch: *heldPatch(t, kv)}))
+		return err
+	}
+	if err := set(map[string]any{"mantra": "mine"}); err != nil {
+		t.Fatalf("own mantra: %v", err)
+	}
+	if err := set(map[string]any{"target-aria": other.FigaroID}); err == nil {
+		t.Fatal("a scoped figaro set its own target-aria")
+	}
+	if v, ok := keyOn(t, r, a.FigaroID, "target-aria"); ok {
+		t.Fatalf("target-aria = %s", v)
 	}
 }
