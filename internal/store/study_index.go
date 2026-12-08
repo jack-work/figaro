@@ -240,9 +240,13 @@ func (b *XwalBackend) releasePin(source, studier string) error {
 }
 
 func (b *XwalBackend) repinDeclared(source, except string) bool {
+	return b.repinStudiers(source, except, b.studiersBySource()[strings.TrimPrefix(source, "@")])
+}
+
+func (b *XwalBackend) repinStudiers(source, except string, declared []string) bool {
 	except = strings.TrimPrefix(except, "@")
 	kept := false
-	for _, id := range b.studiersBySource()[strings.TrimPrefix(source, "@")] {
+	for _, id := range declared {
 		bare := strings.TrimPrefix(id, "@")
 		if bare == except {
 			continue

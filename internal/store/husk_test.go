@@ -163,3 +163,23 @@ func TestAnUnstudiedFormIsUnlinkedAtOnce(t *testing.T) {
 		t.Fatal("a form nobody studied was kept after its delete")
 	}
 }
+
+func TestADeleteKeepsTheHuskOfAStudyDeclaredButNotIndexed(t *testing.T) {
+	be, src, w, delivered := studiedUnboundForm(t)
+	if err := be.releaseStudy(src, w); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.Studied(src); err != nil {
+		t.Fatalf("a declared studier is owed the tail after %d and the death, but the delete unlinked the form: %v", delivered, err)
+	}
+	if _, ok := startOf(be, src, w); !ok {
+		t.Fatal("the delete kept the husk but left the declared studier unpinned")
+	}
+	requireOwed(t, be, src, delivered)
+}

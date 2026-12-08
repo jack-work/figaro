@@ -44,7 +44,7 @@ func (b *XwalBackend) studiersBySource() map[string][]string {
 		if n.ID == rootID || isReservedStump(n.ID) {
 			continue
 		}
-		snap, err := b.FormState(n.ID)
+		snap, err := b.peekFormState(n.ID)
 		if err != nil {
 			continue
 		}
@@ -54,4 +54,28 @@ func (b *XwalBackend) studiersBySource() map[string][]string {
 		}
 	}
 	return want
+}
+
+func (b *XwalBackend) peekFormState(id string) (form.Snapshot, error) {
+	if isReservedForm(id) || b.IsHusk(id) {
+		return b.FormState(id)
+	}
+	b.mu.Lock()
+	f := b.forms[id]
+	b.mu.Unlock()
+	if f != nil {
+		return f.Read().Snapshot, nil
+	}
+	if b.closed.Load() {
+		return form.Snapshot{}, ErrClosed
+	}
+	if err := b.refuseUnreadableChannel(id, chanForm); err != nil {
+		return form.Snapshot{}, err
+	}
+	opened, err := OpenForm(&xwalFormLog{backend: b, ariaID: id})
+	if err != nil {
+		return form.Snapshot{}, err
+	}
+	defer opened.Close()
+	return opened.Read().Snapshot, nil
 }

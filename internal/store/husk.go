@@ -1,8 +1,11 @@
 package store
 
-import "log/slog"
+import (
+	"log/slog"
+	"strings"
+)
 
-func (b *XwalBackend) huskSet(id string) []string {
+func (b *XwalBackend) huskSet(id string, owed func(string) bool) []string {
 	taken := b.store.tree.DeleteSet(id)
 	if len(taken) == 0 {
 		taken = []string{id}
@@ -11,11 +14,24 @@ func (b *XwalBackend) huskSet(id string) []string {
 		if !huskKind(b.store.trunks.Kind(t)) {
 			continue
 		}
-		if b.studied(t) {
+		if owed(t) {
 			return taken
 		}
 	}
 	return nil
+}
+
+func (b *XwalBackend) studyOwed() func(string) bool {
+	var declared map[string][]string
+	return func(id string) bool {
+		if b.studied(id) {
+			return true
+		}
+		if declared == nil {
+			declared = b.studiersBySource()
+		}
+		return b.repinStudiers(id, "", declared[strings.TrimPrefix(id, "@")])
+	}
 }
 
 func (b *XwalBackend) studied(id string) bool {
@@ -56,7 +72,7 @@ func (b *XwalBackend) collectHusk(id string) bool {
 }
 
 func (b *XwalBackend) collectUnusedForm(id string) bool {
-	if b.studied(id) || b.repinDeclared(id, "") || len(b.store.tree.DeleteSet(id)) > 1 {
+	if b.studyOwed()(id) || len(b.store.tree.DeleteSet(id)) > 1 {
 		return false
 	}
 	b.dropHandle(id)

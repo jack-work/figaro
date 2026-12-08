@@ -138,26 +138,27 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
-	if set := e.b.huskSet(id); set != nil {
+	owed := e.b.studyOwed()
+	if set := e.b.huskSet(id, owed); set != nil {
 		if !recursive && len(set) > 1 {
 			return hierarchy.HasChildren(id, len(set)-1)
 		}
 		if expect != nil && !sameIDs(set, expect) {
 			return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
 		}
-		return e.b.huskStudied(set, pins)
+		return e.b.huskStudied(set, pins, owed)
 	}
 	return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
 }
 
-func (b *XwalBackend) huskStudied(set []string, pins map[string]string) error {
+func (b *XwalBackend) huskStudied(set []string, pins map[string]string, owed func(string) bool) error {
 	below := make(map[string][]string, len(set))
 	for _, t := range set {
 		below[t] = b.store.tree.DeleteSet(t)
 	}
 	keep := map[string]bool{}
 	for _, t := range set {
-		if !huskKind(b.store.trunks.Kind(t)) || !b.studied(t) {
+		if !huskKind(b.store.trunks.Kind(t)) || !owed(t) {
 			continue
 		}
 		for _, up := range set {
