@@ -239,7 +239,7 @@ func (h *handlers) checkAriaMethod(ctx context.Context, method, id string, param
 		var req rpc.StudyRequest
 		if json.Unmarshal(params, &req) == nil && req.FormID != "" {
 			if h.allowed(ctx, rpc.VerbRead, authz.Aria(req.FormID)) != nil {
-				if err := keyed(h.studiesOnlyReadableKeys(ctx, req)); err != nil {
+				if err := keyed(h.studiesOnlyReadableKeys(ctx, id, req)); err != nil {
 					return err
 				}
 			}
@@ -424,7 +424,7 @@ func (h *handlers) studiesAFigaro(id string) bool {
 	return ok && n.Kind != "form"
 }
 
-func (h *handlers) studiesOnlyReadableKeys(ctx context.Context, req rpc.StudyRequest) error {
+func (h *handlers) studiesOnlyReadableKeys(ctx context.Context, observer string, req rpc.StudyRequest) error {
 	p, f := h.angelus.Policies, authz.FigaroOf(ctx)
 	sub, err := authz.SubjectOf(ctx)
 	if p == nil || f == "" || err != nil {
@@ -440,6 +440,17 @@ func (h *handlers) studiesOnlyReadableKeys(ctx context.Context, req rpc.StudyReq
 	for _, k := range req.Keys {
 		if !readCovers(globs, k) {
 			return fmt.Errorf("study %s: figaro %s may not read %s there; its scopes reach %s", req.FormID, f, k, strings.Join(globs, ", "))
+		}
+	}
+	if b := h.angelus.Backend; b != nil {
+		snap, err := b.FormState(observer)
+		if err != nil {
+			return err
+		}
+		for _, held := range form.StudyGlobs(snap, req.FormID) {
+			if !readCovers(globs, held) {
+				return fmt.Errorf("study %s: %s already holds %s there, which figaro %s may not read; drop %s first", req.FormID, observer, held, f, req.FormID)
+			}
 		}
 	}
 	return nil

@@ -55,7 +55,7 @@ func TestEveryRowResolvesToItsOwnWriter(t *testing.T) {
 
 func TestRuntimeKeysAreExactAndNothingElseIs(t *testing.T) {
 	for _, s := range form.Registry() {
-		if s.Path == form.RuntimeRoot {
+		if s.Path == form.RuntimeRoot || s.Path == form.StudyKeysKey {
 			continue
 		}
 		if s.Exact != (s.Writer == form.WriterRuntime) {
@@ -86,7 +86,8 @@ func TestTheNamedKeysCarryTheirWriterClass(t *testing.T) {
 	for want, keys := range map[form.Writer][]string{
 		form.WriterLineage: {form.ScopesKey, form.FanoutMaxChildrenKey, form.FanoutQuotaKey, form.FanoutMintKey, "system.sandbox"},
 		form.WriterRuntime: {form.FailureReasonKey, form.FailureCategoryKey, form.FailureTurnKey, form.FailureAtKey, "system.forked_from", "system.studies", "system.tombstone", "system.checkpoint.marks", "system.succession_warned",
-			form.ForkedFromKey, form.StudiesKey, form.TombstoneKey, form.CheckpointMarksKey, form.SuccessionWarnedKey, form.RetiredKey, "runtime", "runtime.anything.below"},
+			form.ForkedFromKey, form.StudiesKey, form.TombstoneKey, form.CheckpointMarksKey, form.SuccessionWarnedKey, form.RetiredKey, "runtime", "runtime.anything.below",
+			form.StudyKeysKey, form.StudyGlobPath("@f", form.WholeFormGlob), form.StudyGlobPath("@f", "queue.**")},
 		form.WriterOwner: {form.GrantsKey, "system.provider", "system.model", "system.ttl", "system.retired", "system.retention.mode", "system.methods.pick.key"},
 		form.WriterSelf:  {"system.cwd", "system.cache_control", "system.checkpoint.every_patches", "mantra", "datetime", "system.fanout"},
 	} {

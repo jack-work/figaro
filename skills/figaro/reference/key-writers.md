@@ -48,6 +48,7 @@ Set by the owner, or by an ancestor figaro through its box endpoint, and a figar
 
 Written by the daemon alone. An unprivileged patch that names one, to set or to remove it, is refused as written by the harness, not by hand. A row matches its own path only.
 
+- `system.study_keys` and everything under it
 - `model`
 - `token_budget`
 - `truncation`

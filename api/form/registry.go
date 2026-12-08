@@ -99,6 +99,7 @@ var registry = withLegacyRuntimeRows([]Spec{
 	{Path: ForkedFromKey, Short: "The trunk this branch was forked from (stamped at birth)", Writer: WriterRuntime, Exact: true, Shape: ShapeString()},
 	{Path: TombstoneKey, Short: "Set when a form is deleted: the record subscribers hear the death through, after which the form is sealed", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: StudiesKey, Short: "The forms this figaro observes. Written by the study verb only: each entry is kept in the studied form's study index, and a hand-written one would declare a study whose history the retention sweep may already have dropped", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
+	{Path: StudyKeysKey, Short: "The globs of each study, one path per glob (system.study_keys.<form>.<glob>.$); a whole-form study is **. Written by the study verb only, which admits only globs the studier may read: a hand-written glob would widen what a study shows", Writer: WriterRuntime, Shape: ShapeObject()},
 	{Path: "model", Short: "Active model ID", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: "token_budget", Short: "Context window usage indicator", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: "truncation", Short: "Last tool truncation notice", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
@@ -198,6 +199,15 @@ func RootsOf(w Writer) []string {
 		out[i] = s.Path
 	}
 	return out
+}
+
+func ExactRoot(w Writer, path string) bool {
+	for _, s := range roots[w] {
+		if s.Path == path {
+			return s.Exact
+		}
+	}
+	return false
 }
 
 func rootOf(w Writer, path string) (string, bool) {
