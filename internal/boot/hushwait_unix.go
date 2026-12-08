@@ -37,26 +37,35 @@ func waitOutHushHolder(ctx context.Context, runtimeDir string, within time.Durat
 	}
 }
 
+type exitState int
+
+const (
+	agentGone exitState = iota
+	agentHeld
+	agentUnverifiable
+)
+
 func AwaitHushAgentExit(runtimeDir string, within time.Duration) (pid string, held bool) {
-	return awaitHushAgentExit(context.Background(), runtimeDir, within)
+	pid, state := awaitHushAgentExit(context.Background(), runtimeDir, within)
+	return pid, state != agentGone
 }
 
-func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Duration) (pid string, held bool) {
+func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Duration) (pid string, state exitState) {
 	pidPath := filepath.Join(runtimeDir, "agent.pid")
 	f, err := openOwnPidFile(pidPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", false
+		return "", agentGone
 	}
 	if err != nil {
-		return "unknown", true
+		return "unknown", agentUnverifiable
 	}
 	defer f.Close()
 	for deadline := time.Now().Add(within); ; {
 		if lockFree(f) {
-			return "", false
+			return "", agentGone
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			return digitsOnly(pidText(f)), true
+			return digitsOnly(pidText(f)), agentHeld
 		}
 		select {
 		case <-ctx.Done():

@@ -5,6 +5,7 @@ package boot
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,6 +27,8 @@ type oldAgent struct {
 	ops      []string
 	obey     bool
 	silent   bool
+	refuse   bool
+	conns    int
 	finished chan struct{}
 }
 
@@ -58,6 +61,9 @@ func (a *oldAgent) serve() {
 		if err != nil {
 			return
 		}
+		a.mu.Lock()
+		a.conns++
+		a.mu.Unlock()
 		if a.silent {
 			c.Close()
 			continue
@@ -69,8 +75,8 @@ func (a *oldAgent) serve() {
 			a.mu.Lock()
 			a.ops = append(a.ops, req.Op)
 			a.mu.Unlock()
-			json.NewEncoder(c).Encode(map[string]any{"ok": true})
-			if req.Op == "shutdown" && a.obey {
+			json.NewEncoder(c).Encode(map[string]any{"ok": !a.refuse})
+			if req.Op == "shutdown" && a.obey && !a.refuse {
 				go a.exit()
 			}
 		}
@@ -84,6 +90,12 @@ func (a *oldAgent) exit() {
 	os.Remove(HushAgentSocket(a.dir))
 	syscall.Flock(int(a.lock.Fd()), syscall.LOCK_UN)
 	close(a.finished)
+}
+
+func (a *oldAgent) connections() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.conns
 }
 
 func (a *oldAgent) received() []string {
@@ -198,25 +210,73 @@ func TestAClaimNamingAnAgentThatIsGoneIsIgnored(t *testing.T) {
 	}
 }
 
-func TestAnOldDirOthersCanWriteIsNeitherTalkedToNorTrusted(t *testing.T) {
+func TestOurOwnOldAgentInADirOthersCanReadIsStillAskedToShutDown(t *testing.T) {
 	shortRetireWait(t)
 	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	old := startOldAgent(t, oldDir, true, false)
-	if err := os.Chmod(oldDir, 0o777); err != nil {
+	if err := os.Chmod(oldDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	isolatedClaim(t, oldDir)
 	calls := 0
 	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
-		t.Fatalf("an untrusted old dir stopped the start (calls %d): %v", calls, err)
+		t.Fatalf("our own old agent in an open dir stopped the start (calls %d): %v", calls, err)
+	}
+	if ops := old.received(); len(ops) != 1 || ops[0] != "shutdown" {
+		t.Fatalf("our own old agent was sent %v, want one shutdown request", ops)
+	}
+}
+
+type recordedLogs struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (r *recordedLogs) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.buf.Write(p)
+}
+
+func (r *recordedLogs) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.buf.String()
+}
+
+func captureLogs(t *testing.T) *recordedLogs {
+	t.Helper()
+	rec := &recordedLogs{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(rec, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return rec
+}
+
+func TestAnOldAgentInADirWeDoNotOwnIsLeftAloneAndTheStartSaysSo(t *testing.T) {
+	shortRetireWait(t)
+	logs := captureLogs(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	old := startOldAgent(t, oldDir, true, false)
+	isolatedClaim(t, oldDir)
+	own := ownUID
+	t.Cleanup(func() { ownUID = own })
+	ownUID = func() int { return os.Getuid() + 1 }
+	calls := 0
+	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
+		t.Fatalf("a foreign old dir stopped the start (calls %d): %v", calls, err)
 	}
 	if ops := old.received(); len(ops) != 0 {
-		t.Fatalf("an agent in a dir others can write was sent %v", ops)
+		t.Fatalf("an agent in a dir we do not own was sent %v", ops)
+	}
+	if !strings.Contains(logs.String(), "not ours") {
+		t.Fatalf("the start skipped an old agent without saying so: %q", logs.String())
 	}
 }
 
 func TestAnOldAgentRunByAnotherUserIsNotTalkedTo(t *testing.T) {
 	shortRetireWait(t)
+	logs := captureLogs(t)
 	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	old := startOldAgent(t, oldDir, true, false)
 	isolatedClaim(t, oldDir)
@@ -229,6 +289,9 @@ func TestAnOldAgentRunByAnotherUserIsNotTalkedTo(t *testing.T) {
 	}
 	if ops := old.received(); len(ops) != 0 {
 		t.Fatalf("an agent run by another user was sent %v", ops)
+	}
+	if !strings.Contains(logs.String(), "not run by this user") {
+		t.Fatalf("the start skipped a foreign agent without saying so: %q", logs.String())
 	}
 }
 
@@ -339,5 +402,58 @@ func TestAPidFileIsOpenedOnlyWhenItIsRegularOursAndPrivate(t *testing.T) {
 	ownUID = func() int { return os.Getuid() + 1 }
 	if _, err := openOwnPidFile(good); err == nil {
 		t.Fatal("a file owned by someone else was opened as ours")
+	}
+}
+
+func TestTheCheckAndTheShutdownRequestShareOneConnection(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	old := startOldAgent(t, oldDir, true, false)
+	isolatedClaim(t, oldDir)
+	if err := ensureStarted(context.Background(), func() error { return nil }, true, newDir); err != nil {
+		t.Fatal(err)
+	}
+	if n := old.connections(); n != 1 {
+		t.Fatalf("the old agent saw %d connections; the peer check and the request must share one", n)
+	}
+}
+
+func TestAnOldAgentThatRefusesTheShutdownKeepsTheClaimAndRefusesTheStart(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	old := startOldAgent(t, oldDir, true, false)
+	old.refuse = true
+	isolatedClaim(t, oldDir)
+	started := 0
+	err := ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir)
+	if err == nil || !strings.Contains(err.Error(), "did not accept") {
+		t.Fatalf("a refused shutdown did not refuse the start: %v", err)
+	}
+	if started != 0 {
+		t.Fatal("a new agent was started next to an agent that refused to shut down")
+	}
+	if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
+		t.Fatalf("a refused shutdown lost the claim: %v", statErr)
+	}
+}
+
+func TestARefusalSaysWhenThePidFileIsNotOursAndNotThatTheAgentDidNotExit(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	startOldAgent(t, oldDir, true, false)
+	if err := os.Chmod(filepath.Join(oldDir, "agent.pid"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	isolatedClaim(t, oldDir)
+	start := time.Now()
+	err := ensureStarted(context.Background(), func() error { return nil }, true, newDir)
+	if err == nil || !strings.Contains(err.Error(), "not a private file of this user") {
+		t.Fatalf("the refusal does not say the pid file is not ours: %v", err)
+	}
+	if strings.Contains(err.Error(), "did not exit within") {
+		t.Fatalf("the refusal blames the agent's exit for a pid file problem: %v", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("an unverifiable pid file was waited on")
 	}
 }
