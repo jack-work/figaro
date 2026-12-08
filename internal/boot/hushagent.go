@@ -79,26 +79,34 @@ func ensureReadyAfterTheHolderLetsGo(ctx context.Context, ensure func() error, r
 }
 
 func RenewHushAgent(ctx context.Context, h *managed.Hush, margin time.Duration) (renewed bool, err error) {
+	startNeeded, renewed, err := stopAgentDueForRenewal(ctx, h, margin)
+	if err != nil || !startNeeded {
+		return false, err
+	}
+	return renewed, ensureHushReadyWith(ctx, h, lockedEnsure(h.EnsureReady))
+}
+
+func stopAgentDueForRenewal(ctx context.Context, h *managed.Hush, margin time.Duration) (startNeeded, renewed bool, err error) {
 	hushAgentMu.Lock()
 	defer hushAgentMu.Unlock()
 	left, err := h.Client().Status()
 	if err != nil {
-		return false, h.EnsureReady()
+		return true, false, nil
 	}
 	if h.Mode() != managed.ModeEmbedded {
-		return false, nil
+		return false, false, nil
 	}
 	remaining, err := time.ParseDuration(left)
 	if err != nil || remaining > margin {
-		return false, nil
+		return false, false, nil
 	}
 	if err := h.Client().Shutdown(); err != nil && !dialRefused(err) {
-		return false, err
+		return false, false, err
 	}
 	if err := awaitAgentGone(ctx, h.Config().RuntimeDir, hushAgentDrainCeiling); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, h.EnsureReady()
+	return true, true, nil
 }
 
 const hushAgentDrainCeiling = 2 * time.Minute
