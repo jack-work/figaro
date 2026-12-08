@@ -59,18 +59,21 @@ func studiedLog(t *testing.T, turns int) (*store.XwalBackend, string, string) {
 	return be, aria, src
 }
 
-func TestAReadStudiedWindowIsFoldedOnceAndReadBackAfter(t *testing.T) {
+func TestAStudiedWindowIsFoldedOnceByTheHealerAndReadBackAfter(t *testing.T) {
 	be, aria, _ := studiedLog(t, 6)
 	log, _ := be.OpenFigIR(aria)
 	cb := &countingBackend{XwalBackend: be}
 	first := PerRecord(cb, aria, log.Read())
+	if err := Materialize(cb, aria, log.Read()); err != nil {
+		t.Fatal(err)
+	}
 	if cb.opened == 0 {
-		t.Fatal("the first read did not fold the studied form")
+		t.Fatal("neither the read nor the healer folded the studied form")
 	}
 	cb.opened = 0
 	again := PerRecord(cb, aria, log.Read())
 	if cb.opened != 0 {
-		t.Fatalf("the second read opened the studied form %d times: the rows were not kept", cb.opened)
+		t.Fatalf("a read after the healer opened the studied form %d times: the rows were not kept", cb.opened)
 	}
 	if !reflect.DeepEqual(first, again) {
 		t.Fatalf("the rows read back differ from the fold:\n%+v\n%+v", first, again)
@@ -93,7 +96,7 @@ func TestStudyRowsSurviveTheStudiedFormsDelete(t *testing.T) {
 	}
 }
 
-func TestConcurrentFirstReadsAgree(t *testing.T) {
+func TestConcurrentHealsAgreeWithTheReads(t *testing.T) {
 	be, aria, _ := studiedLog(t, 8)
 	log, _ := be.OpenFigIR(aria)
 	var wg sync.WaitGroup
@@ -102,6 +105,9 @@ func TestConcurrentFirstReadsAgree(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			if err := Materialize(be, aria, log.Read()); err != nil {
+				t.Error(err)
+			}
 			results[i] = PerRecord(be, aria, log.Read())
 		}(i)
 	}
@@ -109,7 +115,7 @@ func TestConcurrentFirstReadsAgree(t *testing.T) {
 	cb := &countingBackend{XwalBackend: be}
 	after := PerRecord(cb, aria, log.Read())
 	if cb.opened != 0 {
-		t.Fatalf("after racing first reads the form was folded again (%d)", cb.opened)
+		t.Fatalf("after racing heals the form was folded again (%d)", cb.opened)
 	}
 	for i, r := range results {
 		if !reflect.DeepEqual(r, after) {
@@ -223,7 +229,9 @@ func TestAnEarlyPageOfALongLogFindsItsRowsByRecord(t *testing.T) {
 		appendRecord(t, log, message.RoleInput)
 	}
 	entries := log.Read()
-	PerRecord(be, aria, entries)
+	if err := Materialize(be, aria, entries); err != nil {
+		t.Fatal(err)
+	}
 	seed := SeedFrom(entries[2])
 	cb := &countingBackend{XwalBackend: be}
 	first := PerRecordFrom(cb, aria, seed, entries[3:15])
@@ -246,7 +254,7 @@ func TestEveryRecordKeepsOneStudyRow(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			PerRecord(be, aria, log.Read())
+			Materialize(be, aria, log.Read())
 		}()
 	}
 	wg.Wait()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -18,6 +19,9 @@ func TestADroppedStudysRowsAreKeptWithTheirDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { be.Close() })
+	be.SetStudyFolder(func(id string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
+		return RecordDelivered(be, id, log, e)
+	})
 	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
 	if err != nil {
 		t.Fatal(err)

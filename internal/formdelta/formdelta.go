@@ -151,7 +151,7 @@ func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message],
 	return err
 }
 
-func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], exactSeed bool) (map[uint64]map[string]livedoc.FormDelta, error) {
+func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], heals bool) (map[uint64]map[string]livedoc.FormDelta, error) {
 	if b == nil || ariaID == "" || len(entries) == 0 {
 		return nil, nil
 	}
@@ -170,7 +170,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 	observer := observerState{b: b, id: ariaID}
 
 	rows := openStudyRows(b, ariaID, entries)
-	for i, entry := range entries {
+	for _, entry := range entries {
 		if entry.Payload.Role == message.RoleGenesis {
 			lastForm = maxU64(lastForm, entry.FormChannelVersion)
 			for fid, upTo := range entry.StudyVersions {
@@ -271,7 +271,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		if advanced && !readable {
 			stopRows = true
 		}
-		if advanced && readable && !stopRows && (exactSeed || i > 0 || !seed.zero()) {
+		if heals && advanced && readable && !stopRows {
 			if err := rows.put(entry.LT, sd); err != nil {
 				foldErr = errors.Join(foldErr, err)
 				stopRows = true
@@ -290,8 +290,6 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 	}
 	return out, foldErr
 }
-
-func (s Seed) zero() bool { return s.Form == 0 && len(s.Studies) == 0 }
 
 func advances(entry arialog.Entry[message.Message], last map[string]uint64) bool {
 	for fid, upTo := range entry.StudyVersions {
