@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/figaro"
@@ -325,29 +326,51 @@ func waitFor(t *testing.T, path string) {
 	}
 }
 
-func hostSession(t *testing.T) (twoBoxes, string, int) {
+func sessionRig(t *testing.T) (twoBoxes, string) {
 	t.Helper()
-	pidfile := filepath.Join(t.TempDir(), "pid")
-	b := twoBoxRig(t, fmt.Sprintf("bg:[ -e %q ] || echo $$ > %q; exec sleep 300", pidfile, pidfile))
-	id, err := b.create(asOwner(), "mock")
+	pids := filepath.Join(t.TempDir(), "pids")
+	b := twoBoxRig(t, fmt.Sprintf("bg:echo $$ >> %q; exec sleep 300", pids))
+	t.Cleanup(func() {
+		for _, pid := range readPids(t, pids) {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	return b, pids
+}
+
+func readPids(t *testing.T, path string) []int {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatal(err)
+		return nil
 	}
-	b.turn(t, id.FigaroID)
-	waitFor(t, pidfile)
-	raw, err := os.ReadFile(pidfile)
-	if err != nil {
-		t.Fatal(err)
+	var pids []int
+	for _, f := range strings.Fields(string(raw)) {
+		pid, err := strconv.Atoi(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pids = append(pids, pid)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		t.Fatal(err)
+	return pids
+}
+
+func (b twoBoxes) startSession(t *testing.T, id, pids string) int {
+	t.Helper()
+	before := len(readPids(t, pids))
+	b.turn(t, id)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(readPids(t, pids)) == before {
+		if time.Now().After(deadline) {
+			t.Fatal("the background session never wrote its pid")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	pid := readPids(t, pids)[before]
 	if syscall.Kill(pid, 0) != nil {
-		t.Fatalf("canary: the host session %d is not running", pid)
+		t.Fatalf("canary: session %d is not running", pid)
 	}
-	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
-	return b, id.FigaroID, pid
+	return pid
 }
 
 func pidGone(pid int, within time.Duration) bool {
@@ -362,19 +385,75 @@ func pidGone(pid int, within time.Duration) bool {
 }
 
 func TestMovingAHostAriaIntoABoxEndsItsHostSessions(t *testing.T) {
-	b, id, pid := hostSession(t)
-	b.move(t, id, "judge")
-	b.turn(t, id)
-	if !pidGone(pid, 5*time.Second) {
-		t.Fatalf("host session %d outlived the move into a box", pid)
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := b.startSession(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, "judge")
+	b.startSession(t, id.FigaroID, pids)
+	if !pidGone(host, 5*time.Second) {
+		t.Fatalf("host session %d outlived the move into a box", host)
+	}
+}
+
+func TestMovingABoxAriaToAnotherBoxEndsItsSessionsInTheOldOneAndKillEndsTheRest(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inJudge := b.startSession(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, "alpha")
+	inAlpha := b.startSession(t, id.FigaroID, pids)
+	if !pidGone(inJudge, 5*time.Second) {
+		t.Fatalf("session %d in judge outlived the move to alpha", inJudge)
+	}
+	if _, err := b.call(asOwner(), rpc.MethodKill, rpc.KillRequest{FigaroID: id.FigaroID}); err != nil {
+		t.Fatal(err)
+	}
+	if !pidGone(inAlpha, 5*time.Second) {
+		t.Fatalf("session %d in alpha outlived the kill", inAlpha)
 	}
 }
 
 func TestSettingLocalOnAHostAriaIsNoMove(t *testing.T) {
-	b, id, pid := hostSession(t)
-	b.move(t, id, "local")
-	b.turn(t, id)
-	if pidGone(pid, 500*time.Millisecond) {
-		t.Fatalf("setting local on a host aria ended its host session %d", pid)
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := b.startSession(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, "local")
+	b.startSession(t, id.FigaroID, pids)
+	if pidGone(host, 500*time.Millisecond) {
+		t.Fatalf("setting local on a host aria ended its host session %d", host)
+	}
+}
+
+func TestAMoveOutOfABoxThatIsDownProceedsAndWarnsOnTheAria(t *testing.T) {
+	judge, alpha := serveBox(t), serveBox(t)
+	p := &roundsProvider{rounds: []string{"pwd"}, turns: make(chan []string, 4)}
+	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\n", judge.sock, alpha.sock)
+	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
+	b := twoBoxes{grantRig: r, judge: judge, alpha: alpha, p: p}
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), judge.ws)
+	if err := os.Remove(judge.sock); err != nil {
+		t.Fatal(err)
+	}
+	b.move(t, id.FigaroID, "alpha")
+	ranIn(t, b.turn(t, id.FigaroID), alpha.ws)
+	snap, err := r.backend.FormState(id.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warned := snap.Lookup(form.SandboxUnreapedKey)
+	if warned == nil || !strings.Contains(*warned, "judge") || !strings.Contains(*warned, id.FigaroID) {
+		t.Fatalf("%s = %v, want a warning naming box judge and scope %s", form.SandboxUnreapedKey, warned, id.FigaroID)
 	}
 }

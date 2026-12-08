@@ -27,6 +27,7 @@ const (
 	SuccessionOfKey     = "runtime.succession_of"
 	RouteKey            = "runtime.route"
 	ContextLimitKey     = "runtime.context.limit"
+	SandboxUnreapedKey  = "runtime.sandbox_unreaped"
 )
 
 const RetireRequestKey = "system.retired"

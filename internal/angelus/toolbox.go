@@ -2,7 +2,6 @@ package angelus
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -29,19 +28,18 @@ func (h *handlers) toolboxFor(ariaID string, cb *form.State) figaro.ToolboxFacto
 	}
 }
 
-func (h *handlers) leaveBox(ariaID, box string) func() {
-	return func() {
+func (h *handlers) leaveBox(ariaID, box string) func() error {
+	return func() error {
 		loaded, _ := h.settings()
 		if _, boxed := loaded.Box(box); !boxed {
 			if h.angelus.Sessions != nil {
 				h.angelus.Sessions.KillScope(ariaID)
 			}
-			return
+			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if _, err := sandbox.KillBoxScope(ctx, loaded, box, ariaID); err != nil {
-			slog.Warn("sessions in the box the aria left may outlive the move", "id", ariaID, "box", box, "err", err)
-		}
+		_, err := sandbox.KillBoxScope(ctx, loaded, box, ariaID)
+		return err
 	}
 }

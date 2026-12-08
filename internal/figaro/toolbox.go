@@ -2,6 +2,7 @@ package figaro
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 
@@ -14,7 +15,7 @@ const sandboxKey = "system.sandbox"
 type Toolbox struct {
 	Box   string
 	Tools *tool.Registry
-	Leave func()
+	Leave func() error
 	Close func()
 }
 
@@ -40,10 +41,11 @@ func (a *Agent) tools() *tool.Registry {
 	return nil
 }
 
-func (t *Toolbox) leave() {
-	if t != nil && t.Leave != nil {
-		t.Leave()
+func (t *Toolbox) leave() error {
+	if t == nil || t.Leave == nil {
+		return nil
 	}
+	return t.Leave()
 }
 
 func (a *Agent) toolboxMoved() (bool, string) {
@@ -70,7 +72,9 @@ func (a *Agent) syncToolbox(ctx context.Context) error {
 	}
 	next.Box = want
 	a.toolbox.Store(&next)
-	cur.leave()
+	if err := cur.leave(); err != nil {
+		a.warnUnreaped(cur.Box, err)
+	}
 	cur.close()
 	from := ""
 	if cur != nil {
@@ -91,4 +95,19 @@ func (a *Agent) bindToolbox(box Toolbox, static *tool.Registry) {
 		box.Box = "local"
 	}
 	a.toolbox.Store(&box)
+}
+
+func (a *Agent) warnUnreaped(box string, err error) {
+	why := fmt.Sprintf("moved out of box %s, but its sessions there (scope %s) could not be ended and may still run: %v", box, a.id, err)
+	slog.Warn("sessions left in a box after a move", "aria", a.id, "box", box, "err", err)
+	if a.form == nil || a.backend == nil {
+		return
+	}
+	raw, _ := json.Marshal(why)
+	patch := form.RuntimeSet(a.form.Snapshot(), map[string]json.RawMessage{form.SandboxUnreapedKey: raw})
+	if _, err := a.backend.ApplyFormPrivileged(a.id, patch); err != nil {
+		slog.Error("record unreaped sessions", "aria", a.id, "err", err)
+		return
+	}
+	a.form.Apply(patch)
 }
