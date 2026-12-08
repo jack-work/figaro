@@ -141,3 +141,20 @@ func TestReapingAScopeInACgroupSaysEverythingEnded(t *testing.T) {
 		t.Error("a reap through the scope's cgroup did not report everything ended")
 	}
 }
+
+func TestAReapByARestartedHostEndsWhatTheEarlierHostLeftInTheScopesCgroup(t *testing.T) {
+	first := NewHost(DefaultTTL)
+	first.Tools = cgroupTree(t)
+	orphan, escapee := strays(t, first, "aria-a")
+	second := NewHost(DefaultTTL)
+	second.Tools = first.Tools
+	if _, contained := second.KillScope("aria-a"); !contained {
+		t.Error("a reap that killed the scope's cgroup did not report everything ended")
+	}
+	if !gone(orphan, 3*time.Second) {
+		t.Errorf("the orphan %d an earlier host left in the scope's cgroup outlived the reap", orphan)
+	}
+	if !gone(escapee, 3*time.Second) {
+		t.Errorf("the setsid escapee %d an earlier host left in the scope's cgroup outlived the reap", escapee)
+	}
+}

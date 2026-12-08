@@ -76,11 +76,8 @@ func (h *Host) KillScope(scope string) (int, bool) {
 	for _, s := range victims {
 		s.Kill()
 	}
-	if !ran {
-		return len(victims), true
-	}
 	if h.Tools == nil {
-		return len(victims), false
+		return len(victims), !ran
 	}
 	if err := h.Tools.Kill(scope); err != nil {
 		slog.Warn("processes of the scope that left its process group may outlive it", "scope", scope, "err", err)

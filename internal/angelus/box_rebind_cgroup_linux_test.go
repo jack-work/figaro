@@ -13,6 +13,7 @@ import (
 
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/sandbox/box"
+	"github.com/jack-work/figaro/internal/sandbox/local"
 	"github.com/jack-work/figaro/internal/toolcgroup"
 )
 
@@ -153,4 +154,27 @@ func TestKillingAHostAriaEndsItsOrphansAndEscapees(t *testing.T) {
 	orphan, escapee := b.strays(t, id.FigaroID, pids)
 	b.kill(t, id.FigaroID)
 	strayed(t, "the kill on the host", orphan, escapee)
+}
+
+func TestAKillOrMoveAfterARestartEndsWhatTheEarlierDaemonLeftInTheHostCgroup(t *testing.T) {
+	for _, how := range []string{"kill", "move to judge"} {
+		t.Run(how, func(t *testing.T) {
+			b, pids := strayRig(t)
+			id, err := b.create(asOwner(), "mock")
+			if err != nil {
+				t.Fatal(err)
+			}
+			orphan, escapee := b.strays(t, id.FigaroID, pids)
+			tree := b.a.Sessions.Tools
+			b.a.Sessions = local.NewHost(local.DefaultTTL)
+			b.a.Sessions.Tools = tree
+			if how == "kill" {
+				b.kill(t, id.FigaroID)
+			} else {
+				b.move(t, id.FigaroID, "judge")
+				b.turn(t, id.FigaroID)
+			}
+			strayed(t, "the "+how+" after a restart", orphan, escapee)
+		})
+	}
 }
