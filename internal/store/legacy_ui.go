@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jack-work/figaro/internal/progress"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -80,6 +81,7 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	}
 	last := map[string]uint64{}
 	for _, r := range records {
+		progress.Bump(1)
 		prev := last
 		last = cloneVersions(last)
 		advanced := false

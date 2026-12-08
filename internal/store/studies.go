@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"github.com/jack-work/figaro/internal/progress"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -47,6 +48,7 @@ func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable [
 		if n.ID == rootID || isReservedStump(n.ID) || b.Buried(n.ID) {
 			continue
 		}
+		progress.Bump(1)
 		snap, err := b.peekFormState(n.ID)
 		if err != nil {
 			if !FormGone(err) {

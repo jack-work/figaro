@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/progress"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -118,6 +119,7 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 		if !ok {
 			continue
 		}
+		progress.Bump(1)
 		if _, live := b.liveSource(source); !live {
 			if err := b.markLegacyDead(st.Name); err != nil {
 				return rep, err
@@ -159,6 +161,7 @@ func (b *XwalBackend) librettoCursors(stump string) ([]legacyCursor, error) {
 	var pairs []legacyCursor
 	last := uint64(0)
 	err := log.RangePatches(1, 0, func(index uint64, payload []byte) error {
+		progress.Bump(1)
 		var rec formRecord
 		if err := json.Unmarshal(payload, &rec); err != nil {
 			return fmt.Errorf("libretto %s record %d: %w", stump, index, err)
@@ -247,6 +250,7 @@ func (b *XwalBackend) loadLegacyCursors() error {
 		if !ok {
 			continue
 		}
+		progress.Bump(1)
 		pairs, err := readJSON[[]legacyCursor](filepath.Join(b.root, "_librettos", e.Name()))
 		if err != nil {
 			return err
@@ -287,6 +291,7 @@ func (b *XwalBackend) retainLegacyWindows() error {
 		}
 		seen := map[string]bool{}
 		for _, e := range log.Read() {
+			progress.Bump(1)
 			for source, at := range e.StudyVersions {
 				if seen[source] {
 					continue
@@ -346,6 +351,7 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 	first, last, _ := x.ChannelBounds(chanIR)
 	first = max(first, 1)
 	for lt := first; lt <= last; lt++ {
+		progress.Bump(1)
 		r, err := x.ReadAt(chanIR, lt)
 		if err != nil {
 			continue

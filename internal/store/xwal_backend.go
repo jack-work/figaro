@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/progress"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -228,21 +229,20 @@ func runOpenSteps(root string, segmentSize int, live string) (*XwalBackend, erro
 		return nil, err
 	}
 	b.live = live
-	if err := b.migrateRuntimeNamesAtOpen(); err != nil {
-		b.Close()
-		return nil, err
-	}
-	if err := b.mirrorQuotasAtOpen(); err != nil {
-		b.Close()
-		return nil, err
-	}
-	if err := b.moveListedGrantsAtOpen(); err != nil {
-		b.Close()
-		return nil, err
-	}
-	if err := b.foldLibrettosAtOpen(); err != nil {
-		b.Close()
-		return nil, err
+	for _, step := range []struct {
+		stage string
+		run   func() error
+	}{
+		{"opening the store: runtime names", b.migrateRuntimeNamesAtOpen},
+		{"opening the store: quotas", b.mirrorQuotasAtOpen},
+		{"opening the store: grants", b.moveListedGrantsAtOpen},
+		{"opening the store: folding librettos", b.foldLibrettosAtOpen},
+	} {
+		progress.Enter(step.stage)
+		if err := step.run(); err != nil {
+			b.Close()
+			return nil, err
+		}
 	}
 	return b, nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/progress"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -396,6 +397,7 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 		sources[s] = true
 	}
 	for source := range sources {
+		progress.Bump(1)
 		audit.Sources++
 		declared := map[string]string{}
 		for _, id := range want[source] {
