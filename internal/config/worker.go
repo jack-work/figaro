@@ -108,8 +108,10 @@ func (l *Loaded) Pool(name string) (PoolConfig, bool) {
 
 var leaseSuffix = regexp.MustCompile(`-g[0-9]+$`)
 
+const nameSeparators = ": / @ * , . [ ] or space"
+
 func nameHasSeparator(name string) bool {
-	return name == "" || strings.ContainsAny(name, ":/@* \t")
+	return name == "" || strings.ContainsAny(name, ":/@*,.[] \t")
 }
 
 const bearerURLWant = "want https, or http to a loopback host (127.0.0.0/8, ::1, localhost), with a host and no credentials in the URL: a bearer goes with every call"
@@ -164,7 +166,7 @@ func (c Config) validateWorker() error {
 		where := "worker.pools." + name
 		switch {
 		case nameHasSeparator(name):
-			return fmt.Errorf("%s: a pool name has no : / @ * or space", where)
+			return fmt.Errorf("%s: a pool name has no %s", where, nameSeparators)
 		case p.Outfit == "":
 			return fmt.Errorf("%s.outfit: a pool names the one outfit its figaros wear", where)
 		case p.Outfit == reservedOutfit || p.Outfit == c.DefaultOutfit:
@@ -204,7 +206,7 @@ func (c Config) validateWorker() error {
 		for _, worker := range p.WorkerNames() {
 			switch {
 			case nameHasSeparator(worker):
-				return fmt.Errorf("%s.workers: %q: a worker name has no : / @ * or space", where, worker)
+				return fmt.Errorf("%s.workers: %q: a worker name has no %s", where, worker, nameSeparators)
 			case worker == "local" || worker == "bwrap" || worker == "self":
 				return fmt.Errorf("%s.workers: %s is reserved", where, worker)
 			case leaseSuffix.MatchString(worker):

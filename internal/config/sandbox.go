@@ -150,8 +150,8 @@ func (c Config) validateSandbox() error {
 		switch {
 		case name == "local" || name == "bwrap" || name == "self":
 			return fmt.Errorf("%s: %s is reserved", where, name)
-		case name == "" || strings.ContainsAny(name, ":/@* \t"):
-			return fmt.Errorf("%s: a box name has no : / @ * or space", where)
+		case nameHasSeparator(name):
+			return fmt.Errorf("%s: a box name has no %s", where, nameSeparators)
 		case !filepath.IsAbs(b.Exec):
 			return fmt.Errorf("%s.exec: want the absolute path of the socket box serve listens on", where)
 		case b.Door != "" && !filepath.IsAbs(b.Door):
