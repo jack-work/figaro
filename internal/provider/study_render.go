@@ -46,6 +46,12 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				if rm, ok := fold["removed"]; ok {
 					body["removed"] = rm
 				}
+				if fold[cutMark] == true && incantation.OnTruncate != "" {
+					body["say"] = incantation.OnTruncate
+					if n, ok := fold[elidedCount]; ok {
+						body["elided"] = n
+					}
+				}
 				begun = msg.Study.FormID
 			}
 		}
@@ -65,15 +71,32 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				if v, ok := msg.StudyAt[fid]; ok {
 					body["version"] = v
 				}
-				if incantation.OnUpdate != "" {
+				switch {
+				case body[cutMark] == true && incantation.OnTruncate != "":
+					// The phrase replaces the fixed elision note: the count stays.
+					body["say"] = incantation.OnTruncate
+					if n, ok := body[elidedCount]; ok {
+						body["elided"] = n
+					} else {
+						delete(body, "elided")
+					}
+				case incantation.OnUpdate != "":
 					body["say"] = incantation.OnUpdate
 				}
+				delete(body, cutMark)
+				delete(body, elidedCount)
 				out = append(out, studyBlock("study:"+fid, body))
 			}
 		}
 	}
 	return out
 }
+
+// cutMark and elidedCount ride a fold to its caller and are never rendered.
+const (
+	cutMark     = "\x00cut"
+	elidedCount = "\x00elided"
+)
 
 func studyBlock(name string, body any) string {
 	b, err := json.Marshal(body)
@@ -145,25 +168,41 @@ func studyFold(fid string, patches []message.Patch, keys []string, limits form.D
 		sort.Strings(names)
 		shown := map[string]json.RawMessage{}
 		spent, elided := 0, 0
+		if limits.CountAll {
+			// The removed list rides the same block: it is spent first.
+			for k := range removed {
+				spent += len(k) + 3 // "k",
+			}
+		}
+		anyCut := false
 		for _, k := range names {
 			v := set[k]
 			cut, wasCut := form.TruncateUTF8(string(v), limits.KeyBytes)
 			if wasCut {
+				anyCut = true
 				// A cut value is no longer valid JSON; it rides as a string.
 				if q, err := json.Marshal(cut); err == nil {
 					v = q
 				}
 			}
-			if limits.TotalBytes > 0 && spent > 0 && spent+len(v) > limits.TotalBytes {
+			cost := len(v)
+			if limits.CountAll {
+				cost += len(k) + 4 // "k":v,
+			}
+			if limits.TotalBytes > 0 && spent > 0 && spent+cost > limits.TotalBytes {
 				elided++
 				continue
 			}
 			shown[k] = v
-			spent += len(v)
+			spent += cost
 		}
 		body["set"] = shown
 		if note := form.EllipsisNote(fid, elided); note != "" {
 			body["elided"] = note
+			body[elidedCount] = elided
+		}
+		if elided > 0 || anyCut {
+			body[cutMark] = true
 		}
 	}
 	if len(removed) > 0 {
