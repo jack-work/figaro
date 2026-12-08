@@ -265,6 +265,9 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 		if dressed, err = h.keepGrantsBesideScopes(method, id, dressed); err != nil {
 			return nil, err
 		}
+		if dressed, err = h.trustTraceparent(ctx, method, dressed); err != nil {
+			return nil, err
+		}
 		ctx, judged := withJudgedVersion(ctx)
 		if err := h.refuseCallerPatch(ctx, method, id, dressed); err != nil {
 			return nil, err
@@ -273,9 +276,6 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 			return nil, err
 		}
 		if err := h.refuseCastPlacement(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if dressed, err = h.trustTraceparent(ctx, method, dressed); err != nil {
 			return nil, err
 		}
 		if dressed, err = h.holdCastInBox(ctx, method, id, dressed); err != nil {

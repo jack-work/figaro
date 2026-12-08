@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
@@ -22,16 +21,18 @@ func (h *handlers) trustTraceparent(ctx context.Context, method string, params j
 	if figOtel.ValidTraceParent(req.TraceParent) && (h.callerIsOwner(ctx) || callerIsDelegated(ctx)) {
 		return params, nil
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(params, &raw); err != nil {
+	var wire quaWire
+	if err := json.Unmarshal(params, &wire); err != nil {
 		return nil, fmt.Errorf("%s: %w", method, err)
 	}
-	for k := range raw {
-		if strings.EqualFold(k, "traceparent") {
-			delete(raw, k)
-		}
-	}
-	return json.Marshal(raw)
+	wire.TraceParent = ""
+	return json.Marshal(wire)
+}
+
+type quaWire struct {
+	Aria string `json:"figaro_id,omitempty"`
+	rpc.QuaRequest
+	rpc.Caller
 }
 
 func (h *handlers) callerIsOwner(ctx context.Context) bool {

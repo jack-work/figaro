@@ -26,7 +26,7 @@ func traceparentHandlers(t *testing.T) *handlers {
 
 func quaParams(t *testing.T, key, tp string) json.RawMessage {
 	t.Helper()
-	b, err := json.Marshal(map[string]any{"text": "hi", key: tp, "sender": "someone"})
+	b, err := json.Marshal(map[string]any{"text": "hi", key: tp, rpc.AriaKey: "a", rpc.CallerLabelKey: map[string]string{"label": "someone"}})
 	require.NoError(t, err)
 	return b
 }
@@ -37,9 +37,8 @@ func traceparentAfter(t *testing.T, h *handlers, ctx context.Context, params jso
 	require.NoError(t, err)
 	var req rpc.QuaRequest
 	require.NoError(t, json.Unmarshal(out, &req))
-	var raw map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(out, &raw))
-	require.Contains(t, raw, "sender", "stripping must keep every other key")
+	require.Equal(t, "a", rpc.AriaOf(out), "stripping keeps the aria")
+	require.Equal(t, "someone", rpc.LabelOf(out), "stripping keeps the caller")
 	return req.TraceParent
 }
 
@@ -88,7 +87,7 @@ func TestOnlyTheOwnersOrADelegatedCallersWellFormedTraceparentReachesTheTurn(t *
 func TestTraceparentGuardLeavesOtherMethodsAndPlainPromptsAlone(t *testing.T) {
 	h := traceparentHandlers(t)
 	guest := callerAs(jkauthz.Principal{Kind: jkauthz.KindUser, ID: "mallory"})
-	plain := json.RawMessage(`{"text":"hi","sender":"x"}`)
+	plain := json.RawMessage(`{"text":"hi","x-caller":{"label":"x"}}`)
 	out, err := h.trustTraceparent(guest, rpc.MethodQua, plain)
 	require.NoError(t, err)
 	require.Equal(t, string(plain), string(out))
@@ -96,4 +95,25 @@ func TestTraceparentGuardLeavesOtherMethodsAndPlainPromptsAlone(t *testing.T) {
 	out, err = h.trustTraceparent(guest, rpc.MethodSet, other)
 	require.NoError(t, err)
 	require.Equal(t, string(other), string(out))
+}
+
+// Dropping a guest's traceparent must re-encode what a typed decode reads,
+// not re-sort duplicate keys into a different last match.
+func TestDroppingATraceparentKeepsTheFormATypedDecodeReads(t *testing.T) {
+	h := traceparentHandlers(t)
+	guest := callerAs(jkauthz.Principal{Kind: jkauthz.KindUser, ID: "mallory"})
+	for _, in := range []string{
+		`{"traceparent":"` + ownersTrace + `","form":{"outfits":["evil"]},"FORM":{"outfits":["safe"]}}`,
+		`{"TRACEPARENT":"` + ownersTrace + `","form":{"outfits":["evil"]},"fOrM":{"outfits":["safe"]}}`,
+		`{"traceparent":"` + ownersTrace + `","FORM":{"outfits":["evil"]},"form":{"outfits":["safe"]}}`,
+	} {
+		var judged rpc.QuaRequest
+		require.NoError(t, json.Unmarshal([]byte(in), &judged))
+		out, err := h.trustTraceparent(guest, rpc.MethodQua, json.RawMessage(in))
+		require.NoError(t, err)
+		var committed rpc.QuaRequest
+		require.NoError(t, json.Unmarshal(out, &committed))
+		require.Empty(t, committed.TraceParent)
+		require.Equal(t, judged.Form, committed.Form, "%s became %s", in, out)
+	}
 }
