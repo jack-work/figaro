@@ -1,0 +1,61 @@
+import os
+import re
+import subprocess
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FA = "internal/store/fork_authority.go"
+XB = "internal/store/xwal_backend.go"
+XS = "internal/store/xwal_store.go"
+TH = "internal/angelus/topology_handlers.go"
+LB = "internal/angelus/fork_live_bound.go"
+STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart")
+RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps")
+PATHS = 'var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}'
+
+NO_LIFT = (XB, "\t\t\topts = append(opts, lift)\n\t\t}\n\t}\n\tchild, version", "\t\t\t_ = lift\n\t\t}\n\t}\n\tchild, version")
+NO_BELT = (TH, "\t\tif !fresh && !byOwner {\n\t\t\tif gerr := h.boundToTheLiveBoard(", "\t\tif false {\n\t\t\tif gerr := h.boundToTheLiveBoard(")
+NO_HEAD_CLAMP = (TH, "\t\tif !byOwner && !heir {\n\t\t\tif cerr := h.clampToHolderLifetime(", "\t\tif (interior || fresh) && !byOwner && !heir {\n\t\t\tif cerr := h.clampToHolderLifetime(")
+
+MUTANTS = [
+    ("M1 a fork never lifts the resident authority", [NO_LIFT], [STORE, RPC], r"--- FAIL"),
+    ("M2 interior forks skip the lift", [(FA, "\t\t\tif err != nil || cut <= inherited {", "\t\t\tif true {")], [STORE], r"--- FAIL"),
+    ("M9 interior forks lift the resident head, not the cut", [(FA, "\t\tif atMainLT > 0 {\n\t\t\tcut, err", "\t\tif false {\n\t\t\tcut, err")], [STORE, RPC], r"--- FAIL"),
+    ("M3 a key removed on the parent is kept", [(FA, "\t\to.Delete = map[string]form.Value{leaf: was}", "\t\treturn message.Patch{}")], [STORE], r"--- FAIL"),
+    ("M4 role and identity keys lifted too", [(FA, PATHS, PATHS[:-1] + ', "target-aria", "name", "role-name"}')], [STORE], r"--- FAIL"),
+    ("M5 the lift laid over the caller's birth patch", [(XS, "\t\tpatch = form.Merge(lifted, patch)", "\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),
+    ("M6 no resident board never refuses", [(FA, "\t\treturn nil, ErrParentNotDurable", "\t\treturn nil, nil")], [STORE], r"--- FAIL"),
+    ("M7 the runtime sandbox keys not lifted", [(FA, PATHS, 'var residentAuthorityPaths = []string{"system"}')], [STORE], r"--- FAIL"),
+    ("M8 form.create from a live form skips the lift", [(XB, "\t\tlift, err := b.authorityAtFork(parent, 0, b.residentForm(parent))", "\t\tlift, err := b.authorityAtFork(parent, 0, nil)")], [STORE], r"--- FAIL"),
+    ("B1 no live bound on a guest's interior fork", [NO_BELT], [RPC], r"--- FAIL: TestAGuestsInteriorFork"),
+    ("B3 the live bound applied to the owner too", [(TH, "\t\tif !fresh && !byOwner {\n\t\t\tif gerr := h.boundToTheLiveBoard(", "\t\tif !fresh {\n\t\t\tif gerr := h.boundToTheLiveBoard(")], [RPC], r"--- FAIL: TestTheOwnersInteriorFork"),
+    ("B4 a list keeps the cut's value instead of the intersection", [(LB, "\t\tout, _ := json.Marshal(both)\n\t\treturn out, true", "\t\treturn have, true")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerRemoved"),
+    ("B5 the live sandbox never binds", [(LB, "\t\tif key == \"system.sandbox\" && !has {", "\t\tif key == \"system.sandbox\" {")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerBoxed"),
+    ("B2 with no lift, a head fork is not clamped to its holder", [NO_LIFT, NO_HEAD_CLAMP], [RPC], r"the child keeps the parent's acked ttl"),
+]
+
+
+def go_test(pkg, run):
+    env = {k: v for k, v in os.environ.items() if k not in ("FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_NO_BIND") and not k.startswith("HUSH_")}
+    env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent"
+    env["TMPDIR"] = tempfile.mkdtemp(prefix="fam")
+    r = subprocess.run(["go", "test", pkg, "-run", run, "-count=1"], cwd=REPO, env=env, capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+for name, swaps, suites, killed_by in MUTANTS:
+    saved = {}
+    for path, old, new in swaps:
+        f = os.path.join(REPO, path)
+        text = saved.setdefault(f, open(f).read()) if f not in saved else open(f).read()
+        assert text.count(old) == 1, (name, old)
+        open(f, "w").write(text.replace(old, new))
+    try:
+        out = "".join(go_test(pkg, run) for pkg, run in suites)
+    finally:
+        for f, text in saved.items():
+            open(f, "w").write(text)
+    built = "build failed" not in out
+    killed = built and re.search(killed_by, out) is not None
+    failed = sorted(set(re.findall(r"--- FAIL: (\w+)", out)))
+    print(("KILLED " if killed else ("NO BUILD " if not built else "SURVIVED ")) + name + " :: " + ",".join(failed), flush=True)
