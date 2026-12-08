@@ -497,3 +497,71 @@ func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
 	}
 	t.Fatal("a legacy husk a studier declares was collected because the index had no entry")
 }
+
+// landStudyPastItsChecks does what StudyForm does once its entry checks have
+// passed: a study that checked the source while it was live and declares it
+// only now.
+func landStudyPastItsChecks(t *testing.T, be *XwalBackend, w, src string) {
+	t.Helper()
+	at, err := be.FormAt(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := append(studiesOf(at.Snapshot), src)
+	if _, err := be.setStudies(w, next, studyKeysEdit{source: src}, at.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.retainStudy(src, w, 1); err != nil {
+		t.Fatal(err)
+	}
+	if be.goneOrGoing(src) {
+		be.withdrawStudy(w, src)
+	}
+}
+
+func TestAStudyLandingAfterTheCollectorDecidesLeavesNoDanglingStudy(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	ws := newWatchers(t, be, 2)
+	var husks []string
+	for i := 0; i < 2; i++ {
+		src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := be.StudyForm(ws[0], src, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := be.Remove(src, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := be.DropForm(ws[0], src); err != nil {
+			t.Fatal(err)
+		}
+		if err := be.SettleDroppedStudy(ws[0], src); err != nil {
+			t.Fatal(err)
+		}
+		husks = append(husks, src)
+	}
+	landed := false
+	be.removeStage = func(id, at string) {
+		if at != "decided" || landed {
+			return
+		}
+		landed = true
+		for _, h := range husks {
+			landStudyPastItsChecks(t, be, ws[1], h)
+		}
+	}
+	be.CollectHusks()
+	be.removeStage = nil
+	if !landed {
+		t.Fatal("the collector never reached a decision")
+	}
+	for _, h := range husks {
+		requireNoDanglingStudy(t, be, ws[1], h)
+	}
+}

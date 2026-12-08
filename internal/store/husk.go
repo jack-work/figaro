@@ -52,12 +52,26 @@ func (b *XwalBackend) CollectHusks() int {
 		ids = append(ids, id)
 	}
 	b.ttlMu.Unlock()
+	b.shiftGoing(ids, 1)
+	marked := map[string]bool{}
+	for _, id := range ids {
+		marked[id] = true
+	}
+	defer func() {
+		var left []string
+		for id := range marked {
+			left = append(left, id)
+		}
+		b.shiftGoing(left, -1)
+	}()
 	collected := 0
 	owed := b.studyOwed()
 	for progress := true; progress; {
 		progress = false
 		for _, id := range ids {
 			if b.collectHusk(id, owed) {
+				b.shiftGoing([]string{id}, -1)
+				delete(marked, id)
 				collected++
 				progress = true
 			}
@@ -77,6 +91,7 @@ func (b *XwalBackend) collectUnused(id string, owed func(string) bool) bool {
 	if len(b.store.tree.DeleteSet(id)) > 1 || owed(id) {
 		return false
 	}
+	b.atRemoveStage(id, "decided")
 	b.dropHandle(id)
 	b.forgetReadable(id)
 	b.dropForm(id)
