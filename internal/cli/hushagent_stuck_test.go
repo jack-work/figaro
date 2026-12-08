@@ -66,9 +66,11 @@ var signalSpellings = []string{
 	"syscall.Kill(", ".Signal(", "Process.Kill(", "unix.Kill(", "unix.Tgkill(", "unix.Tkill(",
 	"PidfdSendSignal", "SYS_KILL", "SYS_TKILL", "SYS_TGKILL", "SYS_PIDFD_SEND_SIGNAL", "RawSyscall",
 	"SIGTERM", "SIGKILL", "SIGHUP", "SIGINT", "FindProcess(", "killPid(", "StopProcess(", `"kill"`, `"pkill"`, `"killall"`,
+	"syscall.Kill", "unix.Kill", "Tgkill", "Tkill", "syscall.Syscall(", "syscall.Syscall6(", "unix.Syscall(", "unix.Syscall6(", "RawSyscall6",
+	`/kill"`, "exec.Command(", "exec.CommandContext(", "os.StartProcess(",
 }
 
-var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_][A-Za-z0-9_]*[ \t]+"(syscall|golang\.org/x/sys/unix|os/exec)"`)
+var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_.][A-Za-z0-9_]*[ \t]+"(syscall|golang\.org/x/sys/unix|os/exec)"`)
 
 func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
 	var files []string
@@ -92,4 +94,33 @@ func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
 		require.False(t, renamedSignalImport.Match(raw), "%s imports syscall, unix or exec under another name", f)
 	}
 	require.Greater(t, scanned, 5)
+}
+
+func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
+	roots := []string{"..", filepath.Join("..", "..", "cmd")}
+	checked := 0
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			checked++
+			if strings.Contains(string(raw), ".EnsureReady()") {
+				t.Errorf("%s calls EnsureReady directly: every start goes through boot.EnsureHushReady", path)
+			}
+			if strings.Contains(string(raw), ".EnsureGrant(") && filepath.Base(path) != "hushagent.go" {
+				t.Errorf("%s calls EnsureGrant directly: grants go through boot.EnsureHushGrant", path)
+			}
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	require.Greater(t, checked, 100)
 }
