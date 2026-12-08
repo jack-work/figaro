@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,11 @@ func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
 		t.Skip("unshare is not installed")
 	}
 	shortRetireWait(t)
-	parent := shortTempDir(t)
+	parent, err := os.MkdirTemp(sharedTempRoot(), "hf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(parent) })
 	if err := os.Chmod(parent, 0o777); err != nil {
 		t.Fatal(err)
 	}
@@ -87,14 +92,18 @@ func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
 	if !up {
 		t.Skip("the process as another user never started listening")
 	}
+	want := hostUID(t, cmd.Process.Pid)
+	if want == os.Getuid() {
+		t.Skip("the helper did not end up as another user on this system")
+	}
 	conn, err := net.Dial("unix", HushAgentSocket(oldDir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	uid, err := peerUID(conn)
 	conn.Close()
-	if err != nil || uid == os.Getuid() {
-		t.Skip("the helper did not end up as another user on this system")
+	if err != nil || uid != want {
+		t.Fatalf("the peer of an agent run by uid %d was read as uid %d (%v)", want, uid, err)
 	}
 	isolatedClaim(t, oldDir)
 	logs := captureLogs(t)
@@ -128,4 +137,32 @@ func copyHelperExecutable(from, to string) error {
 		return err
 	}
 	return os.Chmod(to, 0o755)
+}
+
+func sharedTempRoot() string {
+	for _, root := range []string{"/var/tmp", "/tmp"} {
+		if fi, err := os.Stat(root); err == nil && fi.IsDir() && fi.Mode().Perm()&0o001 != 0 {
+			return root
+		}
+	}
+	return ""
+}
+
+func hostUID(t *testing.T, pid int) int {
+	t.Helper()
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		t.Skipf("cannot read the helper's user: %v", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
+			if fields := strings.Fields(rest); len(fields) > 0 {
+				if uid, err := strconv.Atoi(fields[0]); err == nil {
+					return uid
+				}
+			}
+		}
+	}
+	t.Skip("the helper's user is not in /proc")
+	return 0
 }
