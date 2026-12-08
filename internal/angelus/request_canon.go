@@ -94,6 +94,7 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at []step) error {
 		}
 		var held [8]seenName
 		seen := held[:0]
+		var index map[string]string
 		for dec.More() {
 			tok, err := dec.Token()
 			if err != nil {
@@ -106,12 +107,25 @@ func walkTwins(dec *json.Decoder, t reflect.Type, at []step) error {
 			} else if f, ok := fieldFor(fields, key); ok {
 				name, inner = f, fields[f]
 			}
-			for _, prior := range seen {
-				if prior.name == name {
-					return fmt.Errorf("%s%q and %q name one field; send it once", stepsText(at), prior.key, key)
+			if index != nil {
+				if prior, twice := index[name]; twice {
+					return fmt.Errorf("%s%q and %q name one field; send it once", stepsText(at), prior, key)
+				}
+				index[name] = key
+			} else {
+				for _, prior := range seen {
+					if prior.name == name {
+						return fmt.Errorf("%s%q and %q name one field; send it once", stepsText(at), prior.key, key)
+					}
+				}
+				seen = append(seen, seenName{name: name, key: key})
+				if len(seen) == cap(held) {
+					index = make(map[string]string, 4*len(seen))
+					for _, p := range seen {
+						index[p.name] = p.key
+					}
 				}
 			}
-			seen = append(seen, seenName{name: name, key: key})
 			if err := walkTwins(dec, inner, append(at, step{key: key})); err != nil {
 				return err
 			}
