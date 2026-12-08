@@ -1,6 +1,7 @@
 package angelus_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -85,5 +86,33 @@ func TestABoxCannotLeaveItsBox(t *testing.T) {
 	}
 	if after := len(d.backend.ConversationIDs()); after != before {
 		t.Errorf("refused writes left %d aria(s) behind", after-before)
+	}
+}
+
+func TestABoxedParentCannotUnboxItsChildByUnsettingTheSystemSubtree(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, parent.FigaroID, rpc.SetRequest{Patch: grantsPatch(t, []string{"*:*"})})); err != nil {
+		t.Fatal(err)
+	}
+	out, err := d.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent.FigaroID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := out.(rpc.ForkResponse).Alternative
+	strip := form.Build(form.Snapshot{}, nil, []string{"system.model", "system.outfit_name", "system.outfit_version", "system.fanout", "system.provider"})
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: strip})); err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	raw := claimed(t, parent.FigaroID, withAria(t, child, rpc.SetRequest{Patch: unsetPatch("system")}))
+	if err := c.Call(context.Background(), rpc.MethodSet, raw, nil); err == nil {
+		t.Error("the boxed parent's unset of its child's system subtree went through")
+	}
+	if got := d.sandboxOf(t, child); got != "judge" {
+		t.Fatalf("a boxed parent moved its child out of the box by a subtree unset: sandbox %q", got)
 	}
 }

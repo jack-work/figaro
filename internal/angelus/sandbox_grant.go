@@ -123,6 +123,15 @@ func (h *handlers) discardBirth(id string) error {
 	return err
 }
 
+func patchReaches(p form.Patch, key string) bool {
+	for _, e := range p.Entries() {
+		if e.Key == "" || e.Key == key || strings.HasPrefix(key, e.Key+".") || strings.HasPrefix(e.Key, key+".") {
+			return true
+		}
+	}
+	return false
+}
+
 func patchTouches(p form.Patch, key string) bool {
 	for _, e := range p.Entries() {
 		if e.Key == key {
@@ -286,22 +295,21 @@ func (h *handlers) checkFormWrite(ctx context.Context, id string, patch form.Pat
 	if h.angelus.Policies == nil {
 		return nil
 	}
-	cwd := patchTouches(patch, "system.cwd")
-	held := patchTouches(patch, "system.sandbox")
-	if !cwd && !held && !patchTouches(patch, "target-aria") {
+	if !patchReaches(patch, "system.cwd") && !patchReaches(patch, "system.sandbox") && !patchReaches(patch, "target-aria") {
 		return nil
 	}
 	snap, err := h.angelus.Backend.FormState(id)
 	if err != nil {
 		return err
 	}
-	if err := h.refuseRoleOutOfBox(snap.Apply(patch)); err != nil {
+	after := snap.Apply(patch)
+	if err := h.refuseRoleOutOfBox(after); err != nil {
 		return err
 	}
-	if !cwd && !held {
+	if !keyChanged(snap, after, "system.cwd") && !keyChanged(snap, after, "system.sandbox") {
 		return nil
 	}
-	pin, err := h.grantSandbox(ctx, snap.Apply(patch))
+	pin, err := h.grantSandbox(ctx, after)
 	if err != nil {
 		return err
 	}
