@@ -97,7 +97,7 @@ func (h *handlers) dressParams(ctx context.Context, method, id string, params js
 		return json.Marshal(req)
 
 	case rpc.MethodQua:
-		var req rpc.QuaRequest
+		var req quaWire
 		if err := json.Unmarshal(params, &req); err != nil {
 			return params, err
 		}
@@ -112,7 +112,7 @@ func (h *handlers) dressParams(ctx context.Context, method, id string, params js
 			return params, err
 		}
 		req.Form.Patch, req.Form.Outfits = &dressed, nil
-		return remarshalWithSender(params, req)
+		return json.Marshal(req)
 
 	case rpc.MethodCast:
 		var req rpc.CastRequest
@@ -137,28 +137,6 @@ func (h *handlers) dressParams(ctx context.Context, method, id string, params js
 
 func mightCarryOutfits(params json.RawMessage) bool {
 	return strings.Contains(string(params), `"outfits"`)
-}
-
-// remarshalWithSender keeps sibling keys the typed struct does not model;
-// `sender` is read off the raw params, and dropping it makes the prompt anonymous.
-func remarshalWithSender(orig json.RawMessage, req any) (json.RawMessage, error) {
-	next, err := json.Marshal(req)
-	if err != nil {
-		return nil, err
-	}
-	var was, now map[string]json.RawMessage
-	if err := json.Unmarshal(orig, &was); err != nil {
-		return next, nil
-	}
-	if err := json.Unmarshal(next, &now); err != nil {
-		return next, nil
-	}
-	for k, v := range was {
-		if _, taken := now[k]; !taken {
-			now[k] = v
-		}
-	}
-	return json.Marshal(now)
 }
 
 var outfitGrantRoots = []string{form.ScopesKey, form.GrantsKey, "system.fanout", form.ChildPolicyKey}

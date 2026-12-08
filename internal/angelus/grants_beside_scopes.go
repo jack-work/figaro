@@ -12,7 +12,7 @@ func (h *handlers) keepGrantsBesideScopes(method, id string, params json.RawMess
 	if method != rpc.MethodSet || !strings.Contains(string(params), `"grants"`) {
 		return params, nil
 	}
-	var req rpc.SetRequest
+	var req setWire
 	if json.Unmarshal(params, &req) != nil {
 		return params, nil
 	}
@@ -41,5 +41,5 @@ func (h *handlers) keepGrantsBesideScopes(method, id string, params json.RawMess
 		}
 	}
 	req.Patch = form.Build(snap, set, drops)
-	return remarshalWithSender(params, req)
+	return json.Marshal(req)
 }
