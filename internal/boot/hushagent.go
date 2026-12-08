@@ -16,17 +16,36 @@ import (
 var hushAgentMu sync.RWMutex
 
 func ReviveHushAgent(h *managed.Hush) error {
-	hushAgentMu.Lock()
-	defer hushAgentMu.Unlock()
-	return EnsureHushReady(h)
+	return ensureHushReadyWith(h, lockedEnsure(h.EnsureReady))
 }
 
 func EnsureHushReady(h *managed.Hush) error {
+	return ensureHushReadyWith(h, h.EnsureReady)
+}
+
+func ensureHushReadyWith(h *managed.Hush, ensure func() error) error {
 	cfg := h.Config()
-	if cfg == nil || h.Mode() != managed.ModeEmbedded {
-		return h.EnsureReady()
+	embedded := cfg != nil && h.Mode() == managed.ModeEmbedded
+	runtimeDir := ""
+	if embedded {
+		runtimeDir = cfg.RuntimeDir
 	}
-	return ensureReadyAfterTheHolderLetsGo(h.EnsureReady, cfg.RuntimeDir, hushStartWait)
+	return ensureStarted(ensure, embedded, runtimeDir)
+}
+
+func ensureStarted(ensure func() error, embedded bool, runtimeDir string) error {
+	if !embedded {
+		return ensure()
+	}
+	return ensureReadyAfterTheHolderLetsGo(ensure, runtimeDir, hushStartWait)
+}
+
+func lockedEnsure(ensure func() error) func() error {
+	return func() error {
+		hushAgentMu.Lock()
+		defer hushAgentMu.Unlock()
+		return ensure()
+	}
 }
 
 var hushStartWait = hushAgentDrainCeiling + 10*time.Second
@@ -51,7 +70,7 @@ func RenewHushAgent(ctx context.Context, h *managed.Hush, margin time.Duration) 
 	defer hushAgentMu.Unlock()
 	left, err := h.Client().Status()
 	if err != nil {
-		return false, EnsureHushReady(h)
+		return false, h.EnsureReady()
 	}
 	if h.Mode() != managed.ModeEmbedded {
 		return false, nil
@@ -66,7 +85,7 @@ func RenewHushAgent(ctx context.Context, h *managed.Hush, margin time.Duration) 
 	if err := awaitAgentGone(ctx, h.Config().RuntimeDir, hushAgentDrainCeiling); err != nil {
 		return false, err
 	}
-	return true, EnsureHushReady(h)
+	return true, h.EnsureReady()
 }
 
 const hushAgentDrainCeiling = 2 * time.Minute

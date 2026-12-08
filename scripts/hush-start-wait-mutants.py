@@ -17,6 +17,7 @@ MUTANTS = [
     ("W4 a holder that starts answering does not end the wait", WAIT, "if lockFree(f) || hushAgentAnswers(runtimeDir) {", "if lockFree(f) {", "./internal/boot/", "TestAHolderThatBindsDuringTheWaitEndsTheWait"),
     ("W5 an unlocked pid file counts as a holder", WAIT, "\tif lockFree(f) {\n\t\treturn false, true, \"\"\n\t}\n", "", "./internal/boot/", "TestAPidFileNobodyLocksIsNotWaitedOn"),
     ("W6 the start path signals a process", WAIT, "\tsyscall.Flock(int(f.Fd()), syscall.LOCK_UN)\n\treturn true", "\tsyscall.Flock(int(f.Fd()), syscall.LOCK_UN)\n\tsyscall.Kill(0, 0)\n\treturn true", "./internal/boot/", "TestNothingInTheHushStartPathSignalsAProcess"),
+    ("W8 the agent lock is held across the wait", AGENT, "\treturn ensureReadyAfterTheHolderLetsGo(ensure, runtimeDir, hushStartWait)\n", "\thushAgentMu.Lock()\n\tdefer hushAgentMu.Unlock()\n\treturn ensureReadyAfterTheHolderLetsGo(ensure, runtimeDir, hushStartWait)\n", "./internal/boot/", "TestTheAgentLockIsNotHeldWhileAStartWaitsForAHolder"),
     ("W7 stop does not name the pid", STOP, "recordedHushAgentPid(sock), filepath.Join(", "\"unknown\", filepath.Join(", "./internal/cli/", "TestRetireHushAgentNeverSignalsAnAgentThatDoesNotAnswerTheShutdown"),
 ]
 

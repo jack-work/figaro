@@ -210,3 +210,35 @@ func TestNothingInTheHushStartPathSignalsAProcess(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAgentLockIsNotHeldWhileAStartWaitsForAHolder(t *testing.T) {
+	dir := t.TempDir()
+	h := startWaitHolder(t, dir)
+	wait := hushStartWait
+	hushStartWait = 600 * time.Millisecond
+	t.Cleanup(func() { hushStartWait = wait })
+	waiting := make(chan struct{})
+	finished := make(chan error, 1)
+	first := true
+	go func() {
+		finished <- ensureStarted(func() error {
+			if first {
+				first = false
+				defer close(waiting)
+			}
+			return errNotResponding
+		}, true, dir)
+	}()
+	<-waiting
+	time.Sleep(100 * time.Millisecond)
+	if !hushAgentMu.TryLock() {
+		t.Fatal("the agent lock was held while the start waited for the holder")
+	}
+	hushAgentMu.Unlock()
+	if err := <-finished; err == nil {
+		t.Fatal("a holder that never lets go did not fail the start")
+	}
+	if !h.alive() {
+		t.Fatal("the holder was stopped")
+	}
+}
