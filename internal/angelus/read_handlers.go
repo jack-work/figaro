@@ -124,6 +124,9 @@ func (h *handlers) routeRead(ctx context.Context, id, method string, params json
 	if err := rpc.ValidateAriaID(id); err != nil {
 		return nil, err
 	}
+	if b, ok := h.angelus.Backend.(interface{ IsHusk(string) bool }); ok && b.IsHusk(id) {
+		return nil, fmt.Errorf("%s: no such figaro", id)
+	}
 	srv := h.liveAgent(id)
 	if srv != nil && (method != rpc.MethodRead || agentHydrated(srv)) {
 		return srv.Handle(ctx, method, params)

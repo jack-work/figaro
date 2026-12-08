@@ -60,6 +60,7 @@ type XwalBackend struct {
 
 	studyFolder atomic.Pointer[StudyFolder]
 	historyMu   sync.Mutex
+	buriedState atomic.Int32
 	studyRowsMu sync.Mutex
 	studyIdxMu  sync.Mutex
 	studyIdx    map[string]StudyIndex
@@ -484,7 +485,7 @@ func (b *XwalBackend) FormState(ariaID string) (form.Snapshot, error) {
 // FormAt answers both from one atomic load; asking twice can pair a state
 // from before a write with a version from after it.
 func (b *XwalBackend) FormAt(ariaID string) (FormAt, error) {
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return FormAt{}, err
 	}
@@ -492,11 +493,30 @@ func (b *XwalBackend) FormAt(ariaID string) (FormAt, error) {
 }
 
 func (b *XwalBackend) FormSince(ariaID string, since uint64) (FormSince, error) {
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return FormSince{}, err
 	}
 	return f.Since(since), nil
+}
+
+func (b *XwalBackend) visibleForm(ariaID string) (*Form, error) {
+	f, err := b.form(ariaID)
+	if err != nil {
+		return nil, err
+	}
+	if b.IsHusk(ariaID) {
+		return nil, fmt.Errorf("form %s: %w", ariaID, xwal.ErrUnknownTrunk)
+	}
+	return f, nil
+}
+
+func (b *XwalBackend) IsHusk(id string) bool {
+	if b.buriedState.Load() == buriedNone || !b.Buried(id) {
+		return false
+	}
+	meta, err := readJSON[AriaMeta](b.metaPath(id))
+	return err == nil && meta != nil && meta.Husk
 }
 
 func (b *XwalBackend) form(ariaID string) (*Form, error) {
@@ -626,7 +646,7 @@ func (b *XwalBackend) WatchForm(ariaID string, fn func(Commit)) error {
 }
 
 func (b *XwalBackend) FormVersion(ariaID string) (uint64, error) {
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return 0, err
 	}
@@ -634,7 +654,7 @@ func (b *XwalBackend) FormVersion(ariaID string) (uint64, error) {
 }
 
 func (b *XwalBackend) FormStateAt(ariaID string, version uint64) (form.Snapshot, error) {
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return form.Snapshot{}, err
 	}
@@ -644,7 +664,7 @@ func (b *XwalBackend) FormStateAt(ariaID string, version uint64) (form.Snapshot,
 // FormPatchesBetween is a read-only view on the form's published patch array;
 // the caller must not retain or mutate it.
 func (b *XwalBackend) FormPatchesBetween(ariaID string, after, upTo uint64) ([]VersionedPatch, error) {
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return nil, err
 	}
@@ -975,7 +995,9 @@ func (b *XwalBackend) MatchID(prefix string, limit int) []string {
 func (b *XwalBackend) Conversations() []NodeView {
 	return b.labelAll(b.unburied(b.store.Conversations()))
 }
-func (b *XwalBackend) Forms() []NodeView { return b.store.Forms() }
+func (b *XwalBackend) Forms() []NodeView {
+	return slices.DeleteFunc(b.store.Forms(), func(n NodeView) bool { return b.IsHusk(n.ID) })
+}
 
 func (b *XwalBackend) UnreapedConversations() []NodeView {
 	all := b.store.topologySnapshot().conversations
@@ -1025,6 +1047,12 @@ func (b *XwalBackend) Buried(id string) bool {
 	b.seedLifetimesLocked()
 	return b.buried[id]
 }
+
+const (
+	buriedUnknown int32 = iota
+	buriedNone
+	buriedSome
+)
 
 func (b *XwalBackend) unlinked(ids []string) {
 	for _, id := range ids {
@@ -1525,9 +1553,23 @@ func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteS
 func (b *XwalBackend) bury(doomed []string) { b.buryAs("deleted", doomed) }
 
 func (b *XwalBackend) buryAsHusk(id string) {
+	b.uncast(id)
 	b.buryAs("deleted", []string{id})
 	if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: true, MetaVersion: CurrentMetaVersion}); err != nil {
 		slog.Warn("husk: meta marker not written", "form", id, "err", err)
+	}
+}
+
+func (b *XwalBackend) uncast(id string) {
+	snap, err := b.FormState(id)
+	if err != nil {
+		return
+	}
+	if v := snap.Lookup(targetAriaKey); v == nil || *v == "" {
+		return
+	}
+	if _, err := b.ApplyFormPrivileged(id, form.Build(form.Snapshot{}, nil, []string{targetAriaKey})); err != nil {
+		slog.Warn("husk: the role was not uncast", "form", id, "err", err)
 	}
 }
 
@@ -1559,6 +1601,7 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 			b.buried = map[string]bool{}
 		}
 		b.buried[id] = true
+		b.buriedState.Store(buriedSome)
 		b.ttlMu.Unlock()
 		if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), MetaVersion: CurrentMetaVersion}); err != nil {
 			slog.Warn("tombstone: meta marker not written", "aria", id, "err", err)

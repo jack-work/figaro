@@ -347,6 +347,7 @@ func (b *XwalBackend) ttlNoted(id string, meta *AriaMeta) {
 			b.buried = map[string]bool{}
 		}
 		b.buried[id] = true
+		b.buriedState.Store(buriedSome)
 	}
 	if e, ok := ttlEntryOf(id, meta); ok {
 		e.LastAccessMS = max(e.LastAccessMS, b.access[id])
@@ -427,6 +428,11 @@ func (b *XwalBackend) seedLifetimesLocked() {
 		return
 	}
 	b.ttl, b.reaped, b.buried = scanLifetimes(b.root)
+	if len(b.buried) > 0 {
+		b.buriedState.Store(buriedSome)
+	} else {
+		b.buriedState.Store(buriedNone)
+	}
 	for id, e := range b.ttl {
 		e.LastAccessMS = max(e.LastAccessMS, b.access[id])
 		b.ttl[id] = e

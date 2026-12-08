@@ -146,7 +146,7 @@ func (b *XwalBackend) FormLog(ariaID string, q FormLogQuery) (FormLogPage, error
 	if _, ok := b.store.Node(ariaID); !ok || isReservedForm(ariaID) {
 		return FormLogPage{}, fmt.Errorf("%w: %s is not a stored form", ErrNoFormLog, ariaID)
 	}
-	f, err := b.form(ariaID)
+	f, err := b.visibleForm(ariaID)
 	if err != nil {
 		return FormLogPage{}, err
 	}
