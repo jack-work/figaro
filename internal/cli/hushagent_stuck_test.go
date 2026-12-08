@@ -70,6 +70,10 @@ var signalSpellings = []string{
 	`/kill"`, "exec.Command(", "exec.CommandContext(", "os.StartProcess(",
 }
 
+var methodExpressionOfHush = regexp.MustCompile(`\(\*?[A-Za-z_][A-Za-z0-9_.]*Hush\)\.`)
+
+var aliasOfHush = regexp.MustCompile(`(?m)^\s*(type\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\*?(managed\.)?Hush\b|^\s*[A-Za-z_.][A-Za-z0-9_]*\s+"github\.com/jack-work/hush/managed"`)
+
 var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_.][A-Za-z0-9_]*[ \t]+"(syscall|golang\.org/x/sys/unix|os/exec)"`)
 
 func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
@@ -118,8 +122,8 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 				if strings.HasPrefix(strings.TrimSpace(line), "//") {
 					continue
 				}
-				if strings.Contains(line, "(*managed.Hush).") {
-					t.Errorf("%s:%d uses a method expression of the managed hush type: it can start the agent behind the entry point's back", path, n+1)
+				if methodExpressionOfHush.MatchString(line) || aliasOfHush.MatchString(line) {
+					t.Errorf("%s:%d uses a method expression of, or an alias for, the managed hush type: it can start the agent behind the entry point's back", path, n+1)
 				}
 				if strings.Contains(line, "EnsureReady") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) {
 					t.Errorf("%s:%d names EnsureReady outside the entry point's own calls: every start goes through boot.EnsureHushReady", path, n+1)
