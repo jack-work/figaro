@@ -137,3 +137,51 @@ func TestATimedOutBinaryIsReaped(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 }
+
+func TestAKilledBinaryIsReaped(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pids")
+	c := exec.Command(os.Args[0], "-test.run=^TestHelperHangsUntilTheTimeout$", "-test.count=1")
+	c.Env = append(os.Environ(), helperEnv+"="+pidfile)
+	var out strings.Builder
+	c.Stdout, c.Stderr = &out, &out
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan struct{})
+	go func() { _ = c.Wait(); close(waited) }()
+	var pids []int
+	for deadline := time.Now().Add(20 * time.Second); len(pids) < 2; time.Sleep(50 * time.Millisecond) {
+		pids = pids[:0]
+		for _, f := range []string{pidfile, pidfile + ".leader"} {
+			if raw, err := os.ReadFile(f); err == nil && strings.HasSuffix(string(raw), "\n") {
+				pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+				pids = append(pids, pid)
+			}
+		}
+		if time.Now().After(deadline) {
+			_ = c.Process.Kill()
+			t.Fatalf("the helper never started its leak:\n%s", out.String())
+		}
+	}
+	if err := c.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-waited
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		alive := 0
+		for _, pid := range pids {
+			if st, ok := readStat(pid); ok && st.state != "Z" && strings.Contains(cmdline(pid), "sleep 300") {
+				alive++
+			}
+		}
+		if alive == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			requireGone(t, pids, out.String())
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
