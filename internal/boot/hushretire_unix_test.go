@@ -559,6 +559,12 @@ func makePidPathOfKind(t *testing.T, dir, kind string) string {
 		if err := os.Mkdir(pid, 0o700); err != nil {
 			t.Fatal(err)
 		}
+	case "socket":
+		ln, err := net.Listen("unix", pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
 	default:
 		t.Fatalf("unknown kind %q", kind)
 	}
@@ -567,7 +573,7 @@ func makePidPathOfKind(t *testing.T, dir, kind string) string {
 
 func TestAPidPathThatIsNotOurRegularFileRefusesTheStartAndIsNeverTouched(t *testing.T) {
 	for _, dialRefused := range []bool{true, false} {
-		for _, kind := range []string{"fifo", "symlink", "directory"} {
+		for _, kind := range []string{"fifo", "symlink", "directory", "socket"} {
 			name := kind + "/accepted-shutdown"
 			if dialRefused {
 				name = kind + "/refused-dial"
@@ -575,12 +581,13 @@ func TestAPidPathThatIsNotOurRegularFileRefusesTheStartAndIsNeverTouched(t *test
 			t.Run(name, func(t *testing.T) {
 				shortRetireWait(t)
 				oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+				var live *oldAgent
 				if dialRefused {
 					if err := os.MkdirAll(oldDir, 0o700); err != nil {
 						t.Fatal(err)
 					}
 				} else {
-					startOldAgent(t, oldDir, true, false)
+					live = startOldAgent(t, oldDir, true, false)
 					if err := os.Remove(filepath.Join(oldDir, "agent.pid")); err != nil {
 						t.Fatal(err)
 					}
@@ -621,6 +628,22 @@ func TestAPidPathThatIsNotOurRegularFileRefusesTheStartAndIsNeverTouched(t *test
 				}
 				if time.Since(begin) > 4*time.Second {
 					t.Fatal("the refusal was not prompt")
+				}
+				if strings.Contains(err.Error(), "of this user (uid") {
+					t.Fatalf("a path owned by us is described as if it were someone else's: %v", err)
+				}
+				if live != nil {
+					if ops := live.received(); len(ops) != 0 {
+						t.Fatalf("a start that refuses sent the live old agent %v", ops)
+					}
+					if !hushAgentAnswers(oldDir) {
+						t.Fatal("the live old agent no longer answers after a start that refused")
+					}
+					select {
+					case <-live.finished:
+						t.Fatal("a start that refused stopped the live old agent")
+					default:
+					}
 				}
 			})
 		}
@@ -750,7 +773,7 @@ func TestAnUntrustedPidFileRefusalKeepsTheClaimAndSaysItIsNotARegularFileOfOurs(
 	isolatedClaim(t, oldDir)
 	started := 0
 	err := ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir)
-	if err == nil || !strings.Contains(err.Error(), "not a regular file of this user") || strings.Contains(err.Error(), "hush down") {
+	if err == nil || !strings.Contains(err.Error(), "not a regular file") || strings.Contains(err.Error(), "hush down") {
 		t.Fatalf("the refusal for a pid file that is not ours is wrong: %v", err)
 	}
 	if started != 0 {
@@ -793,6 +816,105 @@ func TestARefusedDialNeverStartsOverARealHolderOfAPidFileWeCannotRead(t *testing
 			}
 			holder.cmd.Process.Kill()
 			<-holder.done
+		})
+	}
+}
+
+func TestAnyKindOfPidPathIsNamedByItsKind(t *testing.T) {
+	err := refuseAPidPathThatIsNotOurRegularFile("sock", "run", "/dev/null")
+	if err == nil || !strings.Contains(err.Error(), "a device") {
+		t.Fatalf("a device at the pid path was not named as one: %v", err)
+	}
+	dir := shortTempDir(t)
+	pid := makePidPathOfKind(t, dir, "socket")
+	err = refuseAPidPathThatIsNotOurRegularFile("sock", "run", pid)
+	if err == nil || !strings.Contains(err.Error(), "a socket") {
+		t.Fatalf("a socket at the pid path was not named as one: %v", err)
+	}
+}
+
+func TestNothingIsOpenedBeforeThePidPathIsKnownToBeOurRegularFile(t *testing.T) {
+	for _, kind := range []string{"fifo", "symlink", "directory", "socket"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := shortTempDir(t)
+			makePidPathOfKind(t, dir, kind)
+			var opens atomic.Int64
+			prev := openPidPath
+			openPidPath = func(path string, mode int, perm uint32) (int, error) {
+				opens.Add(1)
+				return prev(path, mode, perm)
+			}
+			t.Cleanup(func() { openPidPath = prev })
+			awaitHushAgentExit(context.Background(), dir, time.Millisecond)
+			waitOutHushHolder(context.Background(), dir, time.Millisecond)
+			HushAgentPidText(dir)
+			olderAgentRefusal(HushAgentSocket(dir), "run", "why")
+			if n := opens.Load(); n != 0 {
+				t.Fatalf("a %s at the pid path was opened %d times before it was known to be a regular file of ours", kind, n)
+			}
+		})
+	}
+	dir := shortTempDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "agent.pid"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var opens atomic.Int64
+	prev := openPidPath
+	openPidPath = func(path string, mode int, perm uint32) (int, error) {
+		opens.Add(1)
+		return prev(path, mode, perm)
+	}
+	t.Cleanup(func() { openPidPath = prev })
+	HushAgentPidText(dir)
+	if opens.Load() == 0 {
+		t.Fatal("the hook counts nothing: a regular pid file was read without being opened")
+	}
+}
+
+func TestAPathSwappedBetweenTheCheckAndTheOpenIsStillSafe(t *testing.T) {
+	for _, swapTo := range []string{"fifo", "symlink"} {
+		t.Run(swapTo, func(t *testing.T) {
+			dir := shortTempDir(t)
+			pid := filepath.Join(dir, "agent.pid")
+			target := filepath.Join(dir, "elsewhere")
+			if err := os.WriteFile(target, []byte("1"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(pid, []byte("1"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			prev := openPidPath
+			openPidPath = func(path string, mode int, perm uint32) (int, error) {
+				os.Remove(pid)
+				switch swapTo {
+				case "fifo":
+					syscall.Mkfifo(pid, 0o600)
+				case "symlink":
+					os.Symlink(target, pid)
+				}
+				return prev(path, mode, perm)
+			}
+			t.Cleanup(func() { openPidPath = prev })
+			type result struct {
+				f   *os.File
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				f, err := openPidFile(pid, false)
+				done <- result{f, err}
+			}()
+			select {
+			case r := <-done:
+				if r.f != nil {
+					r.f.Close()
+				}
+				if r.err == nil {
+					t.Fatalf("a %s swapped in between the check and the open was opened as a pid file", swapTo)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("a %s swapped in between the check and the open hung the open", swapTo)
+			}
 		})
 	}
 }

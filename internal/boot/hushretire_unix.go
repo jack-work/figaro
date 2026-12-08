@@ -32,6 +32,9 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		slog.Warn("an older hush agent's directory is not ours; leaving it alone", "dir", oldDir)
 		return nil
 	}
+	if err := refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, filepath.Join(oldDir, "agent.pid")); err != nil {
+		return err
+	}
 	refusal := shutDownOldAgent(sock)
 	refusedDial := refusal == oldAgentGone
 	switch refusal {
@@ -41,9 +44,6 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		return nil
 	default:
 		return olderAgentRefusal(sock, runtimeDir, refusal)
-	}
-	if err := refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, filepath.Join(oldDir, "agent.pid")); err != nil {
-		return err
 	}
 	switch pid, state := awaitHushAgentExit(ctx, oldDir, hushRetireWait); state {
 	case agentHeld:
@@ -105,7 +105,14 @@ func refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, pidPath string) err
 	if kind == "regular file" && owner == ownUID() {
 		return nil
 	}
-	return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that is a %s owned by uid %d, not a regular file of this user (uid %d): figaro does not follow, signal or remove it and starts no second agent next to a possibly live one; once the agent has stopped, remove %s yourself", sock, runtimeDir, pidPath, kind, owner, ownUID(), pidPath)
+	what := fmt.Sprintf("a %s owned by uid %d, not a regular file of this user (uid %d)", kind, owner, ownUID())
+	switch {
+	case owner == ownUID():
+		what = fmt.Sprintf("a %s (owned by uid %d), not a regular file", kind, owner)
+	case kind == "regular file":
+		what = fmt.Sprintf("a regular file owned by uid %d, not by this user (uid %d)", owner, ownUID())
+	}
+	return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that is %s: figaro does not follow, signal or remove it, sends the agent nothing and starts no second agent next to a possibly live one; once the agent has stopped, remove %s yourself", sock, runtimeDir, pidPath, what, pidPath)
 }
 
 func pathKind(fi os.FileInfo) string {

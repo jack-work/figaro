@@ -97,8 +97,15 @@ func openOwnPidFile(path string) (*os.File, error) {
 	return openPidFile(path, true)
 }
 
+var openPidPath = syscall.Open
+
 func openPidFile(path string, requirePrivate bool) (*os.File, error) {
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if before, err := os.Lstat(path); err != nil {
+		return nil, err
+	} else if st, ok := before.Sys().(*syscall.Stat_t); !before.Mode().IsRegular() || !ok || int(st.Uid) != ownUID() {
+		return nil, errNotOurPidFile
+	}
+	fd, err := openPidPath(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
