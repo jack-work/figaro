@@ -45,6 +45,9 @@ func ensureStarted(ctx context.Context, ensure func() error, embedded bool, runt
 	if !embedded {
 		return ensure()
 	}
+	if err := retireAgentOutsideRuntimeDir(ctx, runtimeDir); err != nil {
+		return err
+	}
 	return ensureReadyAfterTheHolderLetsGo(ctx, ensure, runtimeDir, hushStartWait)
 }
 

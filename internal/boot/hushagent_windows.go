@@ -28,3 +28,5 @@ func waitOutHushHolder(context.Context, string, time.Duration) (held, settled bo
 }
 
 func AwaitHushAgentExit(string, time.Duration) (pid string, held bool) { return "", false }
+
+func retireAgentOutsideRuntimeDir(context.Context, string) error { return nil }
