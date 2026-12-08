@@ -63,8 +63,6 @@ type XwalBackend struct {
 	buriedState atomic.Int32
 	lastFold    LibrettosOut
 	studyRowsMu sync.Mutex
-	studyIdxMu  sync.Mutex
-	studyIdx    map[string]StudyIndex
 	// lastTS is aria id -> newest record timestamp, memoized.
 	lastTS map[string]int64
 

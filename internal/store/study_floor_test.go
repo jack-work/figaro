@@ -65,7 +65,7 @@ func studiedBoardWithoutIndex(t *testing.T, damage func(path string)) (*XwalBack
 	start, _ := startOf(b, id, w)
 	patchBoard(t, b, id, 50, 400)
 	settleCheckpoints(t, b, id)
-	path := b.studyIndexPath(id)
+	path := b.studyEntryPath(id, w)
 	b.Close()
 	damage(path)
 	again, err := NewXwalBackend(dir, 64<<10)
@@ -90,7 +90,7 @@ func TestRetentionBeforeTheFirstReconcileKeepsAStudiersHistory(t *testing.T) {
 
 func TestAnUnreadableIndexDoesNotReadAsNoStudiers(t *testing.T) {
 	b, id, start := studiedBoardWithoutIndex(t, func(path string) {
-		if err := os.WriteFile(path, []byte("{\"studiers\": {"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("{\"from\": "), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -133,10 +133,7 @@ func TestAStudierWhoseStartIsZeroKeepsTheWholeHistory(t *testing.T) {
 	if _, err := b.StudyForm(w, id, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.editStudyIndex(id, func(s map[string]StudyEntry) bool {
-		s[bare(w)] = StudyEntry{From: 0}
-		return true
-	}); err != nil {
+	if err := b.putStudyEntry(id, w, StudyEntry{From: 0}); err != nil {
 		t.Fatal(err)
 	}
 	f := retainAndReopen(t, b, id)
@@ -150,7 +147,7 @@ func TestAnIndexThatCannotBeRebuiltKeepsTheHistory(t *testing.T) {
 		t.Skip("root ignores the directory mode")
 	}
 	b, id, start := studiedBoardWithoutIndex(t, func(path string) {
-		if err := os.WriteFile(path, []byte("{\"studiers\": {"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("{\"from\": "), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Chmod(filepath.Dir(path), 0o500); err != nil {

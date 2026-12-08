@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +16,7 @@ type StudyEntry struct {
 }
 
 type StudyIndex struct {
-	Studiers map[string]StudyEntry `json:"studiers"`
+	Studiers map[string]StudyEntry
 }
 
 func (ix StudyIndex) Floor() (uint64, bool) {
@@ -34,78 +33,71 @@ func (ix StudyIndex) Floor() (uint64, bool) {
 
 var ErrStudyIndexUnreadable = errors.New("study index unreadable")
 
-func (b *XwalBackend) studyIndexPath(source string) string {
-	return filepath.Join(b.root, "_studiers", strings.TrimPrefix(source, "@")+".json")
+func (b *XwalBackend) studyIndexDir(source string) string {
+	return filepath.Join(b.root, "_studiers", strings.TrimPrefix(source, "@"))
+}
+
+func (b *XwalBackend) studyEntryPath(source, studier string) string {
+	return filepath.Join(b.studyIndexDir(source), strings.TrimPrefix(studier, "@")+".json")
 }
 
 func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
-	b.studyIdxMu.Lock()
-	defer b.studyIdxMu.Unlock()
-	ix, err := b.studyIndexLocked(source)
-	return StudyIndex{Studiers: maps.Clone(ix.Studiers)}, err
-}
-
-func (b *XwalBackend) studyIndexLocked(source string) (StudyIndex, error) {
-	source = strings.TrimPrefix(source, "@")
-	if ix, ok := b.studyIdx[source]; ok {
+	ix := StudyIndex{Studiers: map[string]StudyEntry{}}
+	dir := b.studyIndexDir(source)
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
 		return ix, nil
 	}
-	ix := StudyIndex{}
-	raw, err := os.ReadFile(b.studyIndexPath(source))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
+	if err != nil {
 		return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
-	default:
-		if err := json.Unmarshal(raw, &ix); err != nil {
+	}
+	for _, ent := range ents {
+		studier, ok := strings.CutSuffix(ent.Name(), ".json")
+		if !ok {
+			continue
+		}
+		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
+		if err != nil {
 			return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 		}
-		if ix.Studiers == nil {
-			return StudyIndex{}, fmt.Errorf("%w: %s: missing studiers", ErrStudyIndexUnreadable, source)
-		}
+		ix.Studiers[studier] = e
 	}
-	if ix.Studiers == nil {
-		ix.Studiers = map[string]StudyEntry{}
-	}
-	if b.studyIdx == nil {
-		b.studyIdx = map[string]StudyIndex{}
-	}
-	b.studyIdx[source] = ix
 	return ix, nil
 }
 
-func (b *XwalBackend) editStudyIndex(source string, edit func(map[string]StudyEntry) bool) error {
-	source = strings.TrimPrefix(source, "@")
-	b.studyIdxMu.Lock()
-	defer b.studyIdxMu.Unlock()
-	ix, err := b.studyIndexLocked(source)
+func readStudyEntry(path string) (StudyEntry, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return StudyEntry{}, err
 	}
-	return b.writeStudyIndexLocked(source, ix.Studiers, edit)
+	var e StudyEntry
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return StudyEntry{}, err
+	}
+	return e, nil
 }
 
-func (b *XwalBackend) writeStudyIndexLocked(source string, cur map[string]StudyEntry, edit func(map[string]StudyEntry) bool) error {
-	next := maps.Clone(cur)
-	if next == nil {
-		next = map[string]StudyEntry{}
+func (b *XwalBackend) studyEntry(source, studier string) (StudyEntry, bool, error) {
+	e, err := readStudyEntry(b.studyEntryPath(source, studier))
+	if errors.Is(err, os.ErrNotExist) {
+		return StudyEntry{}, false, nil
 	}
-	if !edit(next) {
-		return nil
-	}
-	path := b.studyIndexPath(source)
-	if len(next) == 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
+	return e, err == nil, err
+}
+
+func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error {
+	return writeJSONSynced(b.studyEntryPath(source, studier), e)
+}
+
+func (b *XwalBackend) removeStudyEntry(source, studier string) error {
+	path := b.studyEntryPath(source, studier)
+	if err := os.Remove(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-	} else if err := writeJSONSynced(path, StudyIndex{Studiers: next}); err != nil {
 		return err
 	}
-	if b.studyIdx == nil {
-		b.studyIdx = map[string]StudyIndex{}
-	}
-	b.studyIdx[source] = StudyIndex{Studiers: next}
-	return nil
+	return syncDir(filepath.Dir(path))
 }
 
 func writeJSONSynced(path string, v any) error {
@@ -117,7 +109,7 @@ func writeJSONSynced(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*")
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
 	}
@@ -136,6 +128,10 @@ func writeJSONSynced(path string, v any) error {
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
+	return syncDir(dir)
+}
+
+func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return err
@@ -145,44 +141,29 @@ func writeJSONSynced(path string, v any) error {
 }
 
 func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bool, err error) {
-	studier = strings.TrimPrefix(studier, "@")
-	err = b.editStudyIndex(source, func(s map[string]StudyEntry) bool {
-		if e, ok := s[studier]; ok {
-			if !e.Dropped {
-				return false
-			}
-			s[studier] = StudyEntry{From: min(e.From, from)}
-			return true
-		}
-		s[studier] = StudyEntry{From: from}
-		added = true
-		return true
-	})
-	return added, err
+	e, ok, err := b.studyEntry(source, studier)
+	switch {
+	case err != nil:
+		return false, b.putStudyEntry(source, studier, StudyEntry{From: from})
+	case ok && !e.Dropped:
+		return false, nil
+	case ok:
+		return false, b.putStudyEntry(source, studier, StudyEntry{From: min(e.From, from)})
+	}
+	return true, b.putStudyEntry(source, studier, StudyEntry{From: from})
 }
 
 func (b *XwalBackend) releaseStudy(source, studier string) error {
-	studier = strings.TrimPrefix(studier, "@")
-	return b.editStudyIndex(source, func(s map[string]StudyEntry) bool {
-		if _, ok := s[studier]; !ok {
-			return false
-		}
-		delete(s, studier)
-		return true
-	})
+	return b.removeStudyEntry(source, studier)
 }
 
 func (b *XwalBackend) dropStudy(source, studier string) error {
-	studier = strings.TrimPrefix(studier, "@")
-	return b.editStudyIndex(source, func(s map[string]StudyEntry) bool {
-		e, ok := s[studier]
-		if !ok || e.Dropped {
-			return false
-		}
-		e.Dropped = true
-		s[studier] = e
-		return true
-	})
+	e, ok, err := b.studyEntry(source, studier)
+	if err != nil || !ok || e.Dropped {
+		return err
+	}
+	e.Dropped = true
+	return b.putStudyEntry(source, studier, e)
 }
 
 func (b *XwalBackend) DroppedStudies() map[string][]string {
@@ -202,14 +183,11 @@ func (b *XwalBackend) DroppedStudies() map[string][]string {
 }
 
 func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
-	return b.editStudyIndex(source, func(s map[string]StudyEntry) bool {
-		id := strings.TrimPrefix(studier, "@")
-		if e, ok := s[id]; !ok || !e.Dropped {
-			return false
-		}
-		delete(s, id)
-		return true
-	})
+	e, ok, err := b.studyEntry(source, studier)
+	if err != nil || !ok || !e.Dropped {
+		return err
+	}
+	return b.releaseStudy(source, studier)
 }
 
 func (b *XwalBackend) studyStart(studier, source string) uint64 {
@@ -238,8 +216,7 @@ func (b *XwalBackend) inheritStudies(parent, child string) {
 		return
 	}
 	for _, source := range studiesOf(snap) {
-		ix, err := b.StudyIndexOf(source)
-		e, ok := ix.Studiers[strings.TrimPrefix(parent, "@")]
+		e, ok, err := b.studyEntry(source, parent)
 		from := e.From
 		if err != nil || !ok {
 			from = b.studyStart(child, source)
@@ -281,37 +258,45 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 	}
 	for source := range sources {
 		audit.Sources++
-		studiers := map[string]string{}
+		declared := map[string]string{}
 		for _, id := range want[source] {
-			studiers[strings.TrimPrefix(id, "@")] = id
+			declared[strings.TrimPrefix(id, "@")] = id
 		}
-		b.studyIdxMu.Lock()
-		ix, err := b.studyIndexLocked(source)
-		if err != nil {
-			audit.Rebuilt++
-			ix = StudyIndex{}
-		}
-		_ = b.writeStudyIndexLocked(source, ix.Studiers, func(s map[string]StudyEntry) bool {
-			changed := err != nil
-			for id, e := range s {
-				if _, declared := studiers[id]; !declared && !e.Dropped {
-					delete(s, id)
-					audit.Removed++
-					changed = true
-				}
-			}
-			for bare, id := range studiers {
-				if _, ok := s[bare]; !ok {
-					s[bare] = StudyEntry{From: b.studyStart(id, sourceID(b, source))}
-					audit.Added++
-					changed = true
-				}
-			}
-			return changed
-		})
-		b.studyIdxMu.Unlock()
+		b.reconcileSource(source, declared, &audit)
 	}
 	return audit
+}
+
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, audit *StudyIndexAudit) {
+	dir := b.studyIndexDir(source)
+	ents, _ := os.ReadDir(dir)
+	held := map[string]bool{}
+	for _, ent := range ents {
+		studier, ok := strings.CutSuffix(ent.Name(), ".json")
+		if !ok {
+			continue
+		}
+		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
+		if err != nil {
+			_ = b.removeStudyEntry(source, studier)
+			audit.Rebuilt++
+			continue
+		}
+		if _, ok := declared[studier]; !ok && !e.Dropped {
+			_ = b.removeStudyEntry(source, studier)
+			audit.Removed++
+			continue
+		}
+		held[studier] = true
+	}
+	for bare, id := range declared {
+		if held[bare] {
+			continue
+		}
+		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStart(id, sourceID(b, source))}); err == nil {
+			audit.Added++
+		}
+	}
 }
 
 func sourceID(b *XwalBackend, bare string) string {
@@ -328,12 +313,8 @@ func (b *XwalBackend) indexedSources() []string {
 	}
 	var out []string
 	for _, e := range ents {
-		name := e.Name()
-		if strings.HasSuffix(name, ".cursors.json") {
-			continue
-		}
-		if id, ok := strings.CutSuffix(name, ".json"); ok {
-			out = append(out, id)
+		if e.IsDir() {
+			out = append(out, e.Name())
 		}
 	}
 	return out

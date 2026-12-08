@@ -21,7 +21,7 @@ type legacyCursor struct {
 }
 
 func legacyCursorsPath(root, source string) string {
-	return filepath.Join(root, "_studiers", strings.TrimPrefix(source, "@")+".cursors.json")
+	return filepath.Join(root, "_librettos", strings.TrimPrefix(source, "@")+".json")
 }
 
 func (s *XwalStore) legacySource(fid string, v uint64) (uint64, bool) {
@@ -222,7 +222,7 @@ func (b *XwalBackend) loadLegacyCursors() error {
 		}
 	}
 	b.store.legacyNumbered = numbered
-	ents, err := os.ReadDir(filepath.Join(b.root, "_studiers"))
+	ents, err := os.ReadDir(filepath.Join(b.root, "_librettos"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -230,11 +230,11 @@ func (b *XwalBackend) loadLegacyCursors() error {
 		return err
 	}
 	for _, e := range ents {
-		source, ok := strings.CutSuffix(e.Name(), ".cursors.json")
+		source, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
 			continue
 		}
-		pairs, err := readJSON[[]legacyCursor](filepath.Join(b.root, "_studiers", e.Name()))
+		pairs, err := readJSON[[]legacyCursor](filepath.Join(b.root, "_librettos", e.Name()))
 		if err != nil {
 			return err
 		}
