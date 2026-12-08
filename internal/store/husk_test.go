@@ -1,6 +1,9 @@
 package store
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -406,5 +409,63 @@ func TestAStudyAndADeleteStartedTogetherNeverLeaveAGoneFormDeclared(t *testing.T
 	}
 	if lost > 0 {
 		t.Fatalf("%d of %d studies raced by a delete succeeded on a form the delete unlinked", lost, n)
+	}
+}
+
+func TestADeleteKeepsAFormWhileAStudierCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.ApplyForm(w, setPatch(map[string]string{"zzmark": "zz-corrupt-me"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(w, setPatch(map[string]string{"after": "valid"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.releaseStudy(src, w); err != nil {
+		t.Fatal(err)
+	}
+	be.Close()
+	var seg string
+	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("zz-corrupt-me")) {
+				seg = p
+			}
+		}
+		return nil
+	})
+	if seg == "" {
+		t.Fatal("no segment holds the marker")
+	}
+	raw, _ := os.ReadFile(seg)
+	hit := bytes.Index(raw, []byte("zz-corrupt-me"))
+	raw[hit] ^= 0x01
+	if err := os.WriteFile(seg, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	be2, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be2.Close() })
+	if _, err := be2.FormState(w); err == nil {
+		t.Fatal("the fixture's studier form still reads")
+	}
+	if err := be2.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be2.Studied(src); err != nil {
+		t.Fatalf("a declared-unindexed studier whose form cannot be read: the delete unlinked the source (%v); the sweep would have kept its pin", err)
 	}
 }

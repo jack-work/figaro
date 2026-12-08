@@ -270,7 +270,8 @@ func (b *XwalBackend) releasePin(source, studier string) error {
 }
 
 func (b *XwalBackend) repinDeclared(source, except string) bool {
-	return b.repinStudiers(source, except, b.studiersBySource()[strings.TrimPrefix(source, "@")])
+	declared, _ := b.studiersBySource()
+	return b.repinStudiers(source, except, declared[strings.TrimPrefix(source, "@")])
 }
 
 func (b *XwalBackend) repinStudiers(source, except string, declared []string) bool {
@@ -344,7 +345,7 @@ type StudyIndexAudit struct {
 }
 
 func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
-	want := b.studiersBySource()
+	want, _ := b.studiersBySource()
 	var audit StudyIndexAudit
 	sources := map[string]bool{}
 	for s := range want {

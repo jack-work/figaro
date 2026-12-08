@@ -23,14 +23,15 @@ func (b *XwalBackend) huskSet(id string, owed func(string) bool) []string {
 
 func (b *XwalBackend) studyOwed() func(string) bool {
 	var declared map[string][]string
+	var blind bool
 	return func(id string) bool {
 		if b.studied(id) {
 			return true
 		}
 		if declared == nil {
-			declared = b.studiersBySource()
+			declared, blind = b.studiersBySource()
 		}
-		return b.repinStudiers(id, "", declared[strings.TrimPrefix(id, "@")])
+		return b.repinStudiers(id, "", declared[strings.TrimPrefix(id, "@")]) || blind
 	}
 }
 
