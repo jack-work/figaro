@@ -46,10 +46,12 @@ MUTANTS = [
      "\th.logRoleStudies(ctx, role, successor)\n\treturn nil\n",
      "\treturn nil\n",
      "./internal/angelus", "TestASuccessorTakesTheRolesStudiesAndThePredecessorKeepsThem"),
-    ("R11 two roles applied at once lose a glob",
+    ("R11 a cast reads the held globs, waits a scheduling jitter, then drops and writes their union back",
      "internal/angelus/role_studies.go",
-     "\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
-     "\t_, _ = h.studyForHub(holder, d.Form, nil, true)\n\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+     ["\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+      "\t\"strings\"\n"],
+     ["\tunion := append(form.StudyGlobs(hsnap, d.Form), d.Keys...)\n\ttime.Sleep(time.Duration(rand.Intn(300)) * time.Millisecond)\n\t_, _ = h.studyForHub(holder, d.Form, nil, true)\n\tif err := h.studyAsHolder(ctx, holder, d.Form, union); err != nil {",
+      "\t\"strings\"\n\t\"time\"\n\t\"math/rand\"\n"],
      "./internal/angelus", "TestTwoRolesAppliedToOneHolderAtOnceLeaveBothGlobs"),
     ("R9 the daemon does not advertise role studies",
      "internal/angelus/capabilities.go",
@@ -78,11 +80,15 @@ def main():
     for name, path, old, new, pkg, test in MUTANTS:
         full = os.path.join(ROOT, path)
         src = open(full).read()
-        if src.count(old) != 1:
+        olds, news = (old, new) if isinstance(old, list) else ([old], [new])
+        if any(src.count(o) != 1 for o in olds):
             print(f"{name}: SITE NOT FOUND exactly once in {path}")
             survived.append(name)
             continue
-        open(full, "w").write(src.replace(old, new, 1))
+        mutated = src
+        for o, n in zip(olds, news):
+            mutated = mutated.replace(o, n, 1)
+        open(full, "w").write(mutated)
         try:
             ok = run(pkg, test)
         finally:
