@@ -87,10 +87,36 @@ func startWaitHolder(t *testing.T, dir string, env ...string) *waitHolder {
 			return h
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the lock holder never came up")
+			t.Fatalf("the lock holder never came up (%s)", (&waitHolder{cmd: cmd, done: h.done}).describe(dir))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func holderLockHeld(dir string) bool {
+	f, err := openPidFile(filepath.Join(dir, "agent.pid"), false)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return !lockFree(f)
+}
+
+func (h *waitHolder) describe(dir string) string {
+	state := "running"
+	if !h.alive() {
+		state = "exited"
+		if h.cmd.ProcessState != nil {
+			state = "exited: " + h.cmd.ProcessState.String()
+		}
+	}
+	_, sockErr := os.Lstat(HushAgentSocket(dir))
+	return "holder " + state + "; lock held: " + strconv.FormatBool(holderLockHeld(dir)) + "; socket: " + func() string {
+		if sockErr == nil {
+			return "present"
+		}
+		return sockErr.Error()
+	}()
 }
 
 func (h *waitHolder) alive() bool {
@@ -110,13 +136,13 @@ func TestAStartThatMeetsAHolderWaitsForItToLetGoAndTriesAgain(t *testing.T) {
 	calls := 0
 	ensure := func() error {
 		calls++
-		if h.alive() {
+		if holderLockHeld(dir) {
 			return errNotResponding
 		}
 		return nil
 	}
 	if err := ensureReadyAfterTheHolderLetsGo(context.Background(), ensure, dir, 10*time.Second); err != nil {
-		t.Fatalf("the start did not recover once the holder let go: %v", err)
+		t.Fatalf("the start did not recover once the holder let go: %v (%s)", err, h.describe(dir))
 	}
 	if calls != 2 {
 		t.Fatalf("ensure ran %d times, want 2 (fail, wait, retry)", calls)
@@ -165,7 +191,7 @@ func TestAHolderThatBindsDuringTheWaitEndsTheWait(t *testing.T) {
 		return nil
 	}
 	if err := ensureReadyAfterTheHolderLetsGo(context.Background(), ensure, dir, 20*time.Second); err != nil {
-		t.Fatalf("the start did not recover once the holder bound its socket: %v", err)
+		t.Fatalf("the start did not recover once the holder bound its socket: %v (%s)", err, h.describe(dir))
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatal("a holder that came up was waited on as if it were still stuck")
