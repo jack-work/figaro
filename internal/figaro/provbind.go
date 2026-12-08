@@ -22,7 +22,7 @@ func providerKnobs(snap form.Snapshot) provider.Knobs {
 		Model:            snapshotString(snap, "system.model"),
 		MaxTokens:        snapshotInt(snap, "system.max_tokens"),
 		ReminderRenderer: snapshotString(snap, "system.reminder_renderer"),
-		Sandbox:          snapshotString(snap, sandboxKey),
+		Sandbox:          SandboxOf(snap),
 	}
 }
 

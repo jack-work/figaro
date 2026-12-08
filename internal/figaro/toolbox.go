@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/tool"
 )
 
@@ -14,6 +15,13 @@ type Toolbox struct {
 	Box   string
 	Tools *tool.Registry
 	Close func()
+}
+
+func SandboxOf(snap form.Snapshot) string {
+	if s := snapshotString(snap, sandboxKey); s != "" {
+		return s
+	}
+	return "local"
 }
 
 type ToolboxFactory func(ctx context.Context, box string) (Toolbox, error)
@@ -35,7 +43,7 @@ func (a *Agent) syncToolbox(ctx context.Context) error {
 	if a.toolboxIn == nil {
 		return nil
 	}
-	want := snapshotString(a.Snapshot(), sandboxKey)
+	want := SandboxOf(a.Snapshot())
 	cur := a.toolbox.Load()
 	if cur != nil && cur.Box == want {
 		return nil
@@ -44,6 +52,7 @@ func (a *Agent) syncToolbox(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("sandbox %q: %w", want, err)
 	}
+	next.Box = want
 	a.toolbox.Store(&next)
 	cur.close()
 	from := ""
@@ -60,6 +69,9 @@ func (a *Agent) bindToolbox(box Toolbox, static *tool.Registry) {
 	}
 	if box.Tools == nil && box.Close == nil {
 		return
+	}
+	if box.Box == "" {
+		box.Box = "local"
 	}
 	a.toolbox.Store(&box)
 }

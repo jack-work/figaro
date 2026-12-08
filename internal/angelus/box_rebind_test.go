@@ -43,8 +43,12 @@ func (p *roundsProvider) Send(_ context.Context, in provider.SendInput, bus prov
 	}
 	var msg message.Message
 	if n := len(results); n < len(p.rounds) {
+		args := map[string]interface{}{"command": p.rounds[n]}
+		if cmd, bg := strings.CutPrefix(p.rounds[n], "bg:"); bg {
+			args = map[string]interface{}{"command": cmd, "background": true}
+		}
 		call := message.Content{Type: message.ContentToolInvoke, ToolCallID: fmt.Sprintf("c%d-%d", time.Now().UnixNano(), n), ToolName: "bash",
-			Arguments: map[string]interface{}{"command": p.rounds[n]}}
+			Arguments: args}
 		bus.PushToolInvokeStart(call.ToolCallID, call.ToolName)
 		bus.PushToolReady(call)
 		msg = message.Message{Role: message.RoleOutput, Content: []message.Content{call}, StopReason: message.StopToolInvoke}

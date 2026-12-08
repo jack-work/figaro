@@ -117,7 +117,7 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		Model:            cbStr("system.model"),
 		MaxTokens:        cbInt("system.max_tokens"),
 		ReminderRenderer: cbStr("system.reminder_renderer"),
-		Sandbox:          cbStr("system.sandbox"),
+		Sandbox:          figaro.SandboxOf(cbSnap),
 	}
 	logged := form.IsLog(cbSnap)
 	var prov providerPkg.Provider
@@ -145,7 +145,7 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 	if !logged {
 		toolboxIn = h.toolboxFor(ariaID, cb)
 		var err error
-		if box, err = toolboxIn(ctx, cbStr("system.sandbox")); err != nil {
+		if box, err = toolboxIn(ctx, figaro.SandboxOf(cbSnap)); err != nil {
 			return nil, fmt.Errorf("restore %s: sandbox: %w", ariaID, err)
 		}
 	}
