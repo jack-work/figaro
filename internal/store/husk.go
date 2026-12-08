@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 )
@@ -151,6 +152,13 @@ func (b *XwalBackend) shiftGoing(ids []string, by int) {
 			return
 		}
 	}
+}
+
+var ErrSourceGoing = errors.New("study: the form is being deleted or moved; retry once it settles")
+
+func (b *XwalBackend) goingNow(id string) bool {
+	going := b.going.Load()
+	return going != nil && (*going)[id] > 0
 }
 
 func (b *XwalBackend) goneOrGoing(id string) bool {

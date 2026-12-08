@@ -59,6 +59,9 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 			}
 			if b.goneOrGoing(sourceFormID) {
 				b.withdrawStudy(observerID, sourceFormID)
+				if b.goingNow(sourceFormID) {
+					return StudyDecl{}, fmt.Errorf("%w: %s", ErrSourceGoing, sourceFormID)
+				}
 				return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
 			}
 			return StudyDecl{Studies: next, Version: landed, Changed: true}, nil

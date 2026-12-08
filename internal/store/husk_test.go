@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -650,5 +651,25 @@ func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
 	be.collectHusk(src, stale.owed)
 	if _, err := os.Stat(filepath.Join(be.studyIndexDir(src), trimSigil(ws[1])+".json")); !os.IsNotExist(err) {
 		t.Fatalf("a second look at an unlinked husk wrote a study entry for it: %v", err)
+	}
+}
+
+func TestAStudyRefusedWhileItsSourceIsGoingSaysToRetry(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	var studyErr error
+	be.removeStage = func(id, at string) {
+		if id == src && at == "decided" {
+			_, studyErr = be.StudyForm(w, src, nil)
+		}
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	be.removeStage = nil
+	if !errors.Is(studyErr, ErrSourceGoing) {
+		t.Fatalf("a study refused mid-delete said %v, not that the form is on its way out", studyErr)
+	}
+	if _, err := be.StudyForm(w, src, nil); err == nil || errors.Is(err, ErrSourceGoing) {
+		t.Fatalf("a study after the delete finished said %v, not no such form", err)
 	}
 }
