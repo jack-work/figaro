@@ -11,6 +11,9 @@ func CheckWritable(p Patch, privileged bool) error {
 	if privileged {
 		return nil
 	}
+	if p.Scalar != nil || p.List != nil {
+		return fmt.Errorf("a form is an object: a patch sets or removes its keys, never replaces the whole form")
+	}
 	var bad []string
 	for _, e := range p.Entries() {
 		if _, ok := rootOf(WriterRuntime, e.Key); ok {
