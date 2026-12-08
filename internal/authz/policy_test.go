@@ -326,3 +326,32 @@ permissions = ["read:path:/srv"]`))
 		t.Fatalf("%v, want the selector list to say role:@<form id>", err)
 	}
 }
+
+// A principal's send on a role reaches the role's id as well as its holder, so
+// a caller that may only send can attach to the seat it names; no other verb
+// crosses from the holder to the role form.
+func TestSendOnARoleIsSendOnItsForm(t *testing.T) {
+	const seat = "@4e0a1d5c8b7f2e3a9c6d0b1f2a3e4d5c"
+	p := loaded(t, `
+[roles.box]
+permissions = ["send:role:`+seat+`", "listen:role:`+seat+`", "read:aria:bbbb0001"]
+
+[[bind]]
+role = "box"
+principals = ["sandbox:dev-3"]
+`)
+	if d := p.Allow(subject(box), rpc.VerbSend, Aria(seat)); !d.Allowed {
+		t.Fatalf("send on the seat: %s", d.Reason())
+	}
+	for _, v := range []rpc.Verb{rpc.VerbRead, rpc.VerbListen, rpc.VerbSet} {
+		if d := p.Allow(subject(box), v, Aria(seat)); d.Allowed {
+			t.Errorf("%s on the seat's form was allowed through its holder", v)
+		}
+	}
+	if d := p.Allow(subject(other), rpc.VerbSend, Aria(seat)); d.Allowed {
+		t.Error("a stranger may send to the seat")
+	}
+	if d := p.Allow(subject(box), rpc.VerbSend, Aria("@0000000000000000000000000000beef")); d.Allowed {
+		t.Error("send reached a form that is no role")
+	}
+}

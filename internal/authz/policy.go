@@ -480,6 +480,27 @@ func (v Verdict) Reason() string {
 }
 
 func (p *Policies) Allow(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
+	d := p.allowOn(s, verb, r)
+	if d.Allowed {
+		return d
+	}
+	m, _ := p.schema.Selectors.(selectors)
+	if holder := m.holderSentThrough(verb, r); holder != "" {
+		if h := p.allowOn(s, verb, Aria(holder)); h.Allowed {
+			return h
+		}
+	}
+	return d
+}
+
+func (m selectors) holderSentThrough(verb rpc.Verb, r Resource) string {
+	if verb != rpc.VerbSend || r.Kind != ResourceAria || !strings.HasPrefix(r.ID, "@") || m.facts == nil {
+		return ""
+	}
+	return m.facts.RoleTarget(r.ID)
+}
+
+func (p *Policies) allowOn(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 	if via, ok := DelegatedVia(s); ok && !delegable(verb, r) {
 		return Verdict{computed: delegateRefusal(via, s.Principal, verb, r)}
 	} else if ok {

@@ -615,10 +615,7 @@ func (v FigaroView) reaches(m selectors, sel string, s jkauthz.Subject, verb rpc
 	if sel == jkauthz.Any || m.Match(sel, s, r) {
 		return true
 	}
-	if verb != rpc.VerbSend || r.Kind != ResourceAria || !strings.HasPrefix(r.ID, "@") || m.facts == nil {
-		return false
-	}
-	target := m.facts.RoleTarget(r.ID)
+	target := m.holderSentThrough(verb, r)
 	return target != "" && m.Match(sel, s, Aria(target))
 }
 
