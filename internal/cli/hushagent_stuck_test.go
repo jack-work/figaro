@@ -76,6 +76,10 @@ var aliasOfHush = regexp.MustCompile(`(?m)^\s*(type\s+)?[A-Za-z_][A-Za-z0-9_]*\s
 
 var renamedManagedImport = regexp.MustCompile(`^\s*(?:import\s+)?([A-Za-z_.][A-Za-z0-9_]*)\s+"github\.com/jack-work/hush/managed"`)
 
+var memberAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(Encrypt|Decrypt)\b`)
+
+var memberStartAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(EnsureReady|EnsureGrant)\b`)
+
 var hushMemberValue = regexp.MustCompile(`\.(Encrypt|Decrypt)\b`)
 
 func renamesTheManagedImport(line string) bool {
@@ -127,6 +131,12 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 			}
 			checked++
 			isEntry := filepath.Clean(path) == filepath.Clean(entry)
+			if strings.Contains(path, "hush") && memberAcrossLines.MatchString(string(raw)) {
+				t.Errorf("%s names Encrypt or Decrypt across a line break: they start an agent behind the entry point's back", path)
+			}
+			if memberStartAcrossLines.MatchString(string(raw)) {
+				t.Errorf("%s names EnsureReady or EnsureGrant across a line break: every start goes through the entry point", path)
+			}
 			for n, line := range strings.Split(string(raw), "\n") {
 				if strings.HasPrefix(strings.TrimSpace(line), "//") {
 					continue
@@ -159,4 +169,12 @@ func TestTheScansReadImportsAndMethodValuesRight(t *testing.T) {
 	require.True(t, hushMemberValue.MatchString("f := h.Encrypt"))
 	require.True(t, hushMemberValue.MatchString("h.Decrypt(x)"))
 	require.False(t, hushMemberValue.MatchString("h.EncryptAll(x)"))
+}
+
+func TestTheScansSeeAMemberNamedOnTheNextLine(t *testing.T) {
+	require.True(t, memberAcrossLines.MatchString("x := h.Client().\n\t\tEncrypt(nil)"))
+	require.True(t, memberAcrossLines.MatchString("x := h.Client().   \n   Decrypt(nil)"))
+	require.False(t, memberAcrossLines.MatchString("x := h.Client()\n\tEncryptAll(nil)"))
+	require.True(t, memberStartAcrossLines.MatchString("h.\nEnsureReady()"))
+	require.False(t, memberStartAcrossLines.MatchString("// done.\n// EnsureReady is the entry"))
 }
