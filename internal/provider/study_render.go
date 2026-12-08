@@ -74,6 +74,12 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				}
 				body["elided"] = form.ElisionHint(fid, n)
 			}
+			if msg.StudyResync[fid] {
+				if body == nil {
+					body = map[string]any{}
+				}
+				body["resync"] = true
+			}
 			if body != nil {
 				if v, ok := msg.StudyAt[fid]; ok {
 					body["version"] = v

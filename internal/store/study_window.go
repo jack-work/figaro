@@ -10,28 +10,26 @@ import (
 	"github.com/jack-work/figaro/internal/arialog"
 )
 
-func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string) ([]message.Patch, int, bool) {
+func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string) (ps []message.Patch, elided int, resync, ok bool) {
 	log, err := b.OpenStudyDeltas(ariaID)
 	if err != nil {
-		return nil, 0, false
+		return nil, 0, false, false
 	}
 	rows := StudyRowsBetween(log, after, upTo)
-	if len(rows) == 0 {
-		return nil, 0, false
+	if len(rows) == 0 || rows[len(rows)-1].FigaroLT != upTo {
+		return nil, 0, false, false
 	}
 	base := form.Snapshot{}
 	set := map[string]json.RawMessage{}
 	removed := map[string]bool{}
-	elided, found := 0, false
 	for _, e := range rows {
 		if e.FigaroLT <= after || e.FigaroLT > upTo || len(e.Payload) != 1 {
 			continue
 		}
 		var ds map[string]livedoc.FormDelta
 		if json.Unmarshal(e.Payload[0], &ds) != nil {
-			return nil, 0, false
+			return nil, 0, false, false
 		}
-		found = true
 		for path, d := range ds {
 			if d.Form != fid {
 				continue
@@ -39,6 +37,8 @@ func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string)
 			switch d.Event {
 			case livedoc.FormElided:
 				elided += d.Count
+			case livedoc.FormResync:
+				resync = true
 			case livedoc.FormDeleted:
 				set[form.KeyLibrettoAlive] = json.RawMessage("false")
 			default:
@@ -56,18 +56,15 @@ func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string)
 			}
 		}
 	}
-	if !found {
-		return nil, 0, false
-	}
 	var drops []string
 	for key := range removed {
 		drops = append(drops, key)
 	}
 	p := form.Build(base, set, drops)
 	if p.IsIdentity() {
-		return nil, elided, true
+		return nil, elided, resync, true
 	}
-	return []message.Patch{p}, elided, true
+	return []message.Patch{p}, elided, resync, true
 }
 
 func StudyRowsBetween(log arialog.Log[[]json.RawMessage], after, upTo uint64) []arialog.Entry[[]json.RawMessage] {

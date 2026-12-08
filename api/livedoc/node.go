@@ -54,6 +54,7 @@ const (
 	FormRemoved FormEvent = "removed"
 	FormDeleted FormEvent = "deleted"
 	FormElided  FormEvent = "elided"
+	FormResync  FormEvent = "resync"
 )
 
 type FormDelta struct {

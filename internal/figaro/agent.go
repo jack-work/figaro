@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -1416,11 +1417,30 @@ func StudyAccessorsFor(backend store.Backend, ariaID string) map[string]provider
 	return studyAccessors(backend, StudiesFromSnapshot(snap))
 }
 
-func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) ([]message.Patch, int, bool) {
-	if b, ok := v.backend.(interface {
-		StudyWindow(string, uint64, uint64, string) ([]message.Patch, int, bool)
-	}); ok {
-		return b.StudyWindow(v.id, afterLT, upToLT, fid)
+func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) ([]message.Patch, int, bool, bool) {
+	b, ok := v.backend.(interface {
+		StudyWindow(string, uint64, uint64, string) ([]message.Patch, int, bool, bool)
+	})
+	if !ok {
+		return nil, 0, false, false
 	}
-	return nil, 0, false
+	if ps, elided, resync, cached := b.StudyWindow(v.id, afterLT, upToLT, fid); cached {
+		return ps, elided, resync, true
+	}
+	fb, ok := v.backend.(formdelta.Backend)
+	if !ok {
+		return nil, 0, false, false
+	}
+	log, err := v.backend.OpenFigIR(v.id)
+	if err != nil {
+		return nil, 0, false, false
+	}
+	e, ok := log.Lookup(upToLT)
+	if !ok {
+		return nil, 0, false, false
+	}
+	if err := formdelta.RecordDelivered(fb, v.id, log, e); err != nil {
+		return nil, 0, false, false
+	}
+	return b.StudyWindow(v.id, afterLT, upToLT, fid)
 }

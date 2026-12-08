@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -213,6 +214,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		}
 		advanced, readable := advances(entry, lastStudy), true
 		var sd map[string]livedoc.FormDelta
+		var resynced map[string]bool
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
@@ -236,6 +238,15 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			} else {
 				var ok bool
 				if ps, ok = studiedBetween(sf.src, prev, upTo); !ok {
+					ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo)
+					if ok {
+						if resynced == nil {
+							resynced = map[string]bool{}
+						}
+						resynced[fid] = true
+					}
+				}
+				if !ok {
 					readable = false
 					foldErr = errors.Join(foldErr, fmt.Errorf("study %s: window (%d,%d] unavailable", fid, prev, upTo))
 				}
@@ -250,6 +261,12 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 
 		if advanced {
 			sd = elide(sd, observer.limitsAt(entry.FormChannelVersion))
+		}
+		for fid := range resynced {
+			if sd == nil {
+				sd = map[string]livedoc.FormDelta{}
+			}
+			sd[fid+resyncSuffix] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
 		}
 		if advanced && !readable {
 			stopRows = true
@@ -604,3 +621,61 @@ func elide(deltas map[string]livedoc.FormDelta, limits form.DeltaLimits) map[str
 }
 
 const elidedSuffix = ".…"
+
+const resyncSuffix = ".⟳"
+
+func (sf *studiedForm) kind() livedoc.FormKind {
+	if sf.role {
+		return livedoc.FormRole
+	}
+	return livedoc.FormStudied
+}
+
+func rebaselined(b Backend, ariaID, fid string, src *store.Studied, beforeLT, upTo uint64) ([]store.VersionedPatch, bool) {
+	view, ok := deliveredView(b, ariaID, fid, beforeLT)
+	if !ok {
+		return nil, false
+	}
+	to, err := src.StateAt(upTo)
+	if err != nil {
+		return nil, false
+	}
+	if p := to.Diff(view); !p.IsIdentity() {
+		return []store.VersionedPatch{{Version: upTo, Patch: p}}, true
+	}
+	return nil, true
+}
+
+func deliveredView(b Backend, ariaID, fid string, beforeLT uint64) (form.Snapshot, bool) {
+	sb, ok := b.(studyRowsBackend)
+	if !ok || beforeLT == 0 {
+		return form.Snapshot{}, false
+	}
+	log, err := sb.OpenStudyDeltas(ariaID)
+	if err != nil {
+		return form.Snapshot{}, false
+	}
+	view := form.Snapshot{}
+	for _, row := range store.StudyRowsBetween(log, 0, beforeLT-1) {
+		if len(row.Payload) != 1 {
+			continue
+		}
+		var ds map[string]livedoc.FormDelta
+		if json.Unmarshal(row.Payload[0], &ds) != nil {
+			return form.Snapshot{}, false
+		}
+		for path, d := range ds {
+			if d.Form != fid {
+				continue
+			}
+			key := strings.TrimPrefix(path, fid+".")
+			switch d.Event {
+			case livedoc.FormSet, "":
+				view = view.SetPath(key, d.Value)
+			case livedoc.FormRemoved:
+				view = view.DeletePath(key)
+			}
+		}
+	}
+	return view, true
+}

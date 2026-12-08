@@ -179,6 +179,7 @@ type Message struct {
 	// was stamped: the upper bound of the window StudyPatches folds.
 	StudyAt       map[string]uint64 `json:"-"`
 	StudyElisions map[string]int    `json:"-"`
+	StudyResync   map[string]bool   `json:"-"`
 
 	// Assistant-only. Model and provider are form values, not fields here.
 	Usage      *Usage     `json:"usage,omitempty"`

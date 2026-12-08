@@ -362,7 +362,7 @@ func TestAFoldKeepsWhatALibrettoShowedOfAFormWhoseHistoryWasCompacted(t *testing
 			continue
 		}
 		for src := range e.StudyVersions {
-			ps, _, ok := b.StudyWindow(fx.aria, lastLT, e.LT, src)
+			ps, _, _, ok := b.StudyWindow(fx.aria, lastLT, e.LT, src)
 			if !ok {
 				t.Fatalf("record %d has no kept window for %s", e.LT, src)
 			}

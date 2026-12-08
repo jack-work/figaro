@@ -65,6 +65,9 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 		if g.deleted {
 			out = append(out, deltaRow{glyph: deadGlyph, key: sanitize(formID), banner: true})
 		}
+		if g.resync {
+			out = append(out, deltaRow{key: sanitize("⟳ " + formID + ": changes missed, its whole state now"), banner: true})
+		}
 		for _, k := range g.keys {
 			if forked && forkKey(g.kind, k) {
 				continue
@@ -99,7 +102,7 @@ func deltaRowCount(deltas map[string]livedoc.FormDelta, forked bool) int {
 			}
 			continue
 		}
-		if d.Event != livedoc.FormElided && forked && forkKey(d.Kind, strings.TrimPrefix(key, d.Form+".")) {
+		if d.Event != livedoc.FormElided && d.Event != livedoc.FormResync && forked && forkKey(d.Kind, strings.TrimPrefix(key, d.Form+".")) {
 			continue
 		}
 		n++
@@ -217,6 +220,7 @@ type deltaGroup struct {
 	kind    livedoc.FormKind
 	deleted bool
 	elided  string
+	resync  bool
 	keys    []string
 	byKey   map[string]livedoc.FormDelta
 }
@@ -235,6 +239,10 @@ func groupDeltas(deltas map[string]livedoc.FormDelta) (map[string]*deltaGroup, [
 		}
 		if d.Event == livedoc.FormElided {
 			g.elided = unquote(d.Value).text
+			continue
+		}
+		if d.Event == livedoc.FormResync {
+			g.resync = true
 			continue
 		}
 		bare := strings.TrimPrefix(k, d.Form+".")
