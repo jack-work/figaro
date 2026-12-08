@@ -115,7 +115,7 @@ func loadBoundSpan(b Backend, ariaID string, sp versionSpan) ([]store.VersionedP
 }
 
 func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message]) map[uint64]map[string]livedoc.FormDelta {
-	out, err := assemble(b, ariaID, seed, entries, false)
+	out, _, err := assemble(b, ariaID, seed, entries, pass{})
 	if err != nil {
 		slog.Debug("study rows: incomplete read", "aria", ariaID, "err", err)
 	}
@@ -123,13 +123,42 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 }
 
 func Materialize(b Backend, ariaID string, entries []arialog.Entry[message.Message]) error {
-	_, err := assemble(b, ariaID, Seed{}, entries, true)
-	return err
+	return heal(b, ariaID, Seed{}, entries)
 }
 
 type sealedThrough interface {
 	StudySealedThrough(ariaID string) uint64
 	MarkStudySealed(ariaID string, lt uint64)
+}
+
+type stallCounter interface {
+	NoteStudyStall(ariaID string, at uint64) int
+}
+
+type rebaseLedger interface {
+	StudyRebaseOwed(ariaID, fid string) bool
+	MarkStudyRebase(ariaID, fid string, owed bool) error
+}
+
+const studyStallBound = 16
+
+type pass struct {
+	heals    bool
+	giveUpAt uint64
+}
+
+func heal(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message]) error {
+	_, stopAt, err := assemble(b, ariaID, seed, entries, pass{heals: true})
+	if err == nil || stopAt == 0 {
+		return err
+	}
+	stalls, ok := b.(stallCounter)
+	if !ok || stalls.NoteStudyStall(ariaID, stopAt) < studyStallBound {
+		return err
+	}
+	slog.Warn("study rows: a window unreadable too long is marked resync", "aria", ariaID, "lt", stopAt, "err", err)
+	_, _, err = assemble(b, ariaID, seed, entries, pass{heals: true, giveUpAt: stopAt})
+	return err
 }
 
 func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
@@ -149,7 +178,7 @@ func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message],
 	if len(entries) == 0 || entries[len(entries)-1].LT != e.LT {
 		entries = append(entries, e)
 	}
-	if _, err := assemble(b, ariaID, seed, entries, true); err != nil {
+	if err := heal(b, ariaID, seed, entries); err != nil {
 		return err
 	}
 	if memo {
@@ -158,11 +187,14 @@ func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message],
 	return nil
 }
 
-func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], heals bool) (map[uint64]map[string]livedoc.FormDelta, error) {
+func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], run pass) (map[uint64]map[string]livedoc.FormDelta, uint64, error) {
 	if b == nil || ariaID == "" || len(entries) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
+	heals := run.heals
+	ledger, _ := b.(rebaseLedger)
 	var foldErr error
+	var stopAt uint64
 	stopRows := false
 	boundSpan, studySpans := scanSpans(seed, entries)
 	boundPatches, boundComplete := loadBoundSpan(b, ariaID, boundSpan)
@@ -221,7 +253,8 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		}
 		advanced, readable := advances(entry, lastStudy), true
 		var sd map[string]livedoc.FormDelta
-		var resynced map[string]bool
+		var resynced, lost, rebased map[string]bool
+		giveUp := heals && run.giveUpAt == entry.LT
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
@@ -233,9 +266,15 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				sf = openStudied(b, fid, studySpans[fid])
 				studied[fid] = sf
 			}
+			owesRebase := ledger != nil && ledger.StudyRebaseOwed(ariaID, fid)
 			if sf.src == nil {
 				if sf.gone {
 					resynced = markResync(resynced, fid)
+					continue
+				}
+				if giveUp || (heals && owesRebase) {
+					resynced = markResync(resynced, fid)
+					lost = markResync(lost, fid)
 					continue
 				}
 				readable = false
@@ -244,7 +283,18 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			}
 			keys := observer.keysAt(entry.FormChannelVersion, fid)
 			var ps []store.VersionedPatch
-			if sf.complete {
+			if owesRebase {
+				var ok bool
+				if ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo); ok {
+					resynced = markResync(resynced, fid)
+					rebased = markResync(rebased, fid)
+				} else if giveUp || heals {
+					resynced = markResync(resynced, fid)
+					lost = markResync(lost, fid)
+				} else {
+					readable = false
+				}
+			} else if sf.complete {
 				ps = store.SlicePatches(sf.patches, prev, upTo)
 			} else {
 				var ok bool
@@ -254,6 +304,11 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 						resynced = markResync(resynced, fid)
 						ok = true
 					}
+				}
+				if !ok && giveUp {
+					resynced = markResync(resynced, fid)
+					lost = markResync(lost, fid)
+					ok = true
 				}
 				if !ok {
 					readable = false
@@ -278,12 +333,29 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			sd[fid+resyncSuffix] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
 		}
 		if advanced && !readable {
+			if !stopRows {
+				stopAt = entry.LT
+			}
 			stopRows = true
 		}
 		if heals && advanced && readable && !stopRows {
+			for fid := range lost {
+				if ledger == nil {
+					break
+				}
+				if err := ledger.MarkStudyRebase(ariaID, fid, true); err != nil {
+					foldErr = errors.Join(foldErr, err)
+				}
+			}
 			if err := rows.put(entry.LT, sd); err != nil {
 				foldErr = errors.Join(foldErr, err)
 				stopRows = true
+			} else {
+				for fid := range rebased {
+					if err := ledger.MarkStudyRebase(ariaID, fid, false); err != nil {
+						foldErr = errors.Join(foldErr, err)
+					}
+				}
 			}
 		}
 		if len(sd) > 0 {
@@ -295,9 +367,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		}
 	}
 	if len(out) == 0 {
-		return nil, foldErr
+		return nil, stopAt, foldErr
 	}
-	return out, foldErr
+	return out, stopAt, foldErr
 }
 
 func advances(entry arialog.Entry[message.Message], last map[string]uint64) bool {

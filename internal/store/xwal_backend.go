@@ -165,6 +165,12 @@ type ariaHandle struct {
 	ir          *treeLog[message.Message]
 	trans       map[string]*treeLog[[]json.RawMessage]
 	studySealed atomic.Uint64
+	studyStall  atomic.Pointer[studyStall]
+}
+
+type studyStall struct {
+	at    uint64
+	count int
 }
 
 type metaCache struct {
@@ -461,6 +467,23 @@ func (b *XwalBackend) StudySealedThrough(ariaID string) uint64 {
 		sealed = max(sealed, tail.FigaroLT)
 	}
 	return sealed
+}
+
+func (b *XwalBackend) NoteStudyStall(ariaID string, at uint64) int {
+	h, err := b.handle(ariaID)
+	if err != nil {
+		return 0
+	}
+	for {
+		cur := h.studyStall.Load()
+		next := &studyStall{at: at, count: 1}
+		if cur != nil && cur.at == at {
+			next.count = cur.count + 1
+		}
+		if h.studyStall.CompareAndSwap(cur, next) {
+			return next.count
+		}
+	}
 }
 
 func (b *XwalBackend) MarkStudySealed(ariaID string, lt uint64) {

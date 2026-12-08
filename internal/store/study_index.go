@@ -68,6 +68,35 @@ func (b *XwalBackend) studyEntryPath(source, studier string) string {
 	return filepath.Join(b.studyIndexDir(source), strings.TrimPrefix(studier, "@")+".json")
 }
 
+func (b *XwalBackend) studyRebasePath(source, studier string) string {
+	return filepath.Join(b.studyIndexDir(source), strings.TrimPrefix(studier, "@")+".rebase")
+}
+
+func (b *XwalBackend) StudyRebaseOwed(studier, source string) bool {
+	if checkIndexIDs(source, studier) != nil {
+		return false
+	}
+	_, err := os.Stat(b.studyRebasePath(source, studier))
+	return err == nil
+}
+
+func (b *XwalBackend) MarkStudyRebase(studier, source string, owed bool) error {
+	if err := checkIndexIDs(source, studier); err != nil {
+		return err
+	}
+	path := b.studyRebasePath(source, studier)
+	if !owed {
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		return syncDir(filepath.Dir(path))
+	}
+	return writeJSONSynced(path, struct{}{})
+}
+
 func checkIndexIDs(ids ...string) error {
 	for _, id := range ids {
 		if err := rpc.ValidateAriaID(id); err != nil {
@@ -142,6 +171,7 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 		return err
 	}
 	path := b.studyEntryPath(source, studier)
+	os.Remove(b.studyRebasePath(source, studier))
 	if hook := b.entryRemoving; hook != nil {
 		hook(source, studier)
 	}
