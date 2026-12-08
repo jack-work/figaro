@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/jack-work/figaro/internal/arialog"
@@ -184,4 +185,55 @@ func TestABackendMovesAComponentWhole(t *testing.T) {
 		t.Fatal("the neighbour under the same outfit changed")
 	}
 	talk(t, dst, b, 3, "delta")
+}
+
+func TestAStudyLandingWhileAFormMovesAwayIsRefused(t *testing.T) {
+	src, dst := moveBackend(t), moveBackend(t)
+	outfit, err := src.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{"credo": json.RawMessage(`"figaro"`)}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := src.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := src.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	talk(t, src, a, 1, "alpha")
+	out, err := src.ExportComponent(a, "feedf00d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	digest, err := out.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := dst.BeginImport("feedf00d", out.Component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipOutbound(t, out, g)
+	if err := dst.CommitImport(g, digest, out.Metas); err != nil {
+		t.Fatal(err)
+	}
+	var studyErr error
+	src.removeStage = func(id, stage string) {
+		if id == a && stage == "moving" {
+			_, studyErr = src.StudyForm(w, a, nil)
+		}
+	}
+	if err := src.RemoveMoved(out.Component, "feedf00d"); err != nil {
+		t.Fatal(err)
+	}
+	src.removeStage = nil
+	snap, err := src.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(studiesOf(snap), a) {
+		t.Fatalf("a study that landed while %s moved away declares a form this node no longer has (study err %v)", a, studyErr)
+	}
 }
