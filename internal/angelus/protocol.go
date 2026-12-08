@@ -206,6 +206,7 @@ func (h *handlers) door(daemon map[string]jkrpc.HandlerFunc, policy authz.Policy
 		if p := h.angelus.Policies; p != nil {
 			inner = p.DroppingClaimsNotHeld(m, inner)
 		}
+		inner = refusingFoldedTwins(m, inner)
 		guarded[m] = h.angelus.refusingWhenStopping(authz.Authenticated(authz.AriaHeader{}, inner))
 	}
 	return guarded
