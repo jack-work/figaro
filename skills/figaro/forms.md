@@ -62,12 +62,17 @@ whole changed value, so keep studied values small if context matters.
 **What configures it**
 
 - `fig study @x` / `fig drop @x`, the subscription itself. It lives on your
-  bound form as `runtime.studies`, which only the daemon writes: only the verbs change it.
+  bound form as one entry per studied form, `runtime.studies.<id>`, which only
+  the daemon writes: only the verbs change it.
 - `fig study <me> <figaro> --keys comments` studies another figaro's bound
   form by its bare id, mirroring only keys at or under the listed prefixes
-  (`system.study_keys.<id>` on your bound form). Only the owner may study
-  another figaro; anyone else hears "not found". A figaro cannot study
-  itself, and `cast` still takes unbound forms only. To change the keys, drop and study again.
+  (`system.study_keys.<id>.<key>.$` on your bound form, one path per key; a
+  whole-form study is `**`; only the daemon writes them). Only the owner may
+  study another figaro; anyone else hears "not found". A figaro cannot study
+  itself, and `cast` still takes unbound forms only. Studying again with more
+  keys adds them; to narrow the keys, drop and study again. A figaro that may
+  read only part of a form studies only keys it may read, and is refused while
+  it holds one it may not.
 - `system.study_incantation` on **your own bound form**: `{onstudy, onupdate,
   ondrop}` (a bare string is `onstudy` alone), a sentence added to each event so a figaro is told what the change
   MEANS to it, not just what changed.
