@@ -378,3 +378,120 @@ func TestAFoldKeepsWhatALibrettoShowedOfAFormWhoseHistoryWasCompacted(t *testing
 }
 
 const legacySegment = 4 << 10
+
+func sweptLibrettoStore(t *testing.T, alsoLive bool) (dir, aria, gone, kept string) {
+	t.Helper()
+	dir = t.TempDir()
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria = newWatchers(t, b, 1)[0]
+	gone, _, err = b.CreateForm("", setPatch(map[string]string{"brief": "dropped"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		if _, err := b.ApplyForm(gone, setPatch(map[string]string{fmt.Sprintf("pre%d", i): "x"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeLegacyLibretto(t, b, gone)
+	writeLegacyLibrettoTail(t, b, gone, 9)
+	stamps := map[string]uint64{}
+	vg, _ := librettoState(t, b, gone)
+	stamps[legacyCursorPrefix+gone] = vg
+	if alsoLive {
+		kept, _, err = b.CreateForm("", setPatch(map[string]string{"brief": "studied"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeLegacyLibretto(t, b, kept)
+		vk, _ := librettoState(t, b, kept)
+		stamps[legacyCursorPrefix+kept] = vk
+	}
+	stampLegacy(t, b, aria, stamps)
+	if err := b.store.CollectStump(legacyLibrettoPrefix + trimSigil(gone)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readSchema(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.LibrettosOut = false
+	if err := writeSchema(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+	return dir, aria, gone, kept
+}
+
+func TestTheFoldSettlesAStudyWhoseLibrettoWasSwept(t *testing.T) {
+	dir, aria, gone, _ := sweptLibrettoStore(t, false)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatalf("the fold refused a store whose dropped study's libretto was swept: %v", err)
+	}
+	defer b.Close()
+	if rep := b.LastLibrettoFold(); rep.Swept != 1 || rep.StampsDropped == 0 {
+		t.Fatalf("fold report %+v, want one swept study and its stamps dropped", rep)
+	}
+	log, _ := b.OpenFigIR(aria)
+	for _, e := range log.Read() {
+		if at, ok := e.StudyVersions[gone]; ok {
+			t.Fatalf("record %d still stamps the swept study at %d, read as a version of the form", e.LT, at)
+		}
+	}
+}
+
+func TestTheFoldDecidesPerStudy(t *testing.T) {
+	dir, aria, gone, kept := sweptLibrettoStore(t, true)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatalf("the fold refused a store with a swept libretto beside a live one: %v", err)
+	}
+	defer b.Close()
+	rep := b.LastLibrettoFold()
+	if rep.Swept != 1 || rep.Materialized != 1 || rep.Folded != 1 {
+		t.Fatalf("fold report %+v, want one swept, one materialized, one folded", rep)
+	}
+	log, _ := b.OpenFigIR(aria)
+	sawKept := false
+	for _, e := range log.Read() {
+		if _, ok := e.StudyVersions[gone]; ok {
+			t.Fatal("the swept study's stamp survived")
+		}
+		if _, ok := e.StudyVersions[kept]; ok {
+			sawKept = true
+		}
+	}
+	if !sawKept {
+		t.Fatal("the live study's stamp was dropped with the swept one")
+	}
+}
+
+func TestTheFoldOnARealStoreCopy(t *testing.T) {
+	dir := os.Getenv("FORMS_FOLD_SNAPSHOT")
+	if dir == "" {
+		t.Skip("FORMS_FOLD_SNAPSHOT names a reflink copy of a real store; never the original")
+	}
+	f, err := readSchema(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.LibrettosOut = false
+	if err := writeSchema(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatalf("the fold refused the store copy: %v", err)
+	}
+	defer b.Close()
+	rep := b.LastLibrettoFold()
+	t.Logf("fold on %s: folded %d, husks %d, studies materialized %d, studies swept %d, stamps dropped %d",
+		dir, rep.Folded, rep.Husks, rep.Materialized, rep.Swept, rep.StampsDropped)
+	if rep.Swept == 0 {
+		t.Log("this copy holds no swept libretto: the swept path was not exercised")
+	}
+}

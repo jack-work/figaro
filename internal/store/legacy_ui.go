@@ -3,77 +3,135 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
 )
 
-func (b *XwalBackend) materializeLegacyUI() error {
-	for _, n := range b.store.Conversations() {
-		log, err := b.OpenFigIR(n.ID)
-		if err != nil {
-			return err
+func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
+	var rep LibrettosOut
+	for _, t := range b.store.trunks.ListLight() {
+		if t.Kind != string(kindConversation) {
+			continue
 		}
-		ui, err := b.OpenStudyDeltas(n.ID)
+		n, err := b.materializeLegacyAria(t.ID)
 		if err != nil {
-			return err
+			return rep, err
 		}
-		last := map[string]uint64{}
-		for _, e := range log.Read() {
-			prev := last
-			last = cloneVersions(last)
-			advanced := false
-			for source, version := range e.StudyVersions {
-				if version > last[source] {
-					last[source] = version
-					advanced = true
+		rep.Materialized += n.Materialized
+		rep.Swept += n.Swept
+		rep.StampsDropped += n.StampsDropped
+	}
+	b.closeLegacyReaders()
+	return rep, nil
+}
+
+type legacyRecord struct {
+	lt      uint64
+	role    message.Role
+	form    uint64
+	stamped map[string]uint64
+}
+
+func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
+	var rep LibrettosOut
+	var records []legacyRecord
+	if err := b.rawIR(id, func(lt uint64, role message.Role, cursors map[string]uint64) bool {
+		r := legacyRecord{lt: lt, role: role, form: cursors[chanForm]}
+		for k, v := range cursors {
+			if source, ok := strings.CutPrefix(k, legacyCursorPrefix); ok {
+				if r.stamped == nil {
+					r.stamped = map[string]uint64{}
 				}
+				r.stamped[source] = v
 			}
-			if !advanced || e.Payload.Role == message.RoleGenesis {
+		}
+		records = append(records, r)
+		return true
+	}); err != nil {
+		return rep, err
+	}
+	swept := map[string]bool{}
+	present := map[string]bool{}
+	for _, r := range records {
+		for source := range r.stamped {
+			if swept[source] || present[source] {
 				continue
 			}
-			if _, exists := ui.Lookup(e.LT); exists {
-				continue
-			}
-			bound, err := b.FormStateAt(n.ID, e.FormChannelVersion)
-			if err != nil {
-				return fmt.Errorf("legacy UI %s LT %d: bound form: %w", n.ID, e.LT, err)
-			}
-			deltas := map[string]livedoc.FormDelta{}
-			for source, upTo := range e.StudyVersions {
-				after := prev[source]
-				if upTo <= after {
-					continue
-				}
-				f, ok := b.legacyHusk(source)
-				if !ok {
-					return fmt.Errorf("legacy UI %s LT %d: libretto for %s missing", n.ID, e.LT, source)
-				}
-				ps, err := legacyWindow(f, after, upTo)
-				if err != nil {
-					return fmt.Errorf("legacy UI %s LT %d: %s (%d,%d]: %w", n.ID, e.LT, source, after, upTo, err)
-				}
-				kind := livedoc.FormStudied
-				if f.Read().Snapshot.Has("target-aria") {
-					kind = livedoc.FormRole
-				}
-				for _, vp := range ps {
-					livedoc.FoldStudy(deltas, source, kind, form.StudyKeys(bound, source), studyPatch(vp.Patch))
-				}
-			}
-			deltas = livedoc.BoundStudyDeltas(deltas, form.ReadDeltaLimits(bound))
-			raw, err := json.Marshal(deltas)
-			if err != nil {
-				return err
-			}
-			if err := b.PutStudyRow(n.ID, e.LT, raw); err != nil {
-				return err
+			if _, ok := b.legacyHusk(source); ok {
+				present[source] = true
+			} else {
+				swept[source] = true
 			}
 		}
 	}
-	b.closeLegacyReaders()
-	return nil
+	rep.Materialized, rep.Swept = len(present), len(swept)
+	if len(present) == 0 {
+		for _, r := range records {
+			rep.StampsDropped += len(r.stamped)
+		}
+		return rep, nil
+	}
+	ui, err := b.OpenStudyDeltas(id)
+	if err != nil {
+		return rep, err
+	}
+	last := map[string]uint64{}
+	for _, r := range records {
+		prev := last
+		last = cloneVersions(last)
+		advanced := false
+		for source, version := range r.stamped {
+			if swept[source] {
+				rep.StampsDropped++
+				continue
+			}
+			if version > last[source] {
+				last[source] = version
+				advanced = true
+			}
+		}
+		if !advanced || r.role == message.RoleGenesis {
+			continue
+		}
+		if _, exists := ui.Lookup(r.lt); exists {
+			continue
+		}
+		bound, err := b.FormStateAt(id, r.form)
+		if err != nil {
+			return rep, fmt.Errorf("legacy UI %s LT %d: bound form: %w", id, r.lt, err)
+		}
+		deltas := map[string]livedoc.FormDelta{}
+		for source, upTo := range r.stamped {
+			after := prev[source]
+			if swept[source] || upTo <= after {
+				continue
+			}
+			f, _ := b.legacyHusk(source)
+			ps, err := legacyWindow(f, after, upTo)
+			if err != nil {
+				return rep, fmt.Errorf("legacy UI %s LT %d: libretto %s%s (%d,%d]: %w", id, r.lt, legacyLibrettoPrefix, strings.TrimPrefix(source, "@"), after, upTo, err)
+			}
+			kind := livedoc.FormStudied
+			if f.Read().Snapshot.Has("target-aria") {
+				kind = livedoc.FormRole
+			}
+			for _, vp := range ps {
+				livedoc.FoldStudy(deltas, source, kind, form.StudyKeys(bound, source), studyPatch(vp.Patch))
+			}
+		}
+		deltas = livedoc.BoundStudyDeltas(deltas, form.ReadDeltaLimits(bound))
+		raw, err := json.Marshal(deltas)
+		if err != nil {
+			return rep, err
+		}
+		if err := b.PutStudyRow(id, r.lt, raw); err != nil {
+			return rep, err
+		}
+	}
+	return rep, nil
 }
 
 func cloneVersions(cur map[string]uint64) map[string]uint64 {

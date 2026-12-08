@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 )
 
 type legacyCursor struct {
@@ -23,10 +24,11 @@ func legacyCursorsPath(root, source string) string {
 	return filepath.Join(root, "_studiers", strings.TrimPrefix(source, "@")+".cursors.json")
 }
 
-func (s *XwalStore) legacySource(fid string, v uint64) uint64 {
-	pairs, ok := s.legacyCursors[strings.TrimPrefix(fid, "@")]
+func (s *XwalStore) legacySource(fid string, v uint64) (uint64, bool) {
+	bare := strings.TrimPrefix(fid, "@")
+	pairs, ok := s.legacyCursors[bare]
 	if !ok {
-		return v
+		return v, s.legacyNumbered[bare]
 	}
 	i, found := slices.BinarySearchFunc(pairs, v, func(p legacyCursor, v uint64) int {
 		switch {
@@ -38,17 +40,20 @@ func (s *XwalStore) legacySource(fid string, v uint64) uint64 {
 		return 0
 	})
 	if found {
-		return pairs[i].Source
+		return pairs[i].Source, true
 	}
 	if i == 0 {
-		return 0
+		return 0, false
 	}
-	return pairs[i-1].Source
+	return pairs[i-1].Source, true
 }
 
 type LibrettosOut struct {
-	Folded int
-	Husks  int
+	Folded        int
+	Husks         int
+	Materialized  int
+	Swept         int
+	StampsDropped int
 }
 
 func (b *XwalBackend) foldLibrettosAtOpen() error {
@@ -59,13 +64,15 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 	if !f.LibrettosOut {
 		start := time.Now()
 		var rep LibrettosOut
-		if b.holdsLibrettos() {
-			if err := b.materializeLegacyUI(); err != nil {
+		if b.holdsLibrettos() || b.holdsLegacyStamps() {
+			if rep, err = b.materializeLegacyUI(); err != nil {
 				return err
 			}
-			if rep, err = b.foldLibrettos(); err != nil {
+			folded, err := b.foldLibrettos()
+			if err != nil {
 				return err
 			}
+			rep.Folded, rep.Husks = folded.Folded, folded.Husks
 			if err := b.loadLegacyCursors(); err != nil {
 				return err
 			}
@@ -81,11 +88,15 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 		if err := writeSchema(b.root, f); err != nil {
 			return err
 		}
+		b.lastFold = rep
 		slog.Info("librettos folded into their forms", "root", b.root, "folded", rep.Folded,
-			"husks", rep.Husks, "ms", time.Since(start).Milliseconds())
+			"husks", rep.Husks, "studies_materialized", rep.Materialized, "studies_swept", rep.Swept,
+			"stamps_dropped", rep.StampsDropped, "ms", time.Since(start).Milliseconds())
 	}
 	return b.loadLegacyCursors()
 }
+
+func (b *XwalBackend) LastLibrettoFold() LibrettosOut { return b.lastFold }
 
 func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 	var rep LibrettosOut
@@ -204,6 +215,13 @@ func (b *XwalBackend) collectLegacyHusks() int {
 }
 
 func (b *XwalBackend) loadLegacyCursors() error {
+	numbered := map[string]bool{}
+	for _, st := range b.store.trunks.Stumps() {
+		if source, ok := legacyLibrettoSource(st.Name); ok {
+			numbered[source] = true
+		}
+	}
+	b.store.legacyNumbered = numbered
 	ents, err := os.ReadDir(filepath.Join(b.root, "_studiers"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -282,4 +300,50 @@ func (b *XwalBackend) holdsLibrettos() bool {
 		}
 	}
 	return false
+}
+
+func (b *XwalBackend) holdsLegacyStamps() bool {
+	for _, t := range b.store.trunks.ListLight() {
+		if t.Kind != string(kindConversation) {
+			continue
+		}
+		found := false
+		_ = b.rawIR(t.ID, func(_ uint64, _ message.Role, cursors map[string]uint64) bool {
+			for k := range cursors {
+				if strings.HasPrefix(k, legacyCursorPrefix) {
+					found = true
+					return false
+				}
+			}
+			return true
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, cursors map[string]uint64) bool) error {
+	x, err := b.store.openNode(id)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	first, last, _ := x.ChannelBounds(chanIR)
+	first = max(first, 1)
+	for lt := first; lt <= last; lt++ {
+		r, err := x.ReadAt(chanIR, lt)
+		if err != nil {
+			continue
+		}
+		var m struct {
+			Role message.Role `json:"role"`
+		}
+		_ = json.Unmarshal(r.Payload, &m)
+		if !visit(lt, m.Role, r.Cursors) {
+			return nil
+		}
+	}
+	return nil
 }

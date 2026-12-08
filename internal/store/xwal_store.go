@@ -181,13 +181,14 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 }
 
 type XwalStore struct {
-	root          string
-	nodeID        string
-	mu            sync.RWMutex
-	trunks        *xwal.Store
-	topology      atomic.Pointer[topologySnapshot]
-	idIndex       atomic.Pointer[idIndex]
-	legacyCursors map[string][]legacyCursor
+	root           string
+	nodeID         string
+	mu             sync.RWMutex
+	trunks         *xwal.Store
+	topology       atomic.Pointer[topologySnapshot]
+	idIndex        atomic.Pointer[idIndex]
+	legacyCursors  map[string][]legacyCursor
+	legacyNumbered map[string]bool
 
 	// observed is in-memory; the aria's bound form is the durable truth.
 	observedMu sync.Mutex // writers only
@@ -1308,10 +1309,14 @@ func (s *XwalStore) studyCursors(cursors map[string]uint64) map[string]uint64 {
 		if _, current := out[rest]; current {
 			continue
 		}
+		mapped, ok := s.legacySource(rest, v)
+		if !ok {
+			continue
+		}
 		if out == nil {
 			out = map[string]uint64{}
 		}
-		out[rest] = s.legacySource(rest, v)
+		out[rest] = mapped
 	}
 	return out
 }

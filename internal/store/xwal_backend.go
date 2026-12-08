@@ -61,6 +61,7 @@ type XwalBackend struct {
 	studyFolder atomic.Pointer[StudyFolder]
 	historyMu   sync.Mutex
 	buriedState atomic.Int32
+	lastFold    LibrettosOut
 	studyRowsMu sync.Mutex
 	studyIdxMu  sync.Mutex
 	studyIdx    map[string]StudyIndex
