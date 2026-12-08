@@ -118,7 +118,9 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 		return err
 	}
 	path := b.studyEntryPath(source, studier)
-	beforeStudyEntryRemoved(source, studier)
+	if hook := b.entryRemoving; hook != nil {
+		hook(source, studier)
+	}
 	if err := os.Remove(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -127,8 +129,6 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 	}
 	return syncDir(filepath.Dir(path))
 }
-
-var beforeStudyEntryRemoved = func(source, studier string) {}
 
 func writeJSONSynced(path string, v any) error {
 	dir := filepath.Dir(path)

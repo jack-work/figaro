@@ -316,8 +316,7 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	fired := false
-	saved := beforeStudyEntryRemoved
-	beforeStudyEntryRemoved = func(source, studier string) {
+	b.entryRemoving = func(source, studier string) {
 		if fired || studier != w {
 			return
 		}
@@ -331,7 +330,6 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	defer func() { beforeStudyEntryRemoved = saved }()
 	var audit StudyIndexAudit
 	b.reconcileSource(bare(s.f), map[string]string{}, &audit)
 	if !fired {
@@ -349,8 +347,7 @@ func TestAStudyDeclaredAgainWhileItsDropSettlesKeepsItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	fired := false
-	saved := beforeStudyEntryRemoved
-	beforeStudyEntryRemoved = func(source, studier string) {
+	b.entryRemoving = func(source, studier string) {
 		if fired || studier != s.p {
 			return
 		}
@@ -359,7 +356,6 @@ func TestAStudyDeclaredAgainWhileItsDropSettlesKeepsItsPin(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	defer func() { beforeStudyEntryRemoved = saved }()
 	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
 		t.Fatal(err)
 	}

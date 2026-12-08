@@ -106,6 +106,8 @@ type XwalBackend struct {
 	checkMu      sync.Mutex
 	checking     map[string]*channelCheck
 	readable     map[string]map[string]bool
+
+	entryRemoving func(source, studier string)
 }
 
 type channelCheck struct {
