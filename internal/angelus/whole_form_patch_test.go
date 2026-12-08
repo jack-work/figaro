@@ -763,3 +763,23 @@ func TestEveryDoorRefusesTwinAndFoldedIDKeys(t *testing.T) {
 		t.Fatal("a twin figaro_id killed the aria outside the box")
 	}
 }
+
+// A lone member spelled in another case, or with ſ for s, is the field to a
+// handler and nothing to a check that looks for the field by name. The door
+// rewrites it under the field's own name before any check, so a guest's
+// outfits are dressed and judged however it spells them.
+func TestAFieldSpelledAnotherWayIsJudgedAsTheField(t *testing.T) {
+	for name, body := range map[string]string{
+		"form.OUTFITS": `"form":{"OUTFITS":["seatfull"]}`,
+		"FORM.outfitſ": `"FORM":{"outfitſ":["seatfull"],"patch":{"object":{"set":{"mantra":"x"}}}}`,
+	} {
+		q := newQuaTraceRig(t)
+		if err := q.qua(as("user", "guest"), body); err == nil {
+			t.Errorf("%s: a guest's qua dressing it in an outfit it may not name was taken", name)
+		}
+		s, _ := q.r.backend.FormState(q.aria)
+		if v, ok := s.Get("system.scopes"); ok {
+			t.Errorf("%s: a guest's qua set system.scopes to %s", name, v)
+		}
+	}
+}
