@@ -2,6 +2,7 @@ package angelus_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -731,6 +732,29 @@ func TestAHostAriaMovedIntoABoxWhileAsleepWakesInTheBoxWorkspace(t *testing.T) {
 	}
 }
 
+func TestABoxRemovedByAReloadRefusesTheRoundAndRunsNothingOnTheHost(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	b.dropJudge(t)
+	if _, err := b.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the round in a removed box is refused", func() bool {
+		snap, _ := b.backend.FormState(id.FigaroID)
+		reason := form.RuntimeLookup(snap, form.FailureReasonKey)
+		return reason != nil && strings.Contains(*reason, "no longer configured")
+	})
+	select {
+	case out := <-b.p.turns:
+		t.Fatalf("a tool ran after its box was removed: %q", out)
+	default:
+	}
+}
+
 func (b twoBoxes) cwdOf(t *testing.T, id string) string {
 	t.Helper()
 	snap, err := b.backend.FormState(id)
@@ -741,4 +765,45 @@ func (b twoBoxes) cwdOf(t *testing.T, id string) string {
 		return *v
 	}
 	return ""
+}
+
+func TestABoxRemovedByAReloadStaysListedAsLeftNotReapedAsTheHost(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.startSession(t, id.FigaroID, pids)
+	b.away(t, b.judge.sock)
+	b.move(t, id.FigaroID, "alpha")
+	b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "judge is listed", func() bool {
+		_, ok := b.unreaped(t, id.FigaroID, "judge")
+		return ok
+	})
+	b.dropJudge(t)
+	b.startSession(t, id.FigaroID, pids)
+	time.Sleep(500 * time.Millisecond)
+	if _, ok := b.unreaped(t, id.FigaroID, "judge"); !ok {
+		t.Fatal("a box removed from the config was cleared as if its sessions had ended")
+	}
+}
+
+func (b twoBoxes) dropJudge(t *testing.T) {
+	t.Helper()
+	cfgPath := filepath.Join(filepath.Dir(b.policy), "config.toml")
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := strings.Replace(string(raw), fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n", b.judge.sock), "", 1)
+	if without == string(raw) {
+		t.Fatal("canary: the config names no judge box to remove")
+	}
+	if err := os.WriteFile(cfgPath, []byte(without), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.h[rpc.MethodConfigure](asOwner(), json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
 }

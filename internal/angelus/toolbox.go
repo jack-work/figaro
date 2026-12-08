@@ -29,7 +29,23 @@ func (h *handlers) openToolbox(ctx context.Context, ariaID string, cb *form.Stat
 	reg := h.toolsIn(box, ariaID, func() *tool.Registry {
 		return tool.DefaultRegistry(opened, cwdFromForm(cb, opened), tool.WithImageBudget(loaded.InlineImageBudget()))
 	})
-	return figaro.Toolbox{Box: box, Tools: reg, Close: func() { opened.Close() }}, nil
+	return figaro.Toolbox{Box: box, Tools: reg, Check: h.boxStillServed(box), Close: func() { opened.Close() }}, nil
+}
+
+func (h *handlers) boxStillServed(box string) func() error {
+	return func() error {
+		loaded, _ := h.settings()
+		if _, boxed := loaded.Box(box); boxed {
+			return nil
+		}
+		if box != "local" {
+			return fmt.Errorf("box %s is no longer configured, so this aria's tools have nowhere to run; set system.sandbox to a box from [sandbox.boxes]", box)
+		}
+		if !loaded.LocalTools() {
+			return sandbox.ErrLocalToolsOff
+		}
+		return nil
+	}
 }
 
 func (h *handlers) reapIn(ariaID string) figaro.BoxReaper {
@@ -41,13 +57,16 @@ func (h *handlers) reapIn(ariaID string) figaro.BoxReaper {
 
 func (h *handlers) reapBox(ctx context.Context, ariaID, box string) (int, error) {
 	loaded, _ := h.settings()
-	if _, boxed := loaded.Box(box); !boxed {
-		if h.angelus.Sessions == nil {
-			return 0, nil
-		}
-		return h.angelus.Sessions.KillScope(ariaID), nil
+	if _, boxed := loaded.Box(box); boxed {
+		return sandbox.KillBoxScope(ctx, loaded, box, ariaID)
 	}
-	return sandbox.KillBoxScope(ctx, loaded, box, ariaID)
+	if box != "local" {
+		return 0, fmt.Errorf("box %s is no longer configured", box)
+	}
+	if h.angelus.Sessions == nil {
+		return 0, nil
+	}
+	return h.angelus.Sessions.KillScope(ariaID), nil
 }
 
 func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFactory {

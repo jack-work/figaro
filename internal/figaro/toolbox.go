@@ -19,6 +19,7 @@ const reapTimeout = 10 * time.Second
 type Toolbox struct {
 	Box   string
 	Tools *tool.Registry
+	Check func() error
 	Close func()
 }
 
@@ -63,6 +64,11 @@ func (a *Agent) syncToolbox(ctx context.Context, snap form.Snapshot) error {
 	cur := a.toolbox.Load()
 	if cur != nil && cur.Box == want {
 		a.reapLeft()
+		if cur.Check != nil {
+			if err := cur.Check(); err != nil {
+				return fmt.Errorf("sandbox %q: %w", want, err)
+			}
+		}
 		return nil
 	}
 	next, err := a.toolboxIn(ctx, want)
