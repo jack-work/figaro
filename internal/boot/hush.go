@@ -92,7 +92,7 @@ func strategyHush() (*managed.Hush, error) {
 	if !daemonHushGate.Await() {
 		return nil, fmt.Errorf("hush: %w", ErrHushGateShut)
 	}
-	if err := h.EnsureReady(); err != nil {
+	if err := EnsureHushReady(h); err != nil {
 		return nil, fmt.Errorf("hush: %w", err)
 	}
 	hushUsersMu.Lock()

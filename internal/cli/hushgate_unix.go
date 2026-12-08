@@ -30,7 +30,7 @@ func (g *hushGate) open(h *managed.Hush) <-chan error {
 	g.r.Close()
 	ready := make(chan error, 1)
 	go func() {
-		err := h.EnsureReady()
+		err := boot.EnsureHushReady(h)
 		g.decide(err)
 		ready <- err
 	}()

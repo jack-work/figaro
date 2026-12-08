@@ -63,7 +63,7 @@ func cliOAuthStore(interactive bool) (oauthStore, error) {
 	}
 	if interactive {
 		ensureHush()
-	} else if err := h.EnsureReady(); err != nil {
+	} else if err := boot.EnsureHushReady(h); err != nil {
 		return nil, err
 	}
 	return hushWithConfidential{h: h.Client()}, nil

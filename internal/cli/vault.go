@@ -127,7 +127,7 @@ func runVaultUnlock() error {
 			}
 		}
 	}
-	if err := h.EnsureReady(); err != nil {
+	if err := boot.EnsureHushReady(h); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "agent running")
@@ -223,7 +223,7 @@ func initVault(h *managed.Hush, kind vaultUnlockKind) error {
 			}
 		}
 	}
-	if err := h.EnsureReady(); err != nil {
+	if err := boot.EnsureHushReady(h); err != nil {
 		return fmt.Errorf("start the vault agent: %w", err)
 	}
 	fmt.Fprintln(stdout, "agent           running")

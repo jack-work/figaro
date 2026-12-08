@@ -98,7 +98,7 @@ func promptFirstRunWithoutKeyring(h *managed.Hush, appName string) ([]byte, erro
 }
 
 func ensureHush() {
-	if err := MustHush().EnsureReady(); err != nil {
+	if err := boot.EnsureHushReady(MustHush()); err != nil {
 		dieHush(err)
 	}
 }

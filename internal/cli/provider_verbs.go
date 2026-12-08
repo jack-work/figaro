@@ -158,7 +158,7 @@ func runProviderLogin(loaded *config.Loaded, name string) {
 		die("%s", err)
 	}
 	if isStdinTTY() {
-		if err := h.EnsureReady(); err != nil {
+		if err := boot.EnsureHushReady(h); err != nil {
 			dieHush(err)
 		}
 	}
@@ -178,7 +178,7 @@ func prepareProviderLogin(loaded *config.Loaded, name string, reg *providerPkg.R
 		return fmt.Errorf("cannot create a vault for %s without a TTY: %s", name, hint)
 	}
 	if h.Client().Ping() != nil {
-		if err := h.EnsureReady(); err != nil {
+		if err := boot.EnsureHushReady(h); err != nil {
 			return fmt.Errorf("%w\n  %s", err, hint)
 		}
 	}

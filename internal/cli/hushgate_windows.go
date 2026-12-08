@@ -5,13 +5,14 @@ package cli
 import (
 	"os/exec"
 
+	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/hush/managed"
 )
 
 type hushGate struct{}
 
 func gateOnHush(_ *exec.Cmd, h *managed.Hush) (*hushGate, error) {
-	if err := h.EnsureReady(); err != nil {
+	if err := boot.EnsureHushReady(h); err != nil {
 		dieHush(err)
 	}
 	return &hushGate{}, nil
