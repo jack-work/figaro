@@ -119,11 +119,25 @@ func TestReapingAScopeEndsItsOrphansAndEscapeesInItsCgroup(t *testing.T) {
 	}
 }
 
-func TestReapingAScopeWithoutACgroupSignalsTheGroupOfAnExitedLeader(t *testing.T) {
+func TestReapingAScopeWithoutACgroupSaysItCouldNotReachWhatLeftItsGroup(t *testing.T) {
 	host := NewHost(DefaultTTL)
-	orphan, _ := strays(t, host, "aria-a")
-	host.KillScope("aria-a")
-	if !gone(orphan, 5*time.Second) {
-		t.Errorf("the orphan %d of an exited leader outlived the reap", orphan)
+	if _, contained := host.KillScope("never-ran"); !contained {
+		t.Error("a scope that never ran anything was reported as maybe leaving processes behind")
+	}
+	strays(t, host, "aria-a")
+	if _, contained := host.KillScope("aria-a"); contained {
+		t.Error("a reap with no cgroup, after the scope ran, claimed to have ended everything it started")
+	}
+	if _, contained := host.KillScope("aria-a"); contained {
+		t.Error("a second reap with no cgroup forgot the scope had run")
+	}
+}
+
+func TestReapingAScopeInACgroupSaysEverythingEnded(t *testing.T) {
+	host := NewHost(DefaultTTL)
+	host.Tools = cgroupTree(t)
+	strays(t, host, "aria-a")
+	if _, contained := host.KillScope("aria-a"); !contained {
+		t.Error("a reap through the scope's cgroup did not report everything ended")
 	}
 }

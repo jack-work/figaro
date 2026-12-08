@@ -61,10 +61,10 @@ func openBox(ctx context.Context, name string, b config.BoxConfig, aria, workspa
 	return Opened{Sandbox: opened, Workspace: opened.(*box.Box).Workspace()}, nil
 }
 
-func KillBoxScope(ctx context.Context, loaded *config.Loaded, kind, aria string) (int, error) {
+func KillBoxScope(ctx context.Context, loaded *config.Loaded, kind, aria string) (int, bool, error) {
 	b, ok := loaded.Box(kind)
 	if !ok || b.Exec == "" {
-		return 0, nil
+		return 0, true, nil
 	}
 	return box.Provider{Name: kind, Socket: b.Exec}.KillScope(ctx, aria)
 }

@@ -58,7 +58,8 @@ func (h *handlers) reapIn(ariaID string) figaro.BoxReaper {
 func (h *handlers) reapBox(ctx context.Context, ariaID, box string) (int, error) {
 	loaded, _ := h.settings()
 	if _, boxed := loaded.Box(box); boxed {
-		return sandbox.KillBoxScope(ctx, loaded, box, ariaID)
+		n, _, err := sandbox.KillBoxScope(ctx, loaded, box, ariaID)
+		return n, err
 	}
 	if box != "local" {
 		return 0, fmt.Errorf("box %s is no longer configured", box)
@@ -66,7 +67,8 @@ func (h *handlers) reapBox(ctx context.Context, ariaID, box string) (int, error)
 	if h.angelus.Sessions == nil {
 		return 0, nil
 	}
-	return h.angelus.Sessions.KillScope(ariaID), nil
+	n, _ := h.angelus.Sessions.KillScope(ariaID)
+	return n, nil
 }
 
 func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFactory {

@@ -21,6 +21,7 @@ type Host struct {
 	seq      uint64
 	ttl      time.Duration
 	sessions map[string]*session
+	ran      map[string]bool
 }
 
 type ToolCgroups interface {
@@ -29,7 +30,13 @@ type ToolCgroups interface {
 }
 
 func NewHost(ttl time.Duration) *Host {
-	return &Host{ttl: ttl, sessions: map[string]*session{}}
+	return &Host{ttl: ttl, sessions: map[string]*session{}, ran: map[string]bool{}}
+}
+
+func (h *Host) started(scope string) {
+	h.mu.Lock()
+	h.ran[scope] = true
+	h.mu.Unlock()
 }
 
 func (h *Host) Scoped(scope string, start func(sandbox.ExecRequest) (sandbox.Process, error)) sandbox.Sessions {
@@ -55,7 +62,7 @@ func (h *Host) Running(scope string) int {
 	return n
 }
 
-func (h *Host) KillScope(scope string) int {
+func (h *Host) KillScope(scope string) (int, bool) {
 	h.mu.Lock()
 	var victims []*session
 	for id, s := range h.sessions {
@@ -64,16 +71,25 @@ func (h *Host) KillScope(scope string) int {
 			delete(h.sessions, id)
 		}
 	}
+	ran := h.ran[scope]
 	h.mu.Unlock()
 	for _, s := range victims {
 		s.Kill()
 	}
-	if h.Tools != nil {
-		if err := h.Tools.Kill(scope); err != nil {
-			slog.Warn("processes of the scope that left its process group may outlive it", "scope", scope, "err", err)
-		}
+	if !ran {
+		return len(victims), true
 	}
-	return len(victims)
+	if h.Tools == nil {
+		return len(victims), false
+	}
+	if err := h.Tools.Kill(scope); err != nil {
+		slog.Warn("processes of the scope that left its process group may outlive it", "scope", scope, "err", err)
+		return len(victims), false
+	}
+	h.mu.Lock()
+	delete(h.ran, scope)
+	h.mu.Unlock()
+	return len(victims), true
 }
 
 func (h *Host) reap() {
@@ -181,7 +197,12 @@ func (s *session) Kill() error {
 	s.mu.Lock()
 	s.killed = true
 	s.mu.Unlock()
-	return s.Process.Kill()
+	select {
+	case <-s.Done():
+		return nil
+	default:
+		return s.Process.Kill()
+	}
 }
 
 func (s *session) Poll() []byte {

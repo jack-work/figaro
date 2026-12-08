@@ -46,7 +46,7 @@ func TestHostScopesSessions(t *testing.T) {
 	if got := len(a.List()); got != 1 {
 		t.Fatalf("List = %d sessions, want 1", got)
 	}
-	if n := host.KillScope("a"); n != 1 || host.Count() != 1 {
+	if n, _ := host.KillScope("a"); n != 1 || host.Count() != 1 {
 		t.Fatalf("KillScope took %d, %d left; want 1 and 1", n, host.Count())
 	}
 }

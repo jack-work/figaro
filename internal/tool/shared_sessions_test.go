@@ -60,7 +60,8 @@ func TestSharedSessionsAreScopedPerAria(t *testing.T) {
 	require.Equal(t, 2, strings.Count(listA, "bg-"), "scope leaked:\n%s", listA)
 
 	// Kill is a deletion and takes its own children only.
-	require.Equal(t, 2, shared.KillScope("aria-a"))
+	killed, _ := shared.KillScope("aria-a")
+	require.Equal(t, 2, killed)
 	require.Equal(t, "No background sessions.", procCall(t, a, map[string]any{"action": "list"}))
 	require.Equal(t, 2, strings.Count(procCall(t, b, map[string]any{"action": "list"}), "bg-"), "neighbour lost sessions to a kill")
 }

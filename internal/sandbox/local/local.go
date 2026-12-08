@@ -92,6 +92,7 @@ type Sandbox struct {
 	Claims    sandbox.Isolation
 	Cgroup    func() (int, error)
 	sessions  sandbox.Sessions
+	started   func()
 }
 
 func New(host *Host, scope string, s *Sandbox) (*Sandbox, error) {
@@ -101,6 +102,7 @@ func New(host *Host, scope string, s *Sandbox) (*Sandbox, error) {
 	s.sessions = host.Scoped(scope, func(req sandbox.ExecRequest) (sandbox.Process, error) {
 		return s.Exec(context.Background(), req)
 	})
+	s.started = func() { host.started(scope) }
 	return s, nil
 }
 
@@ -123,6 +125,9 @@ func (s *Sandbox) Exec(ctx context.Context, req sandbox.ExecRequest) (sandbox.Pr
 		if fd, err = s.Cgroup(); err != nil {
 			return nil, fmt.Errorf("%w; [authz] peer_check = false runs tools unattributed", err)
 		}
+	}
+	if s.started != nil {
+		s.started()
 	}
 	return StartIn(ctx, s.Argv(dir, req.Command), dir, MergeEnv(s.Env, req.Env), req, fd)
 }

@@ -3,7 +3,6 @@
 package local
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"sync"
@@ -104,7 +103,6 @@ func killTree(cmd *exec.Cmd) {
 		windows.CloseHandle(job)
 	}
 	cmd.Process.Kill()
-	exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprintf("%d", pid)).Run()
 }
 
 func signalTree(cmd *exec.Cmd, _ syscall.Signal) error {

@@ -159,7 +159,15 @@ func (c *serverConn) handlers() map[string]jkrpc.HandlerFunc {
 			if _, err := c.opened(); err != nil {
 				return nil, err
 			}
-			return c.srv.host.KillScope(c.scope), nil
+			n, _ := c.srv.host.KillScope(c.scope)
+			return n, nil
+		}),
+		mEnd: handle(func(struct{}) (any, error) {
+			if _, err := c.opened(); err != nil {
+				return nil, err
+			}
+			n, contained := c.srv.host.KillScope(c.scope)
+			return endResp{Killed: n, Contained: contained}, nil
 		}),
 		mRemove: handle(c.sessionDo(func(b sandbox.Sandbox, id string) (any, error) { return nil, b.Sessions().Remove(id) })),
 		mPoll:   handle(c.sessionOp(func(s sandbox.Session) any { return dataResp{Data: s.Poll()} })),

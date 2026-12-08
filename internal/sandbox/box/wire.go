@@ -12,36 +12,43 @@ import (
 )
 
 const (
-	mOpen    = "box.open"
-	mExec    = "box.exec"
-	mSignal  = "box.signal"
-	mStdin   = "box.stdin"
-	mStart   = "box.session.start"
-	mGet     = "box.session.get"
-	mList    = "box.session.list"
-	mRemove  = "box.session.remove"
-	mPoll    = "box.session.poll"
-	mLog     = "box.session.log"
-	mInfo    = "box.session.info"
-	mReap    = "box.session.killscope"
-	mRead    = "box.fs.read"
-	mWrite   = "box.fs.write"
-	mStat    = "box.fs.stat"
-	mMkdir   = "box.fs.mkdirall"
-	mRename  = "box.fs.rename"
-	mSwap    = "box.fs.swap"
-	nChunk   = "box.chunk"
-	nExit    = "box.exit"
-	errCode  = -32050
-	sigKill  = "kill"
-	sigInt   = "interrupt"
-	sigClose = "cancel"
+	mOpen          = "box.open"
+	mExec          = "box.exec"
+	mSignal        = "box.signal"
+	mStdin         = "box.stdin"
+	mStart         = "box.session.start"
+	mGet           = "box.session.get"
+	mList          = "box.session.list"
+	mRemove        = "box.session.remove"
+	mPoll          = "box.session.poll"
+	mLog           = "box.session.log"
+	mInfo          = "box.session.info"
+	mReap          = "box.session.killscope"
+	mEnd           = "box.scope.end"
+	mRead          = "box.fs.read"
+	mWrite         = "box.fs.write"
+	mStat          = "box.fs.stat"
+	mMkdir         = "box.fs.mkdirall"
+	mRename        = "box.fs.rename"
+	mSwap          = "box.fs.swap"
+	nChunk         = "box.chunk"
+	nExit          = "box.exit"
+	errCode        = -32050
+	methodNotFound = -32601
+	sigKill        = "kill"
+	sigInt         = "interrupt"
+	sigClose       = "cancel"
 )
 
 type openReq struct {
 	Scope     string            `json:"scope"`
 	Workspace string            `json:"workspace,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
+}
+
+type endResp struct {
+	Killed    int  `json:"killed"`
+	Contained bool `json:"contained"`
 }
 
 type openResp struct {

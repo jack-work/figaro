@@ -40,16 +40,22 @@ func (p Provider) Open(ctx context.Context, spec sandbox.Spec) (sandbox.Sandbox,
 	return b, nil
 }
 
-func (p Provider) KillScope(ctx context.Context, figaro string) (int, error) {
+func (p Provider) KillScope(ctx context.Context, figaro string) (int, bool, error) {
 	b := &Box{prov: p, spec: sandbox.Spec{Figaro: figaro}}
 	l, err := b.dial(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer l.rpc.Close()
-	var n int
-	err = l.rpc.Call(ctx, mReap, struct{}{}, &n)
-	return n, fromWire(err)
+	var out endResp
+	err = l.rpc.Call(ctx, mEnd, struct{}{}, &out)
+	var coded *jkrpc.Error
+	if errors.As(err, &coded) && coded.Code == methodNotFound {
+		var n int
+		err = l.rpc.Call(ctx, mReap, struct{}{}, &n)
+		return n, false, fromWire(err)
+	}
+	return out.Killed, out.Contained, fromWire(err)
 }
 
 type Box struct {

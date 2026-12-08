@@ -36,7 +36,7 @@ func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
 func (h *handlers) killSessions(id string) int {
 	n := 0
 	if h.angelus.Sessions != nil {
-		n = h.angelus.Sessions.KillScope(id)
+		n, _ = h.angelus.Sessions.KillScope(id)
 	}
 	if h.angelus.Backend == nil {
 		return n

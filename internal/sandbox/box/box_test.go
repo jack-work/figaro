@@ -383,7 +383,7 @@ func TestKillScopeReachesOnlyItsScopeInTheBox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := Provider{Name: "t", Socket: s.sock}.KillScope(context.Background(), "a")
+	n, _, err := Provider{Name: "t", Socket: s.sock}.KillScope(context.Background(), "a")
 	if err != nil || n != 1 {
 		t.Fatalf("KillScope = %d, %v; want 1", n, err)
 	}

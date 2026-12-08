@@ -85,7 +85,7 @@ func TestALeasedBoxOpensWithoutASocketAndExecutesNothing(t *testing.T) {
 // dial of its missing socket would log a warning on every release.
 func TestKillingAScopeInALeasedBoxDialsNothing(t *testing.T) {
 	loaded, name := leasedBox(t)
-	n, err := KillBoxScope(context.Background(), loaded, name, "a1")
+	n, _, err := KillBoxScope(context.Background(), loaded, name, "a1")
 	if n != 0 || err != nil {
 		t.Fatalf("KillBoxScope = %d, %v; want 0, nil", n, err)
 	}

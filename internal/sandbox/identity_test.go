@@ -95,9 +95,9 @@ func TestEveryProviderKindIsOpenedForItsFigaro(t *testing.T) {
 			}
 			var killed int
 			if kind == "box" {
-				killed, err = KillBoxScope(context.Background(), loaded, name, figaroID)
+				killed, _, err = KillBoxScope(context.Background(), loaded, name, figaroID)
 			} else {
-				killed = host.KillScope(figaroID)
+				killed, _ = host.KillScope(figaroID)
 			}
 			if err != nil || killed != 1 {
 				t.Fatalf("killing %s's scope found %d sessions (%v), want 1", figaroID, killed, err)

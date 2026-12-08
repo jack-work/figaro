@@ -129,9 +129,29 @@ var errTimeout = errors.New("timeout")
 func (p *process) Wait() sandbox.Result        { <-p.done; return p.res }
 func (p *process) Done() <-chan struct{}       { return p.done }
 func (p *process) Write(b []byte) (int, error) { return p.stdin.Write(b) }
-func (p *process) Interrupt() error            { return signalTree(p.cmd, syscall.SIGINT) }
-func (p *process) Kill() error                 { killTree(p.cmd); return nil }
-func (p *process) PTY() bool                   { return p.pty }
+func (p *process) Interrupt() error {
+	if p.exited() {
+		return nil
+	}
+	return signalTree(p.cmd, syscall.SIGINT)
+}
+
+func (p *process) Kill() error {
+	if !p.exited() {
+		killTree(p.cmd)
+	}
+	return nil
+}
+
+func (p *process) exited() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+func (p *process) PTY() bool { return p.pty }
 
 type chunkWriter func([]byte)
 
