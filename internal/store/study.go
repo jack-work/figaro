@@ -60,6 +60,9 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 }
 
 func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, error) {
+	if err := checkIndexIDs(sourceFormID, observerID); err != nil {
+		return StudyDecl{}, err
+	}
 	at, err := b.FormAt(observerID)
 	if err != nil {
 		return StudyDecl{}, err

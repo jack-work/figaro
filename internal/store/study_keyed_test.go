@@ -219,3 +219,19 @@ func TestAStudyDeclarationCarriesTheStateAtItsVersion(t *testing.T) {
 		t.Fatalf("a declaration tagged v%d carries studies %s; the form at v%d holds %s", decl.Version, decl.Declared[form.StudiesKey], decl.Version, want)
 	}
 }
+
+func TestAStudiedFormIDMustBeOnePathSegment(t *testing.T) {
+	be, src, w := keyedFixture(t)
+	if _, err := be.StudyForm(w, src, []string{"queue.**"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, src+".x", nil); err == nil {
+		t.Error("a study of a dotted form id was accepted")
+	}
+	if _, err := be.DropForm(w, src+".queue"); err == nil {
+		t.Error("a drop of a dotted form id was accepted")
+	}
+	if got := globsOf(t, be, w, src); !slices.Equal(got, []string{"queue.**"}) {
+		t.Fatalf("globs = %v after dotted calls, want [queue.**]", got)
+	}
+}
