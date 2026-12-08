@@ -1564,14 +1564,11 @@ func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteS
 // bury tombstones each doomed form, then forgets the aria's caches, for every
 // id in the set: a recursive delete must not leave children's forms resident,
 // pointed at files that no longer exist.
-func (b *XwalBackend) bury(doomed []string) { b.buryAs("deleted", doomed) }
+func (b *XwalBackend) bury(doomed []string) { b.buryAs("deleted", doomed, false) }
 
 func (b *XwalBackend) buryAsHusk(id string) {
 	b.uncast(id)
-	b.buryAs("deleted", []string{id})
-	if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: true, MetaVersion: CurrentMetaVersion}); err != nil {
-		slog.Warn("husk: meta marker not written", "form", id, "err", err)
-	}
+	b.buryAs("deleted", []string{id}, true)
 }
 
 func (b *XwalBackend) uncast(id string) {
@@ -1587,7 +1584,7 @@ func (b *XwalBackend) uncast(id string) {
 	}
 }
 
-func (b *XwalBackend) buryAs(reason string, doomed []string) {
+func (b *XwalBackend) buryAs(reason string, doomed []string, husk bool) {
 	for _, id := range doomed {
 		b.releaseStudies(id)
 		if f, err := b.form(id); err != nil {
@@ -1617,7 +1614,7 @@ func (b *XwalBackend) buryAs(reason string, doomed []string) {
 		b.buried[id] = true
 		b.buriedState.Store(buriedSome)
 		b.ttlMu.Unlock()
-		if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), MetaVersion: CurrentMetaVersion}); err != nil {
+		if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: husk, MetaVersion: CurrentMetaVersion}); err != nil {
 			slog.Warn("tombstone: meta marker not written", "aria", id, "err", err)
 		}
 	}

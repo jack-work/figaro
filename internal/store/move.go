@@ -117,7 +117,7 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string) error {
 	}
 	b.store.deleting.Lock()
 	defer b.store.deleting.Unlock()
-	b.buryAs("moved", ids)
+	b.buryAs("moved", ids, false)
 	b.store.mu.Lock()
 	_, err := b.store.trunks.RemoveComponent(c, token)
 	b.store.mu.Unlock()

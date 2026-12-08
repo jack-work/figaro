@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 
 	"github.com/jack-work/figaro/internal/hierarchy"
 )
@@ -144,12 +145,44 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		if expect != nil && !sameIDs(set, expect) {
 			return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
 		}
-		for _, t := range set {
-			e.b.buryAsHusk(t)
-		}
-		return nil
+		return e.b.huskStudied(set, pins)
 	}
 	return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
+}
+
+func (b *XwalBackend) huskStudied(set []string, pins map[string]string) error {
+	below := make(map[string][]string, len(set))
+	for _, t := range set {
+		below[t] = b.store.tree.DeleteSet(t)
+	}
+	keep := map[string]bool{}
+	for _, t := range set {
+		if !huskKind(b.store.trunks.Kind(t)) || !b.studied(t) {
+			continue
+		}
+		for _, up := range set {
+			if slices.Contains(below[up], t) {
+				keep[up] = true
+			}
+		}
+		keep[t] = true
+	}
+	order := slices.Clone(set)
+	slices.SortStableFunc(order, func(a, c string) int { return len(below[a]) - len(below[c]) })
+	for _, t := range order {
+		if keep[t] {
+			continue
+		}
+		if err := b.store.removeLeaf(t, false, nil, pins, b.bury, b.unlinked); err != nil {
+			return fmt.Errorf("delete %s beside a studied husk: %w", t, err)
+		}
+	}
+	for _, t := range order {
+		if keep[t] {
+			b.buryAsHusk(t)
+		}
+	}
+	return nil
 }
 
 func (b *XwalBackend) deadlineOf(id string) int64 {

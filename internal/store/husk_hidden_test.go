@@ -93,3 +93,39 @@ func TestAHuskIsHiddenFromEveryPublicReader(t *testing.T) {
 		t.Fatalf("its studier lost it: %v", err)
 	}
 }
+
+func TestARecursiveDeleteHusksOnlyWhatAStudierNeeds(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	parent, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "parent"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	studied, _, err := be.CreateForm(parent, setPatch(map[string]string{"brief": "studied child"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling, _, err := be.CreateForm(parent, setPatch(map[string]string{"brief": "unstudied child"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(w, studied, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(parent, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.Studied(studied); err != nil {
+		t.Fatalf("the studied child lost its husk: %v", err)
+	}
+	if _, ok := be.store.trunks.Kind(sibling); ok {
+		t.Error("an unstudied child outside any studier's lineage was kept as a husk")
+	}
+	if meta, _ := readJSON[AriaMeta](be.metaPath(studied)); meta == nil || !meta.Husk {
+		t.Error("the studied child is not marked a husk")
+	}
+}
