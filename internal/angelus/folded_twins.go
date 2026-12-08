@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/jkrpc"
@@ -37,7 +35,7 @@ func refuseFoldedTwins(params json.RawMessage, intoForm bool) error {
 		return nil
 	}
 	for k, v := range top {
-		if foldJSONName(k) != "FORM" {
+		if rpc.FoldName(k) != "FORM" {
 			continue
 		}
 		if v = bytes.TrimSpace(v); len(v) > 0 && v[0] == '{' {
@@ -68,7 +66,7 @@ func refuseTwinKeys(object []byte, values *map[string]json.RawMessage) error {
 		if err := dec.Decode(&v); err != nil {
 			return nil
 		}
-		folded := foldJSONName(key)
+		folded := rpc.FoldName(key)
 		if first, twin := seen[folded]; twin {
 			return fmt.Errorf("params carry %q and %q, which name one field: send it once", first, key)
 		}
@@ -78,29 +76,4 @@ func refuseTwinKeys(object []byte, values *map[string]json.RawMessage) error {
 		}
 	}
 	return nil
-}
-
-func foldJSONName(name string) string {
-	out := make([]byte, 0, len(name))
-	for _, r := range name {
-		if r < utf8.RuneSelf {
-			if 'a' <= r && r <= 'z' {
-				r -= 'a' - 'A'
-			}
-			out = append(out, byte(r))
-			continue
-		}
-		out = utf8.AppendRune(out, smallestFold(r))
-	}
-	return string(out)
-}
-
-func smallestFold(r rune) rune {
-	for {
-		r2 := unicode.SimpleFold(r)
-		if r2 <= r {
-			return r2
-		}
-		r = r2
-	}
 }

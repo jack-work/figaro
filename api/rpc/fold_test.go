@@ -1,11 +1,11 @@
-package angelus
+package rpc
 
 import (
 	"encoding/json"
 	"testing"
 )
 
-func TestFoldJSONNameAgreesWithEncodingJSON(t *testing.T) {
+func TestFoldNameAgreesWithEncodingJSON(t *testing.T) {
 	type probe struct {
 		Field string `json:"if_version_k"`
 	}
@@ -15,15 +15,15 @@ func TestFoldJSONNameAgreesWithEncodingJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		matched := p.Field == "hit"
-		folds := foldJSONName(key) == foldJSONName("if_version_k")
+		folds := FoldName(key) == FoldName("if_version_k")
 		if matched != folds {
-			t.Errorf("%q: encoding/json matched=%v, foldJSONName agrees=%v", key, matched, folds)
+			t.Errorf("%q: encoding/json matched=%v, FoldName agrees=%v", key, matched, folds)
 		}
 	}
 	for _, key := range []string{"ıf_version_k", "if_version"} {
 		var p probe
 		_ = json.Unmarshal([]byte(`{"`+key+`":"hit"}`), &p)
-		if p.Field == "hit" || foldJSONName(key) == foldJSONName("if_version_k") {
+		if p.Field == "hit" || FoldName(key) == FoldName("if_version_k") {
 			t.Errorf("%q must name another field", key)
 		}
 	}
