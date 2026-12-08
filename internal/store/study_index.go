@@ -287,13 +287,15 @@ func (b *XwalBackend) releasePin(source, studier string) error {
 	if err != nil {
 		return err
 	}
-	if _, mine := ix.Studiers[strings.TrimPrefix(studier, "@")]; mine && len(ix.Studiers) == 1 {
+	_, mine := ix.Studiers[strings.TrimPrefix(studier, "@")]
+	last := mine && len(ix.Studiers) == 1
+	if last {
 		b.repinDeclared(source, studier)
 	}
 	if err := b.releaseStudy(source, studier); err != nil {
 		return err
 	}
-	if after, err := b.StudyIndexOf(source); err == nil && len(after.Studiers) == 0 {
+	if after, err := b.StudyIndexOf(source); err == nil && len(after.Studiers) == 0 && !last {
 		b.repinDeclared(source, studier)
 	}
 	return nil

@@ -438,3 +438,18 @@ func TestAStudyRepeatedOverAnUnreadableEntryLeavesItForTheSweep(t *testing.T) {
 		t.Fatalf("a repeated study rewrote an entry it could not read (to %s), lifting whatever pin it held", got)
 	}
 }
+
+func TestALastReleaseScansTheBoundFormsOnce(t *testing.T) {
+	be, src, w, _ := studiedUnboundForm(t)
+	if _, err := be.DropForm(w, src); err != nil {
+		t.Fatal(err)
+	}
+	scans := 0
+	be.scanningDeclarations = func() { scans++ }
+	if err := be.SettleDroppedStudy(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if scans > 1 {
+		t.Fatalf("the last release of a form scanned every bound form %d times", scans)
+	}
+}
