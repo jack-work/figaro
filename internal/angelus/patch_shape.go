@@ -118,7 +118,14 @@ func (h *handlers) refusingWholeFormPatches(method string, next jkrpc.HandlerFun
 			if name, dotted := dottedMember(*c.patch); dotted {
 				return nil, fmt.Errorf("%s: %s names the top-level member %q, and a dot there reads as a path once the form is reloaded; nest it instead", method, c.field, name)
 			}
-			if path, dotted := dottedUnderHarness(*c.patch, nil); dotted && !h.callerOwnsOutright(ctx) {
+			if h.callerOwnsOutright(ctx) {
+				continue
+			}
+			path, err := dottedUnderHarness(*c.patch, nil)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %s: a value under system or runtime could not be read: %w", method, c.field, err)
+			}
+			if path != "" {
 				return nil, fmt.Errorf("%s: %s names the member %q, and a dot in a member name under system or runtime reads as a path once the form is exported; nest it instead", method, c.field, path)
 			}
 		}
@@ -166,51 +173,51 @@ func mayHoldHarness(path []string) bool {
 	return len(path) < 2 || path[0] != "system" || path[1] != "child_policy"
 }
 
-func dottedUnderHarness(p form.Patch, at []string) (string, bool) {
+func dottedUnderHarness(p form.Patch, at []string) (string, error) {
 	return dottedUnder(p, append(make([]string, 0, 8), at...))
 }
 
-func dottedUnder(p form.Patch, path []string) (string, bool) {
+func dottedUnder(p form.Patch, path []string) (string, error) {
 	if !mayHoldHarness(path) {
-		return "", false
+		return "", nil
 	}
 	switch {
 	case p.Scalar != nil:
 		return dottedInValue(p.Scalar.After.Raw(), path)
 	case p.Object != nil:
 		for k, v := range p.Object.Set {
-			if name, dotted := dottedAt(path, k, func(at []string) (string, bool) { return dottedInValue(v.Raw(), at) }); dotted {
-				return name, true
+			if name, err := dottedAt(path, k, func(at []string) (string, error) { return dottedInValue(v.Raw(), at) }); name != "" || err != nil {
+				return name, err
 			}
 		}
 		for k, c := range p.Object.Update {
-			if name, dotted := dottedAt(path, k, func(at []string) (string, bool) { return dottedUnder(c, at) }); dotted {
-				return name, true
+			if name, err := dottedAt(path, k, func(at []string) (string, error) { return dottedUnder(c, at) }); name != "" || err != nil {
+				return name, err
 			}
 		}
 	}
-	return "", false
+	return "", nil
 }
 
-func dottedAt(path []string, k string, below func([]string) (string, bool)) (string, bool) {
+func dottedAt(path []string, k string, below func([]string) (string, error)) (string, error) {
 	at := append(path, k)
 	if !mayHoldHarness(at) {
-		return "", false
+		return "", nil
 	}
 	if strings.Contains(k, ".") {
-		return strings.Join(at, "/"), true
+		return strings.Join(at, "/"), nil
 	}
 	return below(at)
 }
 
-func dottedInValue(raw json.RawMessage, path []string) (string, bool) {
+func dottedInValue(raw json.RawMessage, path []string) (string, error) {
 	if !mayHoldHarness(path) {
-		return "", false
+		return "", nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	name, dotted, _ := dottedInStream(dec, path)
-	return name, dotted
+	name, _, err := dottedInStream(dec, path)
+	return name, err
 }
 
 func dottedInStream(dec *json.Decoder, path []string) (string, bool, error) {

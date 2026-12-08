@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 )
@@ -118,5 +119,23 @@ func TestTheTwinScanCostsInProportionToTheMembers(t *testing.T) {
 	b := fastest(3, func() { _ = refuseFoldedTwins(large, quaType) })
 	if ratio := float64(b) / float64(a); ratio > 8 {
 		t.Fatalf("four times the members took %.1f times as long (%v -> %v)", ratio, a, b)
+	}
+}
+
+// The dotted-name check reads values the request decode did not need to
+// convert; a value it cannot read must refuse the patch, not end the check
+// before the member it would have refused.
+func TestTheDottedCheckRefusesWhatItCannotRead(t *testing.T) {
+	sys := form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{
+		"tags": form.NewValue(json.RawMessage(`{"n":1e999,"a.b":1}`)),
+	}}}}}}
+	if name, err := dottedUnderHarness(sys, nil); name == "" && err == nil {
+		t.Fatal("a dotted member after 1e999 under system passed the check")
+	}
+	broken := form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{
+		"tags": form.NewValue(json.RawMessage(`{"n":`)),
+	}}}}}}
+	if _, err := dottedUnderHarness(broken, nil); err == nil {
+		t.Fatal("a value the check cannot read passed it")
 	}
 }
