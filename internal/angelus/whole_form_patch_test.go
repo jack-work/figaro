@@ -159,7 +159,7 @@ func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
 	}
 	edited := form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"edited"`), "brief": json.RawMessage(`"x"`)}, nil))
 	edited = edited.Apply(form.Build(edited, map[string]json.RawMessage{"brief.detail": json.RawMessage(`"y"`)}, nil))
-	for _, k := range []string{"system", "aria_id"} {
+	for _, k := range []string{"system", "aria_id", "runtime"} {
 		if raw, ok := before.Get(k); ok {
 			edited = edited.Apply(form.Build(edited, map[string]json.RawMessage{k: raw}, nil))
 		}
@@ -174,6 +174,29 @@ func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
 	now, _ := d.backend.FormState(aria.FigaroID)
 	if v := now.Lookup("brief.detail"); v == nil || *v != "y" {
 		t.Fatalf("the owner's edit did not land: %v", now.Lookup("brief.detail"))
+	}
+}
+
+func TestAnOwnersKeyEditOfAnAriaTheDaemonBoundLands(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	aria, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := d.backend.FormState(aria.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Lookup(form.SandboxBoundKey) == nil {
+		t.Fatalf("a created aria carries no %s, so this test proves nothing", form.SandboxBoundKey)
+	}
+	edited := before.Apply(form.Build(before, map[string]json.RawMessage{"mantra": json.RawMessage(`"edited"`)}, nil))
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, aria.FigaroID, rpc.SetRequest{Patch: edited.Diff(before)})); err != nil {
+		t.Fatalf("the owner's edit of a bound aria: %v", err)
+	}
+	now, _ := d.backend.FormState(aria.FigaroID)
+	if v := now.Lookup("mantra"); v == nil || *v != "edited" {
+		t.Fatalf("the owner's edit did not land: %v", now.Lookup("mantra"))
 	}
 }
 
