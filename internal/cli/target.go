@@ -119,6 +119,9 @@ func redirectRole(ctx context.Context, loaded *config.Loaded, acli *sdk.Angelus,
 
 func redirectRoleGrant(ctx context.Context, loaded *config.Loaded, acli *sdk.Angelus, id string, ep sdk.Addr) (string, sdk.Addr, rpc.AttachResponse, error) {
 	var none rpc.AttachResponse
+	if resp, err := attachRole(ctx, acli, id); err == nil && sentByTheDaemon(resp) {
+		return id, ep, resp, nil
+	}
 	role, err := roleAt(ctx, loaded, acli, id, ep)
 	if err != nil {
 		return "", sdk.Addr{}, none, err
@@ -136,6 +139,10 @@ func redirectRoleGrant(ctx context.Context, loaded *config.Loaded, acli *sdk.Ang
 		report(ctx, "role %s → aria %s", ariaName(id), ariaName(target))
 	}
 	return resolveTargetGrant(ctx, loaded, acli, target, false, dressing{})
+}
+
+func sentByTheDaemon(resp rpc.AttachResponse) bool {
+	return resp.Role == nil && resp.MayNot(rpc.VerbRead) && !resp.MayNot(rpc.VerbSend)
 }
 
 func roleAt(ctx context.Context, loaded *config.Loaded, acli *sdk.Angelus, id string, ep sdk.Addr) (rpc.RoleHolder, error) {

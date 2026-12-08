@@ -3,7 +3,9 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -72,7 +74,28 @@ func (h *handlers) attach(ctx context.Context, params json.RawMessage) (interfac
 	if err := h.requireAria(req.FigaroID); err != nil {
 		return nil, fmt.Errorf("attach %s: %w", req.FigaroID, err)
 	}
-	return rpc.AttachResponse{FigaroID: req.FigaroID, May: h.mayOn(ctx, req.FigaroID), Role: h.roleHolder(req.FigaroID)}, nil
+	may := h.mayOn(ctx, req.FigaroID)
+	resp := rpc.AttachResponse{FigaroID: req.FigaroID, May: may}
+	if slices.Contains(may, rpc.VerbRead) {
+		resp.Role = h.roleHolder(req.FigaroID)
+	}
+	return resp, nil
+}
+
+func (h *handlers) holderOfSentRole(ctx context.Context, id string) (string, error) {
+	if !strings.HasPrefix(id, "@") || h.allowed(ctx, rpc.VerbSend, authz.Aria(id)) != nil {
+		return id, nil
+	}
+	role := h.roleHolder(id)
+	switch {
+	case role == nil:
+		return id, nil
+	case role.Refused == "":
+		return role.Holder, nil
+	case h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) == nil:
+		return "", errors.New(role.Refused)
+	}
+	return "", fmt.Errorf("role %s reaches no aria a prompt can be sent to", id)
 }
 
 func (h *handlers) roleHolder(id string) *rpc.RoleHolder {

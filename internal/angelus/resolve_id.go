@@ -92,6 +92,11 @@ func (h *handlers) placeParams(ctx context.Context, method string, params json.R
 		if err != nil {
 			return nil, "", ref, err
 		}
+		if node == "" && method == rpc.MethodQua {
+			if id, err = h.holderOfSentRole(ctx, id); err != nil {
+				return nil, "", ref, err
+			}
+		}
 		if id != ref {
 			if params, err = rpc.WithAria(params, id); err != nil {
 				return nil, "", ref, err
