@@ -671,7 +671,7 @@ func TestWaitingForAnAgentWhosePidPathIsNotOurRegularFileIsUnverifiableNotGone(t
 }
 
 func TestARefusedDialNeverStartsOverARealHolderOfALooseOwnPidFile(t *testing.T) {
-	for _, mode := range []os.FileMode{0o644, 0o640, 0o666} {
+	for _, mode := range []os.FileMode{0o600, 0o644, 0o640, 0o666} {
 		t.Run(mode.String(), func(t *testing.T) {
 			shortRetireWait(t)
 			oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
@@ -690,6 +690,13 @@ func TestARefusedDialNeverStartsOverARealHolderOfALooseOwnPidFile(t *testing.T) 
 			}
 			if n := started.Load(); n != 0 {
 				t.Fatalf("%d agents were started over a live holder of a %s pid file", n, mode)
+			}
+			holderPid := strconv.Itoa(holder.cmd.Process.Pid)
+			if mode&0o077 == 0 && !strings.Contains(err.Error(), "pid "+holderPid) {
+				t.Fatalf("the refusal for a private pid file does not name the holder's pid %s: %v", holderPid, err)
+			}
+			if mode&0o077 != 0 && (strings.Contains(err.Error(), "pid "+holderPid) || !strings.Contains(err.Error(), "pid unknown")) {
+				t.Fatalf("the refusal believed the contents of a pid file others can write: %v", err)
 			}
 			if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
 				t.Fatalf("the claim was dropped while a live agent holds the lock: %v", statErr)
@@ -751,5 +758,41 @@ func TestAnUntrustedPidFileRefusalKeepsTheClaimAndSaysItIsNotARegularFileOfOurs(
 	}
 	if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
 		t.Fatalf("the refusal dropped the claim: %v", statErr)
+	}
+}
+
+func TestARefusedDialNeverStartsOverARealHolderOfAPidFileWeCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read any file, so a pid file without an owner read bit cannot be made unreadable here")
+	}
+	for _, mode := range []os.FileMode{0o200, 0o000} {
+		t.Run(mode.String(), func(t *testing.T) {
+			shortRetireWait(t)
+			oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+			if err := os.MkdirAll(oldDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			holder := startWaitHolder(t, oldDir)
+			if err := os.Chmod(filepath.Join(oldDir, "agent.pid"), mode); err != nil {
+				t.Fatal(err)
+			}
+			isolatedClaim(t, oldDir)
+			var started atomic.Int64
+			err := ensureStarted(context.Background(), func() error { started.Add(1); return nil }, true, newDir)
+			if err == nil || !strings.Contains(err.Error(), "cannot be opened to check whether the agent still holds its lock") {
+				t.Fatalf("a start did not refuse over a live holder of an unreadable pid file (%s): %v", mode, err)
+			}
+			if strings.Contains(err.Error(), "hush down") {
+				t.Fatalf("the refusal suggests hush down where it cannot help: %v", err)
+			}
+			if started.Load() != 0 {
+				t.Fatal("an agent was started over a live holder of an unreadable pid file")
+			}
+			if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
+				t.Fatalf("the refusal dropped the claim: %v", statErr)
+			}
+			holder.cmd.Process.Kill()
+			<-holder.done
+		})
 	}
 }

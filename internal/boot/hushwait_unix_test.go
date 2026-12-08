@@ -194,10 +194,10 @@ func TestAHolderThatBindsDuringTheWaitEndsTheWait(t *testing.T) {
 		t.Fatalf("the start did not recover once the holder bound its socket: %v (%s)", err, h.describe(dir))
 	}
 	if time.Since(start) > 10*time.Second {
-		t.Fatal("a holder that came up was waited on as if it were still stuck")
+		t.Fatalf("a holder that came up was waited on as if it were still stuck (%s)", h.describe(dir))
 	}
 	if !h.alive() {
-		t.Fatal("a holder that came up was stopped")
+		t.Fatalf("a holder that came up was stopped (%s)", h.describe(dir))
 	}
 }
 
@@ -310,5 +310,57 @@ func TestTheAgentLockIsNotHeldWhileAStartWaitsForAHolder(t *testing.T) {
 	}
 	if !h.alive() {
 		t.Fatal("the holder was stopped")
+	}
+}
+
+func openFDs(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skipf("cannot count open descriptors: %v", err)
+	}
+	return len(entries)
+}
+
+func TestNoCheckOfAPidFileLeaksADescriptor(t *testing.T) {
+	dir := shortTempDir(t)
+	pid := filepath.Join(dir, "agent.pid")
+	if err := os.WriteFile(pid, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := shortTempDir(t)
+	before := openFDs(t)
+	for i := 0; i < 200; i++ {
+		awaitHushAgentExit(context.Background(), dir, time.Millisecond)
+		awaitHushAgentExit(context.Background(), missing, time.Millisecond)
+		waitOutHushHolder(context.Background(), dir, time.Millisecond)
+		HushAgentPidText(dir)
+	}
+	if after := openFDs(t); after > before+2 {
+		t.Fatalf("200 rounds of checks left %d descriptors open (was %d)", after, before)
+	}
+}
+
+func TestTheProbeOfALockLeavesItFreeForTheAgentThatTakesItNext(t *testing.T) {
+	dir := shortTempDir(t)
+	pid := filepath.Join(dir, "agent.pid")
+	if err := os.WriteFile(pid, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := os.Open(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	if !lockFree(probe) {
+		t.Fatal("an unlocked file was reported as held")
+	}
+	agent, err := os.OpenFile(pid, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	if err := syscall.Flock(int(agent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatalf("the probe kept a lock on the pid file after it reported it free: %v", err)
 	}
 }

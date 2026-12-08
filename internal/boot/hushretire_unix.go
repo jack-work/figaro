@@ -52,7 +52,7 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		}
 		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
 	case agentUnverifiable:
-		return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that changed into something other than a regular file of this user while it was checked: figaro does not follow, signal or remove it and starts no second agent; stop the agent and remove it yourself", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
+		return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that cannot be opened to check whether the agent still holds its lock: figaro does not follow, signal or remove it and starts no second agent; stop the agent and fix or remove that file yourself", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
 	}
 	os.Remove(HushClaimPath())
 	return nil
