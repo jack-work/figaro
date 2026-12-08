@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
-	"syscall"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jack-work/hush/managed"
 	"github.com/stretchr/testify/require"
@@ -35,7 +37,9 @@ func TestRetireHushAgentNeverSignalsAnAgentThatDoesNotAnswerTheShutdown(t *testi
 	}()
 	named := exec.Command("sleep", "30")
 	require.NoError(t, named.Start())
-	t.Cleanup(func() { named.Process.Kill(); named.Wait() })
+	exited := make(chan struct{})
+	go func() { named.Wait(); close(exited) }()
+	t.Cleanup(func() { named.Process.Kill(); <-exited })
 	pidPath := filepath.Join(run, "agent.pid")
 	require.NoError(t, os.WriteFile(pidPath, []byte(strconv.Itoa(named.Process.Pid)), 0o600))
 	require.NoError(t, boot.ClaimHushAgent(managed.ModeEmbedded, run))
@@ -46,5 +50,43 @@ func TestRetireHushAgentNeverSignalsAnAgentThatDoesNotAnswerTheShutdown(t *testi
 	require.False(t, stopped)
 	require.ErrorContains(t, err, strconv.Itoa(named.Process.Pid))
 	require.ErrorContains(t, err, pidPath)
-	require.NoError(t, syscall.Kill(named.Process.Pid, 0), "the process the pid file names was signalled")
+	select {
+	case <-exited:
+		t.Fatal("the process the pid file names was signalled")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_, statErr := os.Stat(boot.HushClaimPath())
+	require.NoError(t, statErr, "a second stop must still find the stuck agent")
+}
+
+var signalSpellings = []string{
+	"syscall.Kill(", ".Signal(", "Process.Kill(", "unix.Kill(", "unix.Tgkill(", "unix.Tkill(",
+	"PidfdSendSignal", "SYS_KILL", "SYS_TKILL", "SYS_TGKILL", "SYS_PIDFD_SEND_SIGNAL", "RawSyscall",
+	"SIGTERM", "SIGKILL", "SIGHUP", "SIGINT", "FindProcess(", "killPid(", "StopProcess(", `"kill"`, `"pkill"`, `"killall"`,
+}
+
+var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_][A-Za-z0-9_]*[ \t]+"(syscall|golang\.org/x/sys/unix|os/exec)"`)
+
+func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
+	var files []string
+	for _, pattern := range []string{"hush*.go", filepath.Join("..", "boot", "hush*.go")} {
+		found, err := filepath.Glob(pattern)
+		require.NoError(t, err)
+		files = append(files, found...)
+	}
+	require.NotEmpty(t, files)
+	scanned := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		require.NoError(t, err)
+		scanned++
+		for _, bad := range signalSpellings {
+			require.NotContains(t, string(raw), bad, "%s: figaro never signals a hush agent", f)
+		}
+		require.False(t, renamedSignalImport.Match(raw), "%s imports syscall, unix or exec under another name", f)
+	}
+	require.Greater(t, scanned, 5)
 }
