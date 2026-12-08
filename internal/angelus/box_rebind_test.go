@@ -77,7 +77,7 @@ func twoBoxRig(t *testing.T, rounds ...string) twoBoxes {
 	judge, alpha := serveBox(t), serveBox(t)
 	p := &roundsProvider{rounds: rounds, turns: make(chan []string, 4)}
 	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\n", judge.sock, alpha.sock)
-	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
+	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil }, thatWakesFigaros)
 	return twoBoxes{grantRig: r, judge: judge, alpha: alpha, p: p}
 }
 
@@ -578,5 +578,112 @@ func TestMovingAHostAriaIntoABoxDropsItsHostCwd(t *testing.T) {
 	}
 	if v := snap.Lookup("system.cwd"); v != nil {
 		t.Fatalf("system.cwd %q survived the move into a box", *v)
+	}
+}
+
+func (b twoBoxes) away(t *testing.T, sock string) func() {
+	t.Helper()
+	if err := os.Rename(sock, sock+".away"); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Rename(sock+".away", sock); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (b twoBoxes) kill(t *testing.T, id string) {
+	t.Helper()
+	if _, err := b.call(asOwner(), rpc.MethodKill, rpc.KillRequest{FigaroID: id}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKillEndsTheSessionsInTheBoxTheToolsAreBoundTo(t *testing.T) {
+	for name, leave := range map[string]func(b twoBoxes, id string){
+		"moved, no turn since": func(b twoBoxes, id string) { b.move(t, id, "alpha") },
+		"unset, no turn since": func(b twoBoxes, id string) { b.move(t, id, nil) },
+		"moved into a box that is down": func(b twoBoxes, id string) {
+			b.away(t, b.alpha.sock)
+			b.move(t, id, "alpha")
+			if _, err := b.h[rpc.MethodQua](asOwner(), withAria(t, id, rpc.QuaRequest{Text: "go"})); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, 10*time.Second, "the round into the down box ends", func() bool {
+				snap, _ := b.backend.FormState(id)
+				return form.RuntimeHas(snap, form.FailureReasonKey)
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, pids := sessionRig(t)
+			id, err := b.create(asOwner(), "judged")
+			if err != nil {
+				t.Fatal(err)
+			}
+			inJudge := b.startSession(t, id.FigaroID, pids)
+			leave(b, id.FigaroID)
+			b.kill(t, id.FigaroID)
+			if !pidGone(inJudge, 5*time.Second) {
+				t.Fatalf("session %d in judge, where the tools were bound, outlived the kill", inJudge)
+			}
+		})
+	}
+}
+
+func TestAnAriaMovedWhileAsleepEndsItsSessionsInTheOldBoxWhenItWakes(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inJudge := b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "the aria hibernates", func() bool {
+		return b.a.Registry.Hibernate(id.FigaroID) == nil
+	})
+	if b.a.Registry.Get(id.FigaroID) != nil {
+		t.Fatal("canary: the aria is still resident")
+	}
+	if pidGone(inJudge, 200*time.Millisecond) {
+		t.Fatal("canary: hibernation ended the aria's session")
+	}
+	b.move(t, id.FigaroID, "alpha")
+	inAlpha := b.startSession(t, id.FigaroID, pids)
+	if !pidGone(inJudge, 10*time.Second) {
+		t.Fatalf("session %d in judge outlived a wake into alpha", inJudge)
+	}
+	b.kill(t, id.FigaroID)
+	if !pidGone(inAlpha, 5*time.Second) {
+		t.Fatalf("session %d in alpha outlived the kill", inAlpha)
+	}
+}
+
+func TestAForkInheritsNoBoxItsParentLeftOrWasBoundTo(t *testing.T) {
+	b, pids := sessionRig(t)
+	parent, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.startSession(t, parent.FigaroID, pids)
+	b.away(t, b.judge.sock)
+	b.move(t, parent.FigaroID, "alpha")
+	b.startSession(t, parent.FigaroID, pids)
+	eventually(t, 5*time.Second, "the parent lists judge", func() bool {
+		_, ok := b.unreaped(t, parent.FigaroID, "judge")
+		return ok
+	})
+	out, err := b.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent.FigaroID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := b.backend.FormState(out.(rpc.ForkResponse).Alternative)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{form.SandboxBoundKey, form.SandboxUnreapedOf("judge")} {
+		if snap.Has(k) {
+			t.Errorf("the fork inherited %s", k)
+		}
 	}
 }

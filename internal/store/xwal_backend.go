@@ -763,6 +763,11 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if inherited.Has(SystemSuccessionFailedKey) {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{SystemSuccessionFailedKey}))
 	}
+	for _, k := range []string{form.SandboxBoundKey, form.SandboxUnreapedKey} {
+		if inherited.Has(k) {
+			patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{k}))
+		}
+	}
 	if err := form.CheckKind(inherited, inherited.Apply(patch), true); err != nil {
 		return "", 0, err
 	}

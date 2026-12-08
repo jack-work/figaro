@@ -102,6 +102,7 @@ var registry = withLegacyRuntimeRows([]Spec{
 	{Path: "model", Short: "Active model ID", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: "token_budget", Short: "Context window usage indicator", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: "truncation", Short: "Last tool truncation notice", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
+	{Path: SandboxBoundKey, Short: "The box this figaro's tools were last bound to, written by the daemon when it binds them; kill and the next wake end the figaro's sessions there as well as in system.sandbox", Writer: WriterRuntime, Exact: true, Shape: ShapeString()},
 	{Path: SandboxUnreapedKey + ".<box>", Short: "Set when this figaro moved out of a box and its sessions there could not be ended: names the box, the scope and when it left. The daemon retries at each turn and on kill, and removes the key once they are ended", Writer: WriterRuntime, Exact: true, Shape: ShapeString()},
 	{Path: FailureReasonKey, Short: "Why the last turn failed, as the provider or the daemon said it; removed by the next turn that ends without error", Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},
 	{Path: FailureCategoryKey, Short: `The last failure's kind: "rate_limited", "auth", "provider_error", "timeout", "refused" or "other"`, Writer: WriterRuntime, Exact: true, Shape: ShapeAny()},

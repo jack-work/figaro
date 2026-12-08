@@ -157,6 +157,8 @@ func TestADelegatedRootScalarForkMayNotWriteSelfHeldSystemKeys(t *testing.T) {
 	r := onBehalfDoor(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
+	_, err = r.daemon.Backend.ApplyFormPrivileged(r.aria, form.Build(form.Snapshot{}, nil, []string{form.RuntimeRoot}))
+	require.NoError(t, err)
 	cur, err := json.Marshal(delegatedFormOf(t, c, r.aria).Snapshot)
 	require.NoError(t, err)
 	var whole map[string]any

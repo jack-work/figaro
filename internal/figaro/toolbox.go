@@ -96,6 +96,11 @@ func (a *Agent) bindToolbox(box Toolbox, static *tool.Registry) {
 	if box.Box == "" {
 		box.Box = "local"
 	}
+	if a.toolboxIn != nil && a.form != nil {
+		if err := a.leaving(snapshotString(a.form.Snapshot(), form.SandboxBoundKey), box.Box); err != nil {
+			slog.Error("record the box the tools are bound to", "aria", a.id, "box", box.Box, "err", err)
+		}
+	}
 	a.toolbox.Store(&box)
 	a.reapLeft()
 }
@@ -112,6 +117,9 @@ func (a *Agent) leaving(from, to string) error {
 	}
 	if snap.Has(form.SandboxUnreapedOf(to)) {
 		drop = append(drop, form.SandboxUnreapedOf(to))
+	}
+	if snapshotString(snap, form.SandboxBoundKey) != to {
+		set[form.SandboxBoundKey], _ = json.Marshal(to)
 	}
 	if len(set) == 0 && len(drop) == 0 {
 		return nil

@@ -71,7 +71,11 @@ func (h *handlers) killSessions(id string) int {
 func boxesOf(snap form.Snapshot) []string {
 	seen := map[string]bool{"local": true}
 	var out []string
-	for _, box := range append([]string{figaro.SandboxOf(snap)}, figaro.UnreapedBoxes(snap)...) {
+	boxes := []string{figaro.SandboxOf(snap)}
+	if bound := snap.Lookup(form.SandboxBoundKey); bound != nil {
+		boxes = append(boxes, *bound)
+	}
+	for _, box := range append(boxes, figaro.UnreapedBoxes(snap)...) {
 		if !seen[box] {
 			seen[box] = true
 			out = append(out, box)

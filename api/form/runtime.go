@@ -28,6 +28,7 @@ const (
 	RouteKey            = "runtime.route"
 	ContextLimitKey     = "runtime.context.limit"
 	SandboxUnreapedKey  = "runtime.sandbox_unreaped"
+	SandboxBoundKey     = "runtime.sandbox_bound"
 )
 
 const RetireRequestKey = "system.retired"
