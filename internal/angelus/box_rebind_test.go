@@ -690,3 +690,55 @@ func TestAForkInheritsNoBoxItsParentLeftOrWasBoundTo(t *testing.T) {
 		}
 	}
 }
+
+func TestAMoveIntoABoxThatCannotOpenKeepsTheHostCwd(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := b.cwdOf(t, id.FigaroID); v == "" {
+		t.Fatal("canary: a host aria has no system.cwd")
+	}
+	b.away(t, b.judge.sock)
+	b.move(t, id.FigaroID, "judge")
+	if _, err := b.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the round into the down box ends", func() bool {
+		snap, _ := b.backend.FormState(id.FigaroID)
+		return form.RuntimeHas(snap, form.FailureReasonKey)
+	})
+	if v := b.cwdOf(t, id.FigaroID); v == "" {
+		t.Fatal("a move into a box that could not open dropped the aria's cwd")
+	}
+}
+
+func TestAHostAriaMovedIntoABoxWhileAsleepWakesInTheBoxWorkspace(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := b.turn(t, id.FigaroID)
+	eventually(t, 5*time.Second, "the aria hibernates", func() bool {
+		return b.a.Registry.Hibernate(id.FigaroID) == nil
+	})
+	b.move(t, id.FigaroID, "judge")
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	if v := b.cwdOf(t, id.FigaroID); v != "" {
+		t.Fatalf("system.cwd %q (the host dir %q) survived a wake into a box", v, host)
+	}
+}
+
+func (b twoBoxes) cwdOf(t *testing.T, id string) string {
+	t.Helper()
+	snap, err := b.backend.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup("system.cwd"); v != nil {
+		return *v
+	}
+	return ""
+}

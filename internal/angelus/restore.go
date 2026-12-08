@@ -144,8 +144,12 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 	var rebind figaro.ToolboxFactory
 	if !logged {
 		rebind = h.rebindToolbox(ariaID, cb)
+		open := h.toolboxFor(ariaID, cb)
+		if bound := cbSnap.Lookup(form.SandboxBoundKey); bound != nil && *bound != figaro.SandboxOf(cbSnap) {
+			open = rebind
+		}
 		var err error
-		if box, err = h.toolboxFor(ariaID, cb)(ctx, figaro.SandboxOf(cbSnap)); err != nil {
+		if box, err = open(ctx, figaro.SandboxOf(cbSnap)); err != nil {
 			return nil, fmt.Errorf("restore %s: sandbox: %w", ariaID, err)
 		}
 	}
