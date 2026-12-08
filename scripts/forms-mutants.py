@@ -116,6 +116,9 @@ MUTANTS = [
 def run(pkgs, pattern):
     env = {k: v for k, v in os.environ.items() if k not in ("FIGARO_ARIA", "FIGARO_NO_BIND", "FIGARO_NO_SELF_SPAWN")}
     env["FIGARO_RUNTIME_DIR"] = subprocess.check_output(["mktemp", "-d"], text=True).strip()
+    build = ["go", "test", "-count=1", "-run", "XXX"] + pkgs.split()
+    if subprocess.run(build, cwd=ROOT, env=env, capture_output=True, text=True).returncode != 0:
+        return None
     cmd = [HEAVY, "go", "test", "-count=1", "-run", pattern] + pkgs.split()
     return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True).returncode
 
@@ -134,7 +137,7 @@ for name, path, old, new, pkgs, pattern in MUTANTS:
         rc = run(pkgs, pattern)
     finally:
         open(p, "w").write(src)
-    rows.append((name, "KILLED" if rc != 0 else "SURVIVED"))
+    rows.append((name, "DOES NOT COMPILE" if rc is None else "KILLED" if rc != 0 else "SURVIVED"))
     print(name, rows[-1][1], flush=True)
 
 print("\n| mutant | result |\n|---|---|")

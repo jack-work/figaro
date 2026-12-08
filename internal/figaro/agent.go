@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jack-work/figaro/internal/formdelta"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/mark"
 
 	"go.opentelemetry.io/otel/attribute"
