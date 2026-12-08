@@ -118,6 +118,9 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 				if strings.HasPrefix(strings.TrimSpace(line), "//") {
 					continue
 				}
+				if strings.Contains(line, "(*managed.Hush).") {
+					t.Errorf("%s:%d uses a method expression of the managed hush type: it can start the agent behind the entry point's back", path, n+1)
+				}
 				if strings.Contains(line, "EnsureReady") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) {
 					t.Errorf("%s:%d names EnsureReady outside the entry point's own calls: every start goes through boot.EnsureHushReady", path, n+1)
 				}
