@@ -271,6 +271,7 @@ func (t *transcript) resize(w, h int) {
 	anchor, within := t.viewportAnchor()
 	_, endOffset := t.layout(len(t.footLines()))
 	pinnedToEnd := !t.follow && t.offset >= endOffset
+	cursorOnScreen := t.visualCursorOnScreen()
 	var pinCur, pinAnchor visualPin
 	if t.visual.active() {
 		t.buildIndex()
@@ -296,6 +297,11 @@ func (t *transcript) resize(w, h int) {
 	t.restoreViewportAnchor(anchor, within)
 	if pinnedToEnd {
 		_, t.offset = t.layout(len(t.footLines()))
+	}
+	if cursorOnScreen {
+		if line, ok := t.visualCursorLine(); ok {
+			t.visualEnsureVisible(line)
+		}
 	}
 	if t.showing(pitQueue) {
 		t.refreshQueuePit()

@@ -309,6 +309,18 @@ func (t *transcript) visualJump(toEnd bool) {
 	}
 }
 
+func (t *transcript) visualCursorOnScreen() bool {
+	if !t.visual.active() {
+		return false
+	}
+	line, ok := t.visualCursorLine()
+	if !ok {
+		return false
+	}
+	body, _ := t.layout(len(t.footLines()))
+	return line >= t.offset+t.headRows() && line < t.offset+body
+}
+
 func (t *transcript) visualEnsureVisible(i int) {
 	body, _ := t.layout(len(t.footLines()))
 	if i >= t.offset+body {
