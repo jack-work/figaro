@@ -172,7 +172,7 @@ func TestADelegatedRootScalarForkMayNotWriteSelfHeldSystemKeys(t *testing.T) {
 	reply := c.call(rpc.MethodFork, onAria(r.aria, map[string]any{"patch": form.Patch{Scalar: &form.ScalarPatch{Before: rv(`{}`), After: rv(string(after))}}}))
 	t.Logf("reply error: %+v result: %s", reply.Error, reply.Result)
 	require.NotNil(t, reply.Error, "the fork went through")
-	require.Contains(t, reply.Error.Message, "replaces the whole form")
+	require.Contains(t, reply.Error.Message, "send an object patch")
 	require.NotEqual(t, "/etc", deref(delegatedFormOf(t, c, r.aria).Snapshot.Lookup("system.cwd")), "the parent")
 }
 

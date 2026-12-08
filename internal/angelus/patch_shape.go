@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -35,49 +34,82 @@ func refusingShapelessPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 	}
 }
 
-var clientPatchFields = map[string][][]string{
-	rpc.MethodSet:        {{"patch"}},
-	rpc.MethodQua:        {{"form", "patch"}},
-	rpc.MethodCreate:     {{"patch"}},
-	rpc.MethodFork:       {{"patch"}},
-	rpc.MethodFormCreate: {{"patch"}},
-	rpc.MethodFormBind:   {{"patch"}},
-	rpc.MethodCast:       {{"role_patch"}},
-	rpc.MethodReroute:    {{"pins"}},
-	rpc.MethodImport:     {{"outfit_patch"}, {"form"}},
+type clientPatch struct {
+	field string
+	patch *form.Patch
+}
+
+var clientPatchesOf = map[string]func(json.RawMessage) ([]clientPatch, error){
+	rpc.MethodSet: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.SetRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"patch", &req.Patch}}, err
+	},
+	rpc.MethodQua: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.QuaRequest
+		if err := json.Unmarshal(raw, &req); err != nil || req.Form == nil {
+			return nil, err
+		}
+		return []clientPatch{{"form.patch", req.Form.Patch}}, nil
+	},
+	rpc.MethodCreate: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.CreateRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"patch", req.Patch}}, err
+	},
+	rpc.MethodFork: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.ForkRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"patch", req.Patch}}, err
+	},
+	rpc.MethodFormCreate: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.FormCreateRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"patch", req.Patch}}, err
+	},
+	rpc.MethodFormBind: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.FormBindRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"patch", req.Patch}}, err
+	},
+	rpc.MethodCast: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.CastRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"role_patch", req.RolePatch}}, err
+	},
+	rpc.MethodReroute: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.RerouteRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"pins", req.Pins}}, err
+	},
+	rpc.MethodImport: func(raw json.RawMessage) ([]clientPatch, error) {
+		var req rpc.ImportRequest
+		err := json.Unmarshal(raw, &req)
+		return []clientPatch{{"outfit_patch", &req.OutfitPatch}, {"form", &req.Form}}, err
+	},
 }
 
 func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
-	fields, ok := clientPatchFields[method]
+	patchesOf, ok := clientPatchesOf[method]
 	if !ok {
 		return next
 	}
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
-		for _, path := range fields {
-			raw, ok := jsonAt(params, path)
-			if !ok {
+		patches, err := patchesOf(params)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", method, err)
+		}
+		for _, c := range patches {
+			if c.patch == nil {
 				continue
 			}
-			var p form.Patch
-			if json.Unmarshal(raw, &p) == nil && (p.Scalar != nil || p.List != nil) {
-				return nil, fmt.Errorf("%s: %s replaces the whole form; send an object patch that names the keys it changes", method, strings.Join(path, "."))
+			switch {
+			case c.patch.Scalar != nil:
+				return nil, fmt.Errorf("%s: %s is one value at its root, which would replace the whole form; send an object patch that names the keys it changes", method, c.field)
+			case c.patch.List != nil:
+				return nil, fmt.Errorf("%s: %s is a list patch at its root, and a form is not a list; send an object patch that names the keys it changes", method, c.field)
 			}
 		}
 		return next(ctx, params)
 	}
-}
-
-func jsonAt(raw json.RawMessage, path []string) (json.RawMessage, bool) {
-	for _, k := range path {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(raw, &fields) != nil {
-			return nil, false
-		}
-		v, ok := fields[k]
-		if !ok {
-			return nil, false
-		}
-		raw = v
-	}
-	return raw, true
 }

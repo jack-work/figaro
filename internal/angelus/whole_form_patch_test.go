@@ -3,6 +3,7 @@ package angelus_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func refusedWhole(t *testing.T, what string, err error) {
 	if err == nil {
 		t.Fatalf("%s: a patch replacing the whole form was taken", what)
 	}
-	if !strings.Contains(err.Error(), "replaces the whole form") {
+	if !strings.Contains(err.Error(), "send an object patch") {
 		t.Fatalf("%s: refused, but not as a whole-form patch: %v", what, err)
 	}
 }
@@ -281,5 +282,51 @@ func TestABirthPatchSettingSystemWholeIsJudgedByItsSandbox(t *testing.T) {
 	keep := form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"child"`)}, nil)
 	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID, Patch: &keep})), nil); err != nil {
 		t.Fatalf("a plain fork from the box: %v", err)
+	}
+}
+
+// The door reads a patch the way the handler does: encoding/json matches a
+// field name in any case, so PATCH, Patch and ROLE_PATCH carry a patch as
+// surely as patch does. A request the door cannot decode is refused.
+func TestAWholeFormPatchIsRefusedUnderAnySpellingOfItsField(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	aria, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := d.wholeFormWith(t, aria.FigaroID, map[string]any{"system.sandbox": "local", "system.scopes": []string{"*:*"}})
+	for _, tc := range []struct {
+		method string
+		id     string
+		params map[string]any
+	}{
+		{rpc.MethodSet, aria.FigaroID, map[string]any{"PATCH": whole}},
+		{rpc.MethodSet, aria.FigaroID, map[string]any{"Patch": whole}},
+		{rpc.MethodQua, aria.FigaroID, map[string]any{"text": "go", "form": map[string]any{"Patch": whole}}},
+		{rpc.MethodQua, aria.FigaroID, map[string]any{"text": "go", "Form": map[string]any{"PATCH": whole}}},
+		{rpc.MethodFork, aria.FigaroID, map[string]any{"figaro_id": aria.FigaroID, "PATCH": whole}},
+		{rpc.MethodCast, aria.FigaroID, map[string]any{"ROLE_PATCH": whole}},
+		{rpc.MethodReroute, aria.FigaroID, map[string]any{"figaro_id": aria.FigaroID, "outfits": []string{"mock"}, "PINS": whole}},
+		{rpc.MethodCreate, "", map[string]any{"outfits": []string{"mock"}, "Patch": whole}},
+		{rpc.MethodFormCreate, "", map[string]any{"PATCH": whole}},
+		{rpc.MethodFormBind, "", map[string]any{"PATCH": whole}},
+		{rpc.MethodImport, "", map[string]any{"outfit": "imported", "OUTFIT_PATCH": whole}},
+		{rpc.MethodImport, "", map[string]any{"outfit": "imported", "FORM": whole}},
+	} {
+		raw, _ := json.Marshal(tc.params)
+		if tc.id != "" {
+			raw = withAria(t, tc.id, tc.params)
+		}
+		_, err := d.h[tc.method](asOwner(), raw)
+		refusedWhole(t, fmt.Sprintf("%s %s", tc.method, raw[:min(len(raw), 40)]), err)
+	}
+	snap, _ := d.backend.FormState(aria.FigaroID)
+	if v := snap.Lookup("system.sandbox"); v != nil && *v == "local" {
+		t.Fatal("a refused patch moved the aria")
+	}
+
+	undecodable := withAria(t, aria.FigaroID, map[string]any{"patch": form.Patch{}, "if_version": "soon"})
+	if _, err := d.h[rpc.MethodSet](asOwner(), undecodable); err == nil {
+		t.Fatal("a set the door cannot decode was passed on")
 	}
 }
