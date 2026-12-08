@@ -45,17 +45,14 @@ func TestForeignOldAgentHelperProcess(t *testing.T) {
 }
 
 func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
-	unshare, err := exec.LookPath("unshare")
-	if err != nil {
-		t.Skip("unshare is not installed")
-	}
+	unshare := foreignUserNamespaceOrSkip(t)
 	shortRetireWait(t)
 	parent, err := os.MkdirTemp(sharedTempRoot(), "hf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(parent) })
-	if err := os.Chmod(parent, 0o777); err != nil {
+	if err := os.Chmod(parent, 0o711); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(parent, "helper.test")
@@ -66,14 +63,14 @@ func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
 	if err := os.MkdirAll(oldDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(oldDir, 0o777); err != nil {
+	if err := os.Chmod(oldDir, os.ModeSticky|0o777); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(unshare, "--user", "--map-auto", "--setuid", "0", "--setgid", "0", bin, "-test.run=^TestForeignOldAgentHelperProcess$")
 	cmd.Dir = parent
 	cmd.Env = append(os.Environ(), foreignOldAgentEnv+"="+oldDir)
 	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start a process as another user: %v", err)
+		t.Fatalf("cannot start a process as another user although a user namespace can be made here: %v", err)
 	}
 	exited := make(chan struct{})
 	go func() { cmd.Wait(); close(exited) }()
@@ -85,16 +82,16 @@ func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
 		}
 		select {
 		case <-exited:
-			t.Skip("a process as another user could not be started here (no subordinate ids?)")
+			t.Fatal("the process as another user exited before it listened although a user namespace can be made here")
 		default:
 		}
 	}
 	if !up {
-		t.Skip("the process as another user never started listening")
+		t.Fatal("the process as another user never started listening")
 	}
 	want := hostUID(t, cmd.Process.Pid)
 	if want == os.Getuid() {
-		t.Skip("the helper did not end up as another user on this system")
+		t.Fatalf("the helper is uid %d, the same as ours, although it was started in a user namespace", want)
 	}
 	conn, err := net.Dial("unix", HushAgentSocket(oldDir))
 	if err != nil {
@@ -152,7 +149,7 @@ func hostUID(t *testing.T, pid int) int {
 	t.Helper()
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
 	if err != nil {
-		t.Skipf("cannot read the helper's user: %v", err)
+		t.Fatalf("cannot read the helper's user: %v", err)
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
@@ -163,6 +160,19 @@ func hostUID(t *testing.T, pid int) int {
 			}
 		}
 	}
-	t.Skip("the helper's user is not in /proc")
+	t.Fatal("the helper's user is not in /proc")
 	return 0
+}
+
+func foreignUserNamespaceOrSkip(t *testing.T) string {
+	t.Helper()
+	unshare, err := exec.LookPath("unshare")
+	if err != nil {
+		t.Skip("unshare (util-linux) is not installed; the foreign-user tests are proved by the host run recorded in the lane report")
+	}
+	probe := exec.Command(unshare, "--user", "--map-auto", "--setuid", "0", "--setgid", "0", "true")
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("this host cannot make a user namespace with subordinate ids (%v: %s); the foreign-user tests are proved by the host run recorded in the lane report", err, strings.TrimSpace(string(out)))
+	}
+	return unshare
 }
