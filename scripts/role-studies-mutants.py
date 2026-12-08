@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+MUTANTS = [
+    ("R1 the key reuses system.studies, the old name of runtime.studies",
+     "api/form/role_studies.go",
+     'const RoleStudiesKey = "system.role_studies"',
+     'const RoleStudiesKey = "system.studies"',
+     "./api/form", "TestANormalizeLeavesARolesDeclaredStudiesAlone"),
+    ("R2 an empty key list declares a study",
+     "api/form/role_studies.go",
+     "\tif len(keys) == 0 {\n\t\treturn false, nil, want(\"null or a non-empty list of keys\", raw)\n\t}\n",
+     "",
+     "./api/form", "TestAnEmptyKeyListIsNotAWholeFormStudy"),
+    ("R3 any figaro writes a role's declared studies",
+     "api/form/registry.go",
+     "Managed apply may set it\", Writer: WriterOwner, Operator: true, Shape: ShapeRoleStudies()}",
+     "Managed apply may set it\", Writer: WriterSelf, Operator: true, Shape: ShapeRoleStudies()}",
+     "./api/form", "TestOnlyTheOwnerDeclaresARolesStudies"),
+    ("R4 the caster's read decides, not the holder's",
+     "internal/angelus/role_studies.go",
+     "func (h *handlers) holderMayRead(holder string, d form.DeclaredStudy) string {\n",
+     "func (h *handlers) holderMayRead(holder string, d form.DeclaredStudy) string {\n\treturn \"\"\n",
+     "./internal/angelus", "TestARolesDeclaredStudyIsJudgedByTheHoldersReadNotTheCasters"),
+    ("R5 a cast drops a study and re-studies it to change its globs",
+     "internal/angelus/role_studies.go",
+     "\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+     "\t_, _ = h.studyForHub(holder, d.Form, nil, true)\n\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+     "./internal/angelus", "TestACastWidensAStudyTheHolderAlreadyHasAndKeepsItsOwnGlobs"),
+    ("R6 a cast elsewhere strips the old holder's role studies",
+     "internal/angelus/study_hub.go",
+     "\tres := rpc.CastResponse{RoleID: req.FormID}\n",
+     "\tres := rpc.CastResponse{RoleID: req.FormID}\n\tif prev, err := b.FormState(req.FormID); err == nil {\n\t\tif t := prev.Lookup(\"target-aria\"); t != nil && *t != ariaID {\n\t\t\tif ds, _ := form.DeclaredStudies(prev); len(ds) > 0 {\n\t\t\t\tfor _, d := range ds {\n\t\t\t\t\t_, _ = h.studyForHub(*t, d.Form, nil, true)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n",
+     "./internal/angelus", "TestARoleThatMovesAwayLeavesItsStudiesWithTheOldHolder"),
+    ("R7 a succession strips the predecessor's role studies",
+     "internal/angelus/study_hub.go",
+     "\tres := rpc.CastResponse{RoleID: req.FormID}\n",
+     "\tres := rpc.CastResponse{RoleID: req.FormID}\n\tif prev, err := b.FormState(req.FormID); err == nil {\n\t\tif t := prev.Lookup(\"target-aria\"); t != nil && *t != ariaID {\n\t\t\tif ds, _ := form.DeclaredStudies(prev); len(ds) > 0 {\n\t\t\t\tfor _, d := range ds {\n\t\t\t\t\t_, _ = h.studyForHub(*t, d.Form, nil, true)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n",
+     "./internal/angelus", "TestASuccessorTakesTheRolesStudiesAndThePredecessorKeepsThem"),
+    ("R8 succession does not apply the role's studies",
+     "internal/angelus/succession.go",
+     "\th.logRoleStudies(ctx, role, successor)\n\treturn nil\n",
+     "\treturn nil\n",
+     "./internal/angelus", "TestASuccessorTakesTheRolesStudiesAndThePredecessorKeepsThem"),
+    ("R11 two roles applied at once lose a glob",
+     "internal/angelus/role_studies.go",
+     "\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+     "\t_, _ = h.studyForHub(holder, d.Form, nil, true)\n\tif err := h.studyAsHolder(ctx, holder, d.Form, d.Keys); err != nil {",
+     "./internal/angelus", "TestTwoRolesAppliedToOneHolderAtOnceLeaveBothGlobs"),
+    ("R9 the daemon does not advertise role studies",
+     "internal/angelus/capabilities.go",
+     ", rpc.CapRoleStudies}",
+     "}",
+     "./internal/angelus", "TestTheDaemonSaysItAppliesRoleStudies"),
+    ("R10 an old daemon's cast says nothing about unapplied studies",
+     "internal/cli/cast_new.go",
+     "\tif err != nil || len(declared) == 0 {\n\t\treturn nil\n\t}\n\treturn []string{",
+     "\tif true {\n\t\treturn nil\n\t}\n\t_, _ = declared, err\n\treturn []string{",
+     "./internal/cli", "TestAnOldDaemonsCastNamesTheRoleStudiesItDidNotApply"),
+]
+
+
+def run(pkg, test):
+    env = dict(os.environ)
+    for k in ("FIGARO_ARIA", "FIGARO_CALLER", "FIGARO_NO_BIND", "FIGARO_CONFIG_BASE", "FIGARO_CONFIG_DIR"):
+        env.pop(k, None)
+    r = subprocess.run(["go", "test", pkg, "-run", "^" + test + "$", "-count=1"], cwd=ROOT, env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return r.returncode == 0
+
+
+def main():
+    survived = []
+    for name, path, old, new, pkg, test in MUTANTS:
+        full = os.path.join(ROOT, path)
+        src = open(full).read()
+        if src.count(old) != 1:
+            print(f"{name}: SITE NOT FOUND exactly once in {path}")
+            survived.append(name)
+            continue
+        open(full, "w").write(src.replace(old, new, 1))
+        try:
+            ok = run(pkg, test)
+        finally:
+            open(full, "w").write(src)
+        print(f"{name}: {'SURVIVED' if ok else 'KILLED'}")
+        if ok:
+            survived.append(name)
+    print(f"{len(MUTANTS) - len(survived)}/{len(MUTANTS)} killed")
+    sys.exit(1 if survived else 0)
+
+
+if __name__ == "__main__":
+    main()
