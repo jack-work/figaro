@@ -496,3 +496,87 @@ func (g *goneForm) Studied(id string) (*store.Studied, error) {
 	}
 	return g.XwalBackend.Studied(id)
 }
+
+func TestASourceThatComesBackQuietIsRebaselinedAtTheNextRecord(t *testing.T) {
+	be := backend(t)
+	bad, _, err := be.CreateForm("", patchOf(map[string]string{"k": `"v0"`, "kept": `"same"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, _, err := be.CreateForm("", patchOf(map[string]string{"o": `"o0"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(aria, bad, nil); err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, good, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb := &downFor{XwalBackend: be, fid: bad}
+	e0 := appendRecord(t, log, message.RoleInput)
+	if err := RecordDelivered(fb, aria, log, e0); err != nil {
+		t.Fatal(err)
+	}
+	fb.down = true
+	if _, err := be.ApplyForm(bad, patchOf(map[string]string{"k": `"v1"`})); err != nil {
+		t.Fatal(err)
+	}
+	stuck := appendRecord(t, log, message.RoleOutput)
+	var lts []uint64
+	for i := 0; i < studyStallBound+4; i++ {
+		if _, err := be.ApplyForm(good, patchOf(map[string]string{"o": fmt.Sprintf(`"o%d"`, i+1)})); err != nil {
+			t.Fatal(err)
+		}
+		e := appendRecord(t, log, message.RoleOutput)
+		lts = append(lts, e.LT)
+		RecordDelivered(fb, aria, log, e)
+	}
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rows.Lookup(lts[len(lts)-1]); !ok {
+		t.Fatalf("after %d deliveries the rows still wait on the unreadable window at %d", len(lts), stuck.LT)
+	}
+	row, ok := rows.Lookup(stuck.LT)
+	if !ok || len(row.Payload) != 1 {
+		t.Fatalf("the window given up at %d has no row", stuck.LT)
+	}
+	var ds map[string]livedoc.FormDelta
+	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := ds[bad+resyncSuffix]; !ok || d.Event != livedoc.FormResync {
+		t.Fatalf("the window given up is not marked resync: %v", ds)
+	}
+	fb.down = false
+	back := appendRecord(t, log, message.RoleOutput)
+	if err := RecordDelivered(fb, aria, log, back); err != nil {
+		t.Fatal(err)
+	}
+	row, ok = rows.Lookup(back.LT)
+	if !ok || len(row.Payload) != 1 {
+		t.Fatalf("the first readable record after the marker has no row though the source changed nothing since")
+	}
+	ds = nil
+	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := ds[bad+".k"]; !ok || string(d.Value) != `"v1"` {
+		t.Fatalf("a source back and quiet is not rebaselined: the change it missed is not told: %v", ds)
+	}
+	if fb.StudyRebaseOwed(aria, bad) {
+		t.Fatal("the rebase stays owed after the rebaselined row")
+	}
+}

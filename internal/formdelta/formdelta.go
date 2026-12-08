@@ -209,6 +209,19 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 	observer := observerState{b: b, id: ariaID}
 
 	rows := openStudyRows(b, ariaID, entries)
+	owedRebase := map[string]bool{}
+	owes := func(fid string) bool {
+		v, ok := owedRebase[fid]
+		if !ok {
+			v = ledger != nil && ledger.StudyRebaseOwed(ariaID, fid)
+			owedRebase[fid] = v
+		}
+		return v
+	}
+	markRebase := func(fid string, owed bool) error {
+		owedRebase[fid] = owed
+		return ledger.MarkStudyRebase(ariaID, fid, owed)
+	}
 	for _, entry := range entries {
 		if entry.Payload.Role == message.RoleGenesis {
 			lastForm = maxU64(lastForm, entry.FormChannelVersion)
@@ -258,7 +271,8 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
-			if upTo <= prev {
+			quiet := upTo <= prev
+			if quiet && !(heals && owes(fid)) {
 				continue
 			}
 			sf := studied[fid]
@@ -266,7 +280,13 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				sf = openStudied(b, fid, studySpans[fid])
 				studied[fid] = sf
 			}
-			owesRebase := ledger != nil && ledger.StudyRebaseOwed(ariaID, fid)
+			if quiet {
+				if sf.src == nil {
+					continue
+				}
+				upTo = prev
+			}
+			owesRebase := owes(fid)
 			if sf.src == nil {
 				if sf.gone {
 					resynced = withForm(resynced, fid)
@@ -324,6 +344,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			}
 		}
 
+		if len(rebased) > 0 {
+			advanced = true
+		}
 		if advanced {
 			sd = elide(sd, observer.limitsAt(entry.FormChannelVersion))
 		}
@@ -347,7 +370,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				if ledger == nil {
 					break
 				}
-				if err := ledger.MarkStudyRebase(ariaID, fid, true); err != nil {
+				if err := markRebase(fid, true); err != nil {
 					foldErr = errors.Join(foldErr, err)
 				}
 			}
@@ -356,7 +379,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				stopRows = true
 			} else {
 				for fid := range rebased {
-					if err := ledger.MarkStudyRebase(ariaID, fid, false); err != nil {
+					if err := markRebase(fid, false); err != nil {
 						foldErr = errors.Join(foldErr, err)
 					}
 				}
