@@ -35,7 +35,7 @@ const StateSuspended = "suspended"
 
 type Spool struct {
 	dir  string
-	hold func()
+	hold func(data []byte)
 
 	held sync.Mutex
 }
@@ -111,7 +111,7 @@ func (s *Spool) read(ariaID string) ([]byte, spoolFile, error) {
 
 func (s *Spool) write(ariaID string, data []byte) error {
 	if s.hold != nil {
-		s.hold()
+		s.hold(data)
 	}
 	if data == nil {
 		return s.Remove(ariaID)
@@ -484,9 +484,27 @@ func (a *Agent) landSpool(ctx context.Context) error {
 }
 
 func (a *Agent) landResumeMark(ctx context.Context) {
-	landCtx, stop := context.WithTimeout(ctx, spoolLandBound)
+	waitCtx, endWait := context.WithCancel(ctx)
+	a.mu.Lock()
+	a.resumeWait = endWait
+	ended := a.drained || a.interrupted
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.resumeWait = nil
+		a.mu.Unlock()
+		endWait()
+	}()
+	if ended {
+		return
+	}
+	landCtx, stop := context.WithTimeout(waitCtx, spoolLandBound)
 	defer stop()
 	if err := a.landSpool(landCtx); err != nil {
+		if waitCtx.Err() != nil {
+			slog.Info("resume mark wait ended by a stop or kill", "aria", a.id)
+			return
+		}
 		slog.Warn("resume mark not on disk before the provider request; a crash now resumes this turn again", "aria", a.id, "err", err)
 	}
 }

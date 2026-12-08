@@ -154,6 +154,7 @@ type Agent struct {
 	// Turn state, guarded by mu for Interrupt().
 	turnCtx     context.Context
 	turnCancel  context.CancelFunc
+	resumeWait  context.CancelFunc
 	turnRunning atomic.Bool // mirrors turnCancel != nil
 	interrupted bool
 	streaming   bool
@@ -694,6 +695,7 @@ func (a *Agent) suspend(cutTools bool) {
 	a.suspended.Store(true)
 	a.mu.Lock()
 	cancel := a.turnCancel
+	endWait := a.resumeWait
 	switch {
 	case cancel == nil:
 	case cutTools || a.streaming:
@@ -703,6 +705,9 @@ func (a *Agent) suspend(cutTools bool) {
 		cancel = nil
 	}
 	a.mu.Unlock()
+	if endWait != nil {
+		endWait()
+	}
 	if cancel != nil {
 		cancel()
 	}

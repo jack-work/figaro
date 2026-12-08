@@ -266,13 +266,76 @@ func TestAResumeIsOnDiskBeforeTheProviderSeesIt(t *testing.T) {
 	probe := &diskProbeProvider{spoolProvider: newSpoolProvider(true), path: path, disk: make(chan string, 1)}
 	a := spoolAgent(t, be, id, spool, probe)
 	defer a.Kill()
-	time.AfterFunc(500*time.Millisecond, func() { close(gate) })
+	time.AfterFunc(2*time.Second, func() { close(gate) })
 
 	select {
 	case disk := <-probe.disk:
 		require.Contains(t, disk, `"resumed":true`, "the provider was asked while the disk still said the turn was not resumed")
 	case <-time.After(10 * time.Second):
 		t.Fatal("the provider was never asked")
+	}
+}
+
+func stalledResume(t *testing.T) (*diskProbeProvider, *figaro.Agent, <-chan struct{}) {
+	t.Helper()
+	be, id := backedConv(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "spool")
+	spool := figaro.NewSpool(dir)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, id+".json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"cut":{"turn":1}}`), 0o600))
+	gate, entered := make(chan struct{}), make(chan struct{}, 1)
+	figaro.HoldResumeMarkWrite(spool, gate, entered)
+	probe := &diskProbeProvider{spoolProvider: newSpoolProvider(true), path: path, disk: make(chan string, 1)}
+	a := spoolAgent(t, be, id, spool, probe)
+	t.Cleanup(func() {
+		close(gate)
+		a.Kill()
+	})
+	return probe, a, entered
+}
+
+func TestAStalledDiskDelaysAResumeOnlyByTheBound(t *testing.T) {
+	defer figaro.SetSpoolLandBound(400 * time.Millisecond)()
+	started := time.Now()
+	probe, _, _ := stalledResume(t)
+	select {
+	case disk := <-probe.disk:
+		require.GreaterOrEqual(t, time.Since(started), 350*time.Millisecond, "the provider was asked before the bound ran out")
+		require.NotContains(t, disk, `"resumed":true`)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the bound did not release the turn")
+	}
+}
+
+func TestAStopDuringTheResumeWaitEndsTheTurnWithoutAskingTheProvider(t *testing.T) {
+	for name, stop := range map[string]func(*figaro.Agent){
+		"interrupt": func(a *figaro.Agent) { a.Interrupt() },
+		"cut":       func(a *figaro.Agent) { a.Cut() },
+		"drain":     func(a *figaro.Agent) { a.Drain() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			probe, a, entered := stalledResume(t)
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the resume mark was never written")
+			}
+			stopped := time.Now()
+			stop(a)
+			deadline := time.Now().Add(3 * time.Second)
+			for a.Info().State != "idle" && a.Info().State != figaro.StateSuspended {
+				if time.Now().After(deadline) {
+					t.Fatalf("the turn still waited on the stalled disk %v after the stop", time.Since(stopped))
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			select {
+			case disk := <-probe.disk:
+				t.Fatalf("the provider was asked after the stop: %s", disk)
+			default:
+			}
+		})
 	}
 }
 
