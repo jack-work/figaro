@@ -529,8 +529,8 @@ func (b *XwalBackend) IsHusk(id string) bool {
 	if b.buriedState.Load() == buriedNone || !b.Buried(id) {
 		return false
 	}
-	meta, err := readJSON[AriaMeta](b.metaPath(id))
-	return err == nil && meta != nil && meta.Husk
+	meta, err := b.Meta(id)
+	return err == nil && meta != nil && meta.Husk && meta.TombstonedAtMS > 0
 }
 
 func (b *XwalBackend) form(ariaID string) (*Form, error) {
@@ -1612,6 +1612,9 @@ func (b *XwalBackend) buryAs(reason string, doomed []string, husk bool) {
 		if err := writeJSON(b.metaPath(id), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: husk, MetaVersion: CurrentMetaVersion}); err != nil {
 			slog.Warn("tombstone: meta marker not written", "aria", id, "err", err)
 		}
+		b.mu.Lock()
+		delete(b.metas, id)
+		b.mu.Unlock()
 	}
 	b.ReapedForget(doomed...)
 	b.rolesForgotten(doomed)

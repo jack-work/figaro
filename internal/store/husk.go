@@ -49,7 +49,7 @@ func (b *XwalBackend) CollectHusks() int {
 }
 
 func (b *XwalBackend) collectHusk(id string) bool {
-	if meta, err := readJSON[AriaMeta](b.metaPath(id)); err != nil || meta == nil || !meta.Husk {
+	if meta, err := b.Meta(id); err != nil || meta == nil || !meta.Husk || meta.TombstonedAtMS == 0 {
 		return false
 	}
 	return b.collectUnusedForm(id)
