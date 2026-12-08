@@ -79,7 +79,7 @@ func newRestartRig(t *testing.T) *restartRig {
 }
 
 func (r *restartRig) cmd(args ...string) *exec.Cmd {
-	c := exec.Command(r.bin, args...)
+	c := limitedCommand(r.t, r.bin, args...)
 	c.Env = r.env
 	return c
 }
@@ -110,7 +110,7 @@ func (r *restartRig) mint() string {
 // terminal's shell does.
 func (r *restartRig) shell(id string) int {
 	r.t.Helper()
-	c := exec.Command("sh", "-c", `"$0" --bind attend "$1" >/dev/null 2>&1 && exec sleep 600`, r.bin, id)
+	c := limitedCommand(r.t, "sh", "-c", `"$0" --bind attend "$1" >/dev/null 2>&1 && exec sleep 600`, r.bin, id)
 	c.Env = r.env
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := c.Start(); err != nil {
@@ -307,7 +307,7 @@ func TestARespawnedPaneTakesTheAttendanceUpgradeHandsIt(t *testing.T) {
 	r := newRestartRig(t)
 	id := r.mint()
 
-	c := exec.Command("sh", "-c", `"$0" --bind ls -j >/dev/null 2>&1; exec sleep 600`, r.bin)
+	c := limitedCommand(t, "sh", "-c", `"$0" --bind ls -j >/dev/null 2>&1; exec sleep 600`, r.bin)
 	c.Env = append(append([]string(nil), r.env...), handedAttendanceEnv+"="+id)
 	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := c.Start(); err != nil {

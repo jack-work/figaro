@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -61,7 +60,7 @@ func TestAReplayNeverLeavesItsTape(t *testing.T) {
 		"EDITOR=true", "VISUAL=true",
 		"TERM=xterm-256color",
 	)
-	replay := exec.Command(smokeBinary(t), "replay", tapePath, "--speed", "50")
+	replay := limitedCommand(t, smokeBinary(t), "replay", tapePath, "--speed", "50")
 	replay.Env = env
 	ptmx, tty, err := pty.Open()
 	if err != nil {

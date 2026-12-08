@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -34,6 +33,7 @@ func hushE2EEnabled(t *testing.T) {
 
 // hushRig is one isolated figaro, sharing nothing with the user's.
 type hushRig struct {
+	t       *testing.T
 	bin     string
 	root    string
 	env     []string
@@ -69,6 +69,7 @@ func newHushRigSharing(t *testing.T, name, shareHush string) *hushRig {
 		hushDir = shareHush
 	}
 	rig := &hushRig{
+		t:           t,
 		bin:         smokeBinary(t),
 		root:        root,
 		hushDir:     hushDir,
@@ -97,7 +98,7 @@ func newHushRigSharing(t *testing.T, name, shareHush string) *hushRig {
 }
 
 func (r *hushRig) run(args ...string) error {
-	cmd := exec.Command(r.bin, args...)
+	cmd := limitedCommand(r.t, r.bin, args...)
 	cmd.Env = r.env
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
@@ -110,7 +111,7 @@ func (r *hushRig) run(args ...string) error {
 
 func (r *hushRig) output(t *testing.T, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(r.bin, args...)
+	cmd := limitedCommand(t, r.bin, args...)
 	cmd.Env = r.env
 	out, _ := cmd.CombinedOutput()
 	return string(out)

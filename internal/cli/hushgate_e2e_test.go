@@ -122,7 +122,7 @@ func TestNoDoorAnswersBeforeTheHushGateOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(rig.bin)
+	cmd := limitedCommand(t, rig.bin)
 	cmd.Env = append(append([]string{}, rig.env...), "_FIGARO_DAEMON=1", "_FIGARO_HUSH_GATE=3")
 	cmd.ExtraFiles = []*os.File{r}
 	var stderr bytes.Buffer

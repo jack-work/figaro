@@ -272,7 +272,7 @@ func endpointWrite(t *testing.T, path, body string) {
 
 func endpointRun(t *testing.T, bin string, env []string, args ...string) string {
 	t.Helper()
-	c := exec.Command(bin, args...)
+	c := limitedCommand(t, bin, args...)
 	c.Env = env
 	out, err := c.Output()
 	if err != nil {
@@ -318,7 +318,7 @@ func newEndpointRig(t *testing.T, transport string) *endpointRig {
 	r.daemon = append(dirs("node"), "ANTHROPIC_API_KEY=sk-ant-held", "ANTHROPIC_BASE_URL="+r.prov.srv.URL, "FIGARO_NO_BIND=1")
 	r.client = append(dirs("desk"), "FIGARO_NO_SELF_SPAWN=1", "FIGARO_TROUPE=node", "LANG=C.UTF-8")
 
-	keyOut := exec.Command(r.bin, "troupe", "apikey", "mint", "estate", "user:pager", "--static", "--ttl", "1d")
+	keyOut := limitedCommand(t, r.bin, "troupe", "apikey", "mint", "estate", "user:pager", "--static", "--ttl", "1d")
 	keyOut.Env = r.daemon
 	var stanza strings.Builder
 	keyOut.Stderr = &stanza
@@ -345,7 +345,7 @@ owner = "user:pager@troupe:estate"
 %s`, web, os.Getuid(), block))
 	endpointWrite(t, filepath.Join(node, "config", "outfits", "default.toml"), "[system]\nprovider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n")
 	t.Cleanup(func() {
-		c := exec.Command(r.bin, "stop", "--force")
+		c := limitedCommand(t, r.bin, "stop", "--force")
 		c.Env = r.daemon
 		_ = c.Run()
 	})
@@ -600,7 +600,7 @@ func TestPaintLatencyOverTheEndpoint(t *testing.T) {
 			}
 			for i := range turns {
 				word := fmt.Sprintf("lat%d", turns+i)
-				c := exec.Command(r.bin, "send", "-r", "--id", id, "--", word)
+				c := limitedCommand(t, r.bin, "send", "-r", "--id", id, "--", word)
 				c.Env = r.client
 				out, err := c.StdoutPipe()
 				if err != nil {

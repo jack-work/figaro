@@ -41,7 +41,7 @@ type activated struct {
 
 func (m managerSocket) activate(r *restartRig, names string, env ...string) activated {
 	m.t.Helper()
-	c := exec.Command("sh", "-c", `LISTEN_PID=$$ exec "$0" --angelus`, r.bin)
+	c := limitedCommand(m.t, "sh", "-c", `LISTEN_PID=$$ exec "$0" --angelus`, r.bin)
 	c.Env = append(append(append([]string{}, r.env...), "LISTEN_FDS=1", "LISTEN_FDNAMES="+names), env...)
 	c.ExtraFiles = []*os.File{m.file}
 	out := &strings.Builder{}

@@ -77,7 +77,7 @@ func newStopRig(t *testing.T) *stopRig {
 		j, _ := os.ReadFile(filepath.Join(rig.envValue("FIGARO_STATE_DIR"), "logs.jsonl"))
 		return string(b) + string(j)
 	}
-	daemon := exec.Command(rig.bin, "--angelus")
+	daemon := limitedCommand(t, rig.bin, "--angelus")
 	daemon.Env = rig.env
 	daemon.Stderr = logFile
 	if err := daemon.Start(); err != nil {

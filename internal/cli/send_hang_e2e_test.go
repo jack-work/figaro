@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -70,10 +68,6 @@ type sendRig struct {
 	limit time.Duration
 }
 
-const rigCommandLimit = 5 * time.Minute
-
-const rigKillWait = 5 * time.Second
-
 func newSendRig(t *testing.T, baseURL string) *sendRig {
 	t.Helper()
 	scope := testreap.Scope(t)
@@ -120,16 +114,8 @@ func (r *sendRig) cmd(args ...string) *exec.Cmd {
 	if limit == 0 {
 		limit = rigCommandLimit
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	r.t.Cleanup(cancel)
-	c := exec.CommandContext(ctx, r.bin, args...)
+	c := limitedCommandFor(r.t, limit, r.bin, args...)
 	c.Env = r.env
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error {
-		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-		return c.Process.Kill()
-	}
-	c.WaitDelay = rigKillWait
 	return c
 }
 

@@ -75,7 +75,7 @@ func lockstepScript(t *testing.T, bin, tapePath string, cmds []string, env []str
 		"BROWSER=true",
 		"TERM=xterm-256color",
 	)
-	cmd := exec.Command(bin, "replay", "--lockstep", sock, tapePath)
+	cmd := limitedCommand(t, bin, "replay", "--lockstep", sock, tapePath)
 	cmd.Env = append(base, env...)
 	ptmx, tty, err := pty.Open()
 	if err != nil {
@@ -306,7 +306,7 @@ func TestALockstepReplayWithNoDriverExitsNonZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	cmd := exec.Command(lockstepBinary(t), "replay", "--lockstep", filepath.Join(root, "ls.sock"), path)
+	cmd := limitedCommand(t, lockstepBinary(t), "replay", "--lockstep", filepath.Join(root, "ls.sock"), path)
 	cmd.Env = append(hostEnvWithoutKnobs(), "FIGARO_RUNTIME_DIR="+root, "FIGARO_STATE_DIR="+root,
 		"FIGARO_CONFIG_DIR="+root, "FIGARO_CACHE_DIR="+root, "FIGARO_NO_SELF_SPAWN=1", "BROWSER=true")
 	start := time.Now()

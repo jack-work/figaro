@@ -4,7 +4,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,7 +44,7 @@ esac
 		}
 		env = append(env, kv)
 	}
-	cmd := exec.Command(smokeBinary(t), "ls", "-j")
+	cmd := limitedCommand(t, smokeBinary(t), "ls", "-j")
 	cmd.Env = append(env,
 		"PATH="+fake+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"FIGARO_RUNTIME_DIR="+run,
