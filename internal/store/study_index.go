@@ -217,11 +217,15 @@ func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
 	if err != nil || !ok || !e.Dropped {
 		return err
 	}
-	if snap, err := b.FormState(studier); err == nil && slices.Contains(studiesOf(snap), sourceID(b, source)) {
+	if b.studierDeclares(studier, source) {
 		e.Dropped = false
 		return b.putStudyEntry(source, studier, e)
 	}
-	return b.releasePin(source, studier)
+	if err := b.releasePin(source, studier); err != nil {
+		return err
+	}
+	b.repinIfDeclared(source, studier)
+	return nil
 }
 
 func (b *XwalBackend) releasePin(source, studier string) error {

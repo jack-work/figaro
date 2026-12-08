@@ -341,3 +341,35 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 		t.Fatalf("a study declared between the sweep's check and its remove was left unpinned (audit %+v)", audit)
 	}
 }
+
+func TestAStudyDeclaredAgainWhileItsDropSettlesKeepsItsPin(t *testing.T) {
+	s := studiedParent(t)
+	b := s.b
+	if _, err := b.DropForm(s.p, s.f); err != nil {
+		t.Fatal(err)
+	}
+	fired := false
+	saved := beforeStudyEntryRemoved
+	beforeStudyEntryRemoved = func(source, studier string) {
+		if fired || studier != s.p {
+			return
+		}
+		fired = true
+		if _, err := b.StudyForm(s.p, s.f, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	defer func() { beforeStudyEntryRemoved = saved }()
+	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
+		t.Fatal(err)
+	}
+	if !fired {
+		t.Fatal("the settle never removed the dropped entry")
+	}
+	from, ok := startOf(b, s.f, s.p)
+	if !ok {
+		t.Fatal("a study declared again while its drop settled was left unpinned")
+	}
+	cutWithoutReconcile(t, b, s.f)
+	requireReadableFrom(t, b, s.f, from)
+}
