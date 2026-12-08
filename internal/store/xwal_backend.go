@@ -113,6 +113,7 @@ type XwalBackend struct {
 	going                atomic.Pointer[map[string]int]
 	studyLanded          func(observer, source string)
 	preparedRemoves      sync.Map
+	indexListed          func(source string)
 }
 
 type channelCheck struct {

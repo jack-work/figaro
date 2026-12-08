@@ -453,3 +453,38 @@ func TestALastReleaseScansTheBoundFormsOnce(t *testing.T) {
 		t.Fatalf("the last release of a form scanned every bound form %d times", scans)
 	}
 }
+
+func TestAnEntryRemovedWhileTheIndexIsReadIsAbsentNotUnreadable(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "studied"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := newWatchers(t, be, 2)
+	for _, w := range ws {
+		if _, err := be.StudyForm(w, src, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := trimSigil(ws[0])
+	be.indexListed = func(source string) {
+		if source == src {
+			_ = os.Remove(filepath.Join(be.studyIndexDir(source), gone+".json"))
+		}
+	}
+	ix, err := be.StudyIndexOf(src)
+	be.indexListed = nil
+	if err != nil {
+		t.Fatalf("an entry removed between the listing and its read made the index unreadable: %v", err)
+	}
+	if _, ok := ix.Studiers[gone]; ok {
+		t.Fatal("the removed entry was read back")
+	}
+	if _, ok := ix.Studiers[trimSigil(ws[1])]; !ok {
+		t.Fatal("the other studier's entry was lost")
+	}
+}

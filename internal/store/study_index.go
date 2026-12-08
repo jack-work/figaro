@@ -122,12 +122,18 @@ func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
 	if err != nil {
 		return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 	}
+	if hook := b.indexListed; hook != nil {
+		hook(source)
+	}
 	for _, ent := range ents {
 		studier, ok := strings.CutSuffix(ent.Name(), ".json")
 		if !ok {
 			continue
 		}
 		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 		}
