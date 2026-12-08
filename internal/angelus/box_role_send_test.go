@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jack-work/figaro/api/handle"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -153,4 +155,68 @@ func TestABoxSendingToASeatLearnsNotItsHolder(t *testing.T) {
 	if got, err := boxAttach(t, c, role); err != nil || got.Role == nil || got.Role.Holder != seat.FigaroID {
 		t.Fatalf("a box that may read the seat's form is not told its holder: %+v %v", got.Role, err)
 	}
+}
+
+// A grant that names a seat's form but not its holder lets the daemon resolve
+// the seat and nothing more: the send is refused, naming only the seat.
+func TestASendGrantOnASeatsFormIsRefusedWithoutNamingItsHolder(t *testing.T) {
+	d := boxDoorRigWith(t, guardPolicy, "true")
+	seat, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := mintForm(t, d.grantRig, "", "Seat", seat.FigaroID)
+	grantTo(t, d.grantRig, "sandbox:judge@local:box", "send:aria:"+role)
+	c := d.dial(t)
+
+	err = boxOnAria(t, c, rpc.MethodQua, role, rpc.QuaRequest{Text: "report"}, nil)
+	if err == nil {
+		t.Fatal("a send granted on the seat's form only reached its holder")
+	}
+	if strings.Contains(err.Error(), seat.FigaroID) || !strings.Contains(err.Error(), role) {
+		t.Fatalf("the refusal names the holder, or not the seat: %v", err)
+	}
+}
+
+// A seat whose holder takes no prompt refuses a send without naming the
+// holder to a box that may only send; a box that may read the seat's form
+// is told which holder and why.
+func TestASeatWhoseHolderTakesNoPromptNamesItOnlyToAReader(t *testing.T) {
+	d := boxDoorRigWith(t, guardPolicy, "true")
+	const missing = "0123456789abcdef0123456789abcdef"
+	for name, holderOf := range map[string]func() string{
+		"reaped":  func() string { return d.stoppedSeat(t, func(m *store.AriaMeta) { m.ReapedAtMS = 1 }) },
+		"retired": func() string { return d.stoppedSeat(t, func(m *store.AriaMeta) { m.RetiredAtMS = 1 }) },
+		"missing": func() string { return missing },
+	} {
+		holder := holderOf()
+		role := mintForm(t, d.grantRig, "", "Seat", holder)
+
+		grantTo(t, d.grantRig, "sandbox:judge@local:box", "send:role:"+role)
+		c := d.dial(t)
+		err := boxOnAria(t, c, rpc.MethodQua, role, rpc.QuaRequest{Text: "report"}, nil)
+		if err == nil {
+			t.Fatalf("%s: the send went through", name)
+		}
+		if strings.Contains(err.Error(), holder) || strings.Contains(err.Error(), handle.Words(holder, handle.MinWords)) || !strings.Contains(err.Error(), "role "+role+" reaches no aria") {
+			t.Fatalf("%s: a send-only box was told %v", name, err)
+		}
+
+		grantTo(t, d.grantRig, "sandbox:judge@local:box", "send:role:"+role, "read:aria:"+role)
+		if err := boxOnAria(t, c, rpc.MethodQua, role, rpc.QuaRequest{Text: "report"}, nil); err == nil || !strings.Contains(err.Error(), holder) {
+			t.Fatalf("%s: a box that may read the seat is not told its holder: %v", name, err)
+		}
+	}
+}
+
+func (d doorRig) stoppedSeat(t *testing.T, mark func(*store.AriaMeta)) string {
+	t.Helper()
+	seat, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.backend.UpdateMeta(seat.FigaroID, mark); err != nil {
+		t.Fatal(err)
+	}
+	return seat.FigaroID
 }

@@ -38,6 +38,9 @@ func (h *handlers) resolvingIDs(method string, next jkrpc.HandlerFunc) jkrpc.Han
 		if err != nil {
 			return nil, err
 		}
+		if node == "" && method == rpc.MethodQua {
+			return h.sendingThroughRole(ctx, ref, params, next)
+		}
 		if node == "" {
 			return next(ctx, params)
 		}
@@ -91,11 +94,6 @@ func (h *handlers) placeParams(ctx context.Context, method string, params json.R
 		}
 		if err != nil {
 			return nil, "", ref, err
-		}
-		if node == "" && method == rpc.MethodQua {
-			if id, err = h.holderOfSentRole(ctx, id); err != nil {
-				return nil, "", ref, err
-			}
 		}
 		if id != ref {
 			if params, err = rpc.WithAria(params, id); err != nil {

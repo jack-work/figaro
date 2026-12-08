@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jack-work/figaro/api/handle"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/jkrpc"
 )
 
 func (h *handlers) bind(ctx context.Context, params json.RawMessage) (interface{}, error) {
@@ -82,6 +84,22 @@ func (h *handlers) attach(ctx context.Context, params json.RawMessage) (interfac
 	return resp, nil
 }
 
+func (h *handlers) sendingThroughRole(ctx context.Context, ref string, params json.RawMessage, next jkrpc.HandlerFunc) (any, error) {
+	role := rpc.AriaOf(params)
+	holder, err := h.holderOfSentRole(ctx, role)
+	if err != nil || holder == role {
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rpc.MethodQua, err)
+		}
+		return next(ctx, params)
+	}
+	if params, err = rpc.WithAria(params, holder); err != nil {
+		return nil, err
+	}
+	res, err := next(ctx, params)
+	return res, h.refusedAsRole(ctx, err, role, holder, ref)
+}
+
 func (h *handlers) holderOfSentRole(ctx context.Context, id string) (string, error) {
 	if !strings.HasPrefix(id, "@") || h.allowed(ctx, rpc.VerbSend, authz.Aria(id)) != nil {
 		return id, nil
@@ -90,12 +108,27 @@ func (h *handlers) holderOfSentRole(ctx context.Context, id string) (string, err
 	switch {
 	case role == nil:
 		return id, nil
-	case role.Refused == "":
+	case role.Refused == "" && h.allowed(ctx, rpc.VerbSend, authz.Aria(role.Holder)) == nil:
 		return role.Holder, nil
-	case h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) == nil:
+	case role.Refused != "" && h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) == nil:
 		return "", errors.New(role.Refused)
 	}
 	return "", fmt.Errorf("role %s reaches no aria a prompt can be sent to", id)
+}
+
+func (h *handlers) refusedAsRole(ctx context.Context, err error, role, holder, sent string) error {
+	if err == nil || h.allowed(ctx, rpc.VerbRead, authz.Aria(role)) == nil {
+		return err
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, holder) && !strings.Contains(msg, handle.Words(holder, handle.MinWords)) &&
+		!errors.Is(err, ErrReaped) && !errors.Is(err, ErrRetired) {
+		return err
+	}
+	if h.allowed(ctx, rpc.VerbSend, authz.Aria(role)) != nil {
+		return authz.NotFound(rpc.MethodQua, sent)
+	}
+	return fmt.Errorf("%s: role %s reaches no aria a prompt can be sent to", rpc.MethodQua, sent)
 }
 
 func (h *handlers) roleHolder(id string) *rpc.RoleHolder {
