@@ -1,5 +1,5 @@
 {
-  "version": "0.103.0",
+  "version": "0.103.1",
   "protocol": 1,
   "types": {
     "AdmissionResponse": {
@@ -245,6 +245,7 @@
       "at_lt": "uint64|omitempty",
       "at_turn": "uint64|omitempty",
       "figaro_id": "string|",
+      "fresh": "bool|omitempty",
       "outfits": "[]string|omitempty",
       "patch": "*FormPatch|omitempty",
       "retire_ttl": "time.Duration|omitempty",
@@ -313,6 +314,38 @@
       "context": "map[string]json.RawMessage|omitempty",
       "outfits": "[]string|omitempty",
       "patch": "*FormPatch|omitempty"
+    },
+    "FormLogRecord": {
+      "at": "string|omitempty",
+      "by": "FormLogWriter|",
+      "patch": "FormPatch|",
+      "version": "uint64|"
+    },
+    "FormLogRequest": {
+      "after": "uint64|omitempty",
+      "figaro_id": "string|",
+      "key": "[]string|omitempty",
+      "limit": "int|omitempty",
+      "since": "string|omitempty",
+      "tail": "bool|omitempty",
+      "until": "uint64|omitempty"
+    },
+    "FormLogResponse": {
+      "floor": "uint64|",
+      "head": "uint64|",
+      "more": "bool|",
+      "records": "[]FormLogRecord|"
+    },
+    "FormLogRole": {
+      "id": "string|",
+      "name": "string|omitempty"
+    },
+    "FormLogWriter": {
+      "aria": "string|omitempty",
+      "client": "string|omitempty",
+      "principal": "string|omitempty",
+      "roles": "[]FormLogRole|omitempty",
+      "seq": "uint64|omitempty"
     },
     "FormRequest": {
       "client": "string|omitempty",
@@ -1050,6 +1083,7 @@
       "seq": "uint64|omitempty"
     },
     "SetResponse": {
+      "applied": "FormPatch|",
       "ok": "bool|",
       "outcome": "string|omitempty",
       "remove": "[]string|omitempty",
@@ -1372,6 +1406,7 @@
     "CallerLabelKey": "|\"x-caller\"",
     "CapChannels": "Capability|\"follow.channels\"",
     "CapDecideOutfit": "Capability|\"decide.outfit\"",
+    "CapForkFresh": "Capability|\"fork.fresh\"",
     "CapForkSeat": "Capability|\"fork.seat\"",
     "CapForkStudies": "Capability|\"fork.studies\"",
     "CapForkSucceed": "Capability|\"fork.succeed\"",
@@ -1432,6 +1467,7 @@
     "MethodFormBind": "|\"form.bind\"",
     "MethodFormCreate": "|\"form.create\"",
     "MethodFormDelta": "|\"form.delta\"",
+    "MethodFormLog": "|\"figaro.form.log\"",
     "MethodGC": "|\"figaro.gc\"",
     "MethodGCApply": "|\"figaro.gc.apply\"",
     "MethodGCPlan": "|\"figaro.gc.plan\"",
