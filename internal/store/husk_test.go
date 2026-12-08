@@ -2,9 +2,11 @@ package store
 
 import (
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/models"
 )
 
 func studiedUnboundForm(t *testing.T) (*XwalBackend, string, string, uint64) {
@@ -250,5 +252,159 @@ func TestACollectorPassScansTheBoundFormsOnce(t *testing.T) {
 	}
 	if scans > 1 {
 		t.Fatalf("one collector pass over %d husks scanned every bound form %d times", len(husks), scans)
+	}
+}
+
+func requireNoDanglingStudy(t *testing.T, be *XwalBackend, w, src string) {
+	t.Helper()
+	snap, err := be.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := slices.Contains(studiesOf(snap), src)
+	_, readable := be.Studied(src)
+	if declared && readable != nil {
+		t.Fatalf("the studier declares %s, but the delete unlinked it: %v", src, readable)
+	}
+}
+
+func racingStudyDelete(t *testing.T) (*XwalBackend, string, string) {
+	t.Helper()
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return be, src, newWatchers(t, be, 1)[0]
+}
+
+func TestAStudyLandingWhileADeleteDecidesLeavesNoDanglingStudy(t *testing.T) {
+	for _, stage := range []string{"marked", "decided"} {
+		t.Run(stage, func(t *testing.T) {
+			be, src, w := racingStudyDelete(t)
+			be.removeStage = func(id, at string) {
+				if id == src && at == stage {
+					be.StudyForm(w, src, nil)
+				}
+			}
+			if err := be.Remove(src, false); err != nil {
+				t.Fatal(err)
+			}
+			be.removeStage = nil
+			requireNoDanglingStudy(t, be, w, src)
+			be.CollectHusks()
+			requireNoDanglingStudy(t, be, w, src)
+		})
+	}
+}
+
+func TestADeleteLandingWhileAStudyChecksKeepsTheHuskTheStudyIsOwed(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	be.studyLanded = func(observer, source string) {
+		if source == src {
+			if err := be.Remove(src, false); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	_, studyErr := be.StudyForm(w, src, nil)
+	be.studyLanded = nil
+	if studyErr != nil {
+		t.Fatalf("a study the delete saw and kept a husk for was refused: %v", studyErr)
+	}
+	requireNoDanglingStudy(t, be, w, src)
+	be.CollectHusks()
+	if _, err := be.Studied(src); err != nil {
+		t.Fatalf("the husk owed to a study that landed first was collected: %v", err)
+	}
+}
+
+func TestAStudyOfAReservedFormIsNotTakenForAStudyOfAGoneForm(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	if be.goneOrGoing(models.PlanUsageFormID) {
+		t.Fatalf("%s, which has no trunk of its own, reads as a deleted form", models.PlanUsageFormID)
+	}
+}
+
+func TestStudiesAndDeletesAtOnceLeaveNoDanglingStudy(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	const n = 8
+	ws := newWatchers(t, be, n)
+	srcs := make([]string, n)
+	for i := range srcs {
+		if srcs[i], _, err = be.CreateForm("", setPatch(map[string]string{"brief": "doomed"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	for i := range srcs {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			be.Remove(srcs[i], false)
+		}()
+		go func() {
+			defer wg.Done()
+			be.StudyForm(ws[i], srcs[i], nil)
+		}()
+	}
+	wg.Wait()
+	be.CollectHusks()
+	for i := range srcs {
+		requireNoDanglingStudy(t, be, ws[i], srcs[i])
+	}
+}
+
+func TestAStudyAndADeleteStartedTogetherNeverLeaveAGoneFormDeclared(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	const n = 120
+	ws := newWatchers(t, be, n)
+	lost := 0
+	for i := 0; i < n; i++ {
+		src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var studyErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() { defer wg.Done(); <-start; _, studyErr = be.StudyForm(ws[i], src, nil) }()
+		go func() { defer wg.Done(); <-start; be.Remove(src, false) }()
+		close(start)
+		wg.Wait()
+		snap, _ := be.FormState(ws[i])
+		declared := slices.Contains(studiesOf(snap), src)
+		_, gone := be.Studied(src)
+		if studyErr == nil && declared && gone != nil {
+			lost++
+		}
+		if studyErr != nil {
+			if declared {
+				t.Fatalf("race %d: the refused study left its declaration", i)
+			}
+			if _, indexed := startOf(be, src, ws[i]); indexed {
+				t.Fatalf("race %d: the refused study left its index entry", i)
+			}
+		}
+	}
+	if lost > 0 {
+		t.Fatalf("%d of %d studies raced by a delete succeeded on a form the delete unlinked", lost, n)
 	}
 }

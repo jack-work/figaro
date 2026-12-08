@@ -139,7 +139,12 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		return ErrClosed
 	}
 	owed := e.b.studyOwed()
-	if set := e.b.huskSet(id, owed); set != nil {
+	marked := e.b.markRemoving(id)
+	defer e.b.unmarkRemoving(marked)
+	e.b.atRemoveStage(id, "marked")
+	set := e.b.huskSet(id, owed)
+	e.b.atRemoveStage(id, "decided")
+	if set != nil {
 		if !recursive && len(set) > 1 {
 			return hierarchy.HasChildren(id, len(set)-1)
 		}

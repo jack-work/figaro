@@ -54,6 +54,13 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 				slog.Warn("study: declared but not indexed; the next sweep indexes it",
 					"aria", observerID, "form", sourceFormID, "err", err)
 			}
+			if hook := b.studyLanded; hook != nil {
+				hook(observerID, sourceFormID)
+			}
+			if b.goneOrGoing(sourceFormID) {
+				b.withdrawStudy(observerID, sourceFormID)
+				return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
+			}
 			return StudyDecl{Studies: next, Version: landed, Changed: true}, nil
 		}
 		if !errors.Is(err, ErrFormMoved) {
@@ -210,4 +217,14 @@ type studyKeysEdit struct {
 	keys   []string
 	clear  bool
 	last   bool
+}
+
+func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {
+	if _, err := b.DropForm(observerID, sourceFormID); err != nil {
+		slog.Warn("study: a study of a form being deleted not withdrawn", "aria", observerID, "form", sourceFormID, "err", err)
+		return
+	}
+	if err := b.SettleDroppedStudy(observerID, sourceFormID); err != nil {
+		slog.Warn("study: a withdrawn study not settled", "aria", observerID, "form", sourceFormID, "err", err)
+	}
 }

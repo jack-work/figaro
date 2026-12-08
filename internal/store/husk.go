@@ -89,3 +89,52 @@ func (b *XwalBackend) collectUnused(id string, owed func(string) bool) bool {
 func huskKind(kind string, ok bool) bool {
 	return ok && (kind == string(kindForm) || kind == string(kindConversation))
 }
+
+func (b *XwalBackend) markRemoving(id string) []string {
+	taken := append(b.store.tree.DeleteSet(id), id)
+	b.shiftGoing(taken, 1)
+	return taken
+}
+
+func (b *XwalBackend) unmarkRemoving(taken []string) {
+	b.shiftGoing(taken, -1)
+}
+
+func (b *XwalBackend) shiftGoing(ids []string, by int) {
+	for {
+		old := b.going.Load()
+		next := map[string]int{}
+		if old != nil {
+			for k, v := range *old {
+				next[k] = v
+			}
+		}
+		for _, id := range ids {
+			if next[id] += by; next[id] <= 0 {
+				delete(next, id)
+			}
+		}
+		if b.going.CompareAndSwap(old, &next) {
+			return
+		}
+	}
+}
+
+func (b *XwalBackend) goneOrGoing(id string) bool {
+	if isReservedForm(id) {
+		return false
+	}
+	if going := b.going.Load(); going != nil && (*going)[id] > 0 {
+		return true
+	}
+	if _, ok := b.store.trunks.Kind(id); !ok {
+		return true
+	}
+	return b.Buried(id) && !b.IsHusk(id)
+}
+
+func (b *XwalBackend) atRemoveStage(id, stage string) {
+	if hook := b.removeStage; hook != nil {
+		hook(id, stage)
+	}
+}

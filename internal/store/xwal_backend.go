@@ -109,6 +109,9 @@ type XwalBackend struct {
 
 	entryRemoving        func(source, studier string)
 	scanningDeclarations func()
+	removeStage          func(id, stage string)
+	going                atomic.Pointer[map[string]int]
+	studyLanded          func(observer, source string)
 }
 
 type channelCheck struct {
