@@ -7,6 +7,7 @@ type birthSpec struct {
 	atRoot   bool
 	template bool
 	stamp    func(child string) message.Patch
+	lift     authorityLift
 }
 
 type BirthOption func(*birthSpec)

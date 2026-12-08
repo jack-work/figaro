@@ -187,9 +187,22 @@ func (c *metaCache) loadOnce(path string) (*metaState, error) {
 	return fresh, nil
 }
 
+type BackendOption func(*XwalBackend)
+
+func DelayingSyncs(before func(aria string)) BackendOption {
+	return func(b *XwalBackend) { b.store.syncs.before = before }
+}
+
 // segmentSize <= 0 takes the configured default.
-func NewXwalBackend(root string, segmentSize int) (*XwalBackend, error) {
-	return runOpenSteps(root, segmentSize, "")
+func NewXwalBackend(root string, segmentSize int, opts ...BackendOption) (*XwalBackend, error) {
+	b, err := runOpenSteps(root, segmentSize, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range opts {
+		o(b)
+	}
+	return b, nil
 }
 
 func runOpenSteps(root string, segmentSize int, live string) (*XwalBackend, error) {
@@ -776,6 +789,15 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	}
 	patch = b.withRoute(parent, patch)
 	warm := b.residentForm(parent)
+	if parent != "" && !b.store.isStump(parent) {
+		lift, err := b.authorityAtFork(parent, atMainLT, warm)
+		if err != nil {
+			return "", 0, err
+		}
+		if lift != nil {
+			opts = append(opts, lift)
+		}
+	}
 	child, version, stamped, err := b.store.ForkWith(parent, atMainLT, patch, opts...)
 	if err != nil {
 		return "", 0, err
@@ -833,6 +855,15 @@ func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...Bir
 	inherited, _ := b.FormState(parent)
 	if err := form.CheckKind(inherited, inherited.Apply(patch), true); err != nil {
 		return "", 0, err
+	}
+	if parent != "" && !b.store.isStump(parent) {
+		lift, err := b.authorityAtFork(parent, 0, b.residentForm(parent))
+		if err != nil {
+			return "", 0, err
+		}
+		if lift != nil {
+			opts = append(opts, lift)
+		}
 	}
 	id, version, stamped, err := b.store.CreateForm(parent, patch, opts...)
 	if err != nil {

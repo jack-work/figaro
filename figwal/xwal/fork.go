@@ -236,3 +236,15 @@ func (t *Trunks) forkBaseOf(key string) uint64 {
 	base, _ := disk.ForkBaseOf(t.irDir(key))
 	return base
 }
+
+func (x *XWAL) ChannelIndexAt(name string, at uint64) (uint64, error) {
+	ch := x.channel(name)
+	if ch == nil || at == 0 {
+		return 0, nil
+	}
+	if ch.unkeyed {
+		return x.CursorAt(at, name)
+	}
+	idx, _, err := ch.lookupAtOrBelow(at)
+	return idx, err
+}

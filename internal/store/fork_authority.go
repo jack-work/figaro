@@ -1,0 +1,107 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
+)
+
+var ErrParentNotDurable = errors.New("the parent's last writes are not durable yet; retry the fork")
+
+var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}
+
+type authorityLift func(inherited uint64) (message.Patch, error)
+
+func liftAuthority(lift authorityLift) BirthOption {
+	return func(b *birthSpec) { b.lift = lift }
+}
+
+func residentAuthority(was form.Snapshot, exact bool, now form.Snapshot) message.Patch {
+	var out message.Patch
+	for _, path := range residentAuthorityPaths {
+		before, had := was.Get(path)
+		after, has := now.Get(path)
+		if exact && had == has && (!has || form.NewValue(before).Equal(form.NewValue(after))) {
+			continue
+		}
+		out = form.Merge(out, replaceAt(strings.Split(path, "."), before, had, after, has))
+	}
+	return out
+}
+
+func replaceAt(path []string, before json.RawMessage, had bool, after json.RawMessage, has bool) message.Patch {
+	leaf := path[len(path)-1]
+	var was form.Value
+	if had {
+		was = form.NewValue(before)
+	}
+	o := &form.ObjectPatch{}
+	if has {
+		o.Update = map[string]form.Patch{leaf: {Scalar: &form.ScalarPatch{Before: was, After: form.NewValue(after)}}}
+	} else {
+		o.Delete = map[string]form.Value{leaf: was}
+	}
+	p := form.Patch{Object: o}
+	for i := len(path) - 2; i >= 0; i-- {
+		p = form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{path[i]: p}}}
+	}
+	return p
+}
+
+func (b *XwalBackend) residentLift(parent string, atMainLT uint64, warm *formState) authorityLift {
+	return func(inherited uint64) (message.Patch, error) {
+		target, now := warm.version, warm.snap
+		if atMainLT > 0 {
+			cut, err := b.store.formIndexAt(parent, atMainLT)
+			if err != nil || cut <= inherited {
+				return message.Patch{}, nil
+			}
+			if now, err = b.FormStateAt(parent, cut); err != nil {
+				return message.Patch{}, ErrParentNotDurable
+			}
+			target = cut
+		}
+		if inherited >= target {
+			return message.Patch{}, nil
+		}
+		was, err := b.FormStateAt(parent, inherited)
+		return residentAuthority(was, err == nil, now), nil
+	}
+}
+
+func (s *XwalStore) formIndexAt(aria string, atMainLT uint64) (uint64, error) {
+	x, err := s.trunks.Head(aria)
+	if err != nil {
+		return 0, err
+	}
+	defer x.Close()
+	return x.ChannelIndexAt(chanForm, atMainLT)
+}
+
+func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *formState) (BirthOption, error) {
+	if warm != nil {
+		return liftAuthority(b.residentLift(parent, atMainLT, warm)), nil
+	}
+	if b.store.awaitParentSyncs(parent) != nil && b.store.formUnsynced(parent) {
+		return nil, ErrParentNotDurable
+	}
+	return nil, nil
+}
+
+func (s *XwalStore) formUnsynced(aria string) bool {
+	for _, cs := range s.syncs.of(aria) {
+		if cs.key.channel != chanForm {
+			continue
+		}
+		cs.mu.Lock()
+		behind := cs.want > cs.done
+		cs.mu.Unlock()
+		if behind {
+			return true
+		}
+	}
+	return false
+}

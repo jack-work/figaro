@@ -617,6 +617,13 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 		return 0, message.Patch{}, 0, err
 	}
 	defer x.Close()
+	if b.lift != nil {
+		lifted, err := b.lift(inheritedFormVersion(x))
+		if err != nil {
+			return 0, message.Patch{}, 0, err
+		}
+		patch = form.Merge(lifted, patch)
+	}
 	pb, err := json.Marshal(patch)
 	if err != nil {
 		return 0, message.Patch{}, 0, err
@@ -796,6 +803,13 @@ func (s *XwalStore) writeStumpBirth(stump string, cbPatch *message.Patch) error 
 }
 
 // mainTailOf keys a record to the LT the next append will take.
+func inheritedFormVersion(x *xwal.XWAL) uint64 {
+	if _, last, ok := x.ChannelBounds(chanForm); ok {
+		return last
+	}
+	return 0
+}
+
 func mainTailOf(x *xwal.XWAL) uint64 {
 	for _, ch := range x.Channels() {
 		if ch.Name == chanIR {
