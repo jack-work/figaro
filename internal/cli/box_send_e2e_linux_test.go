@@ -13,8 +13,8 @@ import (
 
 // Defends a box reporting to a seat through the real CLI and the box door: a
 // box holding send:role:@R and no read on R reaches R's holder with send -f
-// and with a blocking send, and learns nothing of it, not even who holds it;
-// an aria outside its grants stays unseen.
+// and with a blocking send by flag or by position, and learns nothing of it,
+// not even who holds it; an aria outside its grants stays unseen.
 func TestABoxReportsToASeatItMayNotRead(t *testing.T) {
 	if testing.Short() {
 		t.Skip("spawns a daemon; skipped under -short")
@@ -85,6 +85,22 @@ principals = ["sandbox:b@local:box"]
 	prov.awaitAsk(t, n, 30*time.Second, "box waits on its seat")
 	if strings.Contains(out, holder) || strings.Contains(out, ariaName(holder)) {
 		t.Fatalf("a blocking send told a send-only box who holds the seat: %q", out)
+	}
+
+	n = prov.count()
+	out, err = box("send", desk, "--", "box names its seat positionally")
+	if err != nil {
+		t.Fatalf("a positional send to the seat failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "but not listen") || strings.Contains(out, "noted") || strings.Contains(out, holder) || strings.Contains(out, ariaName(holder)) {
+		t.Fatalf("a positional send showed a send-only box the holder or its turn: %q", out)
+	}
+	prov.awaitAsk(t, n, 30*time.Second, "box names its seat positionally")
+
+	if out, err := box("send", desk+":1", "--", "box forks its seat"); err == nil {
+		t.Fatalf("a send-only box forked the seat at a turn:\n%s", out)
+	} else if strings.Contains(out, holder) || strings.Contains(out, ariaName(holder)) {
+		t.Fatalf("a refused fork-send named the seat's holder: %q", out)
 	}
 
 	for _, args := range [][]string{
