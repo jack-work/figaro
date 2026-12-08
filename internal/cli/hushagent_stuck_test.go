@@ -74,7 +74,7 @@ var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_
 
 func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
 	var files []string
-	for _, pattern := range []string{"hush*.go", filepath.Join("..", "boot", "hush*.go")} {
+	for _, pattern := range []string{"hush*.go", filepath.Join("..", "boot", "hush*.go"), filepath.Join("..", "boot", "peeruid*.go")} {
 		found, err := filepath.Glob(pattern)
 		require.NoError(t, err)
 		files = append(files, found...)
@@ -93,10 +93,11 @@ func TestNothingThatStartsOrStopsAHushAgentSignalsAProcess(t *testing.T) {
 		}
 		require.False(t, renamedSignalImport.Match(raw), "%s imports syscall, unix or exec under another name", f)
 	}
-	require.Greater(t, scanned, 5)
+	require.Greater(t, scanned, 7)
 }
 
 func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
+	entry := filepath.Join("..", "boot", "hushagent.go")
 	roots := []string{"..", filepath.Join("..", "..", "cmd")}
 	checked := 0
 	for _, root := range roots {
@@ -112,11 +113,20 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 				return err
 			}
 			checked++
-			if strings.Contains(string(raw), ".EnsureReady()") {
-				t.Errorf("%s calls EnsureReady directly: every start goes through boot.EnsureHushReady", path)
-			}
-			if strings.Contains(string(raw), ".EnsureGrant(") && filepath.Base(path) != "hushagent.go" {
-				t.Errorf("%s calls EnsureGrant directly: grants go through boot.EnsureHushGrant", path)
+			isEntry := filepath.Clean(path) == filepath.Clean(entry)
+			for n, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "//") {
+					continue
+				}
+				if strings.Contains(line, "EnsureReady") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) {
+					t.Errorf("%s:%d names EnsureReady outside the entry point's own calls: every start goes through boot.EnsureHushReady", path, n+1)
+				}
+				if strings.Contains(line, "EnsureGrant") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) && !strings.Contains(line, "EnsureHushGrant") {
+					t.Errorf("%s:%d names EnsureGrant outside the entry point: grants go through boot.EnsureHushGrant", path, n+1)
+				}
+				if (strings.Contains(line, ".Encrypt(") || strings.Contains(line, ".Decrypt(")) && strings.Contains(path, "hush") {
+					t.Errorf("%s:%d calls Encrypt or Decrypt on the agent from a hush file: they start an agent behind the entry point's back", path, n+1)
+				}
 			}
 			return nil
 		})
