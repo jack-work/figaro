@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -62,9 +64,15 @@ func newHeldProvider(t *testing.T) *heldProvider {
 }
 
 type sendRig struct {
-	bin string
-	env []string
+	bin   string
+	env   []string
+	t     *testing.T
+	limit time.Duration
 }
+
+const rigCommandLimit = 5 * time.Minute
+
+const rigKillWait = 5 * time.Second
 
 func newSendRig(t *testing.T, baseURL string) *sendRig {
 	t.Helper()
@@ -87,7 +95,7 @@ func newSendRig(t *testing.T, baseURL string) *sendRig {
 	write("config/config.toml", "default_outfit = \"default\"\n")
 	write("config/outfits/default.toml", "[system]\nprovider = \"anthropic\"\nmodel = \"claude-sonnet-4-5\"\n")
 
-	rig := &sendRig{bin: smokeBinary(t), env: append(hostEnvWithoutKnobs(),
+	rig := &sendRig{t: t, bin: smokeBinary(t), env: append(hostEnvWithoutKnobs(),
 		"FIGARO_RUNTIME_DIR="+filepath.Join(root, "run"),
 		"FIGARO_NO_ANGELUS_SCOPE=1",
 		"HUSH_NO_AGENT_SCOPE=1",
@@ -108,8 +116,20 @@ func newSendRig(t *testing.T, baseURL string) *sendRig {
 }
 
 func (r *sendRig) cmd(args ...string) *exec.Cmd {
-	c := exec.Command(r.bin, args...)
+	limit := r.limit
+	if limit == 0 {
+		limit = rigCommandLimit
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	r.t.Cleanup(cancel)
+	c := exec.CommandContext(ctx, r.bin, args...)
 	c.Env = r.env
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.Cancel = func() error {
+		_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+		return c.Process.Kill()
+	}
+	c.WaitDelay = rigKillWait
 	return c
 }
 

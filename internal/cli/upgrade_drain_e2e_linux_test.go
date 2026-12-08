@@ -169,9 +169,7 @@ func (r *drainRig) point(exe string) {
 }
 
 func (r *drainRig) cmd(args ...string) *exec.Cmd {
-	c := exec.Command(r.link, args...)
-	c.Env = r.env
-	return c
+	return (&sendRig{t: r.t, bin: r.link, env: r.env}).cmd(args...)
 }
 
 func (r *drainRig) must(args ...string) string {
@@ -209,7 +207,7 @@ func (r *drainRig) await(within time.Duration, what string, ok func(daemonUnit) 
 
 func (r *drainRig) mint(prompt string) string {
 	r.t.Helper()
-	sr := &sendRig{bin: r.link, env: r.env}
+	sr := &sendRig{t: r.t, bin: r.link, env: r.env}
 	return sr.mint(r.t, prompt)
 }
 
