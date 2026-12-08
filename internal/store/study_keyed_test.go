@@ -188,3 +188,34 @@ func TestADollarSegmentIsRefusedInAGlob(t *testing.T) {
 		t.Fatal("a glob with a '$' segment was accepted")
 	}
 }
+
+func TestAStudyDeclarationCarriesTheStateAtItsVersion(t *testing.T) {
+	be, src, w := keyedFixture(t)
+	other, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "other"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, other, nil); err != nil {
+		t.Fatal(err)
+	}
+	saved := betweenStudyWriteAndRead
+	defer func() { betweenStudyWriteAndRead = saved }()
+	betweenStudyWriteAndRead = func(observer string) {
+		betweenStudyWriteAndRead = saved
+		if _, err := be.DropForm(observer, other); err != nil {
+			t.Error(err)
+		}
+	}
+	decl, err := be.StudyForm(w, src, []string{"queue.**"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := be.FormStateAt(w, decl.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := at.Get(form.StudiesKey)
+	if string(decl.Declared[form.StudiesKey]) != string(want) {
+		t.Fatalf("a declaration tagged v%d carries studies %s; the form at v%d holds %s", decl.Version, decl.Declared[form.StudiesKey], decl.Version, want)
+	}
+}

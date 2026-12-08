@@ -74,6 +74,8 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 	return b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, nil, remove))
 }
 
+var betweenStudyWriteAndRead = func(string) {}
+
 func RefuseKeyedCastStudy(snap form.KeyGetter, roleID string) error {
 	if !slices.Contains(form.Studies(snap), roleID) {
 		return nil
@@ -85,20 +87,21 @@ func RefuseKeyedCastStudy(snap form.KeyGetter, roleID string) error {
 }
 
 func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (StudyDecl, error) {
-	version, applied, err := b.ApplyFormEffectPrivilegedIf(observerID, patch, 0)
+	_, applied, err := b.ApplyFormEffectPrivilegedIf(observerID, patch, 0)
 	if err != nil {
 		return StudyDecl{}, err
 	}
-	snap, err := b.FormState(observerID)
+	betweenStudyWriteAndRead(observerID)
+	at, err := b.FormAt(observerID)
 	if err != nil {
 		return StudyDecl{}, err
 	}
 	declared := map[string]json.RawMessage{}
 	for _, k := range []string{form.StudiesKey, form.StudyKeysKey} {
-		raw, _ := snap.Get(k)
+		raw, _ := at.Snapshot.Get(k)
 		declared[k] = raw
 	}
-	return StudyDecl{Studies: form.Studies(snap), Version: version, Changed: !applied.IsIdentity(), Declared: declared}, nil
+	return StudyDecl{Studies: form.Studies(at.Snapshot), Version: at.Version, Changed: !applied.IsIdentity(), Declared: declared}, nil
 }
 
 // KindWord: both halves of study, the agent's and the hub's, must agree about
