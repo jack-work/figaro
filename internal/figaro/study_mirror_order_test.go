@@ -15,11 +15,14 @@ func TestAnOlderStudyReadArrivingLateLeavesTheMirrorAsTheNewerOneSetIt(t *testin
 	a := &Agent{id: "mirror", form: &form.State{}}
 	declared := func(ids ...string) map[string]json.RawMessage {
 		set := map[string]json.RawMessage{}
+		keys := map[string]any{}
 		for _, id := range ids {
 			set[id] = json.RawMessage("true")
+			keys[id] = map[string]any{form.WholeFormGlob: map[string]bool{"$": true}}
 		}
 		raw, _ := json.Marshal(set)
-		return map[string]json.RawMessage{form.StudiesKey: raw, form.StudyKeysKey: nil}
+		globs, _ := json.Marshal(keys)
+		return map[string]json.RawMessage{form.StudiesKey: raw, form.StudyKeysKey: globs}
 	}
 	a.publishStudies(store.StudyDecl{Studies: []string{"@a", "@b"}, Version: 7, Changed: true, Declared: declared("@a", "@b")})
 	a.publishStudies(store.StudyDecl{Studies: []string{"@a"}, Version: 5, Changed: true, Declared: declared("@a")})

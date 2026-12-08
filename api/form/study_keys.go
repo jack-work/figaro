@@ -32,7 +32,7 @@ func Studies(snap KeyGetter) []string {
 	}
 	var ids []string
 	for id, v := range entries {
-		if string(v) == "true" && OneSegmentID(id) {
+		if string(v) == "true" && OneSegmentID(id) && len(StudyGlobs(snap, id)) > 0 {
 			ids = append(ids, id)
 		}
 	}

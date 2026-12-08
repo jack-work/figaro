@@ -29,6 +29,14 @@ func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
 			want: map[string][]string{"@a": {"brief"}}, notes: true},
 		{name: "a literal study_keys entry for a malformed member is removed", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey: `{"@a.secret":["x"],"@a":["brief"]}`},
 			want: map[string][]string{"@a": {"brief"}}, notes: true},
+		{name: "an empty keys object is no study, not a whole-form one", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `{}`},
+			want: map[string][]string{}, notes: true},
+		{name: "a keys object whose leaves are not true is no study", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `{"x":{"$":"yes"}}`},
+			want: map[string][]string{}, notes: true},
+		{name: "a '$' at the top of a keys object is no glob", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `{"$":true}`},
+			want: map[string][]string{}, notes: true},
+		{name: "a scalar study_keys root widens nothing", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey: `7`},
+			want: map[string][]string{}, notes: true, notesAgain: true},
 		{name: "a string study_keys value is its one glob", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `"queue.**"`},
 			want: map[string][]string{"@a": {"queue.**"}}},
 		{name: "any other scalar study_keys value ends the study", in: map[string]string{StudiesKey: `["@a"]`, StudyKeysKey + ".@a": `7`},
@@ -55,5 +63,12 @@ func TestStudiesKeyedMovesEveryListShape(t *testing.T) {
 				t.Fatalf("a second run changed the form or its note: %q", note)
 			}
 		})
+	}
+}
+
+func TestAStudyEntryWithNoGlobIsNoStudy(t *testing.T) {
+	s := migrationSnap(map[string]string{StudyPath("@a"): `true`, StudyPath("@b"): `true`, StudyGlobPath("@b", "brief"): `true`})
+	if got := Studies(s); !slices.Equal(got, []string{"@b"}) {
+		t.Fatalf("studies = %v, want [@b]", got)
 	}
 }

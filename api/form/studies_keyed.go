@@ -110,16 +110,36 @@ func studyKeyListsToLeaves(s Snapshot) (Patch, string) {
 }
 
 func wholeFormStudiesGetStarStar(s Snapshot) (Patch, string) {
-	set := map[string]json.RawMessage{}
-	for _, fid := range Studies(s) {
-		if len(StudyGlobs(s, fid)) == 0 {
-			set[StudyGlobPath(fid, WholeFormGlob)] = json.RawMessage("true")
-		}
-	}
-	if len(set) == 0 {
+	raw, ok := s.Get(StudiesKey)
+	if !ok {
 		return Patch{}, ""
 	}
-	return Build(s, set, nil), ""
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return Patch{}, ""
+	}
+	keysRaw, hasKeys := s.Get(StudyKeysKey)
+	if hasKeys && ShapeObject().Check(keysRaw) != nil {
+		return Patch{}, StudyKeysKey + " is not an object: no study is given **"
+	}
+	set := map[string]json.RawMessage{}
+	var remove []string
+	var notes []string
+	for fid, v := range entries {
+		if string(v) != "true" || !OneSegmentID(fid) || len(StudyGlobs(s, fid)) > 0 {
+			continue
+		}
+		if _, held := s.Get(StudyKeysKey + "." + fid); held {
+			notes = append(notes, "study of "+fid+" ended: its keys hold no glob, and a study with none would show the whole form")
+			remove = append(remove, StudyPath(fid), StudyKeysKey+"."+fid)
+			continue
+		}
+		set[StudyGlobPath(fid, WholeFormGlob)] = json.RawMessage("true")
+	}
+	if len(set) == 0 && len(remove) == 0 {
+		return Patch{}, joinNotes(notes)
+	}
+	return Build(s, set, remove), joinNotes(notes)
 }
 
 func putLeaf(tree map[string]any, segs []string) {
