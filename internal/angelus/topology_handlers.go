@@ -255,7 +255,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 	agent := figaro.NewAgent(figaro.Config{
 		ID:              id,
 		Provider:        prov,
-		ProviderFactory: h.factoryIn(formStr("system.sandbox")),
+		ProviderFactory: h.boxedFactory(),
 		Models:          h.angelus.Models,
 		Toolbox:         figaro.Toolbox{Box: formStr("system.sandbox"), Tools: reg, Close: func() { box.Close() }},
 		ToolboxIn:       h.toolboxFor(id, cbState),

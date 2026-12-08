@@ -22,12 +22,14 @@ func providerKnobs(snap form.Snapshot) provider.Knobs {
 		Model:            snapshotString(snap, "system.model"),
 		MaxTokens:        snapshotInt(snap, "system.max_tokens"),
 		ReminderRenderer: snapshotString(snap, "system.reminder_renderer"),
+		Sandbox:          snapshotString(snap, sandboxKey),
 	}
 }
 
 func sameBuild(a, b provider.Knobs) bool {
 	return a.MaxTokens == b.MaxTokens &&
-		a.ReminderRenderer == b.ReminderRenderer
+		a.ReminderRenderer == b.ReminderRenderer &&
+		a.Sandbox == b.Sandbox
 }
 
 func (a *Agent) bindProvider(prov provider.Provider) {

@@ -156,7 +156,7 @@ func (hs *Handlers) KeepReleasingWorkersEvery(ctx context.Context, every time.Du
 func (s *WorkerPools) ForgetLease(box string) { s.forgetLease(box) }
 
 func (hs *Handlers) ProviderIn(box, name string) (provider.Provider, error) {
-	return hs.h.factoryIn(box)(name, provider.Knobs{})
+	return hs.h.boxedFactory()(name, provider.Knobs{Sandbox: box})
 }
 
 func (hs *Handlers) ToolsAtWake(box, figaroID string) []string {

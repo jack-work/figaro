@@ -39,8 +39,9 @@ func (h *handlers) rou2LeaseOf(sandboxName string) (string, error) {
 	return row.Rou2Lease, nil
 }
 
-func (h *handlers) factoryIn(sandboxName string) ProviderFactory {
+func (h *handlers) boxedFactory() ProviderFactory {
 	return func(name string, knobs provider.Knobs) (provider.Provider, error) {
+		sandboxName := knobs.Sandbox
 		if err := h.providerAllowedIn(sandboxName, name); err != nil {
 			return nil, err
 		}

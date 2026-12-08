@@ -37,6 +37,7 @@ type Knobs struct {
 	MaxTokens        int
 	ReminderRenderer string
 	Lease            string
+	Sandbox          string
 }
 
 type Bus interface {

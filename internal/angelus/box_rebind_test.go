@@ -11,6 +11,7 @@ import (
 
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/provider"
 )
 
@@ -170,6 +171,51 @@ func TestAMoveDuringARunningToolLetsItFinishAndMovesTheNextRound(t *testing.T) {
 	select {
 	case out := <-b.p.turns:
 		ranIn(t, out, b.judge.ws, b.alpha.ws)
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not finish")
+	}
+}
+
+type turnEnds chan string
+
+func (c turnEnds) Notify(method string, params any) error {
+	if method == rpc.MethodTurnDone {
+		if d, ok := params.(rpc.DoneEntry); ok {
+			c <- d.Reason
+		}
+	}
+	return nil
+}
+
+func TestMovingALiveAriaIntoABoxThatRefusesItsProviderStopsItsTurns(t *testing.T) {
+	judge, alpha := serveBox(t), serveBox(t)
+	p := &roundsProvider{rounds: []string{"pwd"}, turns: make(chan []string, 4)}
+	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\nproviders = [\"other\"]\n", judge.sock, alpha.sock)
+	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
+	b := twoBoxes{grantRig: r, judge: judge, alpha: alpha, p: p}
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranIn(t, b.turn(t, id.FigaroID), judge.ws)
+	b.move(t, id.FigaroID, "alpha")
+
+	live, ok := r.a.Registry.Get(id.FigaroID).(*figaro.Agent)
+	if !ok {
+		t.Fatal("the aria is not resident")
+	}
+	ends := make(turnEnds, 4)
+	defer live.Subscribe(ends)()
+	if _, err := r.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case reason := <-ends:
+		if !strings.Contains(reason, "does not allow provider") {
+			t.Fatalf("turn in a box that refuses its provider ended %q", reason)
+		}
+	case out := <-p.turns:
+		t.Fatalf("the refused provider ran a turn: %q", out)
 	case <-time.After(15 * time.Second):
 		t.Fatal("the turn did not finish")
 	}

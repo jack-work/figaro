@@ -117,12 +117,13 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		Model:            cbStr("system.model"),
 		MaxTokens:        cbInt("system.max_tokens"),
 		ReminderRenderer: cbStr("system.reminder_renderer"),
+		Sandbox:          cbStr("system.sandbox"),
 	}
 	logged := form.IsLog(cbSnap)
 	var prov providerPkg.Provider
 	var factory ProviderFactory
 	if !logged {
-		factory = h.factoryIn(cbStr("system.sandbox"))
+		factory = h.boxedFactory()
 		var err error
 		if prov, err = factory(provName, knobs); err != nil {
 			return nil, fmt.Errorf("restore %s: create provider: %w", ariaID, err)
