@@ -1006,7 +1006,14 @@ func (b *XwalBackend) NodeLink(id string) (NodeLink, bool) { return b.store.Node
 func (b *XwalBackend) Nodes() []NodeView { return b.labelAll(b.unburied(b.store.Nodes())) }
 func (b *XwalBackend) NodeID() string    { return b.store.NodeID() }
 func (b *XwalBackend) MatchID(prefix string, limit int) []string {
-	return b.store.MatchID(prefix, limit)
+	if b.buriedState.Load() == buriedNone {
+		return b.store.MatchID(prefix, limit)
+	}
+	ids := slices.DeleteFunc(b.store.MatchID(prefix, -1), b.Buried)
+	if limit >= 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids
 }
 func (b *XwalBackend) Conversations() []NodeView {
 	return b.labelAll(b.unburied(b.store.Conversations()))

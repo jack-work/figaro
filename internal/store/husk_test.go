@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -182,4 +183,33 @@ func TestADeleteKeepsTheHuskOfAStudyDeclaredButNotIndexed(t *testing.T) {
 		t.Fatal("the delete kept the husk but left the declared studier unpinned")
 	}
 	requireOwed(t, be, src, delivered)
+}
+
+func TestAHuskIsNotMatchedByItsIDPrefix(t *testing.T) {
+	be, src, _, _ := studiedUnboundForm(t)
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.Studied(src); err != nil {
+		t.Fatalf("the studied form left no husk: %v", err)
+	}
+	if got := be.MatchID(src[:6], -1); slices.Contains(got, src) {
+		t.Fatalf("a husk still matches its id prefix: %v", got)
+	}
+	for tries := 0; ; tries++ {
+		live, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "alive"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if live > src {
+			break
+		}
+		if tries == 64 {
+			t.Skip("no live form sorted after the husk")
+		}
+	}
+	all := be.MatchID("@", -1)
+	if got := be.MatchID("@", len(all)); len(got) != len(all) || slices.Contains(got, src) {
+		t.Fatalf("a limited match spent its limit on a husk: %v, want %v", got, all)
+	}
 }
