@@ -374,6 +374,16 @@ func TestAClientMayNotNameATopLevelMemberWithADot(t *testing.T) {
 	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: policy})); err != nil {
 		t.Fatalf("the owner setting a child policy keyed by paths: %v", err)
 	}
+	dottedTop := form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"system.sandbox": one(`"local"`)}}}
+	for name, req := range map[string]rpc.ImportRequest{
+		"form":         {Outfit: "judged", Form: dottedTop},
+		"outfit_patch": {Outfit: "imported", OutfitPatch: dottedTop},
+	} {
+		raw, _ := json.Marshal(req)
+		if _, err := d.h[rpc.MethodImport](asOwner(), raw); err == nil || !strings.Contains(err.Error(), "a dot") {
+			t.Fatalf("an import whose %s names a dotted top-level member: %v", name, err)
+		}
+	}
 	if got := d.sandboxOf(t, child); got != "judge" {
 		t.Fatalf("the child moved to %q", got)
 	}
@@ -673,5 +683,44 @@ func TestOnlyTheOwnerNamesAMemberWithADotUnderSystem(t *testing.T) {
 	planted := form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{"note.x": one(`1`)}}}}}}
 	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: planted})); err != nil {
 		t.Fatalf("the owner naming a dotted member under system: %v", err)
+	}
+}
+
+// A box's write that meets an owner write between its judging and its commit
+// is judged again on the moved form and lands; the box sees no refusal.
+func TestAPinnedWriteThatLosesARaceIsJudgedAgainAndLands(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatal(err)
+	}
+	child := forked.Alternative
+	hook := &writeAfterJudging{Backend: d.a.Backend}
+	d.a.Backend = hook
+	hook.land = func() {
+		owner := form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"owner"`)}, nil)
+		if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: owner})); err != nil {
+			t.Error(err)
+		}
+	}
+	hook.armed.Store(true)
+	tags := form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.tags": json.RawMessage(`{"1":{"note":"box"}}`)}, nil)
+	if err := c.Call(context.Background(), rpc.MethodSet, claimed(t, parent.FigaroID, withAria(t, child, rpc.SetRequest{Patch: tags})), nil); err != nil {
+		t.Fatalf("a box write that lost one race: %v", err)
+	}
+	if hook.armed.Load() {
+		t.Fatal("the owner's write never landed between the judging and the commit: this test shows nothing")
+	}
+	snap, _ := d.backend.FormState(child)
+	if v := snap.Lookup("mantra"); v == nil || *v != "owner" {
+		t.Fatalf("the owner's write: %v", v)
+	}
+	if v := snap.Lookup("system.tags.1.note"); v == nil || *v != "box" {
+		t.Fatalf("the box's write: %v", v)
 	}
 }
