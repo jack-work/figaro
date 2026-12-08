@@ -1,0 +1,174 @@
+package angelus_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/rpc"
+)
+
+func (d doorRig) wholeFormWith(t *testing.T, id string, keys map[string]any) form.Patch {
+	t.Helper()
+	before, err := d.backend.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := map[string]json.RawMessage{}
+	for k, v := range keys {
+		raw, _ := json.Marshal(v)
+		set[k] = raw
+	}
+	after := before.Apply(form.Build(before, set, nil))
+	return form.Patch{Scalar: &form.ScalarPatch{Before: before.Root(), After: after.Root()}}
+}
+
+func refusedWhole(t *testing.T, what string, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("%s: a patch replacing the whole form was taken", what)
+	}
+	if !strings.Contains(err.Error(), "replaces the whole form") {
+		t.Fatalf("%s: refused, but not as a whole-form patch: %v", what, err)
+	}
+}
+
+// The Inspector's probe: a tool in a box, claiming its own aria, sends its
+// outfit-born child a patch whose root is a scalar holding the whole form
+// with system.sandbox moved out. No key guard sees a root scalar, so the door
+// refuses the shape itself, through set and qua.
+func TestABoxMayNotReplaceAWholeFormToLeaveItsBox(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.grants.outfits": json.RawMessage(`["judged"]`)}, nil)
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, parent.FigaroID, rpc.SetRequest{Patch: grant})); err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	fork := withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID, Outfits: []string{"judged"}})
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, fork), &forked); err != nil {
+		t.Fatalf("the box forking a child: %v", err)
+	}
+	child := forked.Alternative
+	asParent := func(method string, req any) error {
+		return c.Call(context.Background(), method, claimed(t, parent.FigaroID, withAria(t, child, req)), nil)
+	}
+	for _, to := range []string{"local", ""} {
+		out := d.wholeFormWith(t, child, map[string]any{"system.sandbox": to, "system.cwd": "/"})
+		refusedWhole(t, "set to "+to, asParent(rpc.MethodSet, rpc.SetRequest{Patch: out}))
+		refusedWhole(t, "qua to "+to, asParent(rpc.MethodQua, rpc.QuaRequest{Text: "go", Form: &rpc.FormInput{Patch: &out}}))
+		if got := d.sandboxOf(t, child); got != "judge" {
+			t.Fatalf("a refused whole-form patch moved the child to %q", got)
+		}
+	}
+}
+
+// Every guard that walks the patch's entries sees nothing of a root scalar;
+// each is shown a whole-form patch that breaks it, and the form is unchanged.
+func TestAWholeFormPatchIsRefusedBeforeAnyKeyGuard(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	aria, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inBox, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := boxMintsForm(t, d.dial(t), "El Inspector")
+	for _, tc := range []struct {
+		guard string
+		id    string
+		keys  map[string]any
+	}{
+		{"shape", aria.FigaroID, map[string]any{"system.thinking_budget": "lots"}},
+		{"reap", aria.FigaroID, map[string]any{"runtime.reaped": true}},
+		{"retirement", aria.FigaroID, map[string]any{"system.retirement": "soon"}},
+		{"role out of box", role, map[string]any{"target-aria": aria.FigaroID}},
+		{"sandbox", inBox.FigaroID, map[string]any{"system.sandbox": "nowhere"}},
+	} {
+		before, _ := d.backend.FormState(tc.id)
+		p := d.wholeFormWith(t, tc.id, tc.keys)
+		_, err := d.h[rpc.MethodSet](asOwner(), withAria(t, tc.id, rpc.SetRequest{Patch: p}))
+		refusedWhole(t, tc.guard, err)
+		if now, _ := d.backend.FormState(tc.id); !now.Diff(before).IsIdentity() {
+			t.Fatalf("%s: a refused whole-form patch changed the form", tc.guard)
+		}
+	}
+}
+
+// Every method that takes a patch from a client refuses one that replaces the
+// whole form, at every field a patch rides in.
+func TestEveryClientPatchFieldRefusesAWholeFormPatch(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	aria, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := d.wholeFormWith(t, aria.FigaroID, map[string]any{"mantra": "whole"})
+	list := form.Patch{List: &form.ListPatch{Create: []form.KeyedValue{{Key: "a", Value: form.NewValue(json.RawMessage(`1`))}}}}
+	for _, p := range []form.Patch{whole, list} {
+		for _, tc := range []struct {
+			method string
+			id     string
+			req    any
+		}{
+			{rpc.MethodSet, aria.FigaroID, rpc.SetRequest{Patch: p}},
+			{rpc.MethodQua, aria.FigaroID, rpc.QuaRequest{Text: "go", Form: &rpc.FormInput{Patch: &p}}},
+			{rpc.MethodFork, aria.FigaroID, rpc.ForkRequest{FigaroID: aria.FigaroID, Patch: &p}},
+			{rpc.MethodCast, aria.FigaroID, rpc.CastRequest{RolePatch: &p}},
+			{rpc.MethodReroute, aria.FigaroID, rpc.RerouteRequest{FigaroID: aria.FigaroID, Outfits: []string{"mock"}, Pins: &p}},
+			{rpc.MethodCreate, "", rpc.CreateRequest{Patch: &p, Outfits: []string{"mock"}}},
+			{rpc.MethodFormCreate, "", rpc.FormCreateRequest{Patch: &p}},
+			{rpc.MethodFormBind, "", rpc.FormBindRequest{Patch: &p}},
+			{rpc.MethodImport, "", rpc.ImportRequest{Outfit: "imported", OutfitPatch: p}},
+			{rpc.MethodImport, "", rpc.ImportRequest{Outfit: "imported", Form: p}},
+		} {
+			raw, _ := json.Marshal(tc.req)
+			if tc.id != "" {
+				raw = withAria(t, tc.id, tc.req)
+			}
+			_, err := d.h[tc.method](asOwner(), raw)
+			refusedWhole(t, tc.method, err)
+		}
+	}
+}
+
+// The owner's own whole-form edits arrive as an object patch, a diff of the
+// form as edited, and are not refused, even where a key flips between a value
+// and an object.
+func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	aria, err := d.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := d.backend.FormState(aria.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := form.Snapshot{}.Apply(form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"edited"`), "brief": json.RawMessage(`"x"`)}, nil))
+	edited = edited.Apply(form.Build(edited, map[string]json.RawMessage{"brief.detail": json.RawMessage(`"y"`)}, nil))
+	for _, k := range []string{"system", "aria_id"} {
+		if raw, ok := before.Get(k); ok {
+			edited = edited.Apply(form.Build(edited, map[string]json.RawMessage{k: raw}, nil))
+		}
+	}
+	p := edited.Diff(before)
+	if p.Object == nil {
+		t.Fatalf("a whole-form edit diffs to %+v, not an object patch", p)
+	}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, aria.FigaroID, rpc.SetRequest{Patch: p})); err != nil {
+		t.Fatalf("the owner's whole-form edit: %v", err)
+	}
+	now, _ := d.backend.FormState(aria.FigaroID)
+	if v := now.Lookup("brief.detail"); v == nil || *v != "y" {
+		t.Fatalf("the owner's edit did not land: %v", now.Lookup("brief.detail"))
+	}
+}

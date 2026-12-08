@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -32,4 +33,51 @@ func refusingShapelessPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 		}
 		return next(ctx, params)
 	}
+}
+
+var clientPatchFields = map[string][][]string{
+	rpc.MethodSet:        {{"patch"}},
+	rpc.MethodQua:        {{"form", "patch"}},
+	rpc.MethodCreate:     {{"patch"}},
+	rpc.MethodFork:       {{"patch"}},
+	rpc.MethodFormCreate: {{"patch"}},
+	rpc.MethodFormBind:   {{"patch"}},
+	rpc.MethodCast:       {{"role_patch"}},
+	rpc.MethodReroute:    {{"pins"}},
+	rpc.MethodImport:     {{"outfit_patch"}, {"form"}},
+}
+
+func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
+	fields, ok := clientPatchFields[method]
+	if !ok {
+		return next
+	}
+	return func(ctx context.Context, params json.RawMessage) (any, error) {
+		for _, path := range fields {
+			raw, ok := jsonAt(params, path)
+			if !ok {
+				continue
+			}
+			var p form.Patch
+			if json.Unmarshal(raw, &p) == nil && (p.Scalar != nil || p.List != nil) {
+				return nil, fmt.Errorf("%s: %s replaces the whole form; send an object patch that names the keys it changes", method, strings.Join(path, "."))
+			}
+		}
+		return next(ctx, params)
+	}
+}
+
+func jsonAt(raw json.RawMessage, path []string) (json.RawMessage, bool) {
+	for _, k := range path {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			return nil, false
+		}
+		v, ok := fields[k]
+		if !ok {
+			return nil, false
+		}
+		raw = v
+	}
+	return raw, true
 }
