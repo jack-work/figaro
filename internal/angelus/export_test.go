@@ -2,6 +2,7 @@ package angelus
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -208,3 +209,11 @@ func (a *Angelus) liveChildrenOf(id string) []string {
 }
 
 func (hs *Handlers) FanoutDriftForTest() []rpc.FanoutDrift { return hs.h.angelus.fanoutDrift() }
+
+func (hs *Handlers) BehindTheDoorForTest(method string) jkrpc.HandlerFunc {
+	return hs.h.ariaMethod(method)
+}
+
+func (hs *Handlers) DressParamsForTest(ctx context.Context, method, id string, params json.RawMessage) (json.RawMessage, error) {
+	return hs.h.dressParams(ctx, method, id, params)
+}
