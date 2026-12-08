@@ -74,6 +74,16 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 	return b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, nil, remove))
 }
 
+func RefuseKeyedCastStudy(snap form.KeyGetter, roleID string) error {
+	if !slices.Contains(form.Studies(snap), roleID) {
+		return nil
+	}
+	if keys := form.StudyKeys(snap, roleID); keys != nil {
+		return fmt.Errorf("already studying %s with keys %s: drop it first to cast it", roleID, strings.Join(keys, ","))
+	}
+	return nil
+}
+
 func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (StudyDecl, error) {
 	version, applied, err := b.ApplyFormEffectPrivilegedIf(observerID, patch, 0)
 	if err != nil {

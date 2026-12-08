@@ -228,18 +228,26 @@ func (a *Agent) serviceCast(op *castOp) castResult {
 		}
 	}
 
-	already := false
-	for _, id := range StudiesFromSnapshot(a.form.Snapshot()) {
-		if id == res.roleID {
-			already = true
-			break
-		}
+	held, err := a.backend.FormState(a.id)
+	if err != nil {
+		res.err = fmt.Errorf("cast: %w", err)
+		return res
 	}
-	if !already {
-		if _, err := a.Study(res.roleID, nil); err != nil {
-			res.err = fmt.Errorf("cast: study %s: %w", res.roleID, err)
-			return res
-		}
+	if err := store.RefuseKeyedCastStudy(held, res.roleID); err != nil {
+		res.err = fmt.Errorf("cast: study %s: %w", res.roleID, err)
+		return res
+	}
+	if err := a.requireStudyTarget(res.roleID); err != nil {
+		res.err = fmt.Errorf("cast: study %s: %w", res.roleID, err)
+		return res
+	}
+	decl, err := a.declareStudy(res.roleID, nil, false)
+	if err != nil {
+		res.err = fmt.Errorf("cast: study %s: %w", res.roleID, err)
+		return res
+	}
+	if decl.Changed {
+		a.appendStudyMark(res.roleID, true)
 		res.studied = true
 	}
 

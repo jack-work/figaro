@@ -96,6 +96,13 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 		}
 	}
 
+	held, err := b.FormState(ariaID)
+	if err != nil {
+		return res, err
+	}
+	if err := store.RefuseKeyedCastStudy(held, res.RoleID); err != nil {
+		return res, fmt.Errorf("cast: study %s: %w", res.RoleID, err)
+	}
 	studies, err := h.studyForHub(ariaID, res.RoleID, nil, false)
 	if err != nil {
 		return res, fmt.Errorf("cast: study %s: %w", res.RoleID, err)
