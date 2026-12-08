@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -91,7 +92,7 @@ var clientPatchesOf = map[string]clientRequest{
 	}),
 }
 
-func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
+func (h *handlers) refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
 	patchesOf, ok := clientPatchesOf[method]
 	if !ok {
 		return next
@@ -111,8 +112,14 @@ func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 			case c.patch.List != nil:
 				return nil, fmt.Errorf("%s: %s is a list patch at its root, and a form is not a list; send an object patch that names the keys it changes", method, c.field)
 			}
-			if name, dotted := dottedMember(*c.patch); dotted && !c.paths {
+			if c.paths {
+				continue
+			}
+			if name, dotted := dottedMember(*c.patch); dotted {
 				return nil, fmt.Errorf("%s: %s names the top-level member %q, and a dot there reads as a path once the form is reloaded; nest it instead", method, c.field, name)
+			}
+			if path, dotted := dottedUnderHarness(*c.patch, nil); dotted && !h.callerOwnsOutright(ctx) {
+				return nil, fmt.Errorf("%s: %s names the member %q, and a dot in a member name under system or runtime reads as a path once the form is exported; nest it instead", method, c.field, path)
 			}
 		}
 		return next(ctx, canonical)
@@ -131,6 +138,66 @@ func dottedMember(p form.Patch) (string, bool) {
 	for k := range p.Object.Update {
 		if strings.Contains(k, ".") {
 			return k, true
+		}
+	}
+	return "", false
+}
+
+func (h *handlers) callerOwnsOutright(ctx context.Context) bool {
+	c := h.callerKeysOf(ctx)
+	if !c.owns || c.boxed {
+		return false
+	}
+	_, delegated := delegatedVia(ctx)
+	return !delegated
+}
+
+func harnessHeld(path []string) bool {
+	if len(path) == 0 || (path[0] != "system" && path[0] != "runtime") {
+		return false
+	}
+	return len(path) < 2 || path[0] != "system" || path[1] != "child_policy"
+}
+
+func dottedUnderHarness(p form.Patch, at []string) (string, bool) {
+	switch {
+	case p.Scalar != nil:
+		return dottedInValue(p.Scalar.After.Raw(), at)
+	case p.Object != nil:
+		for k, v := range p.Object.Set {
+			path := append(slices.Clone(at), k)
+			if harnessHeld(path) && strings.Contains(k, ".") {
+				return strings.Join(path, "/"), true
+			}
+			if name, dotted := dottedInValue(v.Raw(), path); dotted {
+				return name, true
+			}
+		}
+		for k, c := range p.Object.Update {
+			path := append(slices.Clone(at), k)
+			if harnessHeld(path) && strings.Contains(k, ".") {
+				return strings.Join(path, "/"), true
+			}
+			if name, dotted := dottedUnderHarness(c, path); dotted {
+				return name, true
+			}
+		}
+	}
+	return "", false
+}
+
+func dottedInValue(raw json.RawMessage, at []string) (string, bool) {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(raw, &members) != nil {
+		return "", false
+	}
+	for k, v := range members {
+		path := append(slices.Clone(at), k)
+		if harnessHeld(path) && strings.Contains(k, ".") {
+			return strings.Join(path, "/"), true
+		}
+		if name, dotted := dottedInValue(v, path); dotted {
+			return name, true
 		}
 	}
 	return "", false

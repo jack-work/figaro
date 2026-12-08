@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 )
 
@@ -588,5 +589,89 @@ func TestTwoMembersNamingOneFieldAreRefused(t *testing.T) {
 	mantras := form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"Mantra": form.NewValue(json.RawMessage(`"x"`)), "mantra": form.NewValue(json.RawMessage(`"y"`))}}}
 	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: mantras})); err != nil {
 		t.Fatalf("members of a form are data, and Mantra and mantra are two of them: %v", err)
+	}
+}
+
+// A member name with a dot under system or runtime reads as a path once the
+// form is flattened and rebuilt, as an export does: system["sandbox.x"]
+// comes back as system.sandbox = {x}. Only the owner may write one; a child
+// policy is keyed by paths and is exempt, and survives an export and import.
+func TestOnlyTheOwnerNamesAMemberWithADotUnderSystem(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatal(err)
+	}
+	child := forked.Alternative
+	one := func(v string) form.Value { return form.NewValue(json.RawMessage(v)) }
+	snap, _ := d.backend.FormState(child)
+	sys, _ := snap.Get("system")
+	var withDot map[string]json.RawMessage
+	_ = json.Unmarshal(sys, &withDot)
+	withDot["sandbox.x"] = json.RawMessage(`1`)
+	dotted, _ := json.Marshal(withDot)
+	for name, p := range map[string]form.Patch{
+		"update system":       {Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{"sandbox.x": one(`1`)}}}}}},
+		"set system":          {Object: &form.ObjectPatch{Set: map[string]form.Value{"system": form.NewValue(dotted)}}},
+		"scalar at system":    {Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Scalar: &form.ScalarPatch{Before: form.NewValue(sys), After: form.NewValue(dotted)}}}}},
+		"deeper under system": {Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{"tags": one(`{"a.b":1}`)}}}}}},
+		"under runtime":       {Object: &form.ObjectPatch{Update: map[string]form.Patch{"runtime": {Object: &form.ObjectPatch{Set: map[string]form.Value{"cut.x": one(`1`)}}}}}},
+	} {
+		for _, m := range []string{rpc.MethodSet, rpc.MethodQua} {
+			req := any(rpc.SetRequest{Patch: p})
+			if m == rpc.MethodQua {
+				req = rpc.QuaRequest{Form: &rpc.FormInput{Patch: &p}}
+			}
+			err := c.Call(context.Background(), m, claimed(t, parent.FigaroID, withAria(t, child, req)), nil)
+			if err == nil || !strings.Contains(err.Error(), "a dot in a member name under system or runtime") {
+				t.Errorf("%s through %s: %v", name, m, err)
+			}
+		}
+	}
+	if got := d.sandboxOf(t, child); got != "judge" {
+		t.Fatalf("the child's sandbox is %q", got)
+	}
+
+	policy := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.ChildPolicyKey: json.RawMessage(`{"system.scopes": ["send:parent"], "mantra": "a lane"}`)}, nil)
+	if err := c.Call(context.Background(), rpc.MethodSet, claimed(t, parent.FigaroID, withAria(t, child, rpc.SetRequest{Patch: policy})), nil); err != nil {
+		t.Fatalf("the box setting its child's policy, keyed by paths: %v", err)
+	}
+	snap, _ = d.backend.FormState(child)
+	want, _, err := form.ChildPolicy(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported := map[string]json.RawMessage{}
+	for k, v := range snap.All() {
+		if k != "aria_id" {
+			exported[k] = v
+		}
+	}
+	var imported rpc.ImportResponse
+	resp, err := d.h[rpc.MethodImport](asOwner(), json.RawMessage(mustJSON(t, rpc.ImportRequest{Outfit: "judged", Form: form.Build(form.Snapshot{}, exported, nil), Messages: []message.Message{{Role: message.RoleInput, Content: []message.Content{message.TextContent("hi")}}}})))
+	if err != nil {
+		t.Fatalf("importing the export: %v", err)
+	}
+	imported = resp.(rpc.ImportResponse)
+	back, _ := d.backend.FormState(imported.FigaroID)
+	got, _, err := form.ChildPolicy(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) || string(got["system.scopes"]) != string(want["system.scopes"]) || string(got["mantra"]) != string(want["mantra"]) {
+		t.Fatalf("the child policy came back as %v, want %v", got, want)
+	}
+	if s := back.Lookup("system.sandbox"); s == nil || *s != "judge" {
+		t.Fatalf("the imported sandbox is %v", s)
+	}
+
+	planted := form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{"system": {Object: &form.ObjectPatch{Set: map[string]form.Value{"note.x": one(`1`)}}}}}}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: planted})); err != nil {
+		t.Fatalf("the owner naming a dotted member under system: %v", err)
 	}
 }
