@@ -96,3 +96,141 @@ func TestABoundBirthIsReducedAfterTheBoundIsWritten(t *testing.T) {
 		}
 	}
 }
+
+func TestASupersededDefaultFormGoesWhenNothingIsBornFromIt(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	mint := func() string {
+		t.Helper()
+		id, version, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: id, BirthVersion: version}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	hosting := mint()
+	if _, _, err := be.ForkWith(hosting, 0, form.Build(form.Snapshot{}, map[string]json.RawMessage{"note": json.RawMessage(`"aria"`)}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	empty := mint()
+	edited := mint()
+	if _, err := be.ApplyFormPrivileged(edited, form.Build(form.Snapshot{}, map[string]json.RawMessage{"note": json.RawMessage(`"kept edit"`)}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	userForm, _, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), MintedBy("owner"), AtRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := mint()
+
+	collected := be.CollectSupersededDefaultForms()
+	if len(collected) != 1 || collected[0] != empty {
+		t.Fatalf("collected %v, want only %s", collected, empty)
+	}
+	for _, id := range []string{hosting, edited, userForm, current} {
+		if _, ok := be.NodeLink(id); !ok {
+			t.Fatalf("%s was collected", id)
+		}
+	}
+	if _, ok := be.NodeLink(empty); ok {
+		t.Fatalf("%s survived its collection", empty)
+	}
+}
+
+func TestACollectionKilledBeforeItsRecordIsSavedForgetsTheGoneForm(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	gone := "@0000000000000000000000000000dead"
+	if err := be.saveSupersededDefaultForms([]DefaultFormRecord{{FormID: gone, BirthVersion: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := be.CollectSupersededDefaultForms(); len(got) != 0 {
+		t.Fatalf("collected %v from a record whose form is gone", got)
+	}
+	left, err := be.supersededDefaultForms()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("records %v still name a form that is gone", left)
+	}
+}
+
+func TestASupersededDefaultFormADeclaredStudierReadsStays(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	old, version, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: old, BirthVersion: version}); err != nil {
+		t.Fatal(err)
+	}
+	studier, _, err := be.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"note": json.RawMessage(`"studier"`)}, nil), MintedBy("owner"), AtRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared, _ := json.Marshal([]string{old})
+	if _, err := be.ApplyFormPrivileged(studier, form.Build(form.Snapshot{}, map[string]json.RawMessage{StudiesKey: declared}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	current, cv, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: current, BirthVersion: cv}); err != nil {
+		t.Fatal(err)
+	}
+	if got := be.CollectSupersededDefaultForms(); len(got) != 0 {
+		t.Fatalf("collected %v, which a figaro declares it studies", got)
+	}
+	if _, ok := be.NodeLink(old); !ok {
+		t.Fatalf("%s was collected while declared", old)
+	}
+}
+
+func TestACollectedDefaultFormLeavesNoCachedForm(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	old, version, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: old, BirthVersion: version}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.form(old); err != nil {
+		t.Fatal(err)
+	}
+	current, cv, err := be.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: current, BirthVersion: cv}); err != nil {
+		t.Fatal(err)
+	}
+	if got := be.CollectSupersededDefaultForms(); len(got) != 1 || got[0] != old {
+		t.Fatalf("collected %v, want %s", got, old)
+	}
+	be.mu.Lock()
+	_, cached := be.forms[old]
+	be.mu.Unlock()
+	if cached {
+		t.Fatalf("%s is still cached after its collection", old)
+	}
+}

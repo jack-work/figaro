@@ -32,6 +32,7 @@ func (a *Angelus) topologyClean(ctx context.Context) {
 		case <-timer.C:
 		}
 		cleanTopologyIfDirty(c)
+		collectSupersededDefaultForms(a.Backend)
 		timer.Reset(topologyCleanEvery)
 	}
 }
@@ -47,5 +48,15 @@ func cleanTopologyIfDirty(c topologyCleaner) {
 	}
 	if len(dropped) > 0 {
 		slog.Info("topology clean: dropped overrides", "count", len(dropped))
+	}
+}
+
+type defaultFormCollector interface {
+	CollectSupersededDefaultForms() []string
+}
+
+func collectSupersededDefaultForms(backend any) {
+	if c, ok := backend.(defaultFormCollector); ok {
+		c.CollectSupersededDefaultForms()
 	}
 }

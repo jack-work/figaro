@@ -43,9 +43,10 @@ type XwalBackend struct {
 	closed       atomic.Bool
 	feed         atomic.Pointer[TopologyFeed]
 
-	rolesMu       sync.Mutex
-	roles         roleIndex
-	roleScanFault map[string]error
+	defaultFormsMu sync.Mutex
+	rolesMu        sync.Mutex
+	roles          roleIndex
+	roleScanFault  map[string]error
 
 	root  string
 	store *XwalStore

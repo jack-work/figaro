@@ -105,6 +105,7 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 		return "", err
 	}
 	slog.Info("default form minted", "form", id, "outfit", outfitName, "hash", hash)
+	go collectSupersededDefaultForms(backend)
 	return id, nil
 }
 
