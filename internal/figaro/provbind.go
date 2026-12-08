@@ -62,8 +62,7 @@ func (a *Agent) providerName() string {
 	return ""
 }
 
-func (a *Agent) syncProvider() error {
-	snap := a.Snapshot()
+func (a *Agent) syncProvider(snap form.Snapshot) error {
 	name := snapshotString(snap, "system.provider")
 	if name == "" {
 		return nil

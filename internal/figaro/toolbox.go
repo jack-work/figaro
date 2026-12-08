@@ -57,11 +57,11 @@ func (a *Agent) toolboxMoved() (bool, string) {
 	return cur != nil && cur.Box != want, want
 }
 
-func (a *Agent) syncToolbox(ctx context.Context) error {
+func (a *Agent) syncToolbox(ctx context.Context, snap form.Snapshot) error {
 	if a.toolboxIn == nil {
 		return nil
 	}
-	want := SandboxOf(a.Snapshot())
+	want := SandboxOf(snap)
 	cur := a.toolbox.Load()
 	if cur != nil && cur.Box == want {
 		return nil

@@ -13,6 +13,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/tool"
 	"github.com/jack-work/figaro/internal/uiir"
@@ -101,5 +102,59 @@ func TestARebindClosesTheOldBoxAndKillClosesTheNewOne(t *testing.T) {
 	a.Kill()
 	if oldClosed.Load() != 1 || newClosed.Load() != 1 {
 		t.Fatalf("after kill: old closed %d, new closed %d", oldClosed.Load(), newClosed.Load())
+	}
+}
+
+func TestOneRoundBindsItsProviderAndToolsToTheSameBox(t *testing.T) {
+	keys := map[string]json.RawMessage{
+		"system.model":    json.RawMessage(`"mock"`),
+		"system.provider": json.RawMessage(`"forging"`),
+		"system.sandbox":  json.RawMessage(`"a"`),
+	}
+	cb, _ := form.Open("")
+	cb.Apply(form.Build(form.Snapshot{}, keys, nil))
+	moveTo := func(box string) {
+		cb.Apply(form.Build(cb.Snapshot(), map[string]json.RawMessage{"system.sandbox": json.RawMessage(`"` + box + `"`)}, nil))
+	}
+	prov := &forgingProvider{}
+	var provBox string
+	factory := func(_ string, knobs provider.Knobs) (provider.Provider, error) {
+		if provBox == "" {
+			provBox = knobs.Sandbox
+			moveTo("c")
+		}
+		return prov, nil
+	}
+	var closed atomic.Int32
+	old, _ := boxedTools(t, "a", &closed)
+	var toolBox string
+	in := func(_ context.Context, box string) (figaro.Toolbox, error) {
+		if toolBox == "" {
+			toolBox = box
+		}
+		next, _ := boxedTools(t, box, &closed)
+		return next, nil
+	}
+	be, id := store.NewTestAria(t, "d", message.Patch{})
+	a := figaro.NewAgent(figaro.Config{Backend: be, Projector: uiir.New(nil), ID: id, Provider: prov, ProviderFactory: factory, Toolbox: old, ToolboxIn: in, Form: cb})
+	defer a.Kill()
+	moveTo("b")
+	ch, unsub := subscribeChan(a)
+	defer unsub()
+	submitPrompt(a, "go")
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case n := <-ch:
+			if n.Method != rpc.MethodTurnDone {
+				continue
+			}
+			if provBox != "b" || toolBox != "b" {
+				t.Fatalf("the first round built its provider for %q and its tools in %q, want both b", provBox, toolBox)
+			}
+			return
+		case <-timeout:
+			t.Fatal("timeout waiting for turn.done")
+		}
 	}
 }

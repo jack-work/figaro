@@ -338,11 +338,12 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 	if a.turn == nil {
 		a.turn = newTurnState()
 	}
-	if err := a.syncProvider(); err != nil {
+	bound := a.Snapshot()
+	if err := a.syncProvider(bound); err != nil {
 		a.endTurn("error: " + err.Error())
 		return true
 	}
-	if err := a.syncToolbox(turnCtx); err != nil {
+	if err := a.syncToolbox(turnCtx, bound); err != nil {
 		a.endTurn("error: " + err.Error())
 		return true
 	}
