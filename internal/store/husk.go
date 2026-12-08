@@ -52,7 +52,11 @@ func (b *XwalBackend) collectHusk(id string) bool {
 	if meta, err := readJSON[AriaMeta](b.metaPath(id)); err != nil || meta == nil || !meta.Husk {
 		return false
 	}
-	if b.studied(id) || len(b.store.tree.DeleteSet(id)) > 1 {
+	return b.collectUnusedForm(id)
+}
+
+func (b *XwalBackend) collectUnusedForm(id string) bool {
+	if b.studied(id) || b.repinDeclared(id, "") || len(b.store.tree.DeleteSet(id)) > 1 {
 		return false
 	}
 	b.dropHandle(id)

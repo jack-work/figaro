@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -187,7 +188,38 @@ func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
 	if err != nil || !ok || !e.Dropped {
 		return err
 	}
+	if snap, err := b.FormState(studier); err == nil && slices.Contains(studiesOf(snap), sourceID(b, source)) {
+		e.Dropped = false
+		return b.putStudyEntry(source, studier, e)
+	}
+	return b.releasePin(source, studier)
+}
+
+func (b *XwalBackend) releasePin(source, studier string) error {
+	ix, err := b.StudyIndexOf(source)
+	if err != nil {
+		return err
+	}
+	if _, mine := ix.Studiers[strings.TrimPrefix(studier, "@")]; mine && len(ix.Studiers) == 1 {
+		b.repinDeclared(source, studier)
+	}
 	return b.releaseStudy(source, studier)
+}
+
+func (b *XwalBackend) repinDeclared(source, except string) bool {
+	except = strings.TrimPrefix(except, "@")
+	kept := false
+	for _, id := range b.studiersBySource()[strings.TrimPrefix(source, "@")] {
+		bare := strings.TrimPrefix(id, "@")
+		if bare == except {
+			continue
+		}
+		if _, err := b.retainStudy(source, bare, b.studyStart(id, sourceID(b, source))); err != nil {
+			slog.Warn("study index: a declared studier not re-pinned", "aria", id, "form", source, "err", err)
+		}
+		kept = true
+	}
+	return kept
 }
 
 func (b *XwalBackend) studyStart(studier, source string) uint64 {
@@ -209,8 +241,6 @@ func (b *XwalBackend) studyStart(studier, source string) uint64 {
 }
 
 func (b *XwalBackend) inheritStudies(parent, child string) {
-	b.historyMu.Lock()
-	defer b.historyMu.Unlock()
 	snap, err := b.FormState(child)
 	if err != nil {
 		return
@@ -233,7 +263,7 @@ func (b *XwalBackend) releaseStudies(ariaID string) {
 		return
 	}
 	for _, source := range studiesOf(snap) {
-		if err := b.releaseStudy(source, ariaID); err != nil {
+		if err := b.releasePin(source, ariaID); err != nil {
 			slog.Warn("purge: study index not written", "aria", ariaID, "form", source, "err", err)
 		}
 	}

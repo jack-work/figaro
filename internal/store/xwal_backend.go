@@ -59,7 +59,6 @@ type XwalBackend struct {
 	legacy   map[string]*Form
 
 	studyFolder atomic.Pointer[StudyFolder]
-	historyMu   sync.Mutex
 	buriedState atomic.Int32
 	lastFold    LibrettosOut
 	studyRowsMu sync.Mutex

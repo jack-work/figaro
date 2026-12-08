@@ -19,8 +19,6 @@ type StudyDecl struct {
 }
 
 func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) (StudyDecl, error) {
-	b.historyMu.Lock()
-	defer b.historyMu.Unlock()
 	keys = form.NormalizeStudyKeys(keys)
 	if b.Buried(sourceFormID) {
 		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
@@ -29,19 +27,6 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if at, err := b.FormAt(sourceFormID); err == nil {
 		from = at.Version
 	}
-	added, err := b.retainStudy(sourceFormID, observerID, from)
-	if err != nil {
-		return StudyDecl{}, err
-	}
-	declared := !added
-	defer func() {
-		if !declared {
-			if err := b.releaseStudy(sourceFormID, observerID); err != nil {
-				slog.Warn("study: could not release after a failed attempt",
-					"aria", observerID, "form", sourceFormID, "err", err)
-			}
-		}
-	}()
 	for attempt := 0; attempt < studyAttempts; attempt++ {
 		at, err := b.FormAt(observerID)
 		if err != nil {
@@ -52,13 +37,16 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 			if held := form.StudyKeys(at.Snapshot, sourceFormID); !slices.Equal(held, keys) {
 				return StudyDecl{}, fmt.Errorf("already studying %s with keys %s: drop it first to change them", sourceFormID, describeKeys(held))
 			}
-			declared = true
-			return StudyDecl{Studies: studies}, nil
+			_, err := b.retainStudy(sourceFormID, observerID, from)
+			return StudyDecl{Studies: studies}, err
 		}
 		next := append(append([]string(nil), studies...), sourceFormID)
 		landed, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, keys: keys}, version)
 		if err == nil {
-			declared = true
+			if _, err := b.retainStudy(sourceFormID, observerID, from); err != nil {
+				slog.Warn("study: declared but not indexed; the next sweep indexes it",
+					"aria", observerID, "form", sourceFormID, "err", err)
+			}
 			return StudyDecl{Studies: next, Version: landed, Changed: true}, nil
 		}
 		if !errors.Is(err, ErrFormMoved) {
@@ -89,14 +77,17 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 			return StudyDecl{}, err
 		}
 		studies := studiesOf(at.Snapshot)
+		if err := b.dropStudy(sourceFormID, observerID); err != nil {
+			return StudyDecl{}, err
+		}
 		idx := slices.Index(studies, sourceFormID)
 		if idx < 0 {
-			return StudyDecl{Studies: studies}, b.dropStudy(sourceFormID, observerID)
+			return StudyDecl{Studies: studies}, nil
 		}
 		next := slices.Delete(append([]string(nil), studies...), idx, idx+1)
 		v, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, clear: form.StudyKeys(at.Snapshot, sourceFormID) != nil, last: onlyStudyKeys(at.Snapshot, sourceFormID)}, at.Version)
 		if err == nil {
-			return StudyDecl{Studies: next, Version: v, Changed: true}, b.dropStudy(sourceFormID, observerID)
+			return StudyDecl{Studies: next, Version: v, Changed: true}, nil
 		}
 		if !errors.Is(err, ErrFormMoved) {
 			return StudyDecl{}, err

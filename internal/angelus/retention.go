@@ -123,6 +123,7 @@ func (a *Angelus) sweepQueueEntries() int {
 }
 
 type studyIndexReconciler interface {
+	ReconcileStudyIndex() store.StudyIndexAudit
 	DroppedStudies() map[string][]string
 	SettleDroppedStudy(studier, source string) error
 	CollectHusks() int
@@ -133,6 +134,7 @@ func (a *Angelus) settleStudyIndex() {
 	if !ok {
 		return
 	}
+	r.ReconcileStudyIndex()
 	a.settleDroppedStudies(r)
 	if n := r.CollectHusks(); n > 0 {
 		slog.Info("collected husks of deleted forms", "collected", n)

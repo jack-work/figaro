@@ -25,8 +25,6 @@ func (b *XwalBackend) RetainForms(ctx context.Context, dryRun bool, pace time.Du
 }
 
 func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace time.Duration) ([]FormRetention, int, error) {
-	b.historyMu.Lock()
-	defer b.historyMu.Unlock()
 	if audit := b.ReconcileStudyIndex(); audit.Added > 0 || audit.Removed > 0 || audit.Rebuilt > 0 {
 		slog.Info("study index reconciled", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed, "rebuilt", audit.Rebuilt)
 	}
