@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strconv"
 	"strings"
@@ -63,13 +64,16 @@ func refuseFoldedTwins(raw json.RawMessage, t reflect.Type) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	if err := walkTwins(dec, t, make([]step, 0, 16)); err != nil {
-		if errors.Is(err, errUnreadable) {
-			return errors.New("the request could not be read to check its field names")
+	err := walkTwins(dec, t, make([]step, 0, 16))
+	if err == nil {
+		if _, trailing := dec.Token(); trailing != io.EOF {
+			err = errUnreadable
 		}
-		return err
 	}
-	return nil
+	if errors.Is(err, errUnreadable) {
+		return errors.New("the request could not be read to check its field names")
+	}
+	return err
 }
 
 func walkTwins(dec *json.Decoder, t reflect.Type, at []step) error {

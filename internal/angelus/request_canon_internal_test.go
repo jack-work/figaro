@@ -139,3 +139,42 @@ func TestTheDottedCheckRefusesWhatItCannotRead(t *testing.T) {
 		t.Fatal("a value the check cannot read passed it")
 	}
 }
+
+func deepSet(depth int) []byte {
+	var b strings.Builder
+	b.WriteString(`{"patch":`)
+	for range depth {
+		b.WriteString(`{"object":{"Update":{"a":`)
+	}
+	b.WriteString(`{"object":{"Set":{"b":1}}}`)
+	for range depth {
+		b.WriteString(`}}}`)
+	}
+	b.WriteString(`}`)
+	return []byte(b.String())
+}
+
+// A patch nests through Update as deep as the client likes, and the scan
+// descends it: four times the depth must cost about four times as much.
+func TestTheTwinScanCostsInProportionToTheDepth(t *testing.T) {
+	setType := reflect.TypeFor[rpc.SetRequest]()
+	small, large := deepSet(1000), deepSet(4000)
+	a := allocatedBy(func() { _ = refuseFoldedTwins(small, setType) })
+	b := allocatedBy(func() { _ = refuseFoldedTwins(large, setType) })
+	if ratio := float64(b) / float64(max(a, 1)); ratio > 8 {
+		t.Fatalf("four times the depth allocated %.1f times as much (%d -> %d bytes)", ratio, a, b)
+	}
+}
+
+func TestARequestTheTwinScanCannotReadIsRefused(t *testing.T) {
+	for _, body := range []string{`{"patch":`, `{"text":"x",}`, `{"text":"x"`, `{"a":1} {"b":2}x`} {
+		if err := refuseFoldedTwins(json.RawMessage(body), reflect.TypeFor[rpc.QuaRequest]()); err == nil {
+			t.Errorf("%s passed the scan", body)
+		}
+	}
+	for _, body := range []string{``, `null`, ` `} {
+		if err := refuseFoldedTwins(json.RawMessage(body), reflect.TypeFor[rpc.QuaRequest]()); err != nil {
+			t.Errorf("%q, a request with no params, was refused: %v", body, err)
+		}
+	}
+}
