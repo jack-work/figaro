@@ -2,10 +2,12 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 type Studied struct {
@@ -58,6 +60,18 @@ func (s *Studied) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
 		}
 	}
 	return out, nil
+}
+
+func (s *Studied) Cut(version uint64) bool {
+	f, err := s.form()
+	if err != nil {
+		return false
+	}
+	return version < f.PatchFloor()
+}
+
+func FormGone(err error) bool {
+	return errors.Is(err, xwal.ErrUnknownTrunk)
 }
 
 func (s *Studied) StateAt(version uint64) (form.Snapshot, error) {

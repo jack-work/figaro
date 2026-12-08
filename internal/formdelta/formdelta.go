@@ -227,6 +227,10 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				studied[fid] = sf
 			}
 			if sf.src == nil {
+				if sf.gone {
+					resynced = markResync(resynced, fid)
+					continue
+				}
 				readable = false
 				foldErr = errors.Join(foldErr, fmt.Errorf("study %s: source unavailable", fid))
 				continue
@@ -239,11 +243,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				var ok bool
 				if ps, ok = studiedBetween(sf.src, prev, upTo); !ok {
 					ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo)
-					if ok {
-						if resynced == nil {
-							resynced = map[string]bool{}
-						}
-						resynced[fid] = true
+					if ok || sf.src.Cut(upTo) {
+						resynced = markResync(resynced, fid)
+						ok = true
 					}
 				}
 				if !ok {
@@ -344,6 +346,7 @@ var studiedPreloadPatches uint64 = 2048
 
 type studiedForm struct {
 	src      *store.Studied
+	gone     bool
 	role     bool
 	patches  []store.VersionedPatch
 	complete bool
@@ -352,7 +355,7 @@ type studiedForm struct {
 func openStudied(b Backend, fid string, sp versionSpan) *studiedForm {
 	src, err := b.Studied(fid)
 	if err != nil || src == nil {
-		return &studiedForm{}
+		return &studiedForm{gone: store.FormGone(err)}
 	}
 	sf := &studiedForm{src: src, complete: true}
 	if _, ok := src.State().Get("target-aria"); ok {
@@ -621,6 +624,14 @@ func elide(deltas map[string]livedoc.FormDelta, limits form.DeltaLimits) map[str
 const elidedSuffix = ".…"
 
 const resyncSuffix = ".⟳"
+
+func markResync(resynced map[string]bool, fid string) map[string]bool {
+	if resynced == nil {
+		resynced = map[string]bool{}
+	}
+	resynced[fid] = true
+	return resynced
+}
 
 func (sf *studiedForm) kind() livedoc.FormKind {
 	if sf.role {
