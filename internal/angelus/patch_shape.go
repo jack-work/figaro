@@ -159,10 +159,6 @@ func (h *handlers) callerOwnsOutright(ctx context.Context) bool {
 	return !delegated
 }
 
-func harnessHeld(path []string) bool {
-	return mayHoldHarness(path) && len(path) > 0
-}
-
 func mayHoldHarness(path []string) bool {
 	switch {
 	case len(path) == 0:
