@@ -20,8 +20,10 @@ type CastRequest struct {
 }
 
 type CastResponse struct {
-	RoleID   string `json:"role_id"`
-	Studied  bool   `json:"studied"` // newly studied by this call
-	Patched  bool   `json:"patched"` // target-aria points here
-	Withheld string `json:"study_withheld,omitempty"`
+	RoleID      string   `json:"role_id"`
+	Studied     bool     `json:"studied"` // newly studied by this call
+	Patched     bool     `json:"patched"` // target-aria points here
+	Withheld    string   `json:"study_withheld,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	RoleStudies []string `json:"role_studies,omitempty"`
 }

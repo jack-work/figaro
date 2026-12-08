@@ -262,6 +262,9 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 		}
 		for judged := 1; ; judged++ {
 			v, pinned, err := h.judgeAndRoute(ctx, hb, method, id, params)
+			if err == nil && method == rpc.MethodCast {
+				v = h.castRoleStudies(ctx, id, v)
+			}
 			if err == nil && method == rpc.MethodSet {
 				v = h.withholdAppliedFromNonReaders(ctx, id, v)
 			}

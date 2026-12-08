@@ -617,8 +617,18 @@ func (h *handlers) castSuccessor(ctx context.Context, successor, role string) er
 			return err
 		}
 	}
-	_, err := h.castForHub(ctx, successor, rpc.CastRequest{FormID: role})
-	return err
+	if _, err := h.castForHub(ctx, successor, rpc.CastRequest{FormID: role}); err != nil {
+		return err
+	}
+	h.logRoleStudies(ctx, role, successor)
+	return nil
+}
+
+func (h *handlers) logRoleStudies(ctx context.Context, role, holder string) {
+	_, warnings := h.applyRoleStudies(ctx, role, holder)
+	for _, w := range warnings {
+		slog.Warn("succession: "+w, "role", role, "holder", holder)
+	}
 }
 
 func (h *handlers) placeBeside(ctx context.Context, id, sibling string) error {
@@ -651,7 +661,9 @@ func (h *handlers) repoint(ctx context.Context, roles []string, to string) strin
 		}
 		if _, err := h.castForHub(ctx, to, rpc.CastRequest{FormID: role}); err != nil {
 			stuck = append(stuck, fmt.Sprintf("%s (%s)", role, err))
+			continue
 		}
+		h.logRoleStudies(ctx, role, to)
 	}
 	if len(stuck) == 0 {
 		return ""
