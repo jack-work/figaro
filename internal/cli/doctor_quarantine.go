@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
-	"github.com/jack-work/figaro/internal/boot"
-	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk"
 	"golang.org/x/term"
 )
@@ -30,7 +28,6 @@ type quarantineOpts struct {
 	Interactive bool
 	In          io.Reader
 	Out         io.Writer
-	Root        string
 }
 
 func runDoctorQuarantine(args []string, at, channel string, asJSON, yes bool) error {
@@ -40,7 +37,7 @@ func runDoctorQuarantine(args []string, at, channel string, asJSON, yes bool) er
 	}
 	defer cli.Close()
 	o := quarantineOpts{JSON: asJSON, Yes: yes, In: os.Stdin, Out: stdout,
-		Interactive: term.IsTerminal(int(os.Stdin.Fd())), Root: boot.AriaRoot()}
+		Interactive: term.IsTerminal(int(os.Stdin.Fd()))}
 	return doctorQuarantine(context.Background(), cli, args, at, channel, o)
 }
 
@@ -77,8 +74,8 @@ func quarantineList(ctx context.Context, d quarantineEndpoint, o quarantineOpts)
 		if len(e.Shared) > 0 {
 			fmt.Fprintf(o.Out, "  in node %s, shared with %s: not releasable here\n", e.Node, strings.Join(e.Shared, ", "))
 		}
-		if pins := quarantinedStudyPins(o.Root, e); len(pins) > 0 {
-			fmt.Fprintf(o.Out, "  keeps the history of %s it studies until its form reads again or it is purged\n", strings.Join(pins, ", "))
+		if len(e.Keeps) > 0 {
+			fmt.Fprintf(o.Out, "  keeps the history of %s it studies until its form reads again or it is purged\n", strings.Join(e.Keeps, ", "))
 		}
 	}
 	return nil
@@ -122,11 +119,4 @@ func quarantineRelease(ctx context.Context, d quarantineEndpoint, figaro, channe
 		fmt.Fprintf(o.Out, "warning: %s\n", done.Warning)
 	}
 	return nil
-}
-
-func quarantinedStudyPins(root string, e rpc.QuarantineEntry) []string {
-	if root == "" || e.Channel != store.FormChannel {
-		return nil
-	}
-	return store.StudyPinsHeldBy(root, e.Figaro)
 }

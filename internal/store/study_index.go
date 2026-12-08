@@ -46,22 +46,22 @@ func (b *XwalBackend) studyIndexDir(source string) string {
 	return filepath.Join(studyIndexRoot(b.root), strings.TrimPrefix(source, "@"))
 }
 
-func StudyPinsHeldBy(root, studier string) []string {
-	sources, err := os.ReadDir(studyIndexRoot(root))
+func (b *XwalBackend) StudiesKeptBy(studier string) []string {
+	sources, err := os.ReadDir(studyIndexRoot(b.root))
 	if err != nil {
 		return nil
 	}
 	name := strings.TrimPrefix(studier, "@") + ".json"
-	var held []string
+	var kept []string
 	for _, src := range sources {
 		if !src.IsDir() {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(studyIndexRoot(root), src.Name(), name)); err == nil {
-			held = append(held, src.Name())
+		if _, err := os.Stat(filepath.Join(studyIndexRoot(b.root), src.Name(), name)); err == nil {
+			kept = append(kept, sourceID(b, src.Name()))
 		}
 	}
-	return held
+	return kept
 }
 
 func (b *XwalBackend) studyEntryPath(source, studier string) string {

@@ -317,6 +317,7 @@ type QuarantineEntry struct {
 	Segment string   `json:"segment"`
 	Offset  int64    `json:"offset"`
 	Shared  []string `json:"shared,omitempty"`
+	Keeps   []string `json:"keeps,omitempty"`
 }
 
 type QuarantineListResponse struct {

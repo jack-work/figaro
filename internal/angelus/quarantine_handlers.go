@@ -19,6 +19,10 @@ type quarantiner interface {
 	ReleaseQuarantine(id, channel string, offset int64, apply bool) (store.QuarantineRelease, error)
 }
 
+type studyKeeper interface {
+	StudiesKeptBy(studier string) []string
+}
+
 func (h *handlers) quarantiner() (quarantiner, error) {
 	q, ok := h.angelus.Backend.(quarantiner)
 	if !ok {
@@ -40,9 +44,14 @@ func (h *handlers) quarantineList(ctx context.Context, params json.RawMessage) (
 	if err != nil {
 		return nil, err
 	}
+	keeper, _ := h.angelus.Backend.(studyKeeper)
 	out := rpc.QuarantineListResponse{Entries: []rpc.QuarantineEntry{}}
 	for _, f := range found {
-		out.Entries = append(out.Entries, quarantineEntry(f))
+		e := quarantineEntry(f)
+		if keeper != nil && f.Channel == store.FormChannel {
+			e.Keeps = keeper.StudiesKeptBy(f.Trunk)
+		}
+		out.Entries = append(out.Entries, e)
 	}
 	return out, nil
 }

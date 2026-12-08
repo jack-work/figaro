@@ -12,6 +12,7 @@ import (
 
 	"github.com/jack-work/figaro/internal/arialog"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/config"
@@ -189,4 +190,58 @@ func TestAMissingReleasedNoteIsReported(t *testing.T) {
 	if w := out.(rpc.QuarantineReleaseResponse).Warning; !strings.Contains(w, "RELEASED") {
 		t.Fatalf("a release whose note could not be written said nothing: %q", w)
 	}
+}
+
+func TestAQuarantinedFormNamesTheStudiesItKeepsFromTheDaemonsOwnStore(t *testing.T) {
+	dir := t.TempDir()
+	be, err := store.NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label, _ := be.CreateOutfit("d", message.Patch{})
+	w, _ := be.CreateConversation(label)
+	src, _, err := be.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"brief": json.RawMessage(`"b"`)}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(w, form.Build(form.Snapshot{}, map[string]json.RawMessage{"zzmark": json.RawMessage(`"zz-corrupt-me"`)}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(w, form.Build(form.Snapshot{}, map[string]json.RawMessage{"after": json.RawMessage(`"valid"`)}, nil)); err != nil {
+		t.Fatal(err)
+	}
+	_ = be.Close()
+	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("zz-corrupt-me")) {
+				b[bytes.Index(b, []byte("zz-corrupt-me"))] ^= 0x01
+				_ = os.WriteFile(p, b, 0o644)
+			}
+		}
+		return nil
+	})
+	be2, err := store.NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer be2.Close()
+	hs := NewHandlers(ServerConfig{Angelus: &Angelus{Registry: NewRegistry(), Backend: be2}, Config: &config.Loaded{}, Ctx: inProcess(context.Background())})
+	out, err := hs.Map[rpc.MethodQuarantineList](inProcess(context.Background()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range out.(rpc.QuarantineListResponse).Entries {
+		if e.Figaro == w && e.Channel == store.FormChannel {
+			for _, k := range e.Keeps {
+				if strings.TrimPrefix(k, "@") == strings.TrimPrefix(src, "@") {
+					return
+				}
+			}
+			t.Fatalf("the unreadable form's entry does not name the study it keeps: %+v", e)
+		}
+	}
+	t.Fatalf("no quarantine entry for the studier's form: %+v", out)
 }
