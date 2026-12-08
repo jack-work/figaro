@@ -457,3 +457,28 @@ func TestAMoveOutOfABoxThatIsDownProceedsAndWarnsOnTheAria(t *testing.T) {
 		t.Fatalf("%s = %v, want a warning naming box judge and scope %s", form.SandboxUnreapedKey, warned, id.FigaroID)
 	}
 }
+
+func TestMovingAHostAriaIntoABoxDropsItsHostCwd(t *testing.T) {
+	b := twoBoxRig(t, "pwd")
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := b.backend.FormState(id.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := snap.Lookup("system.cwd")
+	if cwd == nil || *cwd == "" {
+		t.Fatal("canary: a host aria has no system.cwd to drop")
+	}
+	b.move(t, id.FigaroID, "judge")
+	ranIn(t, b.turn(t, id.FigaroID), b.judge.ws)
+	snap, err = b.backend.FormState(id.FigaroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup("system.cwd"); v != nil {
+		t.Fatalf("system.cwd %q survived the move into a box", *v)
+	}
+}

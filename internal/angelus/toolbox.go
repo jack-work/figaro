@@ -2,6 +2,7 @@ package angelus
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -41,5 +42,20 @@ func (h *handlers) leaveBox(ariaID, box string) func() error {
 		defer cancel()
 		_, err := sandbox.KillBoxScope(ctx, loaded, box, ariaID)
 		return err
+	}
+}
+
+func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFactory {
+	open := h.toolboxFor(ariaID, cb)
+	return func(ctx context.Context, box string) (figaro.Toolbox, error) {
+		loaded, _ := h.settings()
+		if _, boxed := loaded.Box(box); boxed && cb.Snapshot().Lookup("system.cwd") != nil {
+			drop := form.Build(form.Snapshot{}, nil, []string{"system.cwd"})
+			if _, err := h.angelus.Backend.ApplyFormPrivileged(ariaID, drop); err != nil {
+				return figaro.Toolbox{}, fmt.Errorf("drop the cwd it had outside box %s: %w", box, err)
+			}
+			cb.Apply(drop)
+		}
+		return open(ctx, box)
 	}
 }

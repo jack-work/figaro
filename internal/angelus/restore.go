@@ -141,11 +141,11 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 	}
 	loaded, _ := h.settings()
 	box := figaro.Toolbox{Tools: tool.NewRegistry()}
-	var toolboxIn figaro.ToolboxFactory
+	var rebind figaro.ToolboxFactory
 	if !logged {
-		toolboxIn = h.toolboxFor(ariaID, cb)
+		rebind = h.rebindToolbox(ariaID, cb)
 		var err error
-		if box, err = toolboxIn(ctx, figaro.SandboxOf(cbSnap)); err != nil {
+		if box, err = h.toolboxFor(ariaID, cb)(ctx, figaro.SandboxOf(cbSnap)); err != nil {
 			return nil, fmt.Errorf("restore %s: sandbox: %w", ariaID, err)
 		}
 	}
@@ -155,7 +155,7 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		ProviderFactory: factory,
 		Models:          h.angelus.Models,
 		Toolbox:         box,
-		ToolboxIn:       toolboxIn,
+		ToolboxIn:       rebind,
 		Projector:       uiir.New(box.Tools).Naming(h.angelus.senderName),
 		Backend:         h.angelus.Backend,
 		Form:            cb,

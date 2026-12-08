@@ -246,7 +246,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		ProviderFactory: h.boxedFactory(),
 		Models:          h.angelus.Models,
 		Toolbox:         box,
-		ToolboxIn:       toolboxIn,
+		ToolboxIn:       h.rebindToolbox(id, cbState),
 		Projector:       uiir.New(box.Tools).Naming(h.angelus.senderName),
 		Backend:         backend,
 		Form:            cbState,
