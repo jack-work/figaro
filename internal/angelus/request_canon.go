@@ -2,11 +2,16 @@ package angelus
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"sync"
+
+	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/jkrpc"
 )
 
 var unmarshalerType = reflect.TypeFor[json.Unmarshaler]()
@@ -40,94 +45,159 @@ func fieldFor(fields map[string]reflect.Type, key string) (string, bool) {
 	if _, ok := fields[key]; ok {
 		return key, true
 	}
+	folded := rpc.FoldName(key)
 	for name := range fields {
-		if strings.EqualFold(name, key) {
+		if rpc.FoldName(name) == folded {
 			return name, true
 		}
 	}
 	return "", false
 }
 
-func objectMembers(raw json.RawMessage) ([]string, []json.RawMessage, bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil, nil, false
-	}
-	var keys []string
-	var vals []json.RawMessage
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return nil, nil, false
-		}
-		key, _ := tok.(string)
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return nil, nil, false
-		}
-		keys = append(keys, key)
-		vals = append(vals, v)
-	}
-	return keys, vals, true
-}
+var errUnreadable = errors.New("unreadable")
 
-func refuseFoldedTwins(raw json.RawMessage, t reflect.Type, at string) error {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if reflect.PointerTo(t).Implements(unmarshalerType) {
+func refuseFoldedTwins(raw json.RawMessage, t reflect.Type) error {
+	err := walkTwins(json.NewDecoder(bytes.NewReader(raw)), t, "")
+	if errors.Is(err, errUnreadable) {
 		return nil
 	}
+	return err
+}
+
+func walkTwins(dec *json.Decoder, t reflect.Type, at string) error {
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || reflect.PointerTo(t).Implements(unmarshalerType) {
+		return skipValue(dec)
+	}
 	switch t.Kind() {
-	case reflect.Struct:
-		keys, vals, ok := objectMembers(raw)
-		if !ok {
-			return nil
+	case reflect.Struct, reflect.Map:
+		tok, err := dec.Token()
+		if err != nil {
+			return errUnreadable
 		}
-		fields := jsonFields(t)
+		if tok != json.Delim('{') {
+			return skipRest(dec, tok)
+		}
+		var fields map[string]reflect.Type
+		if t.Kind() == reflect.Struct {
+			fields = jsonFields(t)
+		}
 		seen := map[string]string{}
-		for i, k := range keys {
-			name, ok := fieldFor(fields, k)
-			if !ok {
-				name = "\x00" + k
+		for dec.More() {
+			tok, err := dec.Token()
+			if err != nil {
+				return errUnreadable
+			}
+			key, _ := tok.(string)
+			name, inner := "\x00"+rpc.FoldName(key), reflect.Type(nil)
+			if fields == nil {
+				name, inner = key, t.Elem()
+			} else if f, ok := fieldFor(fields, key); ok {
+				name, inner = f, fields[f]
 			}
 			if prior, twice := seen[name]; twice {
-				return fmt.Errorf("%s%q and %q name the same field; send it once", at, prior, k)
+				return fmt.Errorf("%s%q and %q name one field; send it once", at, prior, key)
 			}
-			seen[name] = k
-			if ok {
-				if err := refuseFoldedTwins(vals[i], fields[name], at+name+"."); err != nil {
-					return err
-				}
-			}
-		}
-	case reflect.Map:
-		keys, vals, ok := objectMembers(raw)
-		if !ok {
-			return nil
-		}
-		seen := map[string]bool{}
-		for i, k := range keys {
-			if seen[k] {
-				return fmt.Errorf("%s%q appears twice; send it once", at, k)
-			}
-			seen[k] = true
-			if err := refuseFoldedTwins(vals[i], t.Elem(), at+k+"."); err != nil {
+			seen[name] = key
+			if err := walkTwins(dec, inner, at+key+"."); err != nil {
 				return err
 			}
 		}
+		if _, err := dec.Token(); err != nil {
+			return errUnreadable
+		}
+		return nil
 	case reflect.Slice, reflect.Array:
-		var items []json.RawMessage
-		if json.Unmarshal(raw, &items) != nil {
-			return nil
+		tok, err := dec.Token()
+		if err != nil {
+			return errUnreadable
 		}
-		for i, item := range items {
-			if err := refuseFoldedTwins(item, t.Elem(), fmt.Sprintf("%s%d.", at, i)); err != nil {
+		if tok != json.Delim('[') {
+			return skipRest(dec, tok)
+		}
+		for i := 0; dec.More(); i++ {
+			if err := walkTwins(dec, t.Elem(), fmt.Sprintf("%s%d.", at, i)); err != nil {
 				return err
 			}
+		}
+		if _, err := dec.Token(); err != nil {
+			return errUnreadable
+		}
+		return nil
+	}
+	return skipValue(dec)
+}
+
+func skipValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return errUnreadable
+	}
+	return skipRest(dec, tok)
+}
+
+func skipRest(dec *json.Decoder, tok json.Token) error {
+	if d, open := tok.(json.Delim); !open || d == '}' || d == ']' {
+		return nil
+	}
+	for depth := 1; depth > 0; {
+		tok, err := dec.Token()
+		if err != nil {
+			return errUnreadable
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			depth++
+		case json.Delim('}'), json.Delim(']'):
+			depth--
 		}
 	}
 	return nil
+}
+
+func refusingTopLevelTwins(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
+	return func(ctx context.Context, params json.RawMessage) (any, error) {
+		if err := refuseFoldedTwins(params, reflect.TypeFor[idKeys]()); err != nil {
+			return nil, fmt.Errorf("%s: %w", method, err)
+		}
+		if key, ok := misspelledIDKey(params); ok {
+			return nil, fmt.Errorf("%s: %q is read as an id key only spelled exactly; send it in lower case", method, key)
+		}
+		return next(ctx, params)
+	}
+}
+
+type idKeys struct {
+	FigaroID string `json:"figaro_id"`
+	FormID   string `json:"form_id"`
+	RoleID   string `json:"role_id"`
+	Against  string `json:"against"`
+	Prefer   string `json:"prefer"`
+	Under    string `json:"under"`
+}
+
+func misspelledIDKey(params json.RawMessage) (string, bool) {
+	dec := json.NewDecoder(bytes.NewReader(params))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return "", false
+	}
+	fields := jsonFields(reflect.TypeFor[idKeys]())
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", false
+		}
+		key, _ := tok.(string)
+		if name, ok := fieldFor(fields, key); ok && name != key {
+			return key, true
+		}
+		if skipValue(dec) != nil {
+			return "", false
+		}
+	}
+	return "", false
 }
 
 func reencoded(orig json.RawMessage, req any) (json.RawMessage, error) {

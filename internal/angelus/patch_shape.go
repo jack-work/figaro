@@ -47,7 +47,7 @@ type clientRequest func(json.RawMessage) (json.RawMessage, []clientPatch, error)
 
 func canonicalRequest[T any](patches func(*T) []clientPatch) clientRequest {
 	return func(raw json.RawMessage) (json.RawMessage, []clientPatch, error) {
-		if err := refuseFoldedTwins(raw, reflect.TypeFor[T](), ""); err != nil {
+		if err := refuseFoldedTwins(raw, reflect.TypeFor[T]()); err != nil {
 			return nil, nil, err
 		}
 		var req T
