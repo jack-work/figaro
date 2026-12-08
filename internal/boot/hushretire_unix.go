@@ -32,7 +32,9 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		slog.Warn("an older hush agent's directory is not ours; leaving it alone", "dir", oldDir)
 		return nil
 	}
-	switch refusal := shutDownOldAgent(sock); refusal {
+	refusal := shutDownOldAgent(sock)
+	refusedDial := refusal == oldAgentGone
+	switch refusal {
 	case "", oldAgentGone:
 	case oldAgentForeign:
 		slog.Warn("the agent at the old socket is not run by this user; leaving it alone", "socket", sock)
@@ -44,7 +46,9 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 	case agentHeld:
 		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
 	case agentUnverifiable:
-		return olderAgentRefusal(sock, runtimeDir, "has a pid file that is not a private file of this user, so its exit cannot be shown")
+		if !refusedDial {
+			return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, accepted the request to shut down but has a pid file (%s) that is not a private file of this user, so its exit cannot be shown: figaro does not signal it; once it has stopped, remove that pid file", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
+		}
 	}
 	os.Remove(HushClaimPath())
 	return nil

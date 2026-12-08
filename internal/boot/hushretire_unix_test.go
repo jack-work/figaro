@@ -470,6 +470,9 @@ func TestARefusalSaysWhenThePidFileIsNotOursAndNotThatTheAgentDidNotExit(t *test
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("an unverifiable pid file was waited on")
 	}
+	if strings.Contains(err.Error(), "hush down") {
+		t.Fatalf("the refusal suggests hush down where it cannot help: %v", err)
+	}
 }
 
 func holdOldAgentLockWithNoSocket(t *testing.T, dir string) *os.File {
@@ -538,5 +541,43 @@ func TestARefusedDialWaitsForTheOldAgentsLockAndThenStarts(t *testing.T) {
 	}
 	if time.Since(start) < 250*time.Millisecond {
 		t.Fatal("the start did not wait for the old agent's lock")
+	}
+}
+
+func TestARefusedDialWithAPidFileThatIsNotOursIsTakenForGone(t *testing.T) {
+	for _, kind := range []string{"loose", "fifo"} {
+		t.Run(kind, func(t *testing.T) {
+			shortRetireWait(t)
+			oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+			if err := os.MkdirAll(oldDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			pid := filepath.Join(oldDir, "agent.pid")
+			switch kind {
+			case "loose":
+				if err := os.WriteFile(pid, []byte("1"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(pid, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			case "fifo":
+				if err := syscall.Mkfifo(pid, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			isolatedClaim(t, oldDir)
+			start := time.Now()
+			calls := 0
+			if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
+				t.Fatalf("a leftover pid file with no old socket stopped the start (calls %d): %v", calls, err)
+			}
+			if time.Since(start) > 3*time.Second {
+				t.Fatal("a leftover pid file was waited on")
+			}
+			if _, err := os.Stat(HushClaimPath()); !os.IsNotExist(err) {
+				t.Fatal("the claim stayed although no old agent answers")
+			}
+		})
 	}
 }
