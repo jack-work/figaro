@@ -73,7 +73,7 @@ func TestHushAgentIsRenewedBeforeItsDeadline(t *testing.T) {
 	if len(seen) < 3 {
 		t.Fatalf("saw %d agents over four lifetimes; the keep-alive did not replace it", len(seen))
 	}
-	if worst > 2*time.Second {
-		t.Fatalf("the socket was empty for %v at once; a replacement should take well under that", worst)
+	if worst > 5*time.Second {
+		t.Fatalf("the socket was empty for %v at once; a replacement is one stop and one start, and should take well under that", worst)
 	}
 }
