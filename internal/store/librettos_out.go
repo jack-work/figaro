@@ -189,14 +189,14 @@ func (b *XwalBackend) legacyHusk(source string) (*Form, bool) {
 	return f, true
 }
 
-func (b *XwalBackend) collectLegacyHusks() int {
+func (b *XwalBackend) collectLegacyHusks(owed func(string) bool) int {
 	n := 0
 	for _, st := range b.store.trunks.Stumps() {
 		source, ok := legacyLibrettoSource(st.Name)
 		if !ok {
 			continue
 		}
-		if b.studied(source) {
+		if owed(source) {
 			continue
 		}
 		b.modelsMu.Lock()

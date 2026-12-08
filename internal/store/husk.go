@@ -63,7 +63,7 @@ func (b *XwalBackend) CollectHusks() int {
 			}
 		}
 	}
-	return collected + b.collectLegacyHusks()
+	return collected + b.collectLegacyHusks(owed)
 }
 
 func (b *XwalBackend) collectHusk(id string, owed func(string) bool) bool {
@@ -74,7 +74,7 @@ func (b *XwalBackend) collectHusk(id string, owed func(string) bool) bool {
 }
 
 func (b *XwalBackend) collectUnused(id string, owed func(string) bool) bool {
-	if owed(id) || len(b.store.tree.DeleteSet(id)) > 1 {
+	if len(b.store.tree.DeleteSet(id)) > 1 || owed(id) {
 		return false
 	}
 	b.dropHandle(id)

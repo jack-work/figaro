@@ -469,3 +469,31 @@ func TestADeleteKeepsAFormWhileAStudierCannotBeRead(t *testing.T) {
 		t.Fatalf("a declared-unindexed studier whose form cannot be read: the delete unlinked the source (%v); the sweep would have kept its pin", err)
 	}
 }
+
+func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "old"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLegacyLibretto(t, be, src)
+	w := newWatchers(t, be, 1)[0]
+	at, err := be.FormAt(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.setStudies(w, []string{src}, studyKeysEdit{}, at.Version); err != nil {
+		t.Fatal(err)
+	}
+	be.CollectHusks()
+	for _, st := range be.store.trunks.Stumps() {
+		if st.Name == legacyLibrettoPrefix+trimSigil(src) {
+			return
+		}
+	}
+	t.Fatal("a legacy husk a studier declares was collected because the index had no entry")
+}
