@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jack-work/jkauthz"
@@ -70,32 +71,103 @@ func (h *handlers) dressRoute(outfits []string, pins *rpc.FormPatch) (form.Patch
 	if _, ok := set["system.provider"]; !ok {
 		return form.Patch{}, fmt.Errorf("reroute: outfit %s names no system.provider", strings.Join(outfits, ","))
 	}
-	route := form.Build(form.Snapshot{}, set, drops)
 	if pins == nil {
-		return route, nil
+		return form.Build(form.Snapshot{}, set, drops), nil
 	}
-	pinned := map[string]json.RawMessage{}
-	for _, e := range pins.Entries() {
-		if !form.IsRouteKey(e.Key) {
-			return form.Patch{}, fmt.Errorf("reroute: %s is not a route key", e.Key)
-		}
-		if !e.IsRemoval() {
-			pinned[e.Key] = e.New
-		}
-	}
-	route = form.Merge(route, *pins)
-	seat, alone := seatProviderAlone(pinned)
-	if !alone {
-		return route, nil
+	pinned, unpinned, err := routeLeaves(*pins)
+	if err != nil {
+		return form.Patch{}, err
 	}
 	under := ""
 	_ = json.Unmarshal(set["system.provider"], &under)
-	drop, err := orphanedModel(seat, under)
-	if err != nil {
-		return form.Patch{}, fmt.Errorf("reroute: %w", err)
+	for k, v := range pinned {
+		set[k] = v
 	}
-	if drop {
-		route = form.Merge(route, form.Build(form.Snapshot{}, nil, []string{"system.model"}))
+	for _, k := range unpinned {
+		delete(set, k)
 	}
-	return route, nil
+	if seat, alone := seatProviderAlone(pinned); alone {
+		drop, err := orphanedModel(seat, under)
+		if err != nil {
+			return form.Patch{}, fmt.Errorf("reroute: %w", err)
+		}
+		if drop {
+			delete(set, "system.model")
+		}
+	}
+	return form.Build(form.Snapshot{}, set, unsetRouteKeys(set)), nil
+}
+
+func unsetRouteKeys(set map[string]json.RawMessage) []string {
+	var out []string
+	for _, k := range form.RouteKeys {
+		if _, ok := set[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func routeLeaves(pins form.Patch) (map[string]json.RawMessage, []string, error) {
+	set := map[string]json.RawMessage{}
+	var drops []string
+	var walk func(form.Patch, string) error
+	walk = func(q form.Patch, at string) error {
+		switch {
+		case q.Scalar != nil:
+			if err := refuseUnroutedPin(at); err != nil {
+				return err
+			}
+			set[at] = q.Scalar.After.Raw()
+		case q.List != nil:
+			return fmt.Errorf("reroute: a pin at %s is a list; pins are route key leaves (%s)", pinPath(at), strings.Join(form.RouteKeys, ", "))
+		case q.Object != nil:
+			for k, v := range q.Object.Set {
+				if err := refuseUnroutedPin(joinPin(at, k)); err != nil {
+					return err
+				}
+				set[joinPin(at, k)] = v.Raw()
+			}
+			for k := range q.Object.Delete {
+				if err := refuseUnroutedPin(joinPin(at, k)); err != nil {
+					return err
+				}
+				drops = append(drops, joinPin(at, k))
+			}
+			for k, c := range q.Object.Update {
+				if err := walk(c, joinPin(at, k)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(pins, ""); err != nil {
+		return nil, nil, err
+	}
+	for _, k := range drops {
+		delete(set, k)
+	}
+	return set, drops, nil
+}
+
+func refuseUnroutedPin(path string) error {
+	if slices.Contains(form.RouteKeys, path) {
+		return nil
+	}
+	return fmt.Errorf("reroute: %s is not a route key; a pin sets or removes one of %s whole", pinPath(path), strings.Join(form.RouteKeys, ", "))
+}
+
+func joinPin(at, k string) string {
+	if at == "" {
+		return k
+	}
+	return at + "." + k
+}
+
+func pinPath(path string) string {
+	if path == "" {
+		return "the whole form"
+	}
+	return path
 }
