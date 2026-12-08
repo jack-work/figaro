@@ -72,7 +72,16 @@ var signalSpellings = []string{
 
 var methodExpressionOfHush = regexp.MustCompile(`\(\*?[A-Za-z_][A-Za-z0-9_.]*Hush\)\.`)
 
-var aliasOfHush = regexp.MustCompile(`(?m)^\s*(type\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\*?(managed\.)?Hush\b|^\s*[A-Za-z_.][A-Za-z0-9_]*\s+"github\.com/jack-work/hush/managed"`)
+var aliasOfHush = regexp.MustCompile(`(?m)^\s*(type\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\*?(managed\.)?Hush\b`)
+
+var renamedManagedImport = regexp.MustCompile(`^\s*(?:import\s+)?([A-Za-z_.][A-Za-z0-9_]*)\s+"github\.com/jack-work/hush/managed"`)
+
+var hushMemberValue = regexp.MustCompile(`\.(Encrypt|Decrypt)\b`)
+
+func renamesTheManagedImport(line string) bool {
+	m := renamedManagedImport.FindStringSubmatch(line)
+	return m != nil && m[1] != "import"
+}
 
 var renamedSignalImport = regexp.MustCompile(`(?m)^([ \t]+|import[ \t]+)[A-Za-z_.][A-Za-z0-9_]*[ \t]+"(syscall|golang\.org/x/sys/unix|os/exec)"`)
 
@@ -122,7 +131,7 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 				if strings.HasPrefix(strings.TrimSpace(line), "//") {
 					continue
 				}
-				if methodExpressionOfHush.MatchString(line) || aliasOfHush.MatchString(line) {
+				if methodExpressionOfHush.MatchString(line) || aliasOfHush.MatchString(line) || renamesTheManagedImport(line) {
 					t.Errorf("%s:%d uses a method expression of, or an alias for, the managed hush type: it can start the agent behind the entry point's back", path, n+1)
 				}
 				if strings.Contains(line, "EnsureReady") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) {
@@ -131,8 +140,8 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 				if strings.Contains(line, "EnsureGrant") && !(isEntry && strings.Contains(line, "ensureHushReadyWith(")) && !strings.Contains(line, "EnsureHushGrant") {
 					t.Errorf("%s:%d names EnsureGrant outside the entry point: grants go through boot.EnsureHushGrant", path, n+1)
 				}
-				if (strings.Contains(line, ".Encrypt(") || strings.Contains(line, ".Decrypt(")) && strings.Contains(path, "hush") {
-					t.Errorf("%s:%d calls Encrypt or Decrypt on the agent from a hush file: they start an agent behind the entry point's back", path, n+1)
+				if hushMemberValue.MatchString(line) && strings.Contains(path, "hush") {
+					t.Errorf("%s:%d names Encrypt or Decrypt on the agent from a hush file, called or not: they start an agent behind the entry point's back", path, n+1)
 				}
 			}
 			return nil
@@ -140,4 +149,14 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Greater(t, checked, 100)
+}
+
+func TestTheScansReadImportsAndMethodValuesRight(t *testing.T) {
+	require.False(t, renamesTheManagedImport(`import "github.com/jack-work/hush/managed"`))
+	require.False(t, renamesTheManagedImport(`	"github.com/jack-work/hush/managed"`))
+	require.True(t, renamesTheManagedImport(`import mh "github.com/jack-work/hush/managed"`))
+	require.True(t, renamesTheManagedImport(`	mh "github.com/jack-work/hush/managed"`))
+	require.True(t, hushMemberValue.MatchString("f := h.Encrypt"))
+	require.True(t, hushMemberValue.MatchString("h.Decrypt(x)"))
+	require.False(t, hushMemberValue.MatchString("h.EncryptAll(x)"))
 }
