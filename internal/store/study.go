@@ -41,8 +41,11 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 			if held := form.StudyKeys(at.Snapshot, sourceFormID); !slices.Equal(held, keys) {
 				return StudyDecl{}, fmt.Errorf("already studying %s with keys %s: drop it first to change them", sourceFormID, describeKeys(held))
 			}
-			_, err := b.retainStudy(sourceFormID, observerID, from)
-			return StudyDecl{Studies: studies}, err
+			if _, err := b.retainStudy(sourceFormID, observerID, from); err != nil {
+				slog.Warn("study: declared, the index entry left for the sweep",
+					"aria", observerID, "form", sourceFormID, "err", err)
+			}
+			return StudyDecl{Studies: studies}, nil
 		}
 		next := append(append([]string(nil), studies...), sourceFormID)
 		landed, err := b.setStudies(observerID, next, studyKeysEdit{source: sourceFormID, keys: keys}, version)

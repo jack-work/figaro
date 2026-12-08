@@ -420,3 +420,21 @@ func TestTwoReleasesAtOnceKeepAForksPin(t *testing.T) {
 	cutWithoutReconcile(t, b, s.f)
 	requireReadableFrom(t, b, s.f, s.lastFor)
 }
+
+func TestAStudyRepeatedOverAnUnreadableEntryLeavesItForTheSweep(t *testing.T) {
+	be, src, w, _ := studiedUnboundForm(t)
+	path := be.studyEntryPath(src, w)
+	garbled := []byte(`{"from": `)
+	if err := os.WriteFile(path, garbled, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatalf("a repeated study failed on an index entry it cannot read: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(garbled) {
+		t.Fatalf("a repeated study rewrote an entry it could not read (to %s), lifting whatever pin it held", got)
+	}
+}

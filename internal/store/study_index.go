@@ -174,7 +174,7 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 	e, ok, err := b.studyEntry(source, studier)
 	switch {
 	case err != nil:
-		return false, b.putStudyEntry(source, studier, StudyEntry{From: from})
+		return false, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 	case ok && !e.Dropped:
 		return false, nil
 	case ok:
