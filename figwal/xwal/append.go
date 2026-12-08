@@ -1,6 +1,7 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -55,7 +56,17 @@ func (x *XWAL) AppendMainCursors(payload, meta []byte, extra map[string]uint64) 
 	return next, cursors, nil
 }
 
+var ErrNotNew = errors.New("xwal: the channel already holds a record at or after that main LT")
+
 func (x *XWAL) Append(channelName string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return x.appendKeyed(channelName, mainLT, payload, meta, false)
+}
+
+func (x *XWAL) AppendNew(channelName string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return x.appendKeyed(channelName, mainLT, payload, meta, true)
+}
+
+func (x *XWAL) appendKeyed(channelName string, mainLT uint64, payload, meta []byte, strict bool) (uint64, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
 		return 0, fmt.Errorf("%w %q", ErrNoChannel, channelName)
@@ -78,6 +89,8 @@ func (x *XWAL) Append(channelName string, mainLT uint64, payload, meta []byte) (
 	}
 	if lastMain, ok, err := x.tailMain(ch); err != nil {
 		return 0, err
+	} else if strict && ok && mainLT <= lastMain {
+		return 0, fmt.Errorf("%w: channel %q got %d, last %d", ErrNotNew, channelName, mainLT, lastMain)
 	} else if ok && mainLT < lastMain {
 		return 0, fmt.Errorf("xwal: channel %q main-LT must be non-decreasing: got %d, last %d",
 			channelName, mainLT, lastMain)

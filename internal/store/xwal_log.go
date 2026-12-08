@@ -17,6 +17,7 @@ type xwalLog[T any] struct {
 	ariaID  string
 	channel string
 	isMain  bool
+	strict  bool
 }
 
 var _ arialog.Log[any] = (*xwalLog[any])(nil)
@@ -519,7 +520,11 @@ func (l *xwalLog[T]) Append(e arialog.Entry[T]) (arialog.Entry[T], error) {
 		e.StudyVersions = studyCursors(cursors)
 		return e, nil
 	}
-	lt, aerr := l.store.trunks.Append(l.ariaID, l.channel, e.FigaroLT, payload, meta)
+	appendTo := l.store.trunks.Append
+	if l.strict {
+		appendTo = l.store.trunks.AppendNew
+	}
+	lt, aerr := appendTo(l.ariaID, l.channel, e.FigaroLT, payload, meta)
 	if aerr != nil {
 		return arialog.Entry[T]{}, aerr
 	}

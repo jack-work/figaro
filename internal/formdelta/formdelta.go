@@ -114,7 +114,7 @@ func loadBoundSpan(b Backend, ariaID string, sp versionSpan) ([]store.VersionedP
 }
 
 func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message]) map[uint64]map[string]livedoc.FormDelta {
-	out, err := assemble(b, ariaID, seed, entries)
+	out, err := assemble(b, ariaID, seed, entries, false)
 	if err != nil {
 		slog.Debug("study rows: incomplete read", "aria", ariaID, "err", err)
 	}
@@ -122,27 +122,40 @@ func PerRecordFrom(b Backend, ariaID string, seed Seed, entries []arialog.Entry[
 }
 
 func Materialize(b Backend, ariaID string, entries []arialog.Entry[message.Message]) error {
-	_, err := assemble(b, ariaID, Seed{}, entries)
+	_, err := assemble(b, ariaID, Seed{}, entries, true)
 	return err
+}
+
+type rowsTail interface {
+	StudyRowsThrough(ariaID string) uint64
 }
 
 func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
 	if len(e.StudyVersions) == 0 {
 		return nil
 	}
+	from := e.LT
+	if rt, ok := b.(rowsTail); ok {
+		from = min(from, rt.StudyRowsThrough(ariaID)+1)
+	}
 	seed := Seed{}
-	if prev, _ := log.ReadPage(0, e.LT, 1); len(prev) > 0 {
+	if prev, _ := log.ReadPage(0, from, 1); len(prev) > 0 {
 		seed = SeedFrom(prev[len(prev)-1])
 	}
-	_, err := assemble(b, ariaID, seed, []arialog.Entry[message.Message]{e})
+	entries, _ := log.ReadPage(from, e.LT+1, int(e.LT-from+1))
+	if len(entries) == 0 || entries[len(entries)-1].LT != e.LT {
+		entries = append(entries, e)
+	}
+	_, err := assemble(b, ariaID, seed, entries, true)
 	return err
 }
 
-func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message]) (map[uint64]map[string]livedoc.FormDelta, error) {
+func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.Message], exactSeed bool) (map[uint64]map[string]livedoc.FormDelta, error) {
 	if b == nil || ariaID == "" || len(entries) == 0 {
 		return nil, nil
 	}
 	var foldErr error
+	stopRows := false
 	boundSpan, studySpans := scanSpans(seed, entries)
 	boundPatches, boundComplete := loadBoundSpan(b, ariaID, boundSpan)
 
@@ -238,8 +251,14 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		if advanced {
 			sd = elide(sd, observer.limitsAt(entry.FormChannelVersion))
 		}
-		if advanced && readable && (i > 0 || !seed.zero()) {
-			foldErr = errors.Join(foldErr, rows.put(entry.LT, sd))
+		if advanced && !readable {
+			stopRows = true
+		}
+		if advanced && readable && !stopRows && (exactSeed || i > 0 || !seed.zero()) {
+			if err := rows.put(entry.LT, sd); err != nil {
+				foldErr = errors.Join(foldErr, err)
+				stopRows = true
+			}
 		}
 		if len(sd) > 0 {
 			deltas = merge(deltas, sd)

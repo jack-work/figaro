@@ -266,3 +266,54 @@ func TestEveryRecordKeepsOneStudyRow(t *testing.T) {
 		}
 	}
 }
+
+func TestARowMissedAtSealIsWrittenByTheNextDelivery(t *testing.T) {
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendRecord(t, log, message.RoleInput)
+	for i := 0; i < 3; i++ {
+		if _, err := be.ApplyForm(src, patchOf(map[string]string{"step": fmt.Sprintf(`"%d"`, i)})); err != nil {
+			t.Fatal(err)
+		}
+		e := appendRecord(t, log, message.RoleOutput)
+		if i == 1 {
+			continue
+		}
+		if err := RecordDelivered(be, aria, log, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := uint64(0)
+	for _, r := range store.StudyRowsBetween(rows, 0, ^uint64(0)) {
+		if r.FigaroLT <= prev {
+			t.Fatalf("rows out of order: %d after %d", r.FigaroLT, prev)
+		}
+		prev = r.FigaroLT
+	}
+	if _, err := be.DropForm(aria, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := Materialize(be, aria, log.Read()); err != nil {
+		t.Errorf("settle cannot materialize the record whose row was missed at seal: %v", err)
+	}
+}

@@ -61,7 +61,6 @@ type XwalBackend struct {
 	studyFolder atomic.Pointer[StudyFolder]
 	buriedState atomic.Int32
 	lastFold    LibrettosOut
-	studyRowsMu sync.Mutex
 	// lastTS is aria id -> newest record timestamp, memoized.
 	lastTS map[string]int64
 
@@ -425,18 +424,33 @@ func (b *XwalBackend) OpenStudyDeltas(ariaID string) (arialog.Log[[]json.RawMess
 	return b.openRowLog(ariaID, studyRowsKey, chanUI)
 }
 
+var ErrStudyRowBehind = errors.New("study row: a later record already has its row")
+
 func (b *XwalBackend) PutStudyRow(ariaID string, lt uint64, row json.RawMessage) error {
-	b.studyRowsMu.Lock()
-	defer b.studyRowsMu.Unlock()
 	log, err := b.OpenStudyDeltas(ariaID)
 	if err != nil {
+		return err
+	}
+	_, err = log.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: []json.RawMessage{row}})
+	if !errors.Is(err, xwal.ErrNotNew) {
 		return err
 	}
 	if _, ok := log.Lookup(lt); ok {
 		return nil
 	}
-	_, err = log.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: []json.RawMessage{row}})
-	return err
+	return fmt.Errorf("%w: record %d", ErrStudyRowBehind, lt)
+}
+
+func (b *XwalBackend) StudyRowsThrough(ariaID string) uint64 {
+	log, err := b.OpenStudyDeltas(ariaID)
+	if err != nil {
+		return 0
+	}
+	tail, ok := log.PeekTail()
+	if !ok {
+		return 0
+	}
+	return tail.FigaroLT
 }
 
 func (b *XwalBackend) openRowLog(ariaID, key, ch string) (arialog.Log[[]json.RawMessage], error) {
@@ -455,8 +469,10 @@ func (b *XwalBackend) openRowLog(ariaID, key, ch string) (arialog.Log[[]json.Raw
 	if err := b.refuseUnreadableChannel(ariaID, ch); err != nil {
 		return nil, err
 	}
+	inner := newXwalLog[[]json.RawMessage](b.store, ariaID, ch, false)
+	inner.strict = ch == chanUI
 	c := newTreeLog[[]json.RawMessage](
-		newXwalLog[[]json.RawMessage](b.store, ariaID, ch, false),
+		inner,
 		ariaID, cache, transEntrySize, transKey[[]json.RawMessage],
 		func() []fwtree.Ref { return b.store.Lineage(ariaID) }).
 		// A coordinate holds exactly one entry (the channel is addressed by its

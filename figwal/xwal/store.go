@@ -321,6 +321,14 @@ func (o StoreOptions) config() Config {
 }
 
 func (s *Store) Append(trunk, channel string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return s.append(trunk, channel, mainLT, payload, meta, false)
+}
+
+func (s *Store) AppendNew(trunk, channel string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return s.append(trunk, channel, mainLT, payload, meta, true)
+}
+
+func (s *Store) append(trunk, channel string, mainLT uint64, payload, meta []byte, strict bool) (uint64, error) {
 	if channel == s.Trunks.main {
 		_, lt, err := s.Trunks.Append(trunk, 0, payload, meta)
 		if err != nil {
@@ -329,12 +337,12 @@ func (s *Store) Append(trunk, channel string, mainLT uint64, payload, meta []byt
 		s.markTouched(trunk)
 		return lt, nil
 	}
-	lt, err := s.Trunks.AppendChannel(trunk, channel, mainLT, payload, meta)
+	lt, err := s.Trunks.appendChannel(trunk, channel, mainLT, payload, meta, strict)
 	if errors.Is(err, ErrNoChannel) {
 		if cerr := s.autoCreateChannel(channel); cerr != nil {
 			return 0, cerr
 		}
-		lt, err = s.Trunks.AppendChannel(trunk, channel, mainLT, payload, meta)
+		lt, err = s.Trunks.appendChannel(trunk, channel, mainLT, payload, meta, strict)
 	}
 	if err != nil {
 		return 0, err

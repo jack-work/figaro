@@ -48,6 +48,14 @@ func (t *Trunks) appendMainWith(trunk string, payload, meta []byte, extra map[st
 }
 
 func (t *Trunks) AppendChannel(trunk, channel string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return t.appendChannel(trunk, channel, mainLT, payload, meta, false)
+}
+
+func (t *Trunks) AppendChannelNew(trunk, channel string, mainLT uint64, payload, meta []byte) (uint64, error) {
+	return t.appendChannel(trunk, channel, mainLT, payload, meta, true)
+}
+
+func (t *Trunks) appendChannel(trunk, channel string, mainLT uint64, payload, meta []byte, strict bool) (uint64, error) {
 	unlockLineage := t.lockLineage(trunk)
 	defer unlockLineage()
 	endRead, err := t.beginTrackedRead()
@@ -66,6 +74,9 @@ func (t *Trunks) AppendChannel(trunk, channel string, mainLT uint64, payload, me
 	defer release()
 	if mainLT == 0 {
 		mainLT = mainTail(x) + 1
+	}
+	if strict {
+		return x.AppendNew(channel, mainLT, payload, meta)
 	}
 	return x.Append(channel, mainLT, payload, meta)
 }
