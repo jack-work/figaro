@@ -117,7 +117,9 @@ func newFedPair(t *testing.T) (*fedNode, *fedNode) {
 
 func openFedNode(t *testing.T, is *peertest.Issuer, alsoOwners ...string) *fedNode {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("/tmp", "fed")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	require.NoError(t, os.MkdirAll(dir+"/outfits", 0o700))
 	require.NoError(t, os.WriteFile(dir+"/outfits/mock.toml", []byte("[system]\nprovider = \"mock\"\nmodel = \"mock-model\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(dir+"/config.toml", []byte("default_outfit = \"mock\"\n[authz]\npolicy = \"policy.toml\"\n"), 0o600))
