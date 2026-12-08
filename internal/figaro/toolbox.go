@@ -1,10 +1,13 @@
 package figaro
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/tool"
@@ -12,10 +15,11 @@ import (
 
 const sandboxKey = "system.sandbox"
 
+const reapTimeout = 10 * time.Second
+
 type Toolbox struct {
 	Box   string
 	Tools *tool.Registry
-	Leave func() error
 	Close func()
 }
 
@@ -28,6 +32,8 @@ func SandboxOf(snap form.Snapshot) string {
 
 type ToolboxFactory func(ctx context.Context, box string) (Toolbox, error)
 
+type BoxReaper func(ctx context.Context, box string) error
+
 func (t *Toolbox) close() {
 	if t != nil && t.Close != nil {
 		t.Close()
@@ -39,13 +45,6 @@ func (a *Agent) tools() *tool.Registry {
 		return t.Tools
 	}
 	return nil
-}
-
-func (t *Toolbox) leave() error {
-	if t == nil || t.Leave == nil {
-		return nil
-	}
-	return t.Leave()
 }
 
 func (a *Agent) toolboxMoved() (bool, string) {
@@ -64,6 +63,7 @@ func (a *Agent) syncToolbox(ctx context.Context, snap form.Snapshot) error {
 	want := SandboxOf(snap)
 	cur := a.toolbox.Load()
 	if cur != nil && cur.Box == want {
+		a.reapLeft()
 		return nil
 	}
 	next, err := a.toolboxIn(ctx, want)
@@ -71,16 +71,18 @@ func (a *Agent) syncToolbox(ctx context.Context, snap form.Snapshot) error {
 		return fmt.Errorf("sandbox %q: %w", want, err)
 	}
 	next.Box = want
-	a.toolbox.Store(&next)
-	if err := cur.leave(); err != nil {
-		a.warnUnreaped(cur.Box, err)
-	}
-	cur.close()
 	from := ""
 	if cur != nil {
 		from = cur.Box
 	}
+	if err := a.leaving(from, want); err != nil {
+		next.close()
+		return fmt.Errorf("sandbox %q: record the move: %w", want, err)
+	}
+	a.toolbox.Store(&next)
+	cur.close()
 	slog.Info("tools rebound", "aria", a.id, "from", from, "to", want)
+	a.reapLeft()
 	return nil
 }
 
@@ -95,18 +97,93 @@ func (a *Agent) bindToolbox(box Toolbox, static *tool.Registry) {
 		box.Box = "local"
 	}
 	a.toolbox.Store(&box)
+	a.reapLeft()
 }
 
-func (a *Agent) warnUnreaped(box string, err error) {
-	why := fmt.Sprintf("moved out of box %s, but its sessions there (scope %s) could not be ended and may still run: %v", box, a.id, err)
-	slog.Warn("sessions left in a box after a move", "aria", a.id, "box", box, "err", err)
+func (a *Agent) leaving(from, to string) error {
 	if a.form == nil || a.backend == nil {
+		return nil
+	}
+	snap := a.form.Snapshot()
+	set := map[string]json.RawMessage{}
+	var drop []string
+	if from != "" && from != to {
+		set[form.SandboxUnreapedOf(from)], _ = json.Marshal(UnreapedMarker(from, a.id, time.Now()))
+	}
+	if snap.Has(form.SandboxUnreapedOf(to)) {
+		drop = append(drop, form.SandboxUnreapedOf(to))
+	}
+	if len(set) == 0 && len(drop) == 0 {
+		return nil
+	}
+	patch := form.Build(snap, set, drop)
+	if _, err := a.backend.ApplyFormPrivileged(a.id, patch); err != nil {
+		return err
+	}
+	a.form.Apply(patch)
+	return nil
+}
+
+func UnreapedMarker(box, scope string, at time.Time) string {
+	return fmt.Sprintf("sessions of scope %s may still run in box %s, which it left at %s", scope, box, at.UTC().Format(time.RFC3339))
+}
+
+func UnreapedBoxes(snap form.Snapshot) []string {
+	var out []string
+	prefix := form.SandboxUnreapedKey + "."
+	for k := range snap.All() {
+		if box, ok := strings.CutPrefix(k, prefix); ok && box != "" {
+			out = append(out, box)
+		}
+	}
+	return out
+}
+
+func (a *Agent) reapLeft() {
+	if a.reapIn == nil || a.form == nil {
 		return
 	}
-	raw, _ := json.Marshal(why)
-	patch := form.RuntimeSet(a.form.Snapshot(), map[string]json.RawMessage{form.SandboxUnreapedKey: raw})
+	snap := a.form.Snapshot()
+	boxes := UnreapedBoxes(snap)
+	if len(boxes) == 0 || !a.reaping.CompareAndSwap(false, true) {
+		return
+	}
+	marked := make(map[string]json.RawMessage, len(boxes))
+	for _, box := range boxes {
+		marked[box], _ = snap.Get(form.SandboxUnreapedOf(box))
+	}
+	a.reaps.Add(1)
+	go func() {
+		defer a.reaps.Done()
+		defer a.reaping.Store(false)
+		for _, box := range boxes {
+			if cur := a.toolbox.Load(); cur != nil && cur.Box == box {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(a.life, reapTimeout)
+			err := a.reapIn(ctx, box)
+			cancel()
+			if err != nil {
+				slog.Warn("sessions left in a box the aria moved out of are not ended yet", "aria", a.id, "box", box, "err", err)
+				continue
+			}
+			a.reaped(box, marked[box])
+		}
+	}()
+}
+
+func (a *Agent) reaped(box string, marked json.RawMessage) {
+	if a.life.Err() != nil || a.backend == nil {
+		return
+	}
+	snap := a.form.Snapshot()
+	key := form.SandboxUnreapedOf(box)
+	if now, ok := snap.Get(key); !ok || !bytes.Equal(now, marked) {
+		return
+	}
+	patch := form.Build(snap, nil, []string{key})
 	if _, err := a.backend.ApplyFormPrivileged(a.id, patch); err != nil {
-		slog.Error("record unreaped sessions", "aria", a.id, "err", err)
+		slog.Error("clear a reaped box", "aria", a.id, "box", box, "err", err)
 		return
 	}
 	a.form.Apply(patch)

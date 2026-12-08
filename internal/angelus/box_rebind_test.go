@@ -3,6 +3,7 @@ package angelus_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -432,29 +433,126 @@ func TestSettingLocalOnAHostAriaIsNoMove(t *testing.T) {
 	}
 }
 
-func TestAMoveOutOfABoxThatIsDownProceedsAndWarnsOnTheAria(t *testing.T) {
-	judge, alpha := serveBox(t), serveBox(t)
-	p := &roundsProvider{rounds: []string{"pwd"}, turns: make(chan []string, 4)}
-	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\n", judge.sock, alpha.sock)
-	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
-	b := twoBoxes{grantRig: r, judge: judge, alpha: alpha, p: p}
+func (b twoBoxes) unreaped(t *testing.T, id, box string) (string, bool) {
+	t.Helper()
+	snap, err := b.backend.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup(form.SandboxUnreapedOf(box)); v != nil {
+		return *v, true
+	}
+	return "", false
+}
+
+func eventually(t *testing.T, within time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(within)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not within %s: %s", within, what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func (b twoBoxes) judgeAway(t *testing.T) func() {
+	t.Helper()
+	away := b.judge.sock + ".away"
+	if err := os.Rename(b.judge.sock, away); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Rename(away, b.judge.sock); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAMoveOutOfABoxThatIsDownKeepsItsScopeOnTheFormUntilAReapSucceeds(t *testing.T) {
+	b, pids := sessionRig(t)
 	id, err := b.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ranIn(t, b.turn(t, id.FigaroID), judge.ws)
-	if err := os.Remove(judge.sock); err != nil {
-		t.Fatal(err)
-	}
+	inJudge := b.startSession(t, id.FigaroID, pids)
+	back := b.judgeAway(t)
 	b.move(t, id.FigaroID, "alpha")
-	ranIn(t, b.turn(t, id.FigaroID), alpha.ws)
-	snap, err := r.backend.FormState(id.FigaroID)
+	b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "the scope left in judge is on the form", func() bool {
+		marker, ok := b.unreaped(t, id.FigaroID, "judge")
+		return ok && strings.Contains(marker, id.FigaroID) && strings.Contains(marker, "box judge")
+	})
+	if marker, _ := b.unreaped(t, id.FigaroID, "judge"); strings.Contains(marker, b.judge.sock) || strings.Contains(marker, "/") {
+		t.Fatalf("the marker carries a raw box error: %q", marker)
+	}
+	if pidGone(inJudge, 200*time.Millisecond) {
+		t.Fatal("canary: the session in judge ended while judge was unreachable")
+	}
+	back()
+	b.startSession(t, id.FigaroID, pids)
+	if !pidGone(inJudge, 10*time.Second) {
+		t.Fatalf("session %d in judge outlived the retry once judge was back", inJudge)
+	}
+	eventually(t, 5*time.Second, "the reaped box leaves the form", func() bool {
+		_, ok := b.unreaped(t, id.FigaroID, "judge")
+		return !ok
+	})
+}
+
+func TestKillEndsTheSessionsInABoxTheAriaCouldNotReapWhenItLeft(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
 	}
-	warned := snap.Lookup(form.SandboxUnreapedKey)
-	if warned == nil || !strings.Contains(*warned, "judge") || !strings.Contains(*warned, id.FigaroID) {
-		t.Fatalf("%s = %v, want a warning naming box judge and scope %s", form.SandboxUnreapedKey, warned, id.FigaroID)
+	inJudge := b.startSession(t, id.FigaroID, pids)
+	back := b.judgeAway(t)
+	b.move(t, id.FigaroID, "alpha")
+	b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "the scope left in judge is on the form", func() bool {
+		_, ok := b.unreaped(t, id.FigaroID, "judge")
+		return ok
+	})
+	back()
+	if _, err := b.call(asOwner(), rpc.MethodKill, rpc.KillRequest{FigaroID: id.FigaroID}); err != nil {
+		t.Fatal(err)
+	}
+	if !pidGone(inJudge, 5*time.Second) {
+		t.Fatalf("session %d in judge outlived the kill", inJudge)
+	}
+}
+
+func TestABoxThatHangsDoesNotHoldTheRoundThatLeavesIt(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.startSession(t, id.FigaroID, pids)
+	b.judgeAway(t)
+	hung, err := net.Listen("unix", b.judge.sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hung.Close() })
+	go func() {
+		for {
+			c, err := hung.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+		}
+	}()
+	b.move(t, id.FigaroID, "alpha")
+	start := time.Now()
+	b.startSession(t, id.FigaroID, pids)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("the round that left a hung box took %s", took)
+	}
+	if _, ok := b.unreaped(t, id.FigaroID, "judge"); !ok {
+		t.Fatal("the hung box was not kept on the form to retry")
 	}
 }
 

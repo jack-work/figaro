@@ -3,7 +3,6 @@ package angelus
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/figaro"
@@ -25,24 +24,26 @@ func (h *handlers) toolboxFor(ariaID string, cb *form.State) figaro.ToolboxFacto
 		reg := h.toolsIn(box, ariaID, func() *tool.Registry {
 			return tool.DefaultRegistry(opened, cwdFromForm(cb, opened), tool.WithImageBudget(loaded.InlineImageBudget()))
 		})
-		return figaro.Toolbox{Box: box, Tools: reg, Leave: h.leaveBox(ariaID, box), Close: func() { opened.Close() }}, nil
+		return figaro.Toolbox{Box: box, Tools: reg, Close: func() { opened.Close() }}, nil
 	}
 }
 
-func (h *handlers) leaveBox(ariaID, box string) func() error {
-	return func() error {
-		loaded, _ := h.settings()
-		if _, boxed := loaded.Box(box); !boxed {
-			if h.angelus.Sessions != nil {
-				h.angelus.Sessions.KillScope(ariaID)
-			}
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, err := sandbox.KillBoxScope(ctx, loaded, box, ariaID)
+func (h *handlers) reapIn(ariaID string) figaro.BoxReaper {
+	return func(ctx context.Context, box string) error {
+		_, err := h.reapBox(ctx, ariaID, box)
 		return err
 	}
+}
+
+func (h *handlers) reapBox(ctx context.Context, ariaID, box string) (int, error) {
+	loaded, _ := h.settings()
+	if _, boxed := loaded.Box(box); !boxed {
+		if h.angelus.Sessions == nil {
+			return 0, nil
+		}
+		return h.angelus.Sessions.KillScope(ariaID), nil
+	}
+	return sandbox.KillBoxScope(ctx, loaded, box, ariaID)
 }
 
 func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFactory {

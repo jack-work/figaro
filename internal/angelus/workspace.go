@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
-	"github.com/jack-work/figaro/internal/sandbox"
+	"github.com/jack-work/figaro/internal/figaro"
 )
 
 func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
@@ -38,22 +38,46 @@ func (h *handlers) killSessions(id string) int {
 	if h.angelus.Sessions != nil {
 		n = h.angelus.Sessions.KillScope(id)
 	}
-	kind, err := h.boxOf(id)
+	if h.angelus.Backend == nil {
+		return n
+	}
+	snap, err := h.angelus.Backend.FormState(id)
 	if err != nil {
 		slog.Warn("sessions in a box may outlive the aria: its box cannot be read", "id", id, "err", err)
 		return n
 	}
-	loaded, _ := h.settings()
-	if _, ok := loaded.Box(kind); !ok {
-		return n
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	m, err := sandbox.KillBoxScope(ctx, loaded, kind, id)
-	if err != nil {
-		slog.Warn("sessions in the box may outlive the aria", "id", id, "box", kind, "err", err)
+	var cleared []string
+	for _, box := range boxesOf(snap) {
+		m, err := h.reapBox(ctx, id, box)
+		if err != nil {
+			slog.Warn("sessions in the box may outlive the aria", "id", id, "box", box, "err", err)
+			continue
+		}
+		n += m
+		if snap.Has(form.SandboxUnreapedOf(box)) {
+			cleared = append(cleared, form.SandboxUnreapedOf(box))
+		}
 	}
-	return n + m
+	if len(cleared) > 0 {
+		if _, err := h.angelus.Backend.ApplyFormPrivileged(id, form.Build(snap, nil, cleared)); err != nil {
+			slog.Warn("kill ended the sessions in boxes the aria had left, but could not clear them from its form", "id", id, "err", err)
+		}
+	}
+	return n
+}
+
+func boxesOf(snap form.Snapshot) []string {
+	seen := map[string]bool{"local": true}
+	var out []string
+	for _, box := range append([]string{figaro.SandboxOf(snap)}, figaro.UnreapedBoxes(snap)...) {
+		if !seen[box] {
+			seen[box] = true
+			out = append(out, box)
+		}
+	}
+	return out
 }
 
 func (h *handlers) refuseUnreadableBoxes(ids []string) error {

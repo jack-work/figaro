@@ -156,6 +156,7 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		Models:          h.angelus.Models,
 		Toolbox:         box,
 		ToolboxIn:       rebind,
+		ReapIn:          h.reapIn(ariaID),
 		Projector:       uiir.New(box.Tools).Naming(h.angelus.senderName),
 		Backend:         h.angelus.Backend,
 		Form:            cb,

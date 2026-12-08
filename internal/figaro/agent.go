@@ -82,6 +82,7 @@ type Config struct {
 	Tools           *tool.Registry
 	Toolbox         Toolbox
 	ToolboxIn       ToolboxFactory
+	ReapIn          BoxReaper
 	Projector       Projector
 	Backend         store.Backend // nil = ephemeral
 	CreatedAt       time.Time
@@ -130,6 +131,10 @@ type Agent struct {
 	turnEnded   func(TurnEnd)
 	toolbox     atomic.Pointer[Toolbox]
 	toolboxIn   ToolboxFactory
+	reapIn      BoxReaper
+	reaping     atomic.Bool
+	reaps       sync.WaitGroup
+	life        context.Context
 	proj        Projector
 	// figLog is read directly and written through journal only; see journal.go.
 	figLog  arialog.Log[message.Message]
@@ -251,6 +256,8 @@ func NewAgent(cfg Config) *Agent {
 		id:          cfg.ID,
 		provFactory: cfg.ProviderFactory,
 		toolboxIn:   cfg.ToolboxIn,
+		reapIn:      cfg.ReapIn,
+		life:        ctx,
 		proj:        cfg.Projector,
 		backend:     cfg.Backend,
 		form:        cfg.Form,
@@ -909,6 +916,7 @@ func (a *Agent) Kill() {
 	for _, fn := range teardown {
 		fn()
 	}
+	a.reaps.Wait()
 	a.toolbox.Swap(nil).close()
 
 	if a.form != nil {

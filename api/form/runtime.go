@@ -32,6 +32,8 @@ const (
 
 const RetireRequestKey = "system.retired"
 
+func SandboxUnreapedOf(box string) string { return SandboxUnreapedKey + "." + box }
+
 type RuntimeRename struct{ Old, New string }
 
 var runtimeRenames = []RuntimeRename{
