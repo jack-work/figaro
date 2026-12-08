@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -109,7 +110,27 @@ func refusingWholeFormPatches(method string, next jkrpc.HandlerFunc) jkrpc.Handl
 			case c.patch.List != nil:
 				return nil, fmt.Errorf("%s: %s is a list patch at its root, and a form is not a list; send an object patch that names the keys it changes", method, c.field)
 			}
+			if name, dotted := dottedMember(*c.patch); dotted {
+				return nil, fmt.Errorf("%s: %s names the top-level member %q, and a dot there reads as a path once the form is reloaded; nest it instead", method, c.field, name)
+			}
 		}
 		return next(ctx, params)
 	}
+}
+
+func dottedMember(p form.Patch) (string, bool) {
+	if p.Object == nil {
+		return "", false
+	}
+	for k := range p.Object.Set {
+		if strings.Contains(k, ".") {
+			return k, true
+		}
+	}
+	for k := range p.Object.Update {
+		if strings.Contains(k, ".") {
+			return k, true
+		}
+	}
+	return "", false
 }

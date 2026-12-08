@@ -330,3 +330,56 @@ func TestAWholeFormPatchIsRefusedUnderAnySpellingOfItsField(t *testing.T) {
 		t.Fatal("a set the door cannot decode was passed on")
 	}
 }
+
+// A dotted member at the top of a form is read as itself on the live form and
+// as a path once the form is reloaded, so the two disagree on what
+// system.sandbox is. Clients may not write one. Dotted members further down
+// keep their name across a reload, and child_policy relies on them; deleting
+// a top-level one already there stays possible.
+func TestAClientMayNotNameATopLevelMemberWithADot(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatal(err)
+	}
+	child := forked.Alternative
+	one := func(v string) form.Value { return form.NewValue(json.RawMessage(v)) }
+	for name, p := range map[string]form.Patch{
+		"set":    {Object: &form.ObjectPatch{Set: map[string]form.Value{"system.sandbox.x": one(`1`)}}},
+		"update": {Object: &form.ObjectPatch{Update: map[string]form.Patch{"system.sandbox": {Scalar: &form.ScalarPatch{Before: one(`null`), After: one(`"judge"`)}}}}},
+	} {
+		err := c.Call(context.Background(), rpc.MethodSet, claimed(t, parent.FigaroID, withAria(t, child, rpc.SetRequest{Patch: p})), nil)
+		if err == nil || !strings.Contains(err.Error(), "a dot") {
+			t.Fatalf("%s: a dotted member name was taken: %v", name, err)
+		}
+		for _, m := range []string{rpc.MethodFork, rpc.MethodCast} {
+			req := any(rpc.ForkRequest{FigaroID: parent.FigaroID, Patch: &p})
+			if m == rpc.MethodCast {
+				req = rpc.CastRequest{RolePatch: &p}
+			}
+			if err := c.Call(context.Background(), m, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, req)), nil); err == nil || !strings.Contains(err.Error(), "a dot") {
+				t.Fatalf("%s through %s: a dotted member name was taken: %v", name, m, err)
+			}
+		}
+	}
+	policy := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.ChildPolicyKey: json.RawMessage(`{"system.scopes": ["send:parent"]}`)}, nil)
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: policy})); err != nil {
+		t.Fatalf("the owner setting a child policy keyed by paths: %v", err)
+	}
+	if got := d.sandboxOf(t, child); got != "judge" {
+		t.Fatalf("the child moved to %q", got)
+	}
+
+	if _, err := d.backend.ApplyFormPrivileged(child, form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"legacy.member": one(`1`)}}}); err != nil {
+		t.Fatal(err)
+	}
+	drop := form.Patch{Object: &form.ObjectPatch{Delete: map[string]form.Value{"legacy.member": one(`1`)}}}
+	if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: drop})); err != nil {
+		t.Fatalf("the owner deleting a dotted member already on the form: %v", err)
+	}
+}
