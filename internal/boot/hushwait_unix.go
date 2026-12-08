@@ -52,7 +52,7 @@ func AwaitHushAgentExit(runtimeDir string, within time.Duration) (pid string, he
 
 func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Duration) (pid string, state exitState) {
 	pidPath := filepath.Join(runtimeDir, "agent.pid")
-	f, err := openOwnPidFile(pidPath)
+	f, err := openPidFile(pidPath, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", agentGone
 	}
@@ -65,13 +65,21 @@ func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Dura
 			return "", agentGone
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			return digitsOnly(pidText(f)), agentHeld
+			return trustedPidText(f), agentHeld
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+}
+
+func trustedPidText(f *os.File) string {
+	fi, err := f.Stat()
+	if err != nil || fi.Mode().Perm()&0o077 != 0 {
+		return "unknown"
+	}
+	return digitsOnly(pidText(f))
 }
 
 func HushAgentPidText(runtimeDir string) string {
@@ -86,6 +94,10 @@ func HushAgentPidText(runtimeDir string) string {
 var errNotOurPidFile = errors.New("the pid file is not a regular file this user owns and others cannot read")
 
 func openOwnPidFile(path string) (*os.File, error) {
+	return openPidFile(path, true)
+}
+
+func openPidFile(path string, requirePrivate bool) (*os.File, error) {
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
@@ -97,7 +109,7 @@ func openOwnPidFile(path string) (*os.File, error) {
 		return nil, err
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !fi.Mode().IsRegular() || !ok || int(st.Uid) != ownUID() || fi.Mode().Perm()&0o077 != 0 {
+	if !fi.Mode().IsRegular() || !ok || int(st.Uid) != ownUID() || (requirePrivate && fi.Mode().Perm()&0o077 != 0) {
 		f.Close()
 		return nil, errNotOurPidFile
 	}

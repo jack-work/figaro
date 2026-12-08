@@ -44,10 +44,13 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 	}
 	switch pid, state := awaitHushAgentExit(ctx, oldDir, hushRetireWait); state {
 	case agentHeld:
+		if refusedDial {
+			return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("no longer answers on its socket but is still alive: it holds the lock of %s (pid %s)", filepath.Join(oldDir, "agent.pid"), pid))
+		}
 		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
 	case agentUnverifiable:
 		if !refusedDial {
-			return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, accepted the request to shut down but has a pid file (%s) that is not a private file of this user, so its exit cannot be shown: figaro does not signal it; once it has stopped, remove that pid file", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
+			return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, accepted the request to shut down but has a pid file (%s) that is not a regular file of this user, so whether it still holds its lock cannot be shown: figaro does not signal it; once it has stopped, remove that pid file", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
 		}
 	}
 	os.Remove(HushClaimPath())
