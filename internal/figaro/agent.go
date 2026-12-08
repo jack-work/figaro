@@ -133,6 +133,8 @@ type Agent struct {
 	toolboxIn   ToolboxFactory
 	reapIn      BoxReaper
 	reaping     atomic.Bool
+	reapFinal   map[string]json.RawMessage
+	reapSaid    map[string]string
 	reaps       sync.WaitGroup
 	life        context.Context
 	proj        Projector
@@ -257,6 +259,8 @@ func NewAgent(cfg Config) *Agent {
 		provFactory: cfg.ProviderFactory,
 		toolboxIn:   cfg.ToolboxIn,
 		reapIn:      cfg.ReapIn,
+		reapFinal:   map[string]json.RawMessage{},
+		reapSaid:    map[string]string{},
 		life:        ctx,
 		proj:        cfg.Projector,
 		backend:     cfg.Backend,

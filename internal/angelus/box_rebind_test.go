@@ -398,6 +398,10 @@ func TestMovingAHostAriaIntoABoxEndsItsHostSessions(t *testing.T) {
 	if !pidGone(host, 5*time.Second) {
 		t.Fatalf("host session %d outlived the move into a box", host)
 	}
+	eventually(t, 5*time.Second, "the host, which has no cgroup here, is marked as maybe leaving escapees", func() bool {
+		marker, ok := b.unreaped(t, id.FigaroID, "local")
+		return ok && strings.Contains(marker, "no cgroup")
+	})
 }
 
 func TestMovingABoxAriaToAnotherBoxEndsItsSessionsInTheOldOneAndKillEndsTheRest(t *testing.T) {
@@ -498,9 +502,9 @@ func TestAMoveOutOfABoxThatIsDownKeepsItsScopeOnTheFormUntilAReapSucceeds(t *tes
 	if !pidGone(inJudge, 10*time.Second) {
 		t.Fatalf("session %d in judge outlived the retry once judge was back", inJudge)
 	}
-	eventually(t, 5*time.Second, "the reaped box leaves the form and the list", func() bool {
-		_, ok := b.unreaped(t, id.FigaroID, "judge")
-		return !ok && len(listedRow(t, b.grantRig, id.FigaroID).Unreaped) == 0
+	eventually(t, 5*time.Second, "judge, which has no cgroup, is marked as ended but maybe leaving escapees", func() bool {
+		marker, ok := b.unreaped(t, id.FigaroID, "judge")
+		return ok && strings.Contains(marker, "were ended") && strings.Contains(marker, "no cgroup")
 	})
 }
 
@@ -805,5 +809,49 @@ func (b twoBoxes) dropJudge(t *testing.T) {
 	}
 	if _, err := b.h[rpc.MethodConfigure](asOwner(), json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func (b twoBoxes) hang(t *testing.T, sock string) {
+	t.Helper()
+	b.away(t, sock)
+	hung, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hung.Close() })
+	go func() {
+		for {
+			c, err := hung.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+		}
+	}()
+}
+
+func TestAHungBoxDoesNotStarveTheKillOfAnotherBox(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inJudge := b.startSession(t, id.FigaroID, pids)
+	back := b.judgeAway(t)
+	b.move(t, id.FigaroID, "alpha")
+	b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "judge is listed", func() bool {
+		_, ok := b.unreaped(t, id.FigaroID, "judge")
+		return ok
+	})
+	back()
+	b.hang(t, b.alpha.sock)
+	b.kill(t, id.FigaroID)
+	if !pidGone(inJudge, 2*time.Second) {
+		t.Fatalf("session %d in judge outlived a kill whose other box hung", inJudge)
+	}
+	if marker, _ := b.unreaped(t, id.FigaroID, "judge"); strings.Contains(marker, "may still run in box judge, which it left") {
+		t.Fatalf("judge is still listed as not reached after the kill reached it: %q", marker)
 	}
 }

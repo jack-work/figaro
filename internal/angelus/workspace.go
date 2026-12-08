@@ -2,8 +2,10 @@ package angelus
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -34,9 +36,9 @@ func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
 }
 
 func (h *handlers) killSessions(id string) int {
-	n := 0
+	n, hostContained := 0, true
 	if h.angelus.Sessions != nil {
-		n, _ = h.angelus.Sessions.KillScope(id)
+		n, hostContained = h.angelus.Sessions.KillScope(id)
 	}
 	if h.angelus.Backend == nil {
 		return n
@@ -46,26 +48,51 @@ func (h *handlers) killSessions(id string) int {
 		slog.Warn("sessions in a box may outlive the aria: its box cannot be read", "id", id, "err", err)
 		return n
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var cleared []string
-	for _, box := range boxesOf(snap) {
-		m, err := h.reapBox(ctx, id, box)
-		if err != nil {
-			slog.Warn("sessions in the box may outlive the aria", "id", id, "box", box, "err", err)
-			continue
-		}
-		n += m
-		if snap.Has(form.SandboxUnreapedOf(box)) {
-			cleared = append(cleared, form.SandboxUnreapedOf(box))
-		}
+	ended := []boxEnd{{box: "local", contained: hostContained}}
+	boxes := boxesOf(snap)
+	ends := make([]boxEnd, len(boxes))
+	var wg sync.WaitGroup
+	for i, box := range boxes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), boxReapTimeout)
+			defer cancel()
+			ends[i].box = box
+			ends[i].killed, ends[i].contained, ends[i].err = h.reapBox(ctx, id, box)
+		}()
 	}
-	if len(cleared) > 0 {
-		if _, err := h.angelus.Backend.ApplyFormPrivileged(id, form.Build(snap, nil, cleared)); err != nil {
-			slog.Warn("kill ended the sessions in boxes the aria had left, but could not clear them from its form", "id", id, "err", err)
+	wg.Wait()
+	set, drop := map[string]json.RawMessage{}, []string(nil)
+	now := time.Now()
+	for _, e := range append(ended, ends...) {
+		key := form.SandboxUnreapedOf(e.box)
+		switch {
+		case e.err != nil:
+			slog.Warn("sessions in the box may outlive the aria", "id", id, "box", e.box, "err", e.err)
+		case !e.contained:
+			slog.Warn("kill ended the aria's sessions, but the box has no cgroup: processes that left their group may still run there", "id", id, "box", e.box)
+			set[key], _ = json.Marshal(figaro.EscapeesMarker(e.box, id, now))
+		case snap.Has(key):
+			drop = append(drop, key)
+		}
+		n += e.killed
+	}
+	if len(set) > 0 || len(drop) > 0 {
+		if _, err := h.angelus.Backend.ApplyFormPrivileged(id, form.Build(snap, set, drop)); err != nil {
+			slog.Warn("kill could not record on the aria's form what it ended in each box", "id", id, "err", err)
 		}
 	}
 	return n
+}
+
+const boxReapTimeout = 10 * time.Second
+
+type boxEnd struct {
+	box       string
+	killed    int
+	contained bool
+	err       error
 }
 
 func boxesOf(snap form.Snapshot) []string {

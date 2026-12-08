@@ -122,6 +122,10 @@ func TestAMoveFromTheHostEndsItsOrphansAndEscapees(t *testing.T) {
 	b.move(t, id.FigaroID, "judge")
 	inJudge, inJudgeEscapee := b.strays(t, id.FigaroID, pids)
 	strayed(t, "the move from the host", orphan, escapee)
+	eventually(t, 5*time.Second, "the host, ended through its cgroup, leaves the form", func() bool {
+		_, ok := b.unreaped(t, id.FigaroID, "local")
+		return !ok
+	})
 	b.kill(t, id.FigaroID)
 	strayed(t, "the kill in judge", inJudge, inJudgeEscapee)
 }
