@@ -595,3 +595,36 @@ func TestADeleteScansTheDeclarationsOutsideTheHierarchyLock(t *testing.T) {
 		t.Fatal("an unstudied form outlived its delete")
 	}
 }
+
+func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	ws := newWatchers(t, be, 2)
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.StudyForm(ws[0], src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.DropForm(ws[0], src); err != nil {
+		t.Fatal(err)
+	}
+	if err := be.SettleDroppedStudy(ws[0], src); err != nil {
+		t.Fatal(err)
+	}
+	if n := be.CollectHusks(); n != 1 {
+		t.Fatalf("collected %d husks, want 1", n)
+	}
+	stale := &owedCheck{b: be, declared: map[string][]string{trimSigil(src): {ws[1]}}}
+	be.collectHusk(src, stale.owed)
+	if _, err := os.Stat(filepath.Join(be.studyIndexDir(src), trimSigil(ws[1])+".json")); !os.IsNotExist(err) {
+		t.Fatalf("a second look at an unlinked husk wrote a study entry for it: %v", err)
+	}
+}

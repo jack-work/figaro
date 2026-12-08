@@ -80,6 +80,9 @@ func (b *XwalBackend) CollectHusks() int {
 	for progress := true; progress; {
 		progress = false
 		for _, id := range ids {
+			if !marked[id] {
+				continue
+			}
 			if b.collectHusk(id, owed) {
 				b.shiftGoing([]string{id}, -1)
 				delete(marked, id)
@@ -92,6 +95,9 @@ func (b *XwalBackend) CollectHusks() int {
 }
 
 func (b *XwalBackend) collectHusk(id string, owed func(string) bool) bool {
+	if _, ok := b.store.trunks.Kind(id); !ok {
+		return false
+	}
 	if meta, err := b.Meta(id); err != nil || meta == nil || !meta.Husk || meta.TombstonedAtMS == 0 {
 		return false
 	}
