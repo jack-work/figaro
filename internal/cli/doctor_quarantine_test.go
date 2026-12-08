@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,5 +62,29 @@ func TestAQuarantineReleaseCutsOnlyOnExplicitConfirmation(t *testing.T) {
 	}
 	if err := doctorQuarantine(context.Background(), &fakeQuarantineEndpoint{}, []string{"release", "abc"}, "", "", quarantineOpts{Yes: true, Out: &bytes.Buffer{}}); err == nil {
 		t.Fatal("a release without --at was accepted")
+	}
+}
+
+type formQuarantineEndpoint struct{ fakeQuarantineEndpoint }
+
+func (f *formQuarantineEndpoint) QuarantineList(context.Context) (*rpc.QuarantineListResponse, error) {
+	return &rpc.QuarantineListResponse{Entries: []rpc.QuarantineEntry{{Figaro: "abc", Channel: "form", Segment: "/s/1.jsonl", Offset: 9}}}, nil
+}
+
+func TestAQuarantinedFormNamesTheStudyPinsItKeeps(t *testing.T) {
+	root := t.TempDir()
+	entry := filepath.Join(root, "_studiers", "f00d", "abc.json")
+	if err := os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, []byte(`{"from":3}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := doctorQuarantine(context.Background(), &formQuarantineEndpoint{}, nil, "", "", quarantineOpts{Out: &out, Root: root}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "f00d") {
+		t.Fatalf("a studier whose form cannot be read keeps its study pins, and the listing does not say which:\n%s", out.String())
 	}
 }

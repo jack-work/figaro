@@ -36,8 +36,32 @@ func (ix StudyIndex) Floor() (uint64, bool) {
 
 var ErrStudyIndexUnreadable = errors.New("study index unreadable")
 
+const FormChannel = chanForm
+
+func studyIndexRoot(root string) string {
+	return filepath.Join(root, "_studiers")
+}
+
 func (b *XwalBackend) studyIndexDir(source string) string {
-	return filepath.Join(b.root, "_studiers", strings.TrimPrefix(source, "@"))
+	return filepath.Join(studyIndexRoot(b.root), strings.TrimPrefix(source, "@"))
+}
+
+func StudyPinsHeldBy(root, studier string) []string {
+	sources, err := os.ReadDir(studyIndexRoot(root))
+	if err != nil {
+		return nil
+	}
+	name := strings.TrimPrefix(studier, "@") + ".json"
+	var held []string
+	for _, src := range sources {
+		if !src.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(studyIndexRoot(root), src.Name(), name)); err == nil {
+			held = append(held, src.Name())
+		}
+	}
+	return held
 }
 
 func (b *XwalBackend) studyEntryPath(source, studier string) string {
@@ -435,7 +459,7 @@ func sourceID(b *XwalBackend, bare string) string {
 }
 
 func (b *XwalBackend) indexedSources() []string {
-	ents, err := os.ReadDir(filepath.Join(b.root, "_studiers"))
+	ents, err := os.ReadDir(studyIndexRoot(b.root))
 	if err != nil {
 		return nil
 	}
