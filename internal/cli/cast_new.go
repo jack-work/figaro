@@ -10,19 +10,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/config"
 )
 
 type castOutcome struct {
-	AriaID   string `json:"aria_id"`
-	RoleID   string `json:"role_id,omitempty"`
-	Minted   bool   `json:"minted_figaro"`
-	Studied  bool   `json:"studied"`
-	Patched  bool   `json:"patched"`
-	CastOK   bool   `json:"cast"`
-	Err      string `json:"error,omitempty"`
-	MintedBy string `json:"-"`
+	AriaID      string   `json:"aria_id"`
+	RoleID      string   `json:"role_id,omitempty"`
+	Minted      bool     `json:"minted_figaro"`
+	Studied     bool     `json:"studied"`
+	Patched     bool     `json:"patched"`
+	CastOK      bool     `json:"cast"`
+	Err         string   `json:"error,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	RoleStudies []string `json:"role_studies,omitempty"`
+	MintedBy    string   `json:"-"`
 }
 
 func autocast(loaded *config.Loaded, ariaID, formID string, role dressing) castOutcome {
@@ -41,6 +44,7 @@ func autocast(loaded *config.Loaded, ariaID, formID string, role dressing) castO
 			return nil
 		}
 		out.RoleID, out.Studied, out.Patched = resp.RoleID, resp.Studied, resp.Patched
+		out.Warnings, out.RoleStudies = append(resp.Warnings, roleStudiesUnapplied(loaded, resp.RoleID)...), resp.RoleStudies
 		out.CastOK = true
 		return nil
 	})
@@ -62,6 +66,10 @@ func reportCast(out castOutcome, asJSON bool) {
 		die("cast: %s", out.Err)
 	}
 	fmt.Fprintf(stdout, "cast %s into %s\n", ariaName(out.AriaID), ariaName(out.RoleID))
+	reportRoleStudies(out.RoleStudies)
+	for _, w := range out.Warnings {
+		fmt.Fprintf(stderrw, "cast: %s\n", w)
+	}
 	fmt.Fprintf(stderrw,
 		"the role follows: `fig send --id %s -- …` reaches %s until it is repointed\n",
 		out.RoleID, out.AriaID)
@@ -178,4 +186,30 @@ func attendedForm(ctx context.Context, acli *sdk.Angelus) string {
 		return r.FigaroID
 	}
 	return ""
+}
+
+func roleStudiesUnapplied(loaded *config.Loaded, roleID string) []string {
+	if roleID == "" || !daemonLacks(rpc.CapRoleStudies) {
+		return nil
+	}
+	return unappliedRoleStudies(roleID, fetchFormSnapshot(loaded, roleID))
+}
+
+func unappliedRoleStudies(roleID string, role form.Snapshot) []string {
+	declared, err := form.DeclaredStudies(role)
+	if err != nil || len(declared) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("this daemon predates role studies: the %d studies %s declares were not applied; upgrade the daemon and cast again", len(declared), ariaName(roleID))}
+}
+
+func reportRoleStudies(forms []string) {
+	if len(forms) == 0 {
+		return
+	}
+	names := make([]string, len(forms))
+	for i, f := range forms {
+		names[i] = ariaName(f)
+	}
+	fmt.Fprintf(stderrw, "the role's studies: now studying %s\n", strings.Join(names, ", "))
 }

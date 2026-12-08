@@ -27,3 +27,5 @@ type CastResponse struct {
 	Warnings    []string `json:"warnings,omitempty"`
 	RoleStudies []string `json:"role_studies,omitempty"`
 }
+
+const CapRoleStudies Capability = "cast.role_studies"

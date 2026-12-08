@@ -302,3 +302,9 @@ func TestAHandEditOfTargetAndALaterTemplateEditChangeNoStudies(t *testing.T) {
 		t.Fatalf("a hand retarget applied studies to %s: %v", other, got)
 	}
 }
+
+func TestTheDaemonSaysItAppliesRoleStudies(t *testing.T) {
+	if !slices.Contains(daemonCapabilities, rpc.CapRoleStudies) {
+		t.Fatalf("hello does not advertise %s: a new CLI would warn that every cast's role studies went unapplied", rpc.CapRoleStudies)
+	}
+}

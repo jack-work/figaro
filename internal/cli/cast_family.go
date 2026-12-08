@@ -182,12 +182,14 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 			}
 			return cerr
 		}
+		warnings := append(resp.Warnings, roleStudiesUnapplied(loaded, resp.RoleID)...)
 		if asJSON {
 			return json.NewEncoder(stdout).Encode(map[string]any{
 				"aria_id": ariaID, "role_id": resp.RoleID,
 				"studied": resp.Studied, "patched": resp.Patched,
 				"study_withheld": resp.Withheld,
 				"minted_figaro":  minted != "",
+				"role_studies":   resp.RoleStudies, "warnings": warnings,
 			})
 		}
 		attendAfterCast(loaded, resp.RoleID, minting, stay)
@@ -198,6 +200,10 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 		fmt.Fprintln(stdout)
 		if resp.Withheld != "" {
 			fmt.Fprintf(stderrw, "not studied: %s\n", resp.Withheld)
+		}
+		reportRoleStudies(resp.RoleStudies)
+		for _, w := range warnings {
+			fmt.Fprintf(stderrw, "cast: %s\n", w)
 		}
 		fmt.Fprintf(stderrw, "the role follows: `fig send --id %s -- …` reaches %s until it is repointed\n", ariaName(resp.RoleID), ariaName(ariaID))
 		return nil
