@@ -292,8 +292,6 @@ type studyManyBackend interface {
 	StudyForms(observerID string, studies []store.StudySpec) (store.StudyDecl, error)
 }
 
-// StudyMany declares several studies in one write of the bound form and
-// states each in the IR.
 func (a *Agent) StudyMany(studies []store.StudySpec) ([]string, error) {
 	for _, s := range studies {
 		if err := a.requireStudyTarget(s.Form); err != nil {

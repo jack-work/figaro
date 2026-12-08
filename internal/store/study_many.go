@@ -15,9 +15,6 @@ type StudySpec struct {
 	Keys []string
 }
 
-// StudyForms declares several studies in one write of the bound form, after
-// retaining each libretto: a seat's studies cost one durable write, not one
-// apiece.
 func (b *XwalBackend) StudyForms(observerID string, studies []StudySpec) (StudyDecl, error) {
 	set := map[string]json.RawMessage{}
 	from := make([]uint64, len(studies))
