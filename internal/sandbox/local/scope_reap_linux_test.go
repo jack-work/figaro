@@ -158,3 +158,35 @@ func TestAReapByARestartedHostEndsWhatTheEarlierHostLeftInTheScopesCgroup(t *tes
 		t.Errorf("the setsid escapee %d an earlier host left in the scope's cgroup outlived the reap", escapee)
 	}
 }
+
+func TestAScopeRunsToolsAgainAfterItsCgroupWasKilled(t *testing.T) {
+	for _, restarted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restarted=%v", restarted), func(t *testing.T) {
+			host := NewHost(DefaultTTL)
+			host.Tools = cgroupTree(t)
+			dir := t.TempDir()
+			box, err := Provider{Host: host}.Open(context.Background(), sandbox.Spec{Figaro: "aria-x", Workspace: dir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for round := range 3 {
+				p, err := box.Exec(context.Background(), sandbox.ExecRequest{Command: fmt.Sprintf("echo round-%d", round)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res := p.Wait(); res.ExitCode != 0 {
+					t.Fatalf("round %d after the scope's cgroup was killed exited %d", round, res.ExitCode)
+				}
+				host.KillScope("aria-x")
+				if restarted {
+					tools := host.Tools
+					host = NewHost(DefaultTTL)
+					host.Tools = tools
+					if box, err = (Provider{Host: host}).Open(context.Background(), sandbox.Spec{Figaro: "aria-x", Workspace: dir}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}

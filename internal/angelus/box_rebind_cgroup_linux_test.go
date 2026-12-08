@@ -178,3 +178,16 @@ func TestAKillOrMoveAfterARestartEndsWhatTheEarlierDaemonLeftInTheHostCgroup(t *
 		})
 	}
 }
+
+func TestAHostAriaMovedToABoxAndBackStillRunsItsHostTools(t *testing.T) {
+	b, pids := strayRig(t)
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.strays(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, "judge")
+	b.strays(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, nil)
+	b.strays(t, id.FigaroID, pids)
+}

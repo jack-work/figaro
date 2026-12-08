@@ -27,6 +27,23 @@ type Host struct {
 type ToolCgroups interface {
 	FD(figaro string) (int, error)
 	Kill(figaro string) error
+	Release(figaro string) error
+}
+
+const (
+	releaseTries = 50
+	releasePause = 20 * time.Millisecond
+)
+
+func ReleaseScope(t ToolCgroups, scope string) error {
+	var err error
+	for range releaseTries {
+		if err = t.Release(scope); err == nil {
+			return nil
+		}
+		time.Sleep(releasePause)
+	}
+	return err
 }
 
 func NewHost(ttl time.Duration) *Host {
@@ -82,6 +99,9 @@ func (h *Host) KillScope(scope string) (int, bool) {
 	if err := h.Tools.Kill(scope); err != nil {
 		slog.Warn("processes of the scope that left its process group may outlive it", "scope", scope, "err", err)
 		return len(victims), false
+	}
+	if err := ReleaseScope(h.Tools, scope); err != nil {
+		slog.Warn("the scope's killed cgroup stays, and new tools in it would die at once", "scope", scope, "err", err)
 	}
 	h.mu.Lock()
 	delete(h.ran, scope)

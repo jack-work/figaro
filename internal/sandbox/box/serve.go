@@ -34,14 +34,8 @@ type Server struct {
 	env    map[string]string
 	root   string
 	host   *local.Host
-	tree   ScopeTree
 	mu     sync.Mutex
 	scopes map[string]bool
-}
-
-type ScopeTree interface {
-	local.ToolCgroups
-	Release(scope string) error
 }
 
 func NewServer(workspace string) (*Server, error) {
@@ -55,21 +49,19 @@ func NewServer(workspace string) (*Server, error) {
 	return &Server{root: root, host: local.NewHost(local.DefaultTTL), scopes: map[string]bool{}}, nil
 }
 
-func (s *Server) ScopeCgroups(t ScopeTree) {
-	s.host.Tools, s.tree = t, t
+func (s *Server) ScopeCgroups(t local.ToolCgroups) {
+	s.host.Tools = t
 }
 
 func (s *Server) end(scope string) (int, bool) {
-	n, contained := s.host.KillScope(scope)
-	s.release(scope)
-	return n, contained
+	return s.host.KillScope(scope)
 }
 
 func (s *Server) release(scope string) {
-	if s.tree == nil || s.host.Running(scope) > 0 {
+	if s.host.Tools == nil || s.host.Running(scope) > 0 {
 		return
 	}
-	if err := s.tree.Release(scope); err != nil {
+	if err := local.ReleaseScope(s.host.Tools, scope); err != nil {
 		slog.Debug("box: a scope's cgroup stays until its processes exit", "scope", scope, "err", err)
 	}
 }
