@@ -12,7 +12,8 @@ import (
 // spend its next seq first. If seqs were keyed by client alone, the owner's
 // write with that seq would be answered Duplicate and never applied, and the
 // owner's pit would believe it landed. Seqs are keyed by the authenticated
-// principal too: the box can only collide with its own writes.
+// principal too, and a box's own writes are pinned to the version they were
+// judged on, which a seq may not carry, so the box's seq is not recorded.
 func TestABoxCannotSpendTheOwnersSeq(t *testing.T) {
 	d := boxDoorRig(t, "true")
 	c := d.dial(t)
@@ -52,7 +53,7 @@ func TestABoxCannotSpendTheOwnersSeq(t *testing.T) {
 	if boxLoad.Origin == "" || boxLoad.Origin == owner.Origin {
 		t.Fatalf("box and owner share an origin tag %q: a box delta could settle the owner's pending edit", owner.Origin)
 	}
-	if boxLoad.LastSeq != 1 || owner.LastSeq != 1 {
-		t.Fatalf("LastSeq box=%d owner=%d, want each to see only its own seq 1", boxLoad.LastSeq, owner.LastSeq)
+	if boxLoad.LastSeq != 0 || owner.LastSeq != 1 {
+		t.Fatalf("LastSeq box=%d owner=%d, want the box's seq unrecorded (its writes are pinned to the version they were judged on) and the owner's 1", boxLoad.LastSeq, owner.LastSeq)
 	}
 }

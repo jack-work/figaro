@@ -332,6 +332,9 @@ func (a *Agent) heldEvent(h heldQua) (event, error) {
 	if err := json.Unmarshal(h.Params, &req); err != nil {
 		return event{}, err
 	}
+	if req.Form != nil {
+		req.Form.IfVersion = 0
+	}
 	evt, err := a.quaEvent(context.Background(), req, rpc.SenderFrom(h.Params, a.dukeTitle), h.Principal, h.Key)
 	if err != nil {
 		return event{}, err

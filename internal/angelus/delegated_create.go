@@ -79,26 +79,63 @@ func withJudgedVersion(ctx context.Context) (context.Context, *uint64) {
 	return context.WithValue(ctx, judgedVersion{}, v), v
 }
 
-func pinSetToJudgedVersion(ctx context.Context, method string, params json.RawMessage, version uint64) (json.RawMessage, error) {
-	if _, delegated := delegatedVia(ctx); !delegated || method != rpc.MethodSet || version == 0 {
-		return params, nil
+func refusesMovedBoards(ctx context.Context) bool {
+	_, delegated := delegatedVia(ctx)
+	return delegated
+}
+
+func (h *handlers) pinToJudgedVersion(ctx context.Context, method string, params json.RawMessage, version uint64) (json.RawMessage, bool, error) {
+	if version == 0 || (method != rpc.MethodSet && method != rpc.MethodQua) {
+		return params, false, nil
+	}
+	if c := h.callerKeysOf(ctx); c.owns && !c.boxed {
+		if _, delegated := delegatedVia(ctx); !delegated {
+			return params, false, nil
+		}
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(params, &fields); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if sent, ok := fields["if_version"]; ok {
+	at, under := fields, ""
+	if method == rpc.MethodQua {
+		var req rpc.QuaRequest
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, false, err
+		}
+		if req.Form == nil || req.Form.Patch == nil {
+			return params, false, nil
+		}
+		if err := json.Unmarshal(fields["form"], &at); err != nil {
+			return nil, false, err
+		}
+		under = "form."
+	}
+	if sent, ok := at["if_version"]; ok {
 		asked, err := strconv.ParseUint(string(sent), 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("set: if_version %s is not a version", sent)
+			return nil, false, fmt.Errorf("%s: %sif_version %s is not a version", method, under, sent)
 		}
 		if asked != 0 && asked != version {
-			return nil, fmt.Errorf("set: %w: the board is at version %d, not %d, retry", store.ErrFormMoved, version, asked)
+			return nil, false, fmt.Errorf("%s: %w: the board is at version %d, not %d, retry", method, store.ErrFormMoved, version, asked)
+		}
+		if asked != 0 {
+			return params, false, nil
 		}
 	}
-	fields["if_version"] = json.RawMessage(strconv.FormatUint(version, 10))
-	delete(fields, "seq")
-	return json.Marshal(fields)
+	at["if_version"] = json.RawMessage(strconv.FormatUint(version, 10))
+	if method == rpc.MethodSet {
+		delete(fields, "seq")
+	}
+	if method == rpc.MethodQua {
+		inner, err := json.Marshal(at)
+		if err != nil {
+			return nil, false, err
+		}
+		fields["form"] = inner
+	}
+	out, err := json.Marshal(fields)
+	return out, true, err
 }
 
 func (h *handlers) refuseForkOfAMovedBoard(ctx context.Context, parent string, judged uint64) error {

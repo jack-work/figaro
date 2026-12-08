@@ -46,6 +46,9 @@ type FormInput struct {
 	Patch   *FormPatch                 `json:"patch,omitempty"`
 	// Outfits are names, folded in order and under Patch's own keys.
 	Outfits []string `json:"outfits,omitempty"`
+	// IfVersion refuses the patch unless the form is still at this durable
+	// version; zero is unconditional.
+	IfVersion uint64 `json:"if_version,omitempty"`
 }
 
 const FormDeltaSchema = 2

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -436,5 +438,81 @@ func TestReplacingSystemWithLessIsJudgedByTheSandboxItDrops(t *testing.T) {
 	drop := form.Build(form.Snapshot{}, nil, []string{"system.sandbox"})
 	if _, err := fork(&drop); err == nil || !strings.Contains(err.Error(), "holds use on") {
 		t.Fatalf("a fork whose birth patch deletes system.sandbox: %v", err)
+	}
+}
+
+// A write is judged on one version of the form and committed on whatever the
+// form is by then. A box copies its child's system and sends it back whole,
+// which changes nothing on the version it read; if the owner changes
+// system.max_tokens between the judge and the commit, the copy writes the
+// owner's key back. Every judged write, through set or qua, commits only on
+// the version it was judged on, and is judged again if the form moved.
+func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	go func() {
+		for range d.p.turns {
+		}
+	}()
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatal(err)
+	}
+	forkedChild := forked.Alternative
+	created, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := func(n int) form.Patch {
+		return form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.max_tokens": json.RawMessage(strconv.Itoa(n))}, nil)
+	}
+	var child string
+	ownerSets := func(n int) {
+		if _, err := d.h[rpc.MethodSet](asOwner(), withAria(t, child, rpc.SetRequest{Patch: tokens(n)})); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, method := range []string{rpc.MethodSet, rpc.MethodQua} {
+		child = forkedChild
+		if method == rpc.MethodQua {
+			child = created.FigaroID
+		}
+		ownerSets(100)
+		reverted := 0
+		for trial := range 40 {
+			snap, err := d.backend.FormState(child)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sys, _ := snap.Get("system")
+			copyBack := form.Patch{Object: &form.ObjectPatch{Set: map[string]form.Value{"system": form.NewValue(sys)}}}
+			req := any(rpc.SetRequest{Patch: copyBack})
+			if method == rpc.MethodQua {
+				req = rpc.QuaRequest{Form: &rpc.FormInput{Patch: &copyBack}}
+			}
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				_ = c.Call(context.Background(), method, claimed(t, parent.FigaroID, withAria(t, child, req)), nil)
+			}()
+			go func() {
+				defer wg.Done()
+				ownerSets(200 + trial)
+			}()
+			wg.Wait()
+			now, _ := d.backend.FormState(child)
+			if got, _ := now.Get("system.max_tokens"); string(got) == "100" {
+				reverted++
+			}
+			ownerSets(100)
+		}
+		if reverted > 0 {
+			t.Errorf("%s: in %d of 40 trials the box's copy, judged harmless, wrote the owner's system.max_tokens back", method, reverted)
+		}
 	}
 }

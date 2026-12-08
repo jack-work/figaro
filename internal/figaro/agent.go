@@ -594,6 +594,15 @@ func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender str
 	}
 }
 
+func (a *Agent) applyFormInput(patch form.Patch, ifVersion uint64) error {
+	if ifVersion == 0 {
+		_, err := a.backend.ApplyForm(a.id, patch)
+		return err
+	}
+	_, err := a.backend.ApplyFormWrite(a.id, store.FormWrite{Patch: patch, IfVersion: ifVersion})
+	return err
+}
+
 func trimExact(req rpc.QuaRequest) (rpc.QuaRequest, error) {
 	req.Text = strings.TrimRight(req.Text, "\n")
 	if strings.TrimSpace(req.Text) == "" && len(req.Images) == 0 {
@@ -622,7 +631,7 @@ func (a *Agent) quaEvent(ctx context.Context, req rpc.QuaRequest, sender, princi
 		return event{}, err
 	}
 	if patch := a.combineFormInput(req.Form); !patch.IsIdentity() {
-		if _, err := a.backend.ApplyForm(a.id, patch); err != nil {
+		if err := a.applyFormInput(patch, req.Form.IfVersion); err != nil {
 			return event{}, err
 		}
 		a.form.Apply(patch)

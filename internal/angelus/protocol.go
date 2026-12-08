@@ -259,62 +259,74 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 		if err := h.refuseOutfitGrants(ctx, requestOutfits(ctx)); err != nil {
 			return nil, err
 		}
-		dressed, err := h.dressParams(ctx, method, id, params)
-		if err != nil {
-			return nil, err
-		}
-		if dressed, err = h.keepGrantsBesideScopes(method, id, dressed); err != nil {
-			return nil, err
-		}
-		ctx, judged := withJudgedVersion(ctx)
-		if err := h.refuseCallerPatch(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if dressed, err = h.endKeepaliveWithAnotherFigarosTTL(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if dressed, err = pinSetToJudgedVersion(ctx, method, dressed, *judged); err != nil {
-			return nil, err
-		}
-		if err := h.refuseCastPlacement(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if dressed, err = h.trustTraceparent(ctx, method, dressed); err != nil {
-			return nil, err
-		}
-		if dressed, err = h.holdCastInBox(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if method == rpc.MethodQua {
-			if err := h.dropUnreadableStudies(id); err != nil {
-				return nil, err
+		for judged := 1; ; judged++ {
+			v, pinned, err := h.judgeAndRoute(ctx, hb, method, id, params)
+			if err == nil && method == rpc.MethodSet {
+				v = h.withholdAppliedFromNonReaders(ctx, id, v)
+			}
+			if !pinned || judged == maxJudgings || !errors.Is(err, store.ErrFormMoved) || refusesMovedBoards(ctx) {
+				return v, err
 			}
 		}
-		if err := h.checkAriaMethod(ctx, method, id, dressed); err != nil {
-			return nil, err
-		}
-		if err := h.refuseRetired(method, id, dressed); err != nil {
-			return nil, err
-		}
-		if err := h.refuseCredoChange(method, id, dressed); err != nil {
-			return nil, err
-		}
-		if err := h.refuseModelVerbsOnLog(method, id, dressed); err != nil {
-			return nil, err
-		}
-		if targets := roleTargetsIn(method, dressed); len(targets) > 0 {
-			done, err := h.angelus.guard.enter(targets...)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", method, err)
-			}
-			defer done()
-		}
-		v, err := hb.route(ctx, method, dressed)
-		if err == nil && method == rpc.MethodSet {
-			v = h.withholdAppliedFromNonReaders(ctx, id, v)
-		}
-		return v, err
 	}
+}
+
+const maxJudgings = 3
+
+func (h *handlers) judgeAndRoute(ctx context.Context, hb *ariaHub, method, id string, params json.RawMessage) (any, bool, error) {
+	dressed, err := h.dressParams(ctx, method, id, params)
+	if err != nil {
+		return nil, false, err
+	}
+	if dressed, err = h.keepGrantsBesideScopes(method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	ctx, judged := withJudgedVersion(ctx)
+	if err := h.refuseCallerPatch(ctx, method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if dressed, err = h.endKeepaliveWithAnotherFigarosTTL(ctx, method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	pinned := false
+	if dressed, pinned, err = h.pinToJudgedVersion(ctx, method, dressed, *judged); err != nil {
+		return nil, false, err
+	}
+	if err := h.refuseCastPlacement(ctx, method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if dressed, err = h.trustTraceparent(ctx, method, dressed); err != nil {
+		return nil, false, err
+	}
+	if dressed, err = h.holdCastInBox(ctx, method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if method == rpc.MethodQua {
+		if err := h.dropUnreadableStudies(id); err != nil {
+			return nil, false, err
+		}
+	}
+	if err := h.checkAriaMethod(ctx, method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if err := h.refuseRetired(method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if err := h.refuseCredoChange(method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if err := h.refuseModelVerbsOnLog(method, id, dressed); err != nil {
+		return nil, false, err
+	}
+	if targets := roleTargetsIn(method, dressed); len(targets) > 0 {
+		done, err := h.angelus.guard.enter(targets...)
+		if err != nil {
+			return nil, false, fmt.Errorf("%s: %w", method, err)
+		}
+		defer done()
+	}
+	v, err := hb.route(ctx, method, dressed)
+	return v, pinned, err
 }
 
 func (h *handlers) unfollow(ctx context.Context, params json.RawMessage) (any, error) {
