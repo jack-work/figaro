@@ -181,3 +181,22 @@ func TestAWholeSetFigaroStillPinsAModel(t *testing.T) {
 		t.Error("a dotted pin landed as a literal root member")
 	}
 }
+
+func TestRerouteRefusesAStructuredOrUnnamedPin(t *testing.T) {
+	r := newReroutePinsRig(t)
+	for name, raw := range map[string]string{
+		"object model":        `{"object":{"Update":{"system":{"object":{"Set":{"model":{"name":"x"}}}}}}}`,
+		"array model":         `{"object":{"Set":{"system.model":["x"]}}}`,
+		"object scalar model": `{"object":{"Update":{"system.model":{"scalar":{"Before":"orig","After":{"name":"x"}}}}}}`,
+		"empty root member":   `{"object":{"Update":{"":{"object":{"Set":{"system.model":"x"}}}}}}`,
+		"empty inner member":  `{"object":{"Update":{"system":{"object":{"Update":{"":{"object":{"Set":{"model":"x"}}}}}}}}}`,
+	} {
+		id := r.born(map[string]any{"system.model": "orig"})
+		if err := r.reroute(asOwner(), id, pinsOf(raw)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if got := r.key(id, "system.model"); got != `"orig"` {
+			t.Errorf("%s: model is %s", name, got)
+		}
+	}
+}

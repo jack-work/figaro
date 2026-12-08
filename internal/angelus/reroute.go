@@ -1,6 +1,7 @@
 package angelus
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -115,27 +116,35 @@ func routeLeaves(pins form.Patch) (map[string]json.RawMessage, []string, error) 
 	walk = func(q form.Patch, at string) error {
 		switch {
 		case q.Scalar != nil:
-			if err := refuseUnroutedPin(at); err != nil {
-				return err
-			}
-			set[at] = q.Scalar.After.Raw()
+			return pinLeaf(set, at, q.Scalar.After)
 		case q.List != nil:
 			return fmt.Errorf("reroute: a pin at %s is a list; pins are route key leaves (%s)", pinPath(at), strings.Join(form.RouteKeys, ", "))
 		case q.Object != nil:
 			for k, v := range q.Object.Set {
-				if err := refuseUnroutedPin(joinPin(at, k)); err != nil {
+				path, err := joinPin(at, k)
+				if err != nil {
 					return err
 				}
-				set[joinPin(at, k)] = v.Raw()
+				if err := pinLeaf(set, path, v); err != nil {
+					return err
+				}
 			}
 			for k := range q.Object.Delete {
-				if err := refuseUnroutedPin(joinPin(at, k)); err != nil {
+				path, err := joinPin(at, k)
+				if err != nil {
 					return err
 				}
-				drops = append(drops, joinPin(at, k))
+				if err := refuseUnroutedPin(path); err != nil {
+					return err
+				}
+				drops = append(drops, path)
 			}
 			for k, c := range q.Object.Update {
-				if err := walk(c, joinPin(at, k)); err != nil {
+				path, err := joinPin(at, k)
+				if err != nil {
+					return err
+				}
+				if err := walk(c, path); err != nil {
 					return err
 				}
 			}
@@ -151,6 +160,18 @@ func routeLeaves(pins form.Patch) (map[string]json.RawMessage, []string, error) 
 	return set, drops, nil
 }
 
+func pinLeaf(set map[string]json.RawMessage, path string, v form.Value) error {
+	if err := refuseUnroutedPin(path); err != nil {
+		return err
+	}
+	raw := bytes.TrimSpace(v.Raw())
+	if len(raw) > 0 && (raw[0] == '{' || raw[0] == '[') {
+		return fmt.Errorf("reroute: the pin at %s is %s; a route key holds a scalar", path, map[byte]string{'{': "an object", '[': "a list"}[raw[0]])
+	}
+	set[path] = v.Raw()
+	return nil
+}
+
 func refuseUnroutedPin(path string) error {
 	if slices.Contains(form.RouteKeys, path) {
 		return nil
@@ -158,11 +179,14 @@ func refuseUnroutedPin(path string) error {
 	return fmt.Errorf("reroute: %s is not a route key; a pin sets or removes one of %s whole", pinPath(path), strings.Join(form.RouteKeys, ", "))
 }
 
-func joinPin(at, k string) string {
-	if at == "" {
-		return k
+func joinPin(at, k string) (string, error) {
+	if k == "" {
+		return "", fmt.Errorf("reroute: a pin under %s has an empty member name", pinPath(at))
 	}
-	return at + "." + k
+	if at == "" {
+		return k, nil
+	}
+	return at + "." + k, nil
 }
 
 func pinPath(path string) string {
