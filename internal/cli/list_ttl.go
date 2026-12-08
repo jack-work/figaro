@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -71,7 +72,7 @@ func shortDuration(d time.Duration) string {
 }
 
 func withLifeNote(label string, width int, f rpc.FigaroInfoResponse, now time.Time) string {
-	note := lifeNote(f, now)
+	note := strings.TrimSpace(lifeNote(f, now) + " " + unreapedNote(f.Unreaped))
 	if note == "" {
 		return truncRunes(label, width)
 	}

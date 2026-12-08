@@ -35,6 +35,18 @@ const RetireRequestKey = "system.retired"
 
 func SandboxUnreapedOf(box string) string { return SandboxUnreapedKey + "." + box }
 
+func UnreapedBoxes(snap Snapshot) []string {
+	var out []string
+	prefix := SandboxUnreapedKey + "."
+	for k := range snap.All() {
+		if box, ok := strings.CutPrefix(k, prefix); ok && box != "" {
+			out = append(out, box)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 type RuntimeRename struct{ Old, New string }
 
 var runtimeRenames = []RuntimeRename{

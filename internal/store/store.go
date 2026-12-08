@@ -60,6 +60,7 @@ type AriaMeta struct {
 	ReapedUntilMS int64  `json:"reaped_until_ms,omitempty"`
 	ReapedBy      string `json:"reaped_by,omitempty"`
 	ReapIfEmpty   bool   `json:"reap_if_empty,omitempty"`
+	Unreaped      string `json:"unreaped,omitempty"`
 	// MetaVersion below CurrentMetaVersion is upgraded by healIdentity on the next read.
 	MetaVersion int `json:"meta_version,omitempty"`
 

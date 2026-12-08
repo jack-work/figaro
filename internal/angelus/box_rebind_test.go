@@ -489,14 +489,17 @@ func TestAMoveOutOfABoxThatIsDownKeepsItsScopeOnTheFormUntilAReapSucceeds(t *tes
 	if pidGone(inJudge, 200*time.Millisecond) {
 		t.Fatal("canary: the session in judge ended while judge was unreachable")
 	}
+	if got := listedRow(t, b.grantRig, id.FigaroID).Unreaped; len(got) != 1 || got[0] != "judge" {
+		t.Fatalf("the list row names %q as left with sessions, want judge", got)
+	}
 	back()
 	b.startSession(t, id.FigaroID, pids)
 	if !pidGone(inJudge, 10*time.Second) {
 		t.Fatalf("session %d in judge outlived the retry once judge was back", inJudge)
 	}
-	eventually(t, 5*time.Second, "the reaped box leaves the form", func() bool {
+	eventually(t, 5*time.Second, "the reaped box leaves the form and the list", func() bool {
 		_, ok := b.unreaped(t, id.FigaroID, "judge")
-		return !ok
+		return !ok && len(listedRow(t, b.grantRig, id.FigaroID).Unreaped) == 0
 	})
 }
 

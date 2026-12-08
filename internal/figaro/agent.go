@@ -1349,9 +1349,10 @@ func (a *Agent) publishMetadata() {
 	}
 	a.mu.RUnlock()
 	if err := a.backend.UpdateMeta(a.id, func(m *store.AriaMeta) {
-		life := m.Lifetime()
+		life, unreaped := m.Lifetime(), m.Unreaped
 		*m = mine
 		m.SetLifetime(life)
+		m.Unreaped = unreaped
 	}); err != nil {
 		slog.Warn("write aria meta", "aria", a.id, "err", err)
 	}

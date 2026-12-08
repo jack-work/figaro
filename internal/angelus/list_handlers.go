@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jack-work/figaro/api/form"
@@ -72,6 +73,7 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 				entry.RetiredAt, entry.RetiredReason = meta.RetiredAtMS, meta.RetiredReason
 				entry.ReapedAt = meta.ReapedAtMS
 				entry.Kind, entry.TurnCount = meta.Kind, meta.TurnCount
+				entry.Unreaped = unreapedOf(meta)
 			}
 			h.fillFanout(&entry)
 		}
@@ -396,6 +398,7 @@ func (h *handlers) fillFromMeta(meta *store.AriaMeta, entry *rpc.FigaroInfoRespo
 	}
 	entry.RetiredAt, entry.RetiredReason = meta.RetiredAtMS, meta.RetiredReason
 	entry.ReapedAt = meta.ReapedAtMS
+	entry.Unreaped = unreapedOf(meta)
 	h.fillFanout(entry)
 }
 
@@ -428,4 +431,11 @@ func (h *handlers) fillFromNode(nodes map[string]store.NodeView, vers map[string
 		entry.OutfitName = n.Outfit
 		entry.OutfitVer = h.outfitVer(vers, n.Version, n.Outfit)
 	}
+}
+
+func unreapedOf(meta *store.AriaMeta) []string {
+	if meta.Unreaped == "" {
+		return nil
+	}
+	return strings.Split(meta.Unreaped, ",")
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -136,23 +135,12 @@ func UnreapedMarker(box, scope string, at time.Time) string {
 	return fmt.Sprintf("sessions of scope %s may still run in box %s, which it left at %s", scope, box, at.UTC().Format(time.RFC3339))
 }
 
-func UnreapedBoxes(snap form.Snapshot) []string {
-	var out []string
-	prefix := form.SandboxUnreapedKey + "."
-	for k := range snap.All() {
-		if box, ok := strings.CutPrefix(k, prefix); ok && box != "" {
-			out = append(out, box)
-		}
-	}
-	return out
-}
-
 func (a *Agent) reapLeft() {
 	if a.reapIn == nil || a.form == nil {
 		return
 	}
 	snap := a.form.Snapshot()
-	boxes := UnreapedBoxes(snap)
+	boxes := form.UnreapedBoxes(snap)
 	if len(boxes) == 0 || !a.reaping.CompareAndSwap(false, true) {
 		return
 	}

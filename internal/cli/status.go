@@ -341,6 +341,9 @@ func printStatusPanel(out io.Writer, f *rpc.FigaroInfoResponse, more bool, forkT
 	if failure, failed := failureOf(snap); failed {
 		row("last-turn", failure.line())
 	}
+	if boxes := form.UnreapedBoxes(snap); len(boxes) > 0 {
+		row("warning", unreapedWarning(boxes))
+	}
 	row("mantra", dash(f.Mantra))
 	row("provider", dash(f.Provider))
 	row("model", dash(f.Model))

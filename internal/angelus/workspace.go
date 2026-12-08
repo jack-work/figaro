@@ -75,7 +75,7 @@ func boxesOf(snap form.Snapshot) []string {
 	if bound := snap.Lookup(form.SandboxBoundKey); bound != nil {
 		boxes = append(boxes, *bound)
 	}
-	for _, box := range append(boxes, figaro.UnreapedBoxes(snap)...) {
+	for _, box := range append(boxes, form.UnreapedBoxes(snap)...) {
 		if !seen[box] {
 			seen[box] = true
 			out = append(out, box)

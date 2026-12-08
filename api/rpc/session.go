@@ -6,31 +6,32 @@ import (
 )
 
 type FigaroInfoResponse struct {
-	ID               string `json:"id"`
-	Short            string `json:"short,omitempty"`
-	Handle           string `json:"handle,omitempty"`
-	Node             string `json:"node,omitempty"`
-	State            string `json:"state"`
-	Provider         string `json:"provider"`
-	Model            string `json:"model"`
-	MessageCount     int    `json:"message_count"`
-	TurnCount        int    `json:"turn_count,omitempty"`
-	TokensIn         int    `json:"tokens_in"`
-	TokensOut        int    `json:"tokens_out"`
-	CacheReadTokens  int    `json:"cache_read_tokens"`
-	CacheWriteTokens int    `json:"cache_write_tokens"`
-	ContextTokens    int    `json:"context_tokens"`          // estimated next-turn input size
-	ContextLimit     int    `json:"context_limit,omitempty"` // when known
-	ContextExact     bool   `json:"context_exact"`           // from a Usage watermark
-	CreatedAt        int64  `json:"created_at"`              // unix millis
-	LastActive       int64  `json:"last_active"`             // unix millis
-	AgentSince       int64  `json:"agent_since,omitempty"`   // unix millis; live rows only
-	WokeBy           string `json:"woke_by,omitempty"`       // the RPC method that restored a dormant aria
-	Mantra           string `json:"mantra"`                  // form "mantra"
-	Cwd              string `json:"cwd"`                     // form "system.cwd"
-	OutfitName       string `json:"outfit_name,omitempty"`   // form system.outfit_name
-	OutfitVer        string `json:"outfit_ver,omitempty"`    // "live" if the stamped hash matches the current outfit, else its short hash
-	BoundPIDs        []int  `json:"bound_pids"`
+	ID               string   `json:"id"`
+	Short            string   `json:"short,omitempty"`
+	Handle           string   `json:"handle,omitempty"`
+	Node             string   `json:"node,omitempty"`
+	State            string   `json:"state"`
+	Provider         string   `json:"provider"`
+	Model            string   `json:"model"`
+	MessageCount     int      `json:"message_count"`
+	TurnCount        int      `json:"turn_count,omitempty"`
+	TokensIn         int      `json:"tokens_in"`
+	TokensOut        int      `json:"tokens_out"`
+	CacheReadTokens  int      `json:"cache_read_tokens"`
+	CacheWriteTokens int      `json:"cache_write_tokens"`
+	ContextTokens    int      `json:"context_tokens"`          // estimated next-turn input size
+	ContextLimit     int      `json:"context_limit,omitempty"` // when known
+	ContextExact     bool     `json:"context_exact"`           // from a Usage watermark
+	CreatedAt        int64    `json:"created_at"`              // unix millis
+	LastActive       int64    `json:"last_active"`             // unix millis
+	AgentSince       int64    `json:"agent_since,omitempty"`   // unix millis; live rows only
+	WokeBy           string   `json:"woke_by,omitempty"`       // the RPC method that restored a dormant aria
+	Mantra           string   `json:"mantra"`                  // form "mantra"
+	Cwd              string   `json:"cwd"`                     // form "system.cwd"
+	OutfitName       string   `json:"outfit_name,omitempty"`   // form system.outfit_name
+	OutfitVer        string   `json:"outfit_ver,omitempty"`    // "live" if the stamped hash matches the current outfit, else its short hash
+	BoundPIDs        []int    `json:"bound_pids"`
+	Unreaped         []string `json:"unreaped,omitempty"`
 
 	// TTLMS is bound form key system.ttl; ExpiresAt is CreatedAt + TTLMS. Zero
 	// when no lifetime is stated.

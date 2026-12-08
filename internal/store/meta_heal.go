@@ -163,11 +163,15 @@ func (b *XwalBackend) identityCommitted(ariaID string, patch message.Patch, f *F
 			touched = append(touched, i)
 		}
 	}
-	if len(touched) == 0 {
+	unreaped := patchReaches(patch, form.SandboxUnreapedKey)
+	if len(touched) == 0 && !unreaped {
 		return
 	}
 	snap := f.Read().Snapshot
 	if err := b.UpdateMeta(ariaID, func(m *AriaMeta) {
+		if unreaped {
+			m.Unreaped = strings.Join(form.UnreapedBoxes(snap), ",")
+		}
 		for _, i := range touched {
 			k := mirroredIdentity[i]
 			v := snapString(snap, k.key)

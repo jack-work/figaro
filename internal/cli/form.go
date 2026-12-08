@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -229,6 +230,9 @@ func runFormShow(loaded *config.Loaded, ariaID string, versionOnly bool) {
 		if versionOnly {
 			_, err := fmt.Fprintln(stdout, resp.Version)
 			return err
+		}
+		if boxes := form.UnreapedBoxes(resp.Snapshot); len(boxes) > 0 {
+			fmt.Fprintln(os.Stderr, "warning: "+unreapedWarning(boxes))
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
