@@ -1221,6 +1221,13 @@ func (s *specDispatcher) dispatch(turnCtx context.Context, a *Agent, tc message.
 			})
 			return
 		}
+		if moved, to := a.toolboxMoved(); moved {
+			emitEnd(toolOutcome{
+				content: []message.Content{message.TextContent(fmt.Sprintf("Tool %s was not run: system.sandbox changed to %s during this round, and its tools move there at the next one", tc.ToolName, to))},
+				isErr:   true,
+			})
+			return
+		}
 		reg := a.tools()
 		t, ok := reg.Get(tc.ToolName)
 		if !ok {

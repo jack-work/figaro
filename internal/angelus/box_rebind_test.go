@@ -224,3 +224,101 @@ func TestMovingALiveAriaIntoABoxThatRefusesItsProviderStopsItsTurns(t *testing.T
 		t.Fatal("the turn did not finish")
 	}
 }
+
+type midRoundProvider struct {
+	started, moved string
+	turns          chan []string
+}
+
+func (*midRoundProvider) Name() string        { return "mock" }
+func (*midRoundProvider) Fingerprint() string { return "midround/v1" }
+func (*midRoundProvider) SetModel(string)     {}
+func (*midRoundProvider) Models(context.Context) ([]provider.ModelInfo, error) {
+	return nil, nil
+}
+
+func (p *midRoundProvider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	var results []string
+	for _, e := range in.FigLog.Read() {
+		for _, c := range e.Payload.Content {
+			if c.Type == message.ContentToolResult {
+				results = append(results, strings.TrimSpace(c.Text))
+			}
+		}
+	}
+	if len(results) > 0 {
+		msg := message.Message{Role: message.RoleOutput, Content: []message.Content{message.TextContent("done")}, StopReason: message.StopEnd}
+		defer func() { p.turns <- results }()
+		bus.PushMessageEnd(string(msg.StopReason))
+		bus.PushFigaro(msg)
+		return nil
+	}
+	first := message.Content{Type: message.ContentToolInvoke, ToolCallID: "first", ToolName: "bash",
+		Arguments: map[string]interface{}{"command": fmt.Sprintf("touch %q; pwd", p.started)}}
+	second := message.Content{Type: message.ContentToolInvoke, ToolCallID: "second", ToolName: "bash",
+		Arguments: map[string]interface{}{"command": "pwd"}}
+	bus.PushToolInvokeStart(first.ToolCallID, first.ToolName)
+	bus.PushToolReady(first)
+	for {
+		if _, err := os.Stat(p.moved); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	bus.PushToolInvokeStart(second.ToolCallID, second.ToolName)
+	bus.PushToolReady(second)
+	msg := message.Message{Role: message.RoleOutput, Content: []message.Content{first, second}, StopReason: message.StopToolInvoke}
+	bus.PushMessageEnd(string(msg.StopReason))
+	bus.PushFigaro(msg)
+	return nil
+}
+
+func TestAToolDispatchedAfterAMoveInTheSameRoundIsNotRunInTheOldBox(t *testing.T) {
+	judge, alpha := serveBox(t), serveBox(t)
+	dir := t.TempDir()
+	p := &midRoundProvider{started: filepath.Join(dir, "started"), moved: filepath.Join(dir, "moved"), turns: make(chan []string, 4)}
+	cfg := fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n[sandbox.boxes.alpha]\nexec = %q\n", judge.sock, alpha.sock)
+	r := newRigProviding(t, grantPolicy, cfg, func(string, provider.Knobs) (provider.Provider, error) { return p, nil })
+	b := twoBoxes{grantRig: r, judge: judge, alpha: alpha}
+	id, err := b.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, p.started)
+	b.move(t, id.FigaroID, "alpha")
+	if err := os.WriteFile(p.moved, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case out := <-p.turns:
+		if len(out) != 2 || out[0] != judge.ws {
+			t.Fatalf("tool results %q, want the first in %s", out, judge.ws)
+		}
+		if strings.Contains(out[1], judge.ws) || !strings.Contains(out[1], "system.sandbox changed") {
+			t.Fatalf("the call dispatched after the move: %q", out[1])
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not finish")
+	}
+}
+
+func waitFor(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never appeared", path)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

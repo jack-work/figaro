@@ -39,6 +39,15 @@ func (a *Agent) tools() *tool.Registry {
 	return nil
 }
 
+func (a *Agent) toolboxMoved() (bool, string) {
+	if a.toolboxIn == nil {
+		return false, ""
+	}
+	cur := a.toolbox.Load()
+	want := SandboxOf(a.Snapshot())
+	return cur != nil && cur.Box != want, want
+}
+
 func (a *Agent) syncToolbox(ctx context.Context) error {
 	if a.toolboxIn == nil {
 		return nil
