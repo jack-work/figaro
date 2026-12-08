@@ -43,6 +43,9 @@ func (h *handlers) holdQuaWhileDraining(ctx context.Context, id string, params j
 	if snap, err := h.angelus.Backend.FormState(id); err != nil || form.IsLog(snap) || h.angelus.Spool == nil {
 		return nil, true, errWakeWhileDraining
 	}
+	if err := h.refuseHeldFormChange(ctx, params); err != nil {
+		return nil, true, err
+	}
 	if err := h.angelus.Spool.Seat(id).HoldQua(params, authz.PrincipalText(authz.PrincipalOf(ctx))); err != nil {
 		return nil, true, err
 	}
@@ -63,3 +66,19 @@ func (p heldParty) ApplySuccession(patch form.Patch) error {
 func (p heldParty) RetireSucceeded(time.Duration, string) error { return errWakeWhileDraining }
 
 func (p heldParty) Drop(string) ([]string, error) { return nil, errWakeWhileDraining }
+
+func (h *handlers) refuseHeldFormChange(ctx context.Context, params json.RawMessage) error {
+	if c := h.callerKeysOf(ctx); c.owns && !c.boxed {
+		if _, delegated := delegatedVia(ctx); !delegated {
+			return nil
+		}
+	}
+	var req rpc.QuaRequest
+	if err := json.Unmarshal(params, &req); err != nil {
+		return err
+	}
+	if req.Form == nil || ((req.Form.Patch == nil || req.Form.Patch.IsIdentity()) && len(contextWrites(req.Form.Context)) == 0 && len(req.Form.Outfits) == 0) {
+		return nil
+	}
+	return fmt.Errorf("%w; the daemon is draining, and a prompt that changes the form is held only from the owner: send it again after the restart", figaro.ErrStopping)
+}

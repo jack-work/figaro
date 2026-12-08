@@ -99,3 +99,64 @@ func TestASendToADormantLogDuringTheDrainIsRefused(t *testing.T) {
 		t.Fatal("a send to a log was spooled")
 	}
 }
+
+// A held prompt is replayed by the next daemon with nothing left of the
+// caller but its name, so its form patch could not be judged again on the
+// form it lands on. While draining, the daemon holds a form-changing prompt
+// only from the owner; anyone else is told to send it again after the
+// restart. Plain prompts are held from anyone.
+func TestADrainHoldsAFormChangingPromptOnlyFromTheOwner(t *testing.T) {
+	dir := t.TempDir()
+	backend, err := store.NewXwalBackend(filepath.Join(dir, "arias"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { backend.Close() })
+	outfit, err := backend.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.model": json.RawMessage(`"m"`)}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dormant, err := backend.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{RuntimeDir: t.TempDir(), Backend: backend, SpoolDir: filepath.Join(dir, "spool")})
+	loaded, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := NewHandlers(ServerConfig{Angelus: a, Config: loaded, Ctx: context.Background()})
+	a.Registry.SetDraining()
+
+	note := form.Build(form.Snapshot{}, map[string]json.RawMessage{"note": json.RawMessage(`"x"`)}, nil)
+	hold := func(ctx context.Context, req rpc.QuaRequest) error {
+		params, _ := json.Marshal(req)
+		_, handled, err := hs.h.holdQuaWhileDraining(ctx, dormant, params)
+		if !handled {
+			t.Fatal("the drain did not take the prompt")
+		}
+		return err
+	}
+	stranger := as("someone-else")
+	for name, req := range map[string]rpc.QuaRequest{
+		"a form patch":   {Text: "go", Form: &rpc.FormInput{Patch: &note}},
+		"context writes": {Text: "go", Form: &rpc.FormInput{Context: map[string]json.RawMessage{"note": json.RawMessage(`"x"`)}}},
+	} {
+		err := hold(stranger, req)
+		if err == nil || !strings.Contains(err.Error(), "drain") || !strings.Contains(err.Error(), "after the restart") {
+			t.Fatalf("a non-owner prompt carrying %s during the drain: %v", name, err)
+		}
+	}
+	if a.Spool.Holds(dormant) {
+		t.Fatal("a refused prompt was spooled")
+	}
+	if err := hold(stranger, rpc.QuaRequest{Text: "a plain prompt"}); err != nil {
+		t.Fatalf("a non-owner's plain prompt during the drain: %v", err)
+	}
+	if err := hold(hs.h.ownerContext(), rpc.QuaRequest{Text: "go", Form: &rpc.FormInput{Patch: &note}}); err != nil {
+		t.Fatalf("the owner's form-changing prompt during the drain: %v", err)
+	}
+	if !a.Spool.Holds(dormant) {
+		t.Fatal("nothing was spooled")
+	}
+}
