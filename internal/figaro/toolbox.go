@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,8 +143,15 @@ func UnreapedMarker(box, scope string, at time.Time) string {
 	return fmt.Sprintf("sessions of scope %s may still run in box %s, which it left at %s", scope, box, at.UTC().Format(time.RFC3339))
 }
 
-func EscapeesMarker(box, scope string, at time.Time) string {
-	return fmt.Sprintf("the sessions of scope %s in box %s were ended at %s, but processes that left their process group may still run there: the box has no cgroup to end them", scope, box, at.UTC().Format(time.RFC3339))
+const unconfirmedLead = "the sessions of scope "
+
+func UnconfirmedMarker(box, scope string, at time.Time) string {
+	return fmt.Sprintf(unconfirmedLead+"%s in box %s were ended at %s, but the box did not confirm it ended what they started that outlived them (background jobs, setsid children), so some may still run there", scope, box, at.UTC().Format(time.RFC3339))
+}
+
+func Unconfirmed(marker json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(marker, &s) == nil && strings.HasPrefix(s, unconfirmedLead)
 }
 
 type reapOutcome struct {
@@ -168,7 +176,7 @@ func (a *Agent) reapLeft() {
 		var out []reapOutcome
 		for _, box := range form.UnreapedBoxes(snap) {
 			marked, _ := snap.Get(form.SandboxUnreapedOf(box))
-			if cur := a.toolbox.Load(); (cur != nil && cur.Box == box) || bytes.Equal(marked, a.reapFinal[box]) {
+			if cur := a.toolbox.Load(); (cur != nil && cur.Box == box) || Unconfirmed(marked) {
 				continue
 			}
 			out = append(out, reapOutcome{box: box, marked: marked})
@@ -219,11 +227,9 @@ func (a *Agent) settleReap(o reapOutcome) {
 	var patch form.Patch
 	if o.contained {
 		patch = form.Build(snap, nil, []string{key})
-		delete(a.reapFinal, o.box)
 	} else {
-		final, _ := json.Marshal(EscapeesMarker(o.box, a.id, time.Now()))
+		final, _ := json.Marshal(UnconfirmedMarker(o.box, a.id, time.Now()))
 		patch = form.Build(snap, map[string]json.RawMessage{key: final}, nil)
-		a.reapFinal[o.box] = final
 	}
 	if _, err := a.backend.ApplyFormPrivileged(a.id, patch); err != nil {
 		slog.Error("record the end of a box's sessions", "aria", a.id, "box", o.box, "err", err)

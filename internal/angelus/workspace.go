@@ -72,9 +72,11 @@ func (h *handlers) killSessions(id string) int {
 			slog.Warn("sessions in the box may outlive the aria", "id", id, "box", e.box, "err", e.err)
 		case !e.contained:
 			slog.Warn("kill ended the aria's sessions, but the box has no cgroup: processes that left their group may still run there", "id", id, "box", e.box)
-			set[key], _ = json.Marshal(figaro.EscapeesMarker(e.box, id, now))
+			set[key], _ = json.Marshal(figaro.UnconfirmedMarker(e.box, id, now))
 		case snap.Has(key):
-			drop = append(drop, key)
+			if marked, _ := snap.Get(key); !figaro.Unconfirmed(marked) {
+				drop = append(drop, key)
+			}
 		}
 		n += e.killed
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/sandbox/local"
 )
 
 type roundsProvider struct {
@@ -398,9 +399,9 @@ func TestMovingAHostAriaIntoABoxEndsItsHostSessions(t *testing.T) {
 	if !pidGone(host, 5*time.Second) {
 		t.Fatalf("host session %d outlived the move into a box", host)
 	}
-	eventually(t, 5*time.Second, "the host, which has no cgroup here, is marked as maybe leaving escapees", func() bool {
+	eventually(t, 5*time.Second, "the host, which has no cgroup here, is marked as unconfirmed", func() bool {
 		marker, ok := b.unreaped(t, id.FigaroID, "local")
-		return ok && strings.Contains(marker, "no cgroup")
+		return ok && strings.Contains(marker, "did not confirm")
 	})
 }
 
@@ -502,9 +503,9 @@ func TestAMoveOutOfABoxThatIsDownKeepsItsScopeOnTheFormUntilAReapSucceeds(t *tes
 	if !pidGone(inJudge, 10*time.Second) {
 		t.Fatalf("session %d in judge outlived the retry once judge was back", inJudge)
 	}
-	eventually(t, 5*time.Second, "judge, which has no cgroup, is marked as ended but maybe leaving escapees", func() bool {
+	eventually(t, 5*time.Second, "judge, which has no cgroup, is marked as ended but unconfirmed", func() bool {
 		marker, ok := b.unreaped(t, id.FigaroID, "judge")
-		return ok && strings.Contains(marker, "were ended") && strings.Contains(marker, "no cgroup")
+		return ok && strings.Contains(marker, "were ended") && strings.Contains(marker, "did not confirm")
 	})
 }
 
@@ -880,5 +881,29 @@ func TestAWakeForgetsABoundBoxThisNodeDoesNotHave(t *testing.T) {
 	}
 	if v := snap.Lookup(form.SandboxBoundKey); v == nil || *v != "judge" {
 		t.Fatalf("bound box %v after the wake, want judge", v)
+	}
+}
+
+func TestAnUnconfirmedBoxIsNotClearedByAHostThatRemembersNothing(t *testing.T) {
+	b, pids := sessionRig(t)
+	id, err := b.create(asOwner(), "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.startSession(t, id.FigaroID, pids)
+	b.move(t, id.FigaroID, "judge")
+	b.startSession(t, id.FigaroID, pids)
+	eventually(t, 5*time.Second, "the host is marked as unconfirmed", func() bool {
+		marker, ok := b.unreaped(t, id.FigaroID, "local")
+		return ok && strings.Contains(marker, "did not confirm")
+	})
+	eventually(t, 5*time.Second, "the aria hibernates", func() bool {
+		return b.a.Registry.Hibernate(id.FigaroID) == nil
+	})
+	b.a.Sessions = local.NewHost(local.DefaultTTL)
+	b.startSession(t, id.FigaroID, pids)
+	time.Sleep(300 * time.Millisecond)
+	if marker, ok := b.unreaped(t, id.FigaroID, "local"); !ok || !strings.Contains(marker, "did not confirm") {
+		t.Fatalf("a restarted host that remembers nothing cleared the unconfirmed host: %q %v", marker, ok)
 	}
 }
