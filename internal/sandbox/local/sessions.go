@@ -50,6 +50,12 @@ func NewHost(ttl time.Duration) *Host {
 	return &Host{ttl: ttl, sessions: map[string]*session{}, ran: map[string]bool{}}
 }
 
+func (h *Host) Forget(scope string) {
+	h.mu.Lock()
+	delete(h.ran, scope)
+	h.mu.Unlock()
+}
+
 func (h *Host) started(scope string) {
 	h.mu.Lock()
 	h.ran[scope] = true
@@ -89,6 +95,7 @@ func (h *Host) KillScope(scope string) (int, bool) {
 		}
 	}
 	ran := h.ran[scope]
+	delete(h.ran, scope)
 	h.mu.Unlock()
 	for _, s := range victims {
 		s.Kill()
@@ -103,9 +110,6 @@ func (h *Host) KillScope(scope string) (int, bool) {
 	if err := ReleaseScope(h.Tools, scope); err != nil {
 		slog.Warn("the scope's killed cgroup stays, and new tools in it would die at once", "scope", scope, "err", err)
 	}
-	h.mu.Lock()
-	delete(h.ran, scope)
-	h.mu.Unlock()
 	return len(victims), true
 }
 

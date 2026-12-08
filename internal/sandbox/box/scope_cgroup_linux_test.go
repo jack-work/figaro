@@ -17,6 +17,35 @@ import (
 
 func serveInCgroups(t *testing.T) (served, string) {
 	t.Helper()
+	s, dir, _ := serveInCgroupsWith(t)
+	return s, dir
+}
+
+func serveWith(t *testing.T) (served, *Server) {
+	t.Helper()
+	sd := sockDir(t)
+	ws := filepath.Join(sd, "ws")
+	os.Mkdir(ws, 0o755)
+	sock := filepath.Join(sd, "s")
+	srv, err := NewServer(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { srv.Serve(ctx, ln); close(done) }()
+	var once sync.Once
+	stop := func() { once.Do(func() { cancel(); <-done }) }
+	t.Cleanup(stop)
+	return served{sock: sock, ws: ws, stop: stop}, srv
+}
+
+func serveInCgroupsWith(t *testing.T) (served, string, *Server) {
+	t.Helper()
 	own, err := toolcgroup.ProcCgroupOf(os.Getpid())
 	if err != nil {
 		t.Skipf("no unified cgroup: %v", err)
@@ -58,7 +87,7 @@ func serveInCgroups(t *testing.T) (served, string) {
 	var once sync.Once
 	stop := func() { once.Do(func() { cancel(); <-done }) }
 	t.Cleanup(stop)
-	return served{sock: sock, ws: ws, stop: stop}, dir
+	return served{sock: sock, ws: ws, stop: stop}, dir, srv
 }
 
 func runIn(t *testing.T, b *Box, command string) {
@@ -109,4 +138,35 @@ func TestAScopesCgroupGoesWhenTheScopeEnds(t *testing.T) {
 		t.Fatalf("a closed scope with a running session lost its cgroup: %v", err)
 	}
 	_ = sess
+}
+
+func TestAServerKeepsNothingPerScopeOnceTheScopeIsGone(t *testing.T) {
+	for _, cgroup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cgroup=%v", cgroup), func(t *testing.T) {
+			var s served
+			var dir string
+			var srv *Server
+			if cgroup {
+				s, dir, srv = serveInCgroupsWith(t)
+			} else {
+				s, srv = serveWith(t)
+			}
+			for i := range 20 {
+				b := open(t, s, fmt.Sprintf("exec-%d", i))
+				runIn(t, b, "true")
+				b.Close()
+			}
+			waitFor(t, "every closed scope to be forgotten", func() bool {
+				srv.mu.Lock()
+				defer srv.mu.Unlock()
+				return len(srv.scopes) == 0
+			})
+			if cgroup {
+				left, _ := filepath.Glob(filepath.Join(dir, "tools-*"))
+				if len(left) != 0 {
+					t.Fatalf("%d of 20 closed scopes kept a cgroup", len(left))
+				}
+			}
+		})
+	}
 }

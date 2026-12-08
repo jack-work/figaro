@@ -54,16 +54,31 @@ func (s *Server) ScopeCgroups(t local.ToolCgroups) {
 }
 
 func (s *Server) end(scope string) (int, bool) {
-	return s.host.KillScope(scope)
+	n, contained := s.host.KillScope(scope)
+	s.forget(scope)
+	return n, contained
+}
+
+func (s *Server) forget(scope string) {
+	s.mu.Lock()
+	delete(s.scopes, scope)
+	s.mu.Unlock()
 }
 
 func (s *Server) release(scope string) {
-	if s.host.Tools == nil || s.host.Running(scope) > 0 {
+	if s.host.Running(scope) > 0 {
+		return
+	}
+	if s.host.Tools == nil {
+		s.forget(scope)
 		return
 	}
 	if err := local.ReleaseScope(s.host.Tools, scope); err != nil {
 		slog.Debug("box: a scope's cgroup stays until its processes exit", "scope", scope, "err", err)
+		return
 	}
+	s.host.Forget(scope)
+	s.forget(scope)
 }
 
 func (s *Server) CallBackThrough(door string) error {

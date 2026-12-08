@@ -128,8 +128,8 @@ func TestReapingAScopeWithoutACgroupSaysItCouldNotReachWhatLeftItsGroup(t *testi
 	if _, contained := host.KillScope("aria-a"); contained {
 		t.Error("a reap with no cgroup, after the scope ran, claimed to have ended everything it started")
 	}
-	if _, contained := host.KillScope("aria-a"); contained {
-		t.Error("a second reap with no cgroup forgot the scope had run")
+	if _, contained := host.KillScope("aria-a"); !contained {
+		t.Error("a second reap, with nothing run since the first, was reported as maybe leaving processes behind")
 	}
 }
 
@@ -186,6 +186,40 @@ func TestAScopeRunsToolsAgainAfterItsCgroupWasKilled(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestAHostRemembersNoScopeItHasEnded(t *testing.T) {
+	for _, cgroup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cgroup=%v", cgroup), func(t *testing.T) {
+			host := NewHost(DefaultTTL)
+			if cgroup {
+				host.Tools = cgroupTree(t)
+			}
+			for i := range 20 {
+				scope := fmt.Sprintf("exec-%d", i)
+				box, err := Provider{Host: host}.Open(context.Background(), sandbox.Spec{Figaro: scope, Workspace: t.TempDir()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, err := box.Exec(context.Background(), sandbox.ExecRequest{Command: "true"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Wait()
+				if i%2 == 0 {
+					host.KillScope(scope)
+				} else {
+					host.Forget(scope)
+				}
+			}
+			host.mu.Lock()
+			n := len(host.ran)
+			host.mu.Unlock()
+			if n != 0 {
+				t.Fatalf("the host remembers %d of 20 ended scopes", n)
 			}
 		})
 	}
