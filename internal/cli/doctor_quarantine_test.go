@@ -77,4 +77,7 @@ func TestAQuarantinedFormNamesTheStudyPinsItKeeps(t *testing.T) {
 	if !strings.Contains(out.String(), "@f00d") {
 		t.Fatalf("a studier whose form cannot be read keeps its study pins, and the listing does not say which:\n%s", out.String())
 	}
+	if !strings.Contains(out.String(), "every delete keeps a husk") {
+		t.Fatalf("an unreadable form holds every delete and the collector, and the listing does not say so:\n%s", out.String())
+	}
 }

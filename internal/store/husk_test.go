@@ -673,3 +673,76 @@ func TestAStudyRefusedWhileItsSourceIsGoingSaysToRetry(t *testing.T) {
 		t.Fatalf("a study after the delete finished said %v, not no such form", err)
 	}
 }
+
+func corruptBoundForm(t *testing.T, dir string, be *XwalBackend, w string) {
+	t.Helper()
+	if _, err := be.ApplyForm(w, setPatch(map[string]string{"zzmark": "zz-corrupt-me"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(w, setPatch(map[string]string{"after": "valid"})); err != nil {
+		t.Fatal(err)
+	}
+	be.Close()
+	var seg string
+	_ = filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("zz-corrupt-me")) {
+				seg = p
+			}
+		}
+		return nil
+	})
+	if seg == "" {
+		t.Fatal("no segment holds the marker")
+	}
+	raw, _ := os.ReadFile(seg)
+	raw[bytes.Index(raw, []byte("zz-corrupt-me"))] ^= 0x01
+	if err := os.WriteFile(seg, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeletingTheUnreadableFormLetsDeletesAndTheCollectorGoOn(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	var forms []string
+	for i := 0; i < 2; i++ {
+		f, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "unrelated"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		forms = append(forms, f)
+	}
+	corruptBoundForm(t, dir, be, w)
+	be2, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be2.Close() })
+	if _, err := be2.FormState(w); err == nil {
+		t.Fatal("the fixture's bound form still reads")
+	}
+	if err := be2.Remove(forms[0], false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be2.Studied(forms[0]); err != nil {
+		t.Fatalf("while a bound form cannot be read a delete must keep a husk: %v", err)
+	}
+	if err := be2.Remove(w, false); err != nil {
+		t.Fatalf("the owner could not delete the unreadable form: %v", err)
+	}
+	be2.CollectHusks()
+	if _, err := be2.Studied(forms[0]); err == nil {
+		t.Fatal("the husk kept while a form could not be read outlived that form's delete")
+	}
+	if err := be2.Remove(forms[1], false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be2.Studied(forms[1]); err == nil {
+		t.Fatal("a delete after the unreadable form was deleted still kept a husk")
+	}
+}

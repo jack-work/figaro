@@ -3,7 +3,9 @@ package store
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 )
 
 func (b *XwalBackend) huskSet(id string, owed func(string) bool) []string {
@@ -30,8 +32,36 @@ type owedCheck struct {
 
 func (c *owedCheck) scan() {
 	if c.declared == nil {
-		c.declared, c.blind = c.b.studiersBySource()
+		var unreadable []string
+		c.declared, unreadable = c.b.studiersBySource()
+		c.blind = len(unreadable) > 0
+		c.b.warnBlind(unreadable)
 	}
+}
+
+const blindWarnEvery = 10 * time.Minute
+
+type blindWarning struct {
+	forms string
+	at    time.Time
+}
+
+func (b *XwalBackend) warnBlind(unreadable []string) {
+	if len(unreadable) == 0 {
+		b.blindWarned.Store(nil)
+		return
+	}
+	slices.Sort(unreadable)
+	forms := strings.Join(unreadable, ", ")
+	last := b.blindWarned.Load()
+	if last != nil && last.forms == forms && time.Since(last.at) < blindWarnEvery {
+		return
+	}
+	if !b.blindWarned.CompareAndSwap(last, &blindWarning{forms: forms, at: time.Now()}) {
+		return
+	}
+	slog.Warn("bound forms cannot be read: deletes keep husks and the husk collector waits until they read again or are deleted",
+		"forms", forms)
 }
 
 func (c *owedCheck) owed(id string) bool {

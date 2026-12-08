@@ -38,18 +38,20 @@ func isReservedStump(id string) bool {
 	return legacy
 }
 
-func (b *XwalBackend) studiersBySource() (want map[string][]string, blind bool) {
+func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable []string) {
 	if hook := b.scanningDeclarations; hook != nil {
 		hook()
 	}
 	want = map[string][]string{}
 	for _, n := range b.store.Nodes() {
-		if n.ID == rootID || isReservedStump(n.ID) {
+		if n.ID == rootID || isReservedStump(n.ID) || b.Buried(n.ID) {
 			continue
 		}
 		snap, err := b.peekFormState(n.ID)
 		if err != nil {
-			blind = blind || !FormGone(err)
+			if !FormGone(err) {
+				unreadable = append(unreadable, n.ID)
+			}
 			continue
 		}
 		for _, formID := range studiesOf(snap) {
@@ -57,7 +59,7 @@ func (b *XwalBackend) studiersBySource() (want map[string][]string, blind bool) 
 			want[src] = append(want[src], n.ID)
 		}
 	}
-	return want, blind
+	return want, unreadable
 }
 
 func (b *XwalBackend) peekFormState(id string) (form.Snapshot, error) {
