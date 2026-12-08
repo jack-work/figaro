@@ -164,3 +164,21 @@ func TestDeltaRowIdentityIsNotClipped(t *testing.T) {
 		t.Fatal("two different rows hash the same")
 	}
 }
+
+func TestAResyncBannerSaysWhatTheRowsUnderItAre(t *testing.T) {
+	lost := map[string]livedoc.FormDelta{
+		"@f.⟳": fd("@f", livedoc.FormStudied, livedoc.FormResync, ""),
+	}
+	rows := deltaRows(lost, false)
+	if len(rows) != 1 || !strings.Contains(rows[0].key, "cannot be shown") {
+		t.Fatalf("a resync with nothing under it promises a state it does not show: %+v", rows)
+	}
+	rebased := map[string]livedoc.FormDelta{
+		"@f.⟳":    fd("@f", livedoc.FormStudied, livedoc.FormResync, ""),
+		"@f.mood": fd("@f", livedoc.FormStudied, livedoc.FormSet, `"calm"`),
+	}
+	rows = deltaRows(rebased, false)
+	if len(rows) == 0 || strings.Contains(rows[0].key, "whole state") || !strings.Contains(rows[0].key, "differs") {
+		t.Fatalf("a re-based resync shows what differs from what was shown, not the whole state: %+v", rows)
+	}
+}

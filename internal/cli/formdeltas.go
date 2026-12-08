@@ -66,7 +66,7 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 			out = append(out, deltaRow{glyph: deadGlyph, key: sanitize(formID), banner: true})
 		}
 		if g.resync {
-			out = append(out, deltaRow{key: sanitize("⟳ " + formID + ": changes missed, its whole state now"), banner: true})
+			out = append(out, deltaRow{key: sanitize(resyncBanner(formID, len(g.keys) > 0)), banner: true})
 		}
 		for _, k := range g.keys {
 			if forked && forkKey(g.kind, k) {
@@ -84,6 +84,13 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 		}
 	}
 	return out
+}
+
+func resyncBanner(formID string, shown bool) string {
+	if shown {
+		return "⟳ " + formID + ": changes missed; what differs from what was shown"
+	}
+	return "⟳ " + formID + ": changes missed that cannot be shown"
 }
 
 // deltaRowCount counts without building rows; forked is the only thing that
