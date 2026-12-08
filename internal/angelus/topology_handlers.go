@@ -937,6 +937,14 @@ func (h *handlers) importAria(ctx context.Context, params json.RawMessage) (inte
 		if err := h.refuseCallerKeys(ctx, rootBirth(), form.Snapshot{}, &imported); err != nil {
 			return nil, fmt.Errorf("import: %w", err)
 		}
+		for formID, keys := range importedStudies(req.Form) {
+			if h.angelus.Policies == nil || h.allowed(ctx, rpc.VerbRead, authz.Aria(formID)) == nil {
+				continue
+			}
+			if err := h.shadowKeyGrants(ctx, h.studiesOnlyReadableKeys(ctx, "", rpc.StudyRequest{FormID: formID, Keys: keys})); err != nil {
+				return nil, fmt.Errorf("import: %w", err)
+			}
+		}
 	}
 	outfitID, err := h.angelus.Backend.CreateOutfit(req.Outfit, req.OutfitPatch)
 	if err != nil {

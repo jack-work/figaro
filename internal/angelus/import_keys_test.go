@@ -51,3 +51,48 @@ func TestAnImportCarriesOnlyKeysItsCallerMaySet(t *testing.T) {
 		t.Fatalf("control: a non-owner import of plain keys: %v", err)
 	}
 }
+
+const remoteWithoutReadPolicy = `
+[roles.owner]
+permissions = ["*:*"]
+
+[roles.remote]
+permissions = ["set:*", "create:*", "mint:*", "use:*"]
+
+[[bind]]
+role = "owner"
+principals = ["user:SELF"]
+
+[[bind]]
+role = "remote"
+principals = ["user:remote"]
+`
+
+func TestAnImportCarriesOnlyStudiesItsCallerMayRead(t *testing.T) {
+	r := newRigConfigured(t, remoteWithoutReadPolicy, "")
+	made, err := r.call(asOwner(), rpc.MethodFormCreate, rpc.FormCreateRequest{Patch: heldPatch(t, map[string]any{"brief": "private"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := made.(rpc.FormCreateResponse).FormID
+	req := rpc.ImportRequest{Outfit: "mock", Form: *heldPatch(t, map[string]any{
+		"mantra":                       "carried",
+		form.StudyPath(f):              true,
+		form.StudyGlobPath(f, "brief"): true,
+	})}
+	raw, _ := json.Marshal(req)
+	before := len(r.backend.ConversationIDs())
+	if _, err := r.h[rpc.MethodImport](as("user", "remote"), raw); err == nil {
+		t.Error("an import by a caller that may not read the form restored a study of it")
+	}
+	if after := len(r.backend.ConversationIDs()); after != before {
+		t.Error("a refused import left an aria")
+	}
+	if _, err := r.h[rpc.MethodImport](asOwner(), raw); err != nil {
+		t.Errorf("control: the owner's import with the study: %v", err)
+	}
+	plain, _ := json.Marshal(rpc.ImportRequest{Outfit: "mock", Form: *heldPatch(t, map[string]any{"mantra": "carried"})})
+	if _, err := r.h[rpc.MethodImport](as("user", "remote"), plain); err != nil {
+		t.Fatalf("control: the same caller's import without the study: %v", err)
+	}
+}

@@ -442,7 +442,7 @@ func (h *handlers) studiesOnlyReadableKeys(ctx context.Context, observer string,
 			return fmt.Errorf("study %s: figaro %s may not read %s there; its scopes reach %s", req.FormID, f, k, strings.Join(globs, ", "))
 		}
 	}
-	if b := h.angelus.Backend; b != nil {
+	if b := h.angelus.Backend; b != nil && observer != "" {
 		snap, err := b.FormState(observer)
 		if err != nil {
 			return err
