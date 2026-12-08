@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -455,5 +456,72 @@ func TestARefusalSaysWhenThePidFileIsNotOursAndNotThatTheAgentDidNotExit(t *test
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("an unverifiable pid file was waited on")
+	}
+}
+
+func holdOldAgentLockWithNoSocket(t *testing.T, dir string) *os.File {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "agent.pid"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(strconv.Itoa(os.Getpid()))
+	t.Cleanup(func() { f.Close() })
+	return f
+}
+
+func TestARefusedDialDoesNotDropTheClaimWhileTheOldAgentStillHoldsItsLock(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	lock := holdOldAgentLockWithNoSocket(t, oldDir)
+	isolatedClaim(t, oldDir)
+	var started atomic.Int64
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			errs <- ensureStarted(context.Background(), func() error { started.Add(1); return nil }, true, newDir)
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err == nil {
+			t.Fatal("a start raced past an old agent that still holds its lock")
+		}
+	}
+	if n := started.Load(); n != 0 {
+		t.Fatalf("%d new agents started while the old agent still held its lock", n)
+	}
+	if _, err := os.Stat(HushClaimPath()); err != nil {
+		t.Fatalf("the claim was dropped while the old agent still held its lock: %v", err)
+	}
+	syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	if err := ensureStarted(context.Background(), func() error { started.Add(1); return nil }, true, newDir); err != nil || started.Load() != 1 {
+		t.Fatalf("the start did not go on once the old agent let go (started %d): %v", started.Load(), err)
+	}
+	if _, err := os.Stat(HushClaimPath()); !os.IsNotExist(err) {
+		t.Fatal("the claim stayed after the old agent was gone")
+	}
+}
+
+func TestARefusedDialWaitsForTheOldAgentsLockAndThenStarts(t *testing.T) {
+	wait := hushRetireWait
+	hushRetireWait = 3 * time.Second
+	t.Cleanup(func() { hushRetireWait = wait })
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	lock := holdOldAgentLockWithNoSocket(t, oldDir)
+	isolatedClaim(t, oldDir)
+	time.AfterFunc(300*time.Millisecond, func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) })
+	start := time.Now()
+	calls := 0
+	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
+		t.Fatalf("the start did not go on after the old agent let go (calls %d): %v", calls, err)
+	}
+	if time.Since(start) < 250*time.Millisecond {
+		t.Fatal("the start did not wait for the old agent's lock")
 	}
 }

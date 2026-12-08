@@ -33,10 +33,7 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		return nil
 	}
 	switch refusal := shutDownOldAgent(sock); refusal {
-	case "":
-	case oldAgentGone:
-		os.Remove(HushClaimPath())
-		return nil
+	case "", oldAgentGone:
 	case oldAgentForeign:
 		slog.Warn("the agent at the old socket is not run by this user; leaving it alone", "socket", sock)
 		return nil
