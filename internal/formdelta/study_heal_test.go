@@ -11,6 +11,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
@@ -434,4 +435,64 @@ func TestASourceUnreadableTooLongIsMarkedAndTheRowsGoOn(t *testing.T) {
 	if _, ok := ds[bad+".kept"]; ok {
 		t.Fatalf("the rebaselined window tells a key the studier was already shown: %v", ds)
 	}
+}
+
+func TestAGoneFormsResyncRowTellsTheRemoval(t *testing.T) {
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"k": `"v0"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e0 := appendRecord(t, log, message.RoleInput)
+	if err := RecordDelivered(be, aria, log, e0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, patchOf(map[string]string{"k": `"v1"`})); err != nil {
+		t.Fatal(err)
+	}
+	gap := appendRecord(t, log, message.RoleOutput)
+	gone := &goneForm{XwalBackend: be, fid: src}
+	if err := RecordDelivered(gone, aria, log, gap); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := be.OpenStudyDeltas(aria)
+	row, _ := rows.Lookup(gap.LT)
+	var ds map[string]livedoc.FormDelta
+	if len(row.Payload) == 1 {
+		_ = json.Unmarshal(row.Payload[0], &ds)
+	}
+	told := false
+	for _, d := range ds {
+		if d.Form == src && d.Event == livedoc.FormDeleted {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatalf("a studier still declaring a gone form is told resync only, not its removal: %v", ds)
+	}
+}
+
+type goneForm struct {
+	*store.XwalBackend
+	fid string
+}
+
+func (g *goneForm) Studied(id string) (*store.Studied, error) {
+	if id == g.fid {
+		return nil, fmt.Errorf("form %s: %w", id, xwal.ErrUnknownTrunk)
+	}
+	return g.XwalBackend.Studied(id)
 }

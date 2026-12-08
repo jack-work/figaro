@@ -253,7 +253,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		}
 		advanced, readable := advances(entry, lastStudy), true
 		var sd map[string]livedoc.FormDelta
-		var resynced, lost, rebased map[string]bool
+		var resynced, lost, rebased, died map[string]bool
 		giveUp := heals && run.giveUpAt == entry.LT
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
@@ -269,12 +269,13 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			owesRebase := ledger != nil && ledger.StudyRebaseOwed(ariaID, fid)
 			if sf.src == nil {
 				if sf.gone {
-					resynced = markResync(resynced, fid)
+					resynced = withForm(resynced, fid)
+					died = withForm(died, fid)
 					continue
 				}
 				if giveUp || (heals && owesRebase) {
-					resynced = markResync(resynced, fid)
-					lost = markResync(lost, fid)
+					resynced = withForm(resynced, fid)
+					lost = withForm(lost, fid)
 					continue
 				}
 				readable = false
@@ -286,11 +287,11 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			if owesRebase {
 				var ok bool
 				if ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo); ok {
-					resynced = markResync(resynced, fid)
-					rebased = markResync(rebased, fid)
+					resynced = withForm(resynced, fid)
+					rebased = withForm(rebased, fid)
 				} else if giveUp || heals {
-					resynced = markResync(resynced, fid)
-					lost = markResync(lost, fid)
+					resynced = withForm(resynced, fid)
+					lost = withForm(lost, fid)
 				} else {
 					readable = false
 				}
@@ -301,13 +302,13 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				if ps, ok = studiedBetween(sf.src, prev, upTo); !ok {
 					ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo)
 					if ok || sf.src.Cut(upTo) {
-						resynced = markResync(resynced, fid)
+						resynced = withForm(resynced, fid)
 						ok = true
 					}
 				}
 				if !ok && giveUp {
-					resynced = markResync(resynced, fid)
-					lost = markResync(lost, fid)
+					resynced = withForm(resynced, fid)
+					lost = withForm(lost, fid)
 					ok = true
 				}
 				if !ok {
@@ -331,6 +332,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				sd = map[string]livedoc.FormDelta{}
 			}
 			sd[fid+resyncSuffix] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
+		}
+		for fid := range died {
+			sd[fid] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormDeleted, Form: fid}
 		}
 		if advanced && !readable {
 			if !stopRows {
@@ -704,12 +708,12 @@ const elidedSuffix = ".…"
 
 const resyncSuffix = ".⟳"
 
-func markResync(resynced map[string]bool, fid string) map[string]bool {
-	if resynced == nil {
-		resynced = map[string]bool{}
+func withForm(set map[string]bool, fid string) map[string]bool {
+	if set == nil {
+		set = map[string]bool{}
 	}
-	resynced[fid] = true
-	return resynced
+	set[fid] = true
+	return set
 }
 
 func (sf *studiedForm) kind() livedoc.FormKind {
