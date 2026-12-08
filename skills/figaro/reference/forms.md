@@ -311,8 +311,9 @@ but not cast is reported as exactly that, with its id, and `-j` carries both
 facts: `{"aria_id":…,"minted_figaro":true,"cast":false,"error":…}`.
 
 **What a studied form SAYS at each event** is `system.study_incantation` on
-the observer's own bound form, an object with any subset of `onstudy`, `onupdate`
-and `ondrop`, or a bare string, which is `onstudy` alone. The phrase rides the block for that event as a `say` field; the
+the observer's own bound form, an object with any subset of `onstudy`, `onupdate`,
+`ondrop` and `ontruncate`, or a bare string, which is `onstudy` alone. `ontruncate` is said instead of the elision
+note on a block cut to fit `system.delta_bytes` / `system.delta_key_bytes`. The phrase rides the block for that event as a `say` field; the
 fact is rendered either way. `system.fork_incantation` is the same idea for a
 branch's birth: a string, or `{"onfork": …}`. Unset means silence, which is
 what a fork has always been. A malformed incantation costs its own phrase and

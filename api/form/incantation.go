@@ -17,10 +17,13 @@ type StudyIncantation struct {
 	OnStudy  string `json:"onstudy,omitempty"`
 	OnUpdate string `json:"onupdate,omitempty"`
 	OnDrop   string `json:"ondrop,omitempty"`
+	// OnTruncate is said, instead of the elision note, on a block cut to fit
+	// system.delta_bytes / system.delta_key_bytes.
+	OnTruncate string `json:"ontruncate,omitempty"`
 }
 
 func (s StudyIncantation) IsEmpty() bool {
-	return s.OnStudy == "" && s.OnUpdate == "" && s.OnDrop == ""
+	return s.OnStudy == "" && s.OnUpdate == "" && s.OnDrop == "" && s.OnTruncate == ""
 }
 
 // ForkIncantation is the phrase a branch is shown at birth.
@@ -30,7 +33,7 @@ type ForkIncantation struct {
 
 func (f ForkIncantation) IsEmpty() bool { return f.OnFork == "" }
 
-var studyIncantationFields = []string{"onstudy", "onupdate", "ondrop"}
+var studyIncantationFields = []string{"onstudy", "onupdate", "ondrop", "ontruncate"}
 
 func ReadStudyIncantation(snap Snapshot) StudyIncantation {
 	raw, ok := snap.Get(StudyIncantationKey)
@@ -45,9 +48,10 @@ func ReadStudyIncantation(snap Snapshot) StudyIncantation {
 		return StudyIncantation{}
 	}
 	return StudyIncantation{
-		OnStudy:  fields["onstudy"],
-		OnUpdate: fields["onupdate"],
-		OnDrop:   fields["ondrop"],
+		OnStudy:    fields["onstudy"],
+		OnUpdate:   fields["onupdate"],
+		OnDrop:     fields["ondrop"],
+		OnTruncate: fields["ontruncate"],
 	}
 }
 
