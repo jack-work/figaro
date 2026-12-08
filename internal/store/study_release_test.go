@@ -97,9 +97,15 @@ func TestAParentsReleaseKeepsAForksPinWhoseEntryIsNotWrittenYet(t *testing.T) {
 	if _, err := b.DropForm(s.p, s.f); err != nil {
 		t.Fatal(err)
 	}
+	b.entryRemoving = func(source, studier string) {
+		if _, ok := startOf(b, s.f, c); !ok && studier == bare(s.p) {
+			t.Error("the parent's last pin went before the fork's was written")
+		}
+	}
 	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
 		t.Fatal(err)
 	}
+	b.entryRemoving = nil
 	if _, ok := startOf(b, s.f, c); !ok {
 		t.Fatal("the parent's release left the form unpinned while the fork declares it")
 	}
@@ -368,4 +374,49 @@ func TestAStudyDeclaredAgainWhileItsDropSettlesKeepsItsPin(t *testing.T) {
 	}
 	cutWithoutReconcile(t, b, s.f)
 	requireReadableFrom(t, b, s.f, from)
+}
+
+func TestTwoReleasesAtOnceKeepAForksPin(t *testing.T) {
+	s := studiedParent(t)
+	b := s.b
+	q := newWatchers(t, b, 1)[0]
+	if _, err := b.StudyForm(q, s.f, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, c, err := b.Fork(s.p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.releaseStudy(s.f, c); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{s.p, q} {
+		if _, err := b.DropForm(a, s.f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fired := false
+	b.entryRemoving = func(source, studier string) {
+		if fired || studier != s.p {
+			return
+		}
+		fired = true
+		if err := b.SettleDroppedStudy(q, s.f); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
+		t.Fatal(err)
+	}
+	b.entryRemoving = nil
+	if !fired {
+		t.Fatal("the second release never ran inside the first")
+	}
+	if _, ok := startOf(b, s.f, c); !ok {
+		t.Fatal("two releases at once left the form unpinned while the fork declares it")
+	}
+	patchBoard(t, b, s.f, 60, 200)
+	settleCheckpoints(t, b, s.f)
+	cutWithoutReconcile(t, b, s.f)
+	requireReadableFrom(t, b, s.f, s.lastFor)
 }
