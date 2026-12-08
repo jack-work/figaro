@@ -276,3 +276,42 @@ func TestAMalformedLiteralStudyMemberIsInertAndDroppable(t *testing.T) {
 		t.Fatalf("the well-formed study changed: %v", got)
 	}
 }
+
+func TestAWideningRacingADropNeverLeavesADeclaredStudyUnpinned(t *testing.T) {
+	for round := 0; round < 100; round++ {
+		be, src, w := keyedFixture(t)
+		if _, err := be.StudyForm(w, src, []string{"queue.**"}); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if _, err := be.StudyForm(w, src, []string{fmt.Sprintf("brief.r%d", round)}); err != nil {
+				t.Error(err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if _, err := be.DropForm(w, src); err != nil {
+				t.Error(err)
+			}
+		}()
+		wg.Wait()
+		snap, err := be.FormState(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(form.Studies(snap), src) {
+			continue
+		}
+		ix, err := be.StudyIndexOf(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, ok := ix.Studiers[strings.TrimPrefix(w, "@")]
+		if !ok || e.Dropped {
+			t.Fatalf("round %d: the study is declared but its index entry is %+v (present %v)", round, e, ok)
+		}
+	}
+}
