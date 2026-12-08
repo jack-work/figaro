@@ -172,3 +172,88 @@ func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
 		t.Fatalf("the owner's edit did not land: %v", now.Lookup("brief.detail"))
 	}
 }
+
+// A scalar at a parent key carries its whole subtree, and the patch's entries
+// name only the parent. The sandbox, cwd and role-target checks judge the
+// keys the patch would change, so replacing system with one value is judged
+// like setting the key itself.
+func TestAScalarAtAParentKeyIsJudgedByTheKeysItChanges(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	parent, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	var forked rpc.ForkResponse
+	if err := c.Call(context.Background(), rpc.MethodFork, claimed(t, parent.FigaroID, withAria(t, parent.FigaroID, rpc.ForkRequest{FigaroID: parent.FigaroID})), &forked); err != nil {
+		t.Fatalf("the box forking a child: %v", err)
+	}
+	child := forked.Alternative
+	asParent := func(id string, p form.Patch) error {
+		return c.Call(context.Background(), rpc.MethodSet, claimed(t, parent.FigaroID, withAria(t, id, rpc.SetRequest{Patch: p})), nil)
+	}
+	underParent := func(id, top string, keys map[string]any) form.Patch {
+		snap, err := d.backend.FormState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set := map[string]json.RawMessage{}
+		for k, v := range keys {
+			raw, _ := json.Marshal(v)
+			set[k] = raw
+		}
+		was, _ := snap.Get(top)
+		now, _ := snap.Apply(form.Build(snap, set, nil)).Get(top)
+		return form.Patch{Object: &form.ObjectPatch{Update: map[string]form.Patch{top: {Scalar: &form.ScalarPatch{Before: form.NewValue(was), After: form.NewValue(now)}}}}}
+	}
+
+	for _, keys := range []map[string]any{{"system.sandbox": "local"}, {"system.sandbox": "local", "system.cwd": "/"}} {
+		if err := asParent(child, underParent(child, "system", keys)); err == nil {
+			t.Fatalf("a scalar at system carrying %v was taken", keys)
+		}
+		if got := d.sandboxOf(t, child); got != "judge" {
+			t.Fatalf("a refused scalar at system moved the child to %q", got)
+		}
+	}
+	for _, cwd := range []string{"/", "/work"} {
+		nested := asParent(child, underParent(child, "system", map[string]any{"system.cwd": cwd}))
+		leaf := asParent(child, form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.cwd": json.RawMessage(`"` + cwd + `"`)}, nil))
+		if (nested == nil) != (leaf == nil) {
+			t.Fatalf("cwd %s: a scalar at system got %v, setting the key got %v", cwd, nested, leaf)
+		}
+	}
+}
+
+// A client that sets a key, then a key below it, sends a scalar whose value
+// is an object: a value becoming a branch. That stays a plain edit.
+func TestALeafBecomingABranchIsStillAnEdit(t *testing.T) {
+	d := boxDoorRig(t, "true")
+	inBox, err := d.create(asOwner(), "judged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.dial(t)
+	for _, step := range []map[string]json.RawMessage{
+		{"note": json.RawMessage(`"plain"`)},
+		{"note.detail": json.RawMessage(`"deeper"`)},
+		{"note": json.RawMessage(`"plain again"`)},
+	} {
+		snap, err := d.backend.FormState(inBox.FigaroID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := snap.Apply(form.Build(snap, step, nil)).Diff(snap)
+		if _, flips := step["note.detail"]; flips {
+			if u := p.Object.Update["note"]; u.Scalar == nil {
+				t.Fatalf("the flip diffs to %+v, not a scalar at note: this test shows nothing", p)
+			}
+		}
+		if err := boxOnAria(t, c, rpc.MethodSet, inBox.FigaroID, rpc.SetRequest{Patch: p}, nil); err != nil {
+			t.Fatalf("the box setting %v: %v", step, err)
+		}
+	}
+	snap, _ := d.backend.FormState(inBox.FigaroID)
+	if v := snap.Lookup("note"); v == nil || *v != "plain again" {
+		t.Fatalf("note is %v", snap.Lookup("note"))
+	}
+}

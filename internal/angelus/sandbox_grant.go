@@ -132,6 +132,13 @@ func patchReaches(p form.Patch, key string) bool {
 	return false
 }
 
+func patchMayChange(p form.Patch, keys ...string) bool {
+	if p.Scalar != nil || p.List != nil {
+		return true
+	}
+	return slices.ContainsFunc(keys, func(k string) bool { return patchReaches(p, k) })
+}
+
 func patchTouches(p form.Patch, key string) bool {
 	for _, e := range p.Entries() {
 		if e.Key == key {
@@ -295,7 +302,7 @@ func (h *handlers) checkFormWrite(ctx context.Context, id string, patch form.Pat
 	if h.angelus.Policies == nil {
 		return nil
 	}
-	if !patchReaches(patch, "system.cwd") && !patchReaches(patch, "system.sandbox") && !patchReaches(patch, "target-aria") {
+	if !patchMayChange(patch, "system.cwd", "system.sandbox", "target-aria") {
 		return nil
 	}
 	snap, err := h.angelus.Backend.FormState(id)
