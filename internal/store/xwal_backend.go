@@ -117,6 +117,7 @@ type XwalBackend struct {
 	indexListed          func(source string)
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
+	foldAt               func(point string)
 }
 
 type channelCheck struct {
@@ -224,11 +225,16 @@ func NewXwalBackend(root string, segmentSize int, opts ...BackendOption) (*XwalB
 }
 
 func runOpenSteps(root string, segmentSize int, live string) (*XwalBackend, error) {
+	return runOpenStepsWatched(root, segmentSize, live, nil)
+}
+
+func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(point string)) (*XwalBackend, error) {
 	b, err := openXwalBackend(root, segmentSize, live != "")
 	if err != nil {
 		return nil, err
 	}
 	b.live = live
+	b.foldAt = foldAt
 	for _, step := range []struct {
 		stage string
 		run   func() error

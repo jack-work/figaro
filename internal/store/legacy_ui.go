@@ -17,6 +17,11 @@ func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 		if t.Kind != string(kindConversation) {
 			continue
 		}
+		mark := "rows/" + t.ID
+		if b.foldDone(mark) {
+			continue
+		}
+		b.foldReached("materialize:" + t.ID)
 		n, err := b.materializeLegacyAria(t.ID)
 		if err != nil {
 			return rep, err
@@ -24,6 +29,9 @@ func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 		rep.Materialized += n.Materialized
 		rep.Swept += n.Swept
 		rep.StampsDropped += n.StampsDropped
+		if err := b.markFoldDone(mark); err != nil {
+			return rep, err
+		}
 	}
 	b.closeLegacyReaders()
 	return rep, nil
@@ -132,6 +140,7 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 		if err := b.PutStudyRow(id, r.lt, raw); err != nil {
 			return rep, err
 		}
+		b.foldReached("row")
 	}
 	return rep, nil
 }

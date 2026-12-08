@@ -65,7 +65,11 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 	if !f.LibrettosOut {
 		start := time.Now()
 		var rep LibrettosOut
-		if b.holdsLibrettos() || b.holdsLegacyStamps() {
+		resumed := b.foldDone(foldStartedMark)
+		if resumed || b.holdsLibrettos() || b.holdsLegacyStamps() {
+			if err := b.markFoldDone(foldStartedMark); err != nil {
+				return err
+			}
 			if rep, err = b.materializeLegacyUI(); err != nil {
 				return err
 			}
@@ -78,6 +82,7 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 				return err
 			}
 			b.ReconcileStudyIndex()
+			b.foldReached("reconciled")
 			if err := b.retainLegacyWindows(); err != nil {
 				return err
 			}
@@ -93,8 +98,9 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 		if err := writeSchema(b.root, f); err != nil {
 			return err
 		}
+		b.foldReached("recorded")
 		b.lastFold = rep
-		slog.Info("librettos folded into their forms", "root", b.root, "folded", rep.Folded,
+		slog.Info("librettos folded into their forms", "root", b.root, "resumed", resumed, "folded", rep.Folded,
 			"husks", rep.Husks, "studies_materialized", rep.Materialized, "studies_swept", rep.Swept,
 			"stamps_dropped", rep.StampsDropped, "ms", time.Since(start).Milliseconds())
 	}
@@ -103,12 +109,41 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 			return err
 		}
 	}
+	if err := os.RemoveAll(b.foldMarks()); err != nil {
+		slog.Warn("libretto fold: its resume marks were not removed", "err", err)
+	}
 	return b.loadLegacyCursors()
 }
 
 const foldedGeneration = 4
 
 const OldestImportableGeneration = foldedGeneration
+
+const foldStartedMark = "started"
+
+func (b *XwalBackend) foldMarks() string { return filepath.Join(b.root, "_librettos", "fold") }
+
+func (b *XwalBackend) foldDone(mark string) bool {
+	_, err := os.Stat(filepath.Join(b.foldMarks(), mark))
+	return err == nil
+}
+
+func (b *XwalBackend) markFoldDone(mark string) error {
+	if b.foldDone(mark) {
+		return nil
+	}
+	if err := writeJSONSynced(filepath.Join(b.foldMarks(), mark), true); err != nil {
+		return err
+	}
+	b.foldReached(strings.SplitN(mark, "/", 2)[0])
+	return nil
+}
+
+func (b *XwalBackend) foldReached(point string) {
+	if b.foldAt != nil {
+		b.foldAt(point)
+	}
+}
 
 func (b *XwalBackend) LastLibrettoFold() LibrettosOut { return b.lastFold }
 
@@ -124,6 +159,7 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 			if err := b.markLegacyDead(st.Name); err != nil {
 				return rep, err
 			}
+			b.foldReached("husk")
 			rep.Husks++
 			continue
 		}
@@ -136,12 +172,14 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 			if err := writeJSONSynced(path, pairs); err != nil {
 				return rep, err
 			}
+			b.foldReached("cursors")
 		} else if err != nil {
 			return rep, err
 		}
 		if err := b.store.CollectStump(st.Name); err != nil {
 			return rep, err
 		}
+		b.foldReached("collected")
 		rep.Folded++
 	}
 	return rep, nil
@@ -281,6 +319,10 @@ func (b *XwalBackend) markLegacyDead(stump string) error {
 
 func (b *XwalBackend) retainLegacyWindows() error {
 	for _, n := range b.store.Conversations() {
+		mark := "retained/" + n.ID
+		if b.foldDone(mark) {
+			continue
+		}
 		log, err := b.OpenFigIR(n.ID)
 		if err != nil {
 			return err
@@ -306,6 +348,9 @@ func (b *XwalBackend) retainLegacyWindows() error {
 					}
 				}
 			}
+		}
+		if err := b.markFoldDone(mark); err != nil {
+			return err
 		}
 	}
 	return nil
