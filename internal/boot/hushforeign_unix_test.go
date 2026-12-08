@@ -22,6 +22,13 @@ func TestForeignOldAgentHelperProcess(t *testing.T) {
 	if dir == "" {
 		t.Skip("runs only as the child that is an old agent run by another user")
 	}
+	if os.Getenv(foreignOldAgentEnv+"_PIDONLY") == "1" {
+		if err := os.WriteFile(filepath.Join(dir, "agent.pid"), []byte("1"), 0o666); err != nil {
+			os.Exit(2)
+		}
+		time.Sleep(time.Minute)
+		return
+	}
 	ln, err := net.Listen("unix", HushAgentSocket(dir))
 	if err != nil {
 		os.Exit(2)
@@ -175,4 +182,67 @@ func foreignUserNamespaceOrSkip(t *testing.T) string {
 		t.Skipf("this host cannot make a user namespace with subordinate ids (%v: %s); the foreign-user tests are proved by the host run recorded in the lane report", err, strings.TrimSpace(string(out)))
 	}
 	return unshare
+}
+
+func TestAPidFileReallyOwnedByAnotherUserRefusesTheStart(t *testing.T) {
+	unshare := foreignUserNamespaceOrSkip(t)
+	shortRetireWait(t)
+	parent, err := os.MkdirTemp(sharedTempRoot(), "hp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(parent) })
+	if err := os.Chmod(parent, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(parent, "helper.test")
+	if err := copyHelperExecutable(os.Args[0], bin); err != nil {
+		t.Fatal(err)
+	}
+	oldDir := filepath.Join(parent, "old")
+	if err := os.MkdirAll(oldDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(oldDir, os.ModeSticky|0o777); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(unshare, "--user", "--map-auto", "--setuid", "0", "--setgid", "0", bin, "-test.run=^TestForeignOldAgentHelperProcess$")
+	cmd.Dir = parent
+	cmd.Env = append(os.Environ(), foreignOldAgentEnv+"="+oldDir, foreignOldAgentEnv+"_PIDONLY=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("cannot start a process as another user although a user namespace can be made here: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
+	pid := filepath.Join(oldDir, "agent.pid")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Lstat(pid); err == nil {
+			break
+		}
+		select {
+		case <-exited:
+			t.Fatal("the process as another user exited before it wrote its pid file")
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the process as another user never wrote its pid file")
+		}
+	}
+	want := hostUID(t, cmd.Process.Pid)
+	if want == os.Getuid() {
+		t.Fatalf("the helper is uid %d, the same as ours, although it was started in a user namespace", want)
+	}
+	isolatedClaim(t, oldDir)
+	started := 0
+	err = ensureStarted(context.Background(), func() error { started++; return nil }, true, filepath.Join(t.TempDir(), "new"))
+	if err == nil || !strings.Contains(err.Error(), "owned by uid "+strconv.Itoa(want)) || !strings.Contains(err.Error(), pid) {
+		t.Fatalf("a pid file really owned by uid %d did not refuse the start: %v", want, err)
+	}
+	if started != 0 {
+		t.Fatal("an agent was started next to a pid file owned by another user")
+	}
+	if _, statErr := os.Lstat(pid); statErr != nil {
+		t.Fatalf("the foreign pid file was removed: %v", statErr)
+	}
 }

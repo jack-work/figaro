@@ -42,6 +42,9 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 	default:
 		return olderAgentRefusal(sock, runtimeDir, refusal)
 	}
+	if err := refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, filepath.Join(oldDir, "agent.pid")); err != nil {
+		return err
+	}
 	switch pid, state := awaitHushAgentExit(ctx, oldDir, hushRetireWait); state {
 	case agentHeld:
 		if refusedDial {
@@ -49,9 +52,7 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		}
 		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
 	case agentUnverifiable:
-		if !refusedDial {
-			return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, accepted the request to shut down but has a pid file (%s) that is not a regular file of this user, so whether it still holds its lock cannot be shown: figaro does not signal it; once it has stopped, remove that pid file", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
-		}
+		return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that changed into something other than a regular file of this user while it was checked: figaro does not follow, signal or remove it and starts no second agent; stop the agent and remove it yourself", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
 	}
 	os.Remove(HushClaimPath())
 	return nil
@@ -90,6 +91,39 @@ func shutDownOldAgent(sock string) string {
 		return "did not accept the request to shut down"
 	}
 	return ""
+}
+
+func refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, pidPath string) error {
+	fi, err := os.Lstat(pidPath)
+	if err != nil {
+		return nil
+	}
+	kind, owner := pathKind(fi), -1
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		owner = int(st.Uid)
+	}
+	if kind == "regular file" && owner == ownUID() {
+		return nil
+	}
+	return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that is a %s owned by uid %d, not a regular file of this user (uid %d): figaro does not follow, signal or remove it and starts no second agent next to a possibly live one; once the agent has stopped, remove %s yourself", sock, runtimeDir, pidPath, kind, owner, ownUID(), pidPath)
+}
+
+func pathKind(fi os.FileInfo) string {
+	switch m := fi.Mode(); {
+	case m&os.ModeSymlink != 0:
+		return "symlink"
+	case m&os.ModeNamedPipe != 0:
+		return "fifo"
+	case m&os.ModeSocket != 0:
+		return "socket"
+	case m.IsDir():
+		return "directory"
+	case m&os.ModeDevice != 0:
+		return "device"
+	case m.IsRegular():
+		return "regular file"
+	}
+	return "special file"
 }
 
 func olderAgentRefusal(sock, runtimeDir, why string) error {

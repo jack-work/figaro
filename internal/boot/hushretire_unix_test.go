@@ -539,39 +539,132 @@ func TestARefusedDialWaitsForTheOldAgentsLockAndThenStarts(t *testing.T) {
 	}
 }
 
-func TestARefusedDialWithAPidFileThatIsNotOursIsTakenForGone(t *testing.T) {
-	for _, kind := range []string{"loose", "fifo"} {
+func makePidPathOfKind(t *testing.T, dir, kind string) string {
+	t.Helper()
+	pid := filepath.Join(dir, "agent.pid")
+	switch kind {
+	case "fifo":
+		if err := syscall.Mkfifo(pid, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	case "symlink":
+		target := filepath.Join(dir, "elsewhere")
+		if err := os.WriteFile(target, []byte("1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, pid); err != nil {
+			t.Fatal(err)
+		}
+	case "directory":
+		if err := os.Mkdir(pid, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatalf("unknown kind %q", kind)
+	}
+	return pid
+}
+
+func TestAPidPathThatIsNotOurRegularFileRefusesTheStartAndIsNeverTouched(t *testing.T) {
+	for _, dialRefused := range []bool{true, false} {
+		for _, kind := range []string{"fifo", "symlink", "directory"} {
+			name := kind + "/accepted-shutdown"
+			if dialRefused {
+				name = kind + "/refused-dial"
+			}
+			t.Run(name, func(t *testing.T) {
+				shortRetireWait(t)
+				oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+				if dialRefused {
+					if err := os.MkdirAll(oldDir, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					startOldAgent(t, oldDir, true, false)
+					if err := os.Remove(filepath.Join(oldDir, "agent.pid")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				pid := makePidPathOfKind(t, oldDir, kind)
+				isolatedClaim(t, oldDir)
+				started := 0
+				begin := time.Now()
+				done := make(chan error, 1)
+				go func() {
+					done <- ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir)
+				}()
+				var err error
+				select {
+				case err = <-done:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("a %s at the pid path hung the start", kind)
+				}
+				if err == nil {
+					t.Fatalf("a %s at the pid path did not refuse the start", kind)
+				}
+				for _, want := range []string{pid, kind, "owned by uid", "remove"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("the refusal does not say %q: %v", want, err)
+					}
+				}
+				if strings.Contains(err.Error(), "hush down") {
+					t.Fatalf("the refusal suggests hush down where it cannot help: %v", err)
+				}
+				if started != 0 {
+					t.Fatal("an agent was started although the old agent's pid path is not a regular file of ours")
+				}
+				if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
+					t.Fatalf("the refusal dropped the claim: %v", statErr)
+				}
+				if _, statErr := os.Lstat(pid); statErr != nil {
+					t.Fatalf("the pid path was removed or changed: %v", statErr)
+				}
+				if time.Since(begin) > 4*time.Second {
+					t.Fatal("the refusal was not prompt")
+				}
+			})
+		}
+	}
+}
+
+func TestARegularPidFileOwnedBySomeoneElseIsRefusedByTheCheck(t *testing.T) {
+	dir := shortTempDir(t)
+	pid := filepath.Join(dir, "agent.pid")
+	if err := os.WriteFile(pid, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseAPidPathThatIsNotOurRegularFile("sock", "run", pid); err != nil {
+		t.Fatalf("a regular file of ours was refused: %v", err)
+	}
+	own := ownUID
+	t.Cleanup(func() { ownUID = own })
+	ownUID = func() int { return os.Getuid() + 1 }
+	err := refuseAPidPathThatIsNotOurRegularFile("sock", "run", pid)
+	if err == nil || !strings.Contains(err.Error(), pid) || !strings.Contains(err.Error(), "regular file") || !strings.Contains(err.Error(), "owned by uid") {
+		t.Fatalf("a pid file owned by another user was not refused: %v", err)
+	}
+	if _, statErr := os.Lstat(pid); statErr != nil {
+		t.Fatalf("the check removed the pid file: %v", statErr)
+	}
+}
+
+func TestWaitingForAnAgentWhosePidPathIsNotOurRegularFileIsUnverifiableNotGone(t *testing.T) {
+	for _, kind := range []string{"fifo", "symlink", "directory"} {
 		t.Run(kind, func(t *testing.T) {
-			shortRetireWait(t)
-			oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
-			if err := os.MkdirAll(oldDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			pid := filepath.Join(oldDir, "agent.pid")
-			switch kind {
-			case "loose":
-				if err := os.WriteFile(pid, []byte("1"), 0o644); err != nil {
-					t.Fatal(err)
+			dir := shortTempDir(t)
+			makePidPathOfKind(t, dir, kind)
+			done := make(chan exitState, 1)
+			go func() {
+				_, state := awaitHushAgentExit(context.Background(), dir, time.Minute)
+				done <- state
+			}()
+			select {
+			case state := <-done:
+				if state != agentUnverifiable {
+					t.Fatalf("a %s at the pid path was reported as state %d, want unverifiable", kind, state)
 				}
-				if err := os.Chmod(pid, 0o644); err != nil {
-					t.Fatal(err)
-				}
-			case "fifo":
-				if err := syscall.Mkfifo(pid, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			isolatedClaim(t, oldDir)
-			start := time.Now()
-			calls := 0
-			if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
-				t.Fatalf("a leftover pid file with no old socket stopped the start (calls %d): %v", calls, err)
-			}
-			if time.Since(start) > 3*time.Second {
-				t.Fatal("a leftover pid file was waited on")
-			}
-			if _, err := os.Stat(HushClaimPath()); !os.IsNotExist(err) {
-				t.Fatal("the claim stayed although no old agent answers")
+			case <-time.After(3 * time.Second):
+				t.Fatalf("a %s at the pid path hung the wait", kind)
 			}
 		})
 	}
