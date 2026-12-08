@@ -213,3 +213,42 @@ func TestAHuskIsNotMatchedByItsIDPrefix(t *testing.T) {
 		t.Fatalf("a limited match spent its limit on a husk: %v, want %v", got, all)
 	}
 }
+
+func TestACollectorPassScansTheBoundFormsOnce(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	w := newWatchers(t, be, 1)[0]
+	var husks []string
+	for i := 0; i < 5; i++ {
+		src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := be.StudyForm(w, src, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := be.Remove(src, false); err != nil {
+			t.Fatal(err)
+		}
+		husks = append(husks, src)
+	}
+	for _, src := range husks {
+		if _, err := be.DropForm(w, src); err != nil {
+			t.Fatal(err)
+		}
+		if err := be.SettleDroppedStudy(w, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scans := 0
+	be.scanningDeclarations = func() { scans++ }
+	if n := be.CollectHusks(); n != len(husks) {
+		t.Fatalf("collected %d of %d unstudied husks", n, len(husks))
+	}
+	if scans > 1 {
+		t.Fatalf("one collector pass over %d husks scanned every bound form %d times", len(husks), scans)
+	}
+}

@@ -107,7 +107,8 @@ type XwalBackend struct {
 	checking     map[string]*channelCheck
 	readable     map[string]map[string]bool
 
-	entryRemoving func(source, studier string)
+	entryRemoving        func(source, studier string)
+	scanningDeclarations func()
 }
 
 type channelCheck struct {

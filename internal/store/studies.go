@@ -39,6 +39,9 @@ func isReservedStump(id string) bool {
 }
 
 func (b *XwalBackend) studiersBySource() map[string][]string {
+	if hook := b.scanningDeclarations; hook != nil {
+		hook()
+	}
 	want := map[string][]string{}
 	for _, n := range b.store.Nodes() {
 		if n.ID == rootID || isReservedStump(n.ID) {

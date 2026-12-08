@@ -52,10 +52,11 @@ func (b *XwalBackend) CollectHusks() int {
 	}
 	b.ttlMu.Unlock()
 	collected := 0
+	owed := b.studyOwed()
 	for progress := true; progress; {
 		progress = false
 		for _, id := range ids {
-			if b.collectHusk(id) {
+			if b.collectHusk(id, owed) {
 				collected++
 				progress = true
 			}
@@ -64,15 +65,15 @@ func (b *XwalBackend) CollectHusks() int {
 	return collected + b.collectLegacyHusks()
 }
 
-func (b *XwalBackend) collectHusk(id string) bool {
+func (b *XwalBackend) collectHusk(id string, owed func(string) bool) bool {
 	if meta, err := b.Meta(id); err != nil || meta == nil || !meta.Husk || meta.TombstonedAtMS == 0 {
 		return false
 	}
-	return b.collectUnusedForm(id)
+	return b.collectUnused(id, owed)
 }
 
-func (b *XwalBackend) collectUnusedForm(id string) bool {
-	if b.studyOwed()(id) || len(b.store.tree.DeleteSet(id)) > 1 {
+func (b *XwalBackend) collectUnused(id string, owed func(string) bool) bool {
+	if owed(id) || len(b.store.tree.DeleteSet(id)) > 1 {
 		return false
 	}
 	b.dropHandle(id)
