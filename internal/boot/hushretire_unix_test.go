@@ -197,3 +197,147 @@ func TestAClaimNamingAnAgentThatIsGoneIsIgnored(t *testing.T) {
 		t.Fatalf("a stale claim stopped the start (calls %d): %v", calls, err)
 	}
 }
+
+func TestAnOldDirOthersCanWriteIsNeitherTalkedToNorTrusted(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	old := startOldAgent(t, oldDir, true, false)
+	if err := os.Chmod(oldDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	isolatedClaim(t, oldDir)
+	calls := 0
+	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
+		t.Fatalf("an untrusted old dir stopped the start (calls %d): %v", calls, err)
+	}
+	if ops := old.received(); len(ops) != 0 {
+		t.Fatalf("an agent in a dir others can write was sent %v", ops)
+	}
+}
+
+func TestAnOldAgentRunByAnotherUserIsNotTalkedTo(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	old := startOldAgent(t, oldDir, true, false)
+	isolatedClaim(t, oldDir)
+	own := expectedPeerUID
+	t.Cleanup(func() { expectedPeerUID = own })
+	expectedPeerUID = func() int { return os.Getuid() + 1 }
+	calls := 0
+	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
+		t.Fatalf("a foreign old agent stopped the start (calls %d): %v", calls, err)
+	}
+	if ops := old.received(); len(ops) != 0 {
+		t.Fatalf("an agent run by another user was sent %v", ops)
+	}
+}
+
+func TestARefusedRetirementKeepsTheClaimAndStartsNothing(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	startOldAgent(t, oldDir, false, false)
+	isolatedClaim(t, oldDir)
+	started := 0
+	for i := 0; i < 3; i++ {
+		if err := ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir); err == nil {
+			t.Fatal("a refused retirement let a start through")
+		}
+	}
+	if started != 0 {
+		t.Fatalf("%d new agents were started next to the old one", started)
+	}
+	if _, err := os.Stat(HushClaimPath()); err != nil {
+		t.Fatalf("the claim naming the old agent was lost: %v", err)
+	}
+}
+
+func TestAnOldAgentWithAFifoPidFileRefusesTheStartInsteadOfHangingIt(t *testing.T) {
+	shortRetireWait(t)
+	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+	if err := os.MkdirAll(oldDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(oldDir, "agent.pid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", HushAgentSocket(oldDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var req struct{}
+			json.NewDecoder(c).Decode(&req)
+			json.NewEncoder(c).Encode(map[string]any{"ok": true})
+			c.Close()
+		}
+	}()
+	isolatedClaim(t, oldDir)
+	done := make(chan error, 1)
+	go func() {
+		done <- ensureStarted(context.Background(), func() error { return nil }, true, newDir)
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("an old agent whose exit cannot be shown was taken for gone")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a fifo in place of the old agent's pid file hung the start")
+	}
+}
+
+func TestAPidFileIsOpenedOnlyWhenItIsRegularOursAndPrivate(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good")
+	if err := os.WriteFile(good, []byte("7"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openOwnPidFile(good); err != nil {
+		t.Fatalf("a regular private file of ours was refused: %v", err)
+	} else {
+		f.Close()
+	}
+	loose := filepath.Join(dir, "loose")
+	if err := os.WriteFile(loose, []byte("7"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(loose, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openOwnPidFile(loose); err == nil {
+		t.Fatal("a pid file others can write was opened")
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(good, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openOwnPidFile(link); err == nil {
+		t.Fatal("a symlink was followed")
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan error, 1)
+	go func() { _, err := openOwnPidFile(fifo); opened <- err }()
+	select {
+	case err := <-opened:
+		if err == nil {
+			t.Fatal("a fifo was opened as a pid file")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("opening a fifo blocked")
+	}
+	own := ownUID
+	t.Cleanup(func() { ownUID = own })
+	ownUID = func() int { return os.Getuid() + 1 }
+	if _, err := openOwnPidFile(good); err == nil {
+		t.Fatal("a file owned by someone else was opened as ours")
+	}
+}
