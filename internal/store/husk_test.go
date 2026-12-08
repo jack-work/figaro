@@ -596,6 +596,30 @@ func TestADeleteScansTheDeclarationsOutsideTheHierarchyLock(t *testing.T) {
 	}
 }
 
+func TestABuriedFormIsGoingUnlessItIsAHusk(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	buried, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "buried"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	husk, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "husk"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.bury([]string{buried})
+	be.buryAsHusk(husk)
+	if !be.goneOrGoing(buried) {
+		t.Fatal("a form buried for its unlink reads as alive to a study")
+	}
+	if be.goneOrGoing(husk) {
+		t.Fatal("a husk kept for its studiers reads as gone")
+	}
+}
+
 func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	if err != nil {
