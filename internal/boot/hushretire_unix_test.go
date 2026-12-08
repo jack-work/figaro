@@ -28,8 +28,10 @@ type oldAgent struct {
 	ops      []string
 	obey     bool
 	silent   bool
-	refuse   bool
+	refuse   atomic.Bool
 	conns    int
+	lockMu   sync.Mutex
+	lockOpen bool
 	finished chan struct{}
 }
 
@@ -50,9 +52,15 @@ func startOldAgent(t *testing.T, dir string, obey, silent bool) *oldAgent {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &oldAgent{dir: dir, ln: ln, lock: lock, obey: obey, silent: silent, finished: make(chan struct{})}
+	a := &oldAgent{dir: dir, ln: ln, lock: lock, lockOpen: true, obey: obey, silent: silent, finished: make(chan struct{})}
 	go a.serve()
-	t.Cleanup(func() { ln.Close(); lock.Close() })
+	t.Cleanup(func() {
+		ln.Close()
+		a.lockMu.Lock()
+		defer a.lockMu.Unlock()
+		a.lockOpen = false
+		lock.Close()
+	})
 	return a
 }
 
@@ -76,8 +84,9 @@ func (a *oldAgent) serve() {
 			a.mu.Lock()
 			a.ops = append(a.ops, req.Op)
 			a.mu.Unlock()
-			json.NewEncoder(c).Encode(map[string]any{"ok": !a.refuse})
-			if req.Op == "shutdown" && a.obey && !a.refuse {
+			refused := a.refuse.Load()
+			json.NewEncoder(c).Encode(map[string]any{"ok": !refused})
+			if req.Op == "shutdown" && a.obey && !refused {
 				go a.exit()
 			}
 		}
@@ -89,7 +98,11 @@ func (a *oldAgent) exit() {
 	time.Sleep(100 * time.Millisecond)
 	a.ln.Close()
 	os.Remove(HushAgentSocket(a.dir))
-	syscall.Flock(int(a.lock.Fd()), syscall.LOCK_UN)
+	a.lockMu.Lock()
+	defer a.lockMu.Unlock()
+	if a.lockOpen {
+		syscall.Flock(int(a.lock.Fd()), syscall.LOCK_UN)
+	}
 	close(a.finished)
 }
 
@@ -423,7 +436,7 @@ func TestAnOldAgentThatRefusesTheShutdownKeepsTheClaimAndRefusesTheStart(t *test
 	shortRetireWait(t)
 	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	old := startOldAgent(t, oldDir, true, false)
-	old.refuse = true
+	old.refuse.Store(true)
 	isolatedClaim(t, oldDir)
 	started := 0
 	err := ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir)
@@ -515,7 +528,9 @@ func TestARefusedDialWaitsForTheOldAgentsLockAndThenStarts(t *testing.T) {
 	oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
 	lock := holdOldAgentLockWithNoSocket(t, oldDir)
 	isolatedClaim(t, oldDir)
-	time.AfterFunc(300*time.Millisecond, func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) })
+	unlocked := make(chan struct{})
+	time.AfterFunc(300*time.Millisecond, func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); close(unlocked) })
+	defer func() { <-unlocked }()
 	start := time.Now()
 	calls := 0
 	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, newDir); err != nil || calls != 1 {
