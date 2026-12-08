@@ -4,6 +4,7 @@ package boot
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,12 +14,7 @@ import (
 )
 
 func waitOutHushHolder(ctx context.Context, runtimeDir string, within time.Duration) (held, settled bool, pid string) {
-	pidPath := filepath.Join(runtimeDir, "agent.pid")
-	fi, err := os.Lstat(pidPath)
-	if err != nil || !fi.Mode().IsRegular() {
-		return false, true, ""
-	}
-	f, err := os.Open(pidPath)
+	f, err := openOwnPidFile(filepath.Join(runtimeDir, "agent.pid"))
 	if err != nil {
 		return false, true, ""
 	}
@@ -26,8 +22,7 @@ func waitOutHushHolder(ctx context.Context, runtimeDir string, within time.Durat
 	if lockFree(f) {
 		return false, true, ""
 	}
-	raw, _ := os.ReadFile(pidPath)
-	pid = digitsOnly(string(raw))
+	pid = digitsOnly(pidText(f))
 	for deadline := time.Now().Add(within); ; {
 		if lockFree(f) || hushAgentAnswers(runtimeDir) {
 			return true, true, pid
@@ -48,13 +43,12 @@ func AwaitHushAgentExit(runtimeDir string, within time.Duration) (pid string, he
 
 func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Duration) (pid string, held bool) {
 	pidPath := filepath.Join(runtimeDir, "agent.pid")
-	fi, err := os.Lstat(pidPath)
-	if err != nil || !fi.Mode().IsRegular() {
+	f, err := openOwnPidFile(pidPath)
+	if errors.Is(err, os.ErrNotExist) {
 		return "", false
 	}
-	f, err := os.Open(pidPath)
 	if err != nil {
-		return "", false
+		return "unknown", true
 	}
 	defer f.Close()
 	for deadline := time.Now().Add(within); ; {
@@ -62,8 +56,7 @@ func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Dura
 			return "", false
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			raw, _ := os.ReadFile(pidPath)
-			return digitsOnly(string(raw)), true
+			return digitsOnly(pidText(f)), true
 		}
 		select {
 		case <-ctx.Done():
@@ -71,6 +64,44 @@ func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Dura
 		}
 	}
 }
+
+func HushAgentPidText(runtimeDir string) string {
+	f, err := openOwnPidFile(filepath.Join(runtimeDir, "agent.pid"))
+	if err != nil {
+		return "unknown"
+	}
+	defer f.Close()
+	return digitsOnly(pidText(f))
+}
+
+var errNotOurPidFile = errors.New("the pid file is not a regular file this user owns and others cannot read")
+
+func openOwnPidFile(path string) (*os.File, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	f := os.NewFile(uintptr(fd), path)
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.Mode().IsRegular() || !ok || int(st.Uid) != ownUID() || fi.Mode().Perm()&0o077 != 0 {
+		f.Close()
+		return nil, errNotOurPidFile
+	}
+	return f, nil
+}
+
+func pidText(f *os.File) string {
+	buf := make([]byte, 64)
+	n, _ := f.ReadAt(buf, 0)
+	return string(buf[:n])
+}
+
+var ownUID = os.Getuid
 
 func digitsOnly(s string) string {
 	var b strings.Builder

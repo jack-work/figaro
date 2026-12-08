@@ -50,19 +50,11 @@ func retireHushAgent() (sock string, stopped bool, heldBy []string, err error) {
 	case hushAgentAlreadyGone(shutErr):
 		return sock, false, nil, nil
 	default:
-		return sock, false, nil, fmt.Errorf("%w: %v (pid %s in %s; figaro does not signal a hush agent, stop it yourself)", errHushAgentStuck, shutErr, recordedHushAgentPid(sock), filepath.Join(filepath.Dir(sock), "agent.pid"))
+		return sock, false, nil, fmt.Errorf("%w: %v (pid %s in %s; figaro does not signal a hush agent, stop it yourself)", errHushAgentStuck, shutErr, boot.HushAgentPidText(filepath.Dir(sock)), filepath.Join(filepath.Dir(sock), "agent.pid"))
 	}
 }
 
 var errHushAgentStuck = errors.New("it did not answer the shutdown")
-
-func recordedHushAgentPid(sock string) string {
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(sock), "agent.pid"))
-	if err != nil {
-		return "unknown"
-	}
-	return strings.TrimSpace(string(raw))
-}
 
 func otherLiveHushUsers(sock string) ([]string, error) {
 	dir := boot.HushUsersDir(sock)
