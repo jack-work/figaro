@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/jack-work/hush/client"
 
@@ -48,39 +45,18 @@ func retireHushAgent() (sock string, stopped bool, heldBy []string, err error) {
 	case hushAgentAlreadyGone(shutErr):
 		return sock, false, nil, nil
 	default:
-		if signalHushAgent(sock) {
-			return sock, true, nil, nil
-		}
-		return sock, false, nil, fmt.Errorf("%w: %v", errHushAgentStuck, shutErr)
+		return sock, false, nil, fmt.Errorf("%w: %v (pid %s in %s; figaro does not signal a hush agent, stop it yourself)", errHushAgentStuck, shutErr, recordedHushAgentPid(sock), filepath.Join(filepath.Dir(sock), "agent.pid"))
 	}
 }
 
-var errHushAgentStuck = errors.New("it neither answered nor exited on a signal")
+var errHushAgentStuck = errors.New("it did not answer the shutdown")
 
-func signalHushAgent(sock string) bool {
+func recordedHushAgentPid(sock string) string {
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(sock), "agent.pid"))
 	if err != nil {
-		return false
+		return "unknown"
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 || !pidAlive(pid) || !looksLikeHushAgent(pid) {
-		return false
-	}
-	killPid(pid, syscall.SIGTERM)
-	if waitForExit(pid, 3*time.Second) {
-		return true
-	}
-	killPid(pid, syscall.SIGKILL)
-	return waitForExit(pid, 2*time.Second)
-}
-
-func looksLikeHushAgent(pid int) bool {
-	exe, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
-	if err != nil {
-		return runtime.GOOS != "linux"
-	}
-	name := filepath.Base(strings.TrimSuffix(exe, " (deleted)"))
-	return name == "figaro" || name == "hush"
+	return strings.TrimSpace(string(raw))
 }
 
 func otherLiveHushUsers(sock string) ([]string, error) {
