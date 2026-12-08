@@ -326,6 +326,9 @@ func (h *handlers) judgeAndRoute(ctx context.Context, hb *ariaHub, method, id st
 		}
 		defer done()
 	}
+	if method == rpc.MethodCast {
+		ctx = h.withholdCastStudyWithoutRead(ctx, id, dressed)
+	}
 	v, err := hb.route(ctx, method, dressed)
 	return v, pinned, err
 }

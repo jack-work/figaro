@@ -79,7 +79,7 @@ func (a *Agent) Handle(ctx context.Context, method string, params json.RawMessag
 			// A partial verdict carries what landed before the failing step.
 			return nil, err
 		}
-		return rpc.CastResponse{RoleID: res.roleID, Studied: res.studied, Patched: res.patched}, nil
+		return rpc.CastResponse{RoleID: res.roleID, Studied: res.studied, Patched: res.patched, Withheld: res.withheld}, nil
 
 	case rpc.MethodQua:
 		var req rpc.QuaRequest

@@ -197,13 +197,16 @@ type castOp struct {
 	roleID    string      // "" when rolePatch mints one
 	rolePatch *form.Patch // the role is born cast
 	mintedBy  string
+	withheld  string
+	noStudy   bool
 }
 
 type castResult struct {
-	roleID  string
-	studied bool
-	patched bool
-	err     error
+	roleID   string
+	studied  bool
+	patched  bool
+	withheld string
+	err      error
 }
 
 func (a *Agent) serviceCast(op *castOp) castResult {
@@ -228,6 +231,10 @@ func (a *Agent) serviceCast(op *castOp) castResult {
 		}
 	}
 
+	if op.noStudy {
+		res.withheld = op.withheld
+		return a.pointRoleHere(res)
+	}
 	held, err := a.backend.FormState(a.id)
 	if err != nil {
 		res.err = fmt.Errorf("cast: %w", err)
@@ -251,15 +258,19 @@ func (a *Agent) serviceCast(op *castOp) castResult {
 		res.studied = true
 	}
 
-	if !res.patched {
-		// The role form's single writer takes the patch; nothing here waits on anything that could wait on us.
-		b, _ := json.Marshal(a.id)
-		if _, err := a.backend.ApplyForm(res.roleID, form.Build(form.Snapshot{}, map[string]json.RawMessage{"target-aria": b}, nil)); err != nil {
-			res.err = fmt.Errorf("cast: point %s here (study registered: partial): %w", res.roleID, err)
-			return res
-		}
-		res.patched = true
+	return a.pointRoleHere(res)
+}
+
+func (a *Agent) pointRoleHere(res castResult) castResult {
+	if res.patched {
+		return res
 	}
+	b, _ := json.Marshal(a.id)
+	if _, err := a.backend.ApplyForm(res.roleID, form.Build(form.Snapshot{}, map[string]json.RawMessage{"target-aria": b}, nil)); err != nil {
+		res.err = fmt.Errorf("cast: point %s here (study registered: partial): %w", res.roleID, err)
+		return res
+	}
+	res.patched = true
 	return res
 }
 
@@ -268,7 +279,8 @@ func (a *Agent) Cast(ctx context.Context, roleID string, rolePatch *form.Patch) 
 	if err := ctx.Err(); err != nil {
 		return castResult{}, fmt.Errorf("cast: %w", err)
 	}
-	res := a.serviceCast(&castOp{roleID: roleID, rolePatch: rolePatch, mintedBy: authz.PrincipalText(authz.PrincipalOf(ctx))})
+	why, withheld := authz.CastStudyWithheld(ctx)
+	res := a.serviceCast(&castOp{roleID: roleID, rolePatch: rolePatch, mintedBy: authz.PrincipalText(authz.PrincipalOf(ctx)), withheld: why, noStudy: withheld})
 	return res, res.err
 }
 

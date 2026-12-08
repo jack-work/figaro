@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/authz"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
@@ -103,15 +105,14 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 	if err := store.RefuseKeyedCastStudy(held, res.RoleID); err != nil {
 		return res, fmt.Errorf("cast: study %s: %w", res.RoleID, err)
 	}
-	studies, err := h.studyForHub(ariaID, res.RoleID, nil, false)
-	if err != nil {
-		return res, fmt.Errorf("cast: study %s: %w", res.RoleID, err)
-	}
-	for _, id := range studies {
-		if id == res.RoleID {
-			res.Studied = true
-			break
+	if why, withheld := authz.CastStudyWithheld(ctx); withheld {
+		res.Withheld = why
+	} else {
+		studies, err := h.studyForHub(ariaID, res.RoleID, nil, false)
+		if err != nil {
+			return res, fmt.Errorf("cast: study %s: %w", res.RoleID, err)
 		}
+		res.Studied = slices.Contains(studies, res.RoleID)
 	}
 
 	if !res.Patched {

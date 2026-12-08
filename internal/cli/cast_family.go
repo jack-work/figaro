@@ -186,7 +186,8 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 			return json.NewEncoder(stdout).Encode(map[string]any{
 				"aria_id": ariaID, "role_id": resp.RoleID,
 				"studied": resp.Studied, "patched": resp.Patched,
-				"minted_figaro": minted != "",
+				"study_withheld": resp.Withheld,
+				"minted_figaro":  minted != "",
 			})
 		}
 		attendAfterCast(loaded, resp.RoleID, minting, stay)
@@ -195,6 +196,9 @@ func runCast(loaded *config.Loaded, args []string, outfits, set, del, under stri
 			fmt.Fprintf(stdout, " (now studying it)")
 		}
 		fmt.Fprintln(stdout)
+		if resp.Withheld != "" {
+			fmt.Fprintf(stderrw, "not studied: %s\n", resp.Withheld)
+		}
 		fmt.Fprintf(stderrw, "the role follows: `fig send --id %s -- …` reaches %s until it is repointed\n", ariaName(resp.RoleID), ariaName(ariaID))
 		return nil
 	})

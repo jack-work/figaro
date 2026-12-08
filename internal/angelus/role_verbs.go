@@ -2,6 +2,7 @@ package angelus
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -40,4 +41,25 @@ func (h *handlers) refuseSucceedWithoutGrant(ctx context.Context, roles ...strin
 		}
 	}
 	return nil
+}
+
+func (h *handlers) withholdCastStudyWithoutRead(ctx context.Context, holder string, params json.RawMessage) context.Context {
+	var req rpc.CastRequest
+	if json.Unmarshal(params, &req) != nil || req.FormID == "" {
+		return ctx
+	}
+	p := h.angelus.Policies
+	if p == nil {
+		return ctx
+	}
+	sub, err := authz.SubjectOf(ctx)
+	if err != nil || p.Figaro(holder).AllowWhole(sub, rpc.VerbRead, authz.Aria(req.FormID)) {
+		return ctx
+	}
+	why := fmt.Sprintf("%s may not read all of %s, so the cast does not study it", holder, req.FormID)
+	if !p.Enforces(authz.KeyGrants) {
+		p.WouldRefuse(authz.KeyGrants, why)
+		return ctx
+	}
+	return authz.WithCastStudyWithheld(ctx, why)
 }
