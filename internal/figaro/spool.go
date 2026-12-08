@@ -483,6 +483,14 @@ func (a *Agent) landSpool(ctx context.Context) error {
 	return nil
 }
 
+func (a *Agent) landResumeMark(ctx context.Context) {
+	landCtx, stop := context.WithTimeout(ctx, spoolLandBound)
+	defer stop()
+	if err := a.landSpool(landCtx); err != nil {
+		slog.Warn("resume mark not on disk before the provider request; a crash now resumes this turn again", "aria", a.id, "err", err)
+	}
+}
+
 func (a *Agent) FlushSpool() {
 	a.spoolWMu.Lock()
 	if !a.spoolWriting {

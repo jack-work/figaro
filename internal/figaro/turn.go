@@ -205,6 +205,9 @@ func (a *Agent) runTurn(ctx context.Context, prompt event) {
 		a.markCut(a.turnID.Load(), prompt.resume)
 	}
 	a.inbox.MarkCommitted([]event{prompt})
+	if prompt.resume && !logged {
+		a.landResumeMark(turnCtx)
+	}
 	a.inbox.MarkTurn(promptIDs(prompt), a.turnID.Load())
 	if logged {
 		a.endTurn(ReasonLogged)

@@ -236,6 +236,46 @@ func TestACutIsResumedOnceAndAResumeCutByACrashIsNot(t *testing.T) {
 	require.Empty(t, ids)
 }
 
+type diskProbeProvider struct {
+	*spoolProvider
+	path string
+	disk chan string
+}
+
+func (p *diskProbeProvider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	data, _ := os.ReadFile(p.path)
+	select {
+	case p.disk <- string(data):
+	default:
+	}
+	return p.spoolProvider.Send(ctx, in, bus)
+}
+
+// A resume must be on disk before the provider can see it: a crash in the
+// window between the request and a queued write would resume the turn again.
+func TestAResumeIsOnDiskBeforeTheProviderSeesIt(t *testing.T) {
+	be, id := backedConv(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "spool")
+	spool := figaro.NewSpool(dir)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, id+".json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"cut":{"turn":1}}`), 0o600))
+
+	gate := make(chan struct{})
+	figaro.HoldSpoolWrites(spool, gate)
+	probe := &diskProbeProvider{spoolProvider: newSpoolProvider(true), path: path, disk: make(chan string, 1)}
+	a := spoolAgent(t, be, id, spool, probe)
+	defer a.Kill()
+	time.AfterFunc(500*time.Millisecond, func() { close(gate) })
+
+	select {
+	case disk := <-probe.disk:
+		require.Contains(t, disk, `"resumed":true`, "the provider was asked while the disk still said the turn was not resumed")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the provider was never asked")
+	}
+}
+
 // BenchmarkPromptToProvider is the spool's price on the qua path: a prompt
 // submitted, carried to the provider, and the turn settled, with and without
 // a spool under it.
