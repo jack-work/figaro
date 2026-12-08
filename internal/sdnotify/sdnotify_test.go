@@ -203,3 +203,41 @@ func TestTheBeatStopsAtReady(t *testing.T) {
 		t.Fatalf("beat on after ready: %q", late)
 	}
 }
+
+func TestALongStartIsLoggedWhetherOrNotItMoves(t *testing.T) {
+	n, m := listenManager(t)
+	s := &steps{upto: 3}
+	type line struct {
+		stage  string
+		n      int64
+		moving bool
+	}
+	logged := make(chan line, 64)
+	ready := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Start{Notifier: n, Every: 10 * time.Millisecond, Extend: time.Second, Progress: s.progress,
+			LogEvery: 30 * time.Millisecond, Log: func(stage string, n int64, moving bool) {
+				logged <- line{stage, n, moving}
+			}}.Beat(ready)
+	}()
+	var got []line
+	for len(got) < 4 {
+		select {
+		case l := <-logged:
+			got = append(got, l)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("logged %d lines in 2 s: %v", len(got), got)
+		}
+		m.quiet(0)
+	}
+	close(ready)
+	<-done
+	if got[0].stage != "copying" || !got[0].moving {
+		t.Fatalf("the first line does not say the start is moving: %+v", got[0])
+	}
+	if last := got[len(got)-1]; last.moving || last.n != 3 {
+		t.Fatalf("a frozen start is not logged as frozen: %+v", last)
+	}
+}

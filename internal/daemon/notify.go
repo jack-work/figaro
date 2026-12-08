@@ -14,6 +14,7 @@ const (
 	startSample     = 5 * time.Second
 	startExtend     = 60 * time.Second
 	watchdogTimeout = 10 * time.Second
+	startLogEvery   = 30 * time.Second
 )
 
 type manager struct {
@@ -31,9 +32,18 @@ func tellManager(n *sdnotify.Notifier, every, extend time.Duration) *manager {
 	m := &manager{n: n, ready: make(chan struct{}), beatDone: make(chan struct{})}
 	go func() {
 		defer close(m.beatDone)
-		sdnotify.Start{Notifier: n, Every: every, Extend: extend, Progress: progress.Sample}.Beat(m.ready)
+		sdnotify.Start{Notifier: n, Every: every, Extend: extend, Progress: progress.Sample,
+			LogEvery: startLogEvery, Log: logStart}.Beat(m.ready)
 	}()
 	return m
+}
+
+func logStart(stage string, n int64, moving bool) {
+	if moving {
+		slog.Info("angelus start", "stage", stage, "progress", n)
+		return
+	}
+	slog.Warn("angelus start has not moved", "stage", stage, "progress", n, "for", startLogEvery)
 }
 
 func (m *manager) serving(probe func(context.Context) error) {

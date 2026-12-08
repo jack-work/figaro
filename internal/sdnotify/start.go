@@ -10,6 +10,8 @@ type Start struct {
 	Every    time.Duration
 	Extend   time.Duration
 	Progress func() (stage string, n int64)
+	LogEvery time.Duration
+	Log      func(stage string, n int64, moving bool)
 }
 
 func (s Start) Beat(ready <-chan struct{}) {
@@ -19,6 +21,7 @@ func (s Start) Beat(ready <-chan struct{}) {
 	t := time.NewTicker(s.Every)
 	defer t.Stop()
 	_, last := s.Progress()
+	logged, loggedAt := last, time.Now()
 	for {
 		select {
 		case <-ready:
@@ -32,5 +35,9 @@ func (s Start) Beat(ready <-chan struct{}) {
 			last = n
 		}
 		_ = s.Notifier.Send(lines...)
+		if s.Log != nil && s.LogEvery > 0 && time.Since(loggedAt) >= s.LogEvery {
+			s.Log(stage, n, n != logged)
+			logged, loggedAt = n, time.Now()
+		}
 	}
 }
