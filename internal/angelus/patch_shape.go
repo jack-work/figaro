@@ -1,11 +1,11 @@
 package angelus
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -153,32 +153,38 @@ func (h *handlers) callerOwnsOutright(ctx context.Context) bool {
 }
 
 func harnessHeld(path []string) bool {
-	if len(path) == 0 || (path[0] != "system" && path[0] != "runtime") {
+	return mayHoldHarness(path) && len(path) > 0
+}
+
+func mayHoldHarness(path []string) bool {
+	switch {
+	case len(path) == 0:
+		return true
+	case path[0] != "system" && path[0] != "runtime":
 		return false
 	}
 	return len(path) < 2 || path[0] != "system" || path[1] != "child_policy"
 }
 
 func dottedUnderHarness(p form.Patch, at []string) (string, bool) {
+	return dottedUnder(p, append(make([]string, 0, 8), at...))
+}
+
+func dottedUnder(p form.Patch, path []string) (string, bool) {
+	if !mayHoldHarness(path) {
+		return "", false
+	}
 	switch {
 	case p.Scalar != nil:
-		return dottedInValue(p.Scalar.After.Raw(), at)
+		return dottedInValue(p.Scalar.After.Raw(), path)
 	case p.Object != nil:
 		for k, v := range p.Object.Set {
-			path := append(slices.Clone(at), k)
-			if harnessHeld(path) && strings.Contains(k, ".") {
-				return strings.Join(path, "/"), true
-			}
-			if name, dotted := dottedInValue(v.Raw(), path); dotted {
+			if name, dotted := dottedAt(path, k, func(at []string) (string, bool) { return dottedInValue(v.Raw(), at) }); dotted {
 				return name, true
 			}
 		}
 		for k, c := range p.Object.Update {
-			path := append(slices.Clone(at), k)
-			if harnessHeld(path) && strings.Contains(k, ".") {
-				return strings.Join(path, "/"), true
-			}
-			if name, dotted := dottedUnderHarness(c, path); dotted {
+			if name, dotted := dottedAt(path, k, func(at []string) (string, bool) { return dottedUnder(c, at) }); dotted {
 				return name, true
 			}
 		}
@@ -186,19 +192,55 @@ func dottedUnderHarness(p form.Patch, at []string) (string, bool) {
 	return "", false
 }
 
-func dottedInValue(raw json.RawMessage, at []string) (string, bool) {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(raw, &members) != nil {
+func dottedAt(path []string, k string, below func([]string) (string, bool)) (string, bool) {
+	at := append(path, k)
+	if !mayHoldHarness(at) {
 		return "", false
 	}
-	for k, v := range members {
-		path := append(slices.Clone(at), k)
-		if harnessHeld(path) && strings.Contains(k, ".") {
-			return strings.Join(path, "/"), true
+	if strings.Contains(k, ".") {
+		return strings.Join(at, "/"), true
+	}
+	return below(at)
+}
+
+func dottedInValue(raw json.RawMessage, path []string) (string, bool) {
+	if !mayHoldHarness(path) {
+		return "", false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	name, dotted, _ := dottedInStream(dec, path)
+	return name, dotted
+}
+
+func dottedInStream(dec *json.Decoder, path []string) (string, bool, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return "", false, err
+	}
+	if tok != json.Delim('{') {
+		return "", false, skipRest(dec, tok)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", false, err
 		}
-		if name, dotted := dottedInValue(v, path); dotted {
-			return name, true
+		k, _ := tok.(string)
+		at := append(path, k)
+		if !mayHoldHarness(at) {
+			if err := skipValue(dec); err != nil {
+				return "", false, err
+			}
+			continue
+		}
+		if strings.Contains(k, ".") {
+			return strings.Join(at, "/"), true, nil
+		}
+		if name, dotted, err := dottedInStream(dec, at); dotted || err != nil {
+			return name, dotted, err
 		}
 	}
-	return "", false
+	_, err = dec.Token()
+	return "", false, err
 }
