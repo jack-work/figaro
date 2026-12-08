@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
@@ -83,22 +82,21 @@ func pinSetToJudgedVersion(ctx context.Context, method string, params json.RawMe
 	if _, delegated := delegatedVia(ctx); !delegated || method != rpc.MethodSet || version == 0 {
 		return params, nil
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(params, &fields); err != nil {
+	var wire setWire
+	if err := json.Unmarshal(params, &wire); err != nil {
 		return nil, err
 	}
-	if sent, ok := fields["if_version"]; ok {
-		asked, err := strconv.ParseUint(string(sent), 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("set: if_version %s is not a version", sent)
-		}
-		if asked != 0 && asked != version {
-			return nil, fmt.Errorf("set: %w: the board is at version %d, not %d, retry", store.ErrFormMoved, version, asked)
-		}
+	if asked := wire.IfVersion; asked != 0 && asked != version {
+		return nil, fmt.Errorf("set: %w: the board is at version %d, not %d, retry", store.ErrFormMoved, version, asked)
 	}
-	fields["if_version"] = json.RawMessage(strconv.FormatUint(version, 10))
-	delete(fields, "seq")
-	return json.Marshal(fields)
+	wire.IfVersion, wire.Seq = version, 0
+	return json.Marshal(wire)
+}
+
+type setWire struct {
+	Aria string `json:"figaro_id,omitempty"`
+	rpc.SetRequest
+	rpc.Caller
 }
 
 func (h *handlers) refuseForkOfAMovedBoard(ctx context.Context, parent string, judged uint64) error {
