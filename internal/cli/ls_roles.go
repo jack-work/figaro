@@ -37,14 +37,30 @@ func isAriaRow(f rpc.FigaroInfoResponse) bool {
 	return f.State != "anchor"
 }
 
-func ariaRowsOf(figs []rpc.FigaroInfoResponse) []rpc.FigaroInfoResponse {
-	out := make([]rpc.FigaroInfoResponse, 0, len(figs))
-	for _, f := range figs {
-		if isAriaRow(f) {
-			out = append(out, f)
-		}
+type plainView struct {
+	Arias        []rpc.FigaroInfoResponse
+	Hidden       int
+	ReapedHidden int
+	Refused      int
+	RefusedWhy   string
+	Roles        []rolePick
+	MoreRoles    int
+	RoleNames    map[string]string
+}
+
+// plainListing is what plain ls prints from its two listings: the rows and
+// the refusal line from the plain one, the role block from the global one,
+// whose refusals mix forms in and so are never shown.
+func plainListing(plain, global *rpc.ListResponse, attended string, studies []string, all bool, nowMS int64) plainView {
+	v := plainView{Refused: plain.Refused, RefusedWhy: plain.RefusedWhy}
+	v.Arias, v.Hidden = dropExpired(plain.Figaros, nowMS)
+	v.ReapedHidden = withheldReaped(plain.Figaros, v.Arias)
+	if global != nil {
+		everything, _ := dropExpired(global.Figaros, nowMS)
+		v.Roles, v.MoreRoles = pickRoles(everything, attended, studies, all)
+		v.RoleNames = namesOf(everything)
 	}
-	return out
+	return v
 }
 
 func studiesOf(snap form.Snapshot) []string {

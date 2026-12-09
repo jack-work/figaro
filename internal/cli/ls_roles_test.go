@@ -55,3 +55,48 @@ func TestPickRolesFixtures(t *testing.T) {
 		})
 	}
 }
+
+// testdata/ls_roles/plain.json states both listings plain ls reads and what it
+// prints from each: rows and the refusal line from the plain one, the role
+// block from the global one.
+func TestPlainListingFixtures(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "ls_roles", "plain.json"))
+	require.NoError(t, err)
+	var fx struct {
+		Cases []struct {
+			Name     string            `json:"name"`
+			Attended string            `json:"attended"`
+			Studies  []string          `json:"studies"`
+			All      bool              `json:"all"`
+			Plain    rpc.ListResponse  `json:"plain"`
+			Global   *rpc.ListResponse `json:"global"`
+			Want     struct {
+				Arias      []string    `json:"arias"`
+				Refused    int         `json:"refused"`
+				RefusedWhy string      `json:"refused_why"`
+				Picks      [][2]string `json:"picks"`
+				More       int         `json:"more"`
+			} `json:"want"`
+		} `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &fx))
+	require.NotEmpty(t, fx.Cases)
+	for _, c := range fx.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			v := plainListing(&c.Plain, c.Global, c.Attended, c.Studies, c.All, 1)
+			arias := []string{}
+			for _, f := range v.Arias {
+				arias = append(arias, f.ID)
+			}
+			picks := [][2]string{}
+			for _, p := range v.Roles {
+				picks = append(picks, [2]string{p.Role.ID, p.Why})
+			}
+			require.Equal(t, c.Want.Arias, arias, "arias")
+			require.Equal(t, c.Want.Refused, v.Refused, "refused")
+			require.Equal(t, c.Want.RefusedWhy, v.RefusedWhy, "refused why")
+			require.Equal(t, c.Want.Picks, picks, "picks")
+			require.Equal(t, c.Want.More, v.MoreRoles, "more")
+		})
+	}
+}
