@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -23,10 +24,10 @@ func TestFoldKillChild(t *testing.T) {
 	}
 	point := os.Getenv("FOLD_KILL_AT")
 	at, _ := strconv.Atoi(os.Getenv("FOLD_KILL_NTH"))
-	seen := 0
+	var seen atomic.Int64
 	b, err := runOpenStepsWatched(dir, legacySegment, "", func(p string) {
 		if name, _, _ := strings.Cut(p, ":"); name == point {
-			if seen++; seen == at {
+			if seen.Add(1) == int64(at) {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 				select {}
 			}

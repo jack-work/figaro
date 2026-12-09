@@ -3,8 +3,12 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/jack-work/figaro/internal/progress"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/jack-work/figaro/internal/progress"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
@@ -12,29 +16,68 @@ import (
 )
 
 func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
-	var rep LibrettosOut
+	var ids []string
 	for _, t := range b.store.trunks.ListLight() {
-		if t.Kind != string(kindConversation) {
-			continue
-		}
-		mark := "rows/" + t.ID
-		if b.foldDone(mark) {
-			continue
-		}
-		b.foldReached("materialize:" + t.ID)
-		n, err := b.materializeLegacyAria(t.ID)
-		if err != nil {
-			return rep, err
-		}
-		rep.Materialized += n.Materialized
-		rep.Swept += n.Swept
-		rep.StampsDropped += n.StampsDropped
-		if err := b.markFoldDone(mark); err != nil {
-			return rep, err
+		if t.Kind == string(kindConversation) && !b.foldDone("rows/"+t.ID) {
+			ids = append(ids, t.ID)
 		}
 	}
+	rep, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
+		b.foldReached("materialize:" + id)
+		n, err := b.materializeLegacyAria(id)
+		if err != nil {
+			return n, err
+		}
+		return n, b.markFoldDone("rows/" + id)
+	})
 	b.closeLegacyReaders()
-	return rep, nil
+	return rep, err
+}
+
+func foldWorkers() int { return min(runtime.GOMAXPROCS(0), 8) }
+
+func foldEach(ids []string, workers int, fold func(id string) (LibrettosOut, error)) (LibrettosOut, error) {
+	type folded struct {
+		rep LibrettosOut
+		err error
+	}
+	jobs := make(chan string)
+	results := make(chan folded, len(ids))
+	var failed atomic.Bool
+	var wg sync.WaitGroup
+	for range max(workers, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for id := range jobs {
+				if failed.Load() {
+					continue
+				}
+				rep, err := fold(id)
+				if err != nil {
+					failed.Store(true)
+				}
+				results <- folded{rep, err}
+			}
+		}()
+	}
+	for _, id := range ids {
+		jobs <- id
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+	var total LibrettosOut
+	var first error
+	for r := range results {
+		total.Materialized += r.rep.Materialized
+		total.Swept += r.rep.Swept
+		total.StampsDropped += r.rep.StampsDropped
+		if first == nil {
+			first = r.err
+		}
+	}
+	return total, first
 }
 
 type legacyRecord struct {
