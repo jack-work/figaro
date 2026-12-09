@@ -111,18 +111,27 @@ func (v *visitor) ask() visitTicket {
 	return visitTicket{n: v.seq.Add(1), screen: v.screen()}
 }
 
-func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
+func (v *visitor) current(tk visitTicket, a ariaVisit) bool {
 	if v.seq.Load() != tk.n {
-		return
+		return false
 	}
 	if now := v.screen(); now != tk.screen && now != v.moved {
 		v.note(a.spec+": not attended, another figaro came on screen first", nil)
+		return false
+	}
+	return true
+}
+
+func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
+	if !v.current(tk, a) {
 		return
 	}
 	id, ep, err := v.resolve(ctx, a.spec)
 	if err != nil {
 		if a.orElse != nil {
-			v.fallback(a.orElse)
+			if v.current(tk, a) {
+				v.fallback(a.orElse)
+			}
 			return
 		}
 		v.note("", fmt.Errorf("attend: %w", err))

@@ -314,3 +314,27 @@ func TestVisit_ANodeQualifiedRefIsResolvedCheckedAndAttendedWhole(t *testing.T) 
 		t.Fatalf("checked %q, did %q", checked, p.did())
 	}
 }
+
+// The screen changes while the ref is being resolved and nothing resolves:
+// the fallback would act on another aria's transcript, so it does not run.
+func TestVisit_TheFallbackIsScreenCheckedLikeTheLand(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		p := &visitProbe{unknown: map[string]bool{"12345": true}}
+		v := p.visitor()
+		var tk visitTicket
+		resolve := v.resolve
+		v.resolve = func(ctx context.Context, spec string) (string, sdk.Addr, error) {
+			if newer {
+				v.ask()
+			} else {
+				p.switches.Add(1)
+			}
+			return resolve(ctx, spec)
+		}
+		tk = v.ask()
+		v.visit(context.Background(), tk, ariaVisit{spec: "12345", at: at(7), orElse: openAsPath("12345:7")})
+		if strings.Contains(p.did(), "open") {
+			t.Fatalf("newer=%v: the fallback ran after the screen moved on: %q", newer, p.did())
+		}
+	}
+}
