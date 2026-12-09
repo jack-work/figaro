@@ -688,3 +688,47 @@ func TestASettleLandsAReturnBeforeLettingGo(t *testing.T) {
 	require.True(t, here, "the settle let go of the aria that had come back")
 	require.Empty(t, home.Moves().Departures())
 }
+
+// A settle tick reads its departures, then a return commits, then the tick
+// lets go of the old departure before the import has recorded its landing.
+// The let-go lands the return itself, so the aria that came back is neither
+// taken nor told it moved.
+func TestALetGoLandsAReturnThatCommittedAfterTheTickBegan(t *testing.T) {
+	a, b := newFedPair(t)
+	be := mover(t, a)
+	x, w := a.mint(), a.mint()
+	decl, err := be.StudyForm(w, x, nil)
+	require.NoError(t, err)
+	be.SetObservedForms(w, decl.Studies)
+	_, err = a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+	deps := be.Moves().Departures()
+	require.Len(t, deps, 1)
+	before, _ := studyDeaths(t, be, w, x)
+	const token = "00000000000000000000000000000081"
+	out, err := mover(t, b).ExportComponent(x, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := be.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+
+	require.NoError(t, a.hs.LetGoForTest(deps[0].Token))
+
+	_, here := be.Node(x)
+	require.True(t, here, "the old departure let go of the aria that had come back")
+	require.False(t, be.Buried(x))
+	after, _ := studyDeaths(t, be, w, x)
+	require.Len(t, after, len(before), "a studier was told the aria moved while it was here")
+}

@@ -222,3 +222,15 @@ func (hs *Handlers) FailTellingMovedForTest() {
 func (hs *Handlers) SayNoStoreGenerationForTest() { hs.h.storeGenerationAs = -1 }
 
 func (hs *Handlers) SettleDeparturesForTest(ctx context.Context) { hs.h.settleDepartures(ctx) }
+
+func (hs *Handlers) LetGoForTest(token string) error {
+	mv, err := hs.h.mover()
+	if err != nil {
+		return err
+	}
+	dep, ok := mv.Moves().Departure(token)
+	if !ok {
+		return nil
+	}
+	return hs.h.letGo(mv, dep)
+}
