@@ -168,3 +168,39 @@ func TestATellThatAFormLeftWaitsForTheRoundBoundary(t *testing.T) {
 	require.True(t, stamped, "the told record was written after the form stopped being observed: it carries no window for it")
 	require.NotContains(t, a.StudyList(), formID, "the study outlived the tell")
 }
+
+// A tell can wait out a long round while its form comes back. Serviced late,
+// it finds the form here and alive: it must leave the live study alone.
+func TestALateTellLeavesALiveStudyAlone(t *testing.T) {
+	entered, gate := newGate()
+	prov := &gateProvider{name: "gate", entered: entered, gate: gate}
+	a, backend, id := fuzzAgent(t, prov, nil)
+	ch, unsub := subscribeChan(a)
+	defer unsub()
+
+	formID, _, err := backend.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"brief": json.RawMessage(`"observed"`)}, nil))
+	require.NoError(t, err)
+	_, err = a.Study(formID, nil)
+	require.NoError(t, err)
+
+	submitPrompt(a, "the long turn")
+	awaitEntered(t, entered)
+	told := a.TellStudyLeft(formID)
+	openGate(gate, 1)
+	awaitTurnDone(t, ch)
+	select {
+	case err := <-told:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the tell never ran after the round boundary")
+	}
+
+	require.Contains(t, a.StudyList(), formID, "a late tell ended the study of a form that is here")
+	lg, err := backend.OpenFigIR(id)
+	require.NoError(t, err)
+	for _, e := range lg.Read() {
+		if e.Payload.Study != nil && !e.Payload.Study.Began {
+			t.Fatalf("a late tell wrote a told record at LT %d for a form that is here", e.LT)
+		}
+	}
+}

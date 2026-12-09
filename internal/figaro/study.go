@@ -155,6 +155,17 @@ func (a *Agent) serviceStudyMark(evt event) {
 }
 
 func (a *Agent) tellStudyLeft(mark *message.StudyMark) error {
+	if guard, ok := a.backend.(interface {
+		SourceLeft(id string) (bool, error)
+	}); ok {
+		left, err := guard.SourceLeft(mark.FormID)
+		if err != nil {
+			return fmt.Errorf("%s cannot be read: its study is not ended: %w", mark.FormID, err)
+		}
+		if !left {
+			return nil
+		}
+	}
 	e, err := a.writer().Append(arialog.Entry[message.Message]{Payload: message.Message{
 		Role:      message.RoleInput,
 		Study:     mark,

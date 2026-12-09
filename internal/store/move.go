@@ -230,7 +230,7 @@ func (b *XwalBackend) ObserveForAppend(aria, formID string) (undo func()) {
 }
 
 func (b *XwalBackend) EndStudy(aria, formID string) error {
-	left, err := b.sourceLeft(formID)
+	left, err := b.SourceLeft(formID)
 	if err != nil {
 		return fmt.Errorf("%s cannot be read: its study is not ended: %w", formID, err)
 	}
@@ -240,7 +240,7 @@ func (b *XwalBackend) EndStudy(aria, formID string) error {
 	return b.endStudy(aria, formID)
 }
 
-func (b *XwalBackend) sourceLeft(id string) (bool, error) {
+func (b *XwalBackend) SourceLeft(id string) (bool, error) {
 	if _, here := b.store.trunks.Kind(id); !here {
 		return true, nil
 	}
