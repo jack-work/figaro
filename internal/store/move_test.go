@@ -319,3 +319,38 @@ func TestEndingAStudyOfAFormStillHereAndAliveIsRefused(t *testing.T) {
 		t.Fatal("the refused end still dropped the study")
 	}
 }
+
+func TestEndingAStudyOfAFormHereThatCannotBeReadIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "b"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	corruptBoundForm(t, dir, be, src)
+	be2, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be2.Close() })
+	if _, err := be2.FormState(src); err == nil {
+		t.Fatal("the fixture's source still reads")
+	}
+	if err := be2.EndStudy(w, src); err == nil {
+		t.Fatal("the study of a form here that cannot be read was ended as if it had left")
+	}
+	snap, err := be2.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(studiesOf(snap), src) {
+		t.Fatal("the refused end still dropped the study")
+	}
+}
