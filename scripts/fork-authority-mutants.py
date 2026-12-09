@@ -10,7 +10,7 @@ XS = "internal/store/xwal_store.go"
 TH = "internal/angelus/topology_handlers.go"
 LB = "internal/angelus/fork_live_bound.go"
 STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart")
-RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps")
+RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps|ExactlyTheTail|ChildPolicyAsOneValue|TheLiveBoundCovers|LiveScopesCover|RetiredFigaro")
 PATHS = 'var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}'
 
 NO_LIFT = (XB, "\t\t\topts = append(opts, lift)\n\t\t}\n\t}\n\tchild, version", "\t\t\t_ = lift\n\t\t}\n\t}\n\tchild, version")
@@ -19,17 +19,21 @@ NO_HEAD_CLAMP = (TH, "\t\tif !byOwner && !heir {\n\t\t\tif cerr := h.clampToHold
 
 MUTANTS = [
     ("M1 a fork never lifts the resident authority", [NO_LIFT], [STORE, RPC], r"--- FAIL"),
-    ("M2 interior forks skip the lift", [(FA, "\t\t\tif err != nil || cut <= inherited {", "\t\t\tif true {")], [STORE], r"--- FAIL"),
-    ("M9 interior forks lift the resident head, not the cut", [(FA, "\t\tif atMainLT > 0 {\n\t\t\tcut, err", "\t\tif false {\n\t\t\tcut, err")], [STORE, RPC], r"--- FAIL"),
+    ("M2 interior forks skip the lift", [(FA, "\t\tif inherited >= target {", "\t\tif inherited >= target || atMainLT > 0 {")], [STORE], r"--- FAIL"),
+    ("M9 interior forks lift the resident head, not the cut", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif false {")], [STORE, RPC], r"--- FAIL"),
+    ("M10 a fork asked at the tail takes the cut branch", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif atMainLT > 0 {")], [STORE, RPC], r"--- FAIL"),
     ("M3 a key removed on the parent is kept", [(FA, "\t\to.Delete = map[string]form.Value{leaf: was}", "\t\treturn message.Patch{}")], [STORE], r"--- FAIL"),
     ("M4 role and identity keys lifted too", [(FA, PATHS, PATHS[:-1] + ', "target-aria", "name", "role-name"}')], [STORE], r"--- FAIL"),
     ("M5 the lift laid over the caller's birth patch", [(XS, "\t\tpatch = form.Merge(lifted, patch)", "\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),
-    ("M6 no resident board never refuses", [(FA, "\t\treturn nil, ErrParentNotDurable", "\t\treturn nil, nil")], [STORE], r"--- FAIL"),
+    ("M6 no resident board never refuses", [(FA, "\t\t\treturn nil, ErrParentNotDurable\n\t\t}\n\t\treturn nil, nil", "\t\t\treturn nil, nil\n\t\t}\n\t\treturn nil, nil")], [STORE], r"--- FAIL"),
     ("M7 the runtime sandbox keys not lifted", [(FA, PATHS, 'var residentAuthorityPaths = []string{"system"}')], [STORE], r"--- FAIL"),
     ("M8 form.create from a live form skips the lift", [(XB, "\t\tlift, err := b.authorityAtFork(parent, 0, b.residentForm(parent))", "\t\tlift, err := b.authorityAtFork(parent, 0, nil)")], [STORE], r"--- FAIL"),
     ("B1 no live bound on a guest's interior fork", [NO_BELT], [RPC], r"--- FAIL: TestAGuestsInteriorFork"),
     ("B3 the live bound applied to the owner too", [(TH, "\t\tif !fresh && !byOwner {\n\t\t\tif gerr := h.boundToTheLiveBoard(", "\t\tif !fresh {\n\t\t\tif gerr := h.boundToTheLiveBoard(")], [RPC], r"--- FAIL: TestTheOwnersInteriorFork"),
     ("B4 a list keeps the cut's value instead of the intersection", [(LB, "\t\tout, _ := json.Marshal(both)\n\t\treturn out, true", "\t\treturn have, true")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerRemoved"),
+    ("B6 a child policy walked leaf by leaf", [(LB, "\t\t\tif strings.HasPrefix(key, form.ChildPolicyKey+\".\") {\n\t\t\t\tkey = form.ChildPolicyKey\n\t\t\t}", "")], [RPC], r"--- FAIL: TestAGuestsInteriorForkTakesTheChildPolicyAsOneValue"),
+    ("B7 the live bound walks a hand list", [(LB, "\t\t\tif w := form.WriterOf(key); w == form.WriterOwner || w == form.WriterLineage {", "\t\t\tif w := form.WriterOf(key); slices.Contains([]string{\"system.sandbox\", \"system.scopes\", \"system.grants.outfits\", \"system.tools\"}, key) && (w == form.WriterOwner || w == form.WriterLineage) {")], [RPC], r"--- FAIL: TestTheLiveBoundCovers"),
+    ("B8 scopes intersected as strings", [(LB, "\t\tif key == form.ScopesKey && had && has && !form.NewValue(have).Equal(form.NewValue(now)) && h.angelus.Policies != nil {", "\t\tif false {")], [RPC], r"--- FAIL: TestAGuestsInteriorForkKeepsACutScopeTheLiveScopesCover"),
     ("B5 the live sandbox never binds", [(LB, "\t\tif key == \"system.sandbox\" && !has {", "\t\tif key == \"system.sandbox\" {")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerBoxed"),
     ("B2 with no lift, a head fork is not clamped to its holder", [NO_LIFT, NO_HEAD_CLAMP], [RPC], r"the child keeps the parent's acked ttl"),
 ]
@@ -42,6 +46,12 @@ def go_test(pkg, run):
     r = subprocess.run(["go", "test", pkg, "-run", run, "-count=1"], cwd=REPO, env=env, capture_output=True, text=True)
     return r.stdout + r.stderr
 
+
+baseline = go_test(*STORE) + go_test(*RPC)
+if "--- FAIL" in baseline or "build failed" in baseline:
+    print("BASELINE RED: fix the tree before judging mutants")
+    print("\n".join(sorted(set(re.findall(r"--- FAIL: (\w+)", baseline)))))
+    raise SystemExit(1)
 
 for name, swaps, suites, killed_by in MUTANTS:
     saved = {}
