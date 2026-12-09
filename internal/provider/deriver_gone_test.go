@@ -17,8 +17,8 @@ func TestAStudiedFormThatLeftIsForgottenSoItsReturnStartsWhole(t *testing.T) {
 	if v, ok := d.lastStudy["@f"]; ok {
 		t.Fatalf("a form that left the store keeps its old cursor %d: its return would start past its whole state", v)
 	}
-	if _, ok := d.lastStudyLT["@f"]; ok {
-		t.Fatal("a form that left the store keeps its window start")
+	if d.lastStudyLT["@f"] != 2 {
+		t.Fatalf("a form that left the store starts its next window at LT %d, not where it left: the window would replay the rows before it", d.lastStudyLT["@f"])
 	}
 	d.Skip(arialog.Entry[message.Message]{LT: 3, StudyVersions: map[string]uint64{"@f": 3}})
 	if d.lastStudy["@f"] != 3 {

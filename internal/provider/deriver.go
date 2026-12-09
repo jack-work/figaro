@@ -343,14 +343,20 @@ func (d *Deriver) studyStateAt(fid string, f Form, at uint64, load bool) (form.S
 
 func (d *Deriver) forgetGone(entry arialog.Entry[message.Message]) {
 	for _, fid := range entry.StudyGone {
-		delete(d.lastStudy, fid)
-		delete(d.lastStudyLT, fid)
+		d.forgetStudy(fid, entry.LT)
 	}
 }
 
 func (d *Deriver) forgetEnded(entry arialog.Entry[message.Message]) {
 	if mark := entry.Payload.Study; mark != nil && !mark.Began {
-		delete(d.lastStudy, mark.FormID)
-		delete(d.lastStudyLT, mark.FormID)
+		d.forgetStudy(mark.FormID, entry.LT)
 	}
+}
+
+func (d *Deriver) forgetStudy(fid string, endedAt uint64) {
+	delete(d.lastStudy, fid)
+	if d.lastStudyLT == nil {
+		d.lastStudyLT = map[string]uint64{}
+	}
+	d.lastStudyLT[fid] = endedAt
 }
