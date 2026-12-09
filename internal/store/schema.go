@@ -225,6 +225,8 @@ type SchemaReport struct {
 	Status  string
 }
 
+func KnownStoreGeneration() int { return storeVersion }
+
 // StoreGeneration reads the sidecar directly, so it answers even when the gate refused.
 func StoreGeneration(root string) (onDisk, known int, err error) {
 	f, err := readSchema(root)

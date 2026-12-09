@@ -208,3 +208,5 @@ func (a *Angelus) liveChildrenOf(id string) []string {
 }
 
 func (hs *Handlers) FanoutDriftForTest() []rpc.FanoutDrift { return hs.h.angelus.fanoutDrift() }
+
+func (hs *Handlers) KeepStoreGenerationForTest(n int) { hs.h.storeGenerationAs = n }

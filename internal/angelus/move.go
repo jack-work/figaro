@@ -192,6 +192,9 @@ func (h *handlers) move(ctx context.Context, params json.RawMessage) (any, error
 		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
 	}
 	defer done()
+	if err := h.refuseAnOlderStore(ctx, link, to); err != nil {
+		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
+	}
 	dep := store.Departure{Token: token, To: to, AtMS: start.UnixMilli(), Component: out.Component, Facts: h.movedFacts(ids)}
 	if err := mv.Moves().Depart(dep); err != nil {
 		return nil, err
@@ -692,4 +695,28 @@ func (h *handlers) towardsMoved(ctx context.Context, method string, t store.Tomb
 		return "", "", h.needsBearer(t.ID, to)
 	}
 	return t.ID, to, nil
+}
+
+func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to string) error {
+	hello, _ := json.Marshal(rpc.HelloRequest{Version: rpc.ProtocolVersion, Node: h.nodeID()})
+	raw, err := link.Call(ctx, rpc.MethodHello, hello)
+	if err != nil {
+		var answered *jkrpc.Error
+		if errors.As(err, &answered) {
+			return fmt.Errorf("node %s refused the hello: %w", to, err)
+		}
+		return fmt.Errorf("node %s: hello: %w", to, err)
+	}
+	var resp rpc.HelloResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return fmt.Errorf("node %s: hello: %w", to, err)
+	}
+	mine := h.storeGeneration()
+	switch {
+	case resp.StoreGeneration == 0:
+		return fmt.Errorf("node %s did not say which store generation it keeps, so it is older than this node's %d: an aria from a newer store cannot move to it", to, mine)
+	case resp.StoreGeneration < mine:
+		return fmt.Errorf("node %s keeps store generation %d and this node %d: an aria from a newer store cannot move to an older one", to, resp.StoreGeneration, mine)
+	}
+	return nil
 }

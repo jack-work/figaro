@@ -205,6 +205,11 @@ func TestARefusedMoveLeavesTheAriaHome(t *testing.T) {
 
 	_, err = a.as("intruder").Move(ctx, id, b.id)
 	require.ErrorContains(t, err, "refused")
+	require.NotContains(t, err.Error(), "did not say")
+
+	b.hs.KeepStoreGenerationForTest(store.KnownStoreGeneration() - 1)
+	_, err = a.as("probe").Move(ctx, id, b.id)
+	require.ErrorContains(t, err, "store generation")
 	_, ok := b.a.Backend.Node(id)
 	require.False(t, ok)
 	require.NoError(t, setMantra(t, a, "probe", id, `"home"`))
@@ -447,4 +452,18 @@ func TestAReturnBeforeACrashIsNotHeldByItsOldDeparture(t *testing.T) {
 	require.Empty(t, mover(t, a).Moves().Departures())
 	_, ok := a.a.Backend.Node(id)
 	require.True(t, ok, "the old departure let go of the aria that came back")
+}
+
+func TestAMoveToANodeKeepingAnOlderStoreIsRefused(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	b.hs.KeepStoreGenerationForTest(store.KnownStoreGeneration() - 1)
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "store generation")
+	_, ok := a.a.Backend.Node(id)
+	require.True(t, ok, "the refused move did not leave the aria home")
+	require.Empty(t, mover(t, a).Moves().Departures())
+	_, ok = b.a.Backend.Node(id)
+	require.False(t, ok)
 }

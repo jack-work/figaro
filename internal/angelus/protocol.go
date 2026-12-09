@@ -352,7 +352,15 @@ func (h *handlers) hello(ctx context.Context, params json.RawMessage) (any, erro
 		return nil, fmt.Errorf("protocol version %d; this node speaks %d", req.Version, rpc.ProtocolVersion)
 	}
 	rpc.Protocol1Record(ctx, req.Version)
-	return rpc.HelloResponse{Version: rpc.ConnProtocol(ctx), Capabilities: daemonCapabilities, Node: h.nodeID(), Principal: authz.PrincipalOf(ctx)}, nil
+	return rpc.HelloResponse{Version: rpc.ConnProtocol(ctx), Capabilities: daemonCapabilities, Node: h.nodeID(),
+		Principal: authz.PrincipalOf(ctx), StoreGeneration: h.storeGeneration()}, nil
+}
+
+func (h *handlers) storeGeneration() int {
+	if h.storeGenerationAs > 0 {
+		return h.storeGenerationAs
+	}
+	return store.KnownStoreGeneration()
 }
 
 func (h *handlers) endpointPresent(ctx context.Context, params json.RawMessage) (any, error) {
@@ -408,6 +416,7 @@ func (hs *Handlers) RequireAria(ariaID string) error {
 }
 
 type handlers struct {
+	storeGenerationAs  int
 	seated             sync.Map
 	handovers          sourceLocks
 	angelus            *Angelus

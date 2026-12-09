@@ -58,7 +58,8 @@ func TestHelloTellsBrokerNothingAboutThePool(t *testing.T) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	if want := []string{"capabilities", "node", "principal", "version"}; !slices.Equal(names, want) {
+	// store_generation is the store's format version: it names no aria, form or count in the pool.
+	if want := []string{"capabilities", "node", "principal", "store_generation", "version"}; !slices.Equal(names, want) {
 		t.Errorf("hello answers the fields %v, want %v: a new one needs showing that it names nothing the pool holds", names, want)
 	}
 	if got, want := string(fields["principal"]), `{"kind":"user","id":"broker"}`; got != want {

@@ -45,8 +45,9 @@ type HelloRequest struct {
 }
 
 type HelloResponse struct {
-	Version      int          `json:"version"`
-	Capabilities []Capability `json:"capabilities,omitempty"`
-	Node         string       `json:"node"`
-	Principal    Principal    `json:"principal"`
+	Version         int          `json:"version"`
+	Capabilities    []Capability `json:"capabilities,omitempty"`
+	Node            string       `json:"node"`
+	Principal       Principal    `json:"principal"`
+	StoreGeneration int          `json:"store_generation,omitempty"`
 }
