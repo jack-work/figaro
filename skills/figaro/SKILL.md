@@ -28,13 +28,15 @@ change, and what configures it.
 
 ## The gestures
 
-Nine commands cover almost everything. Exact forms, not summaries.
+Eleven commands cover almost everything. Exact forms, not summaries.
 
 ```sh
 figaro -- <prompt>                 prompt the figaro this shell is attended to
 figaro send -f --id <id> -- <p>    fire and forget: submit, do not stream, exit now
 figaro send -A -f -S system.ttl=1h -- <p>   a one-off: a fresh figaro that reaps itself
-figaro ls                          your own lineage: parent, siblings, branches
+figaro ls                          you and the figaros forked below you
+figaro ls -g -a                    the whole tree; every role is a `role →` row
+figaro status '@<role name>'       a role by its name: its id and its holder
 figaro show <id> -n 5              the last 5 turns of a figaro
 figaro fork <id>:12 -- <nudge>     branch at turn 12 and nudge the new branch
 figaro attend <id>                 bind this shell to a figaro, like cd
@@ -42,7 +44,7 @@ figaro state <id>                  that figaro's form
 figaro status <id> -j | jq -r .state    dormant, idle, active or suspended
 ```
 
-Five rules that are not guessable:
+Six rules that are not guessable:
 
 - **`--` is mandatory** before a prompt. Everything after it is the prompt.
 - **`-f` is how you avoid waiting.** Without it, `send` attaches to the stream
@@ -58,6 +60,12 @@ Five rules that are not guessable:
 - **`ls` is scoped to where you are attended.** It is `ls`, not `ls -R /`.
   Start scoped; widen with `-H` (home) or `-g` (global) only when scoped comes
   back empty.
+- **Find a role in `ls -g -a`, never by guessing.** A role held outside
+  your lineage (your lead, a reviewer, the fleet's root) is not in `ls` or
+  `ls -a`. Run `figaro ls -g -a | grep 'role →'`, or `figaro form ls`, where
+  a role is a row with a TARGET. Then address it as `@<name>` or `@<handle>`.
+  Look there before you guess at a troupe or an id: a 401 from a troupe means
+  you asked the wrong place, not that the role is missing.
 
 Most commands take `--id <id>` to address a specific figaro and `-j` for JSON
 on stdout; every command takes `-h` for its own help.
