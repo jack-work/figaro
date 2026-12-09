@@ -913,7 +913,10 @@ func tellOneMovedAway(b MoveTeller, aria, id string, death uint64) error {
 	if err != nil {
 		return err
 	}
-	if toldOfDeath(log, id, death) {
+	if told, ok := toldOfDeath(log, id, death); ok {
+		if err := RecordDelivered(b, aria, log, told); err != nil {
+			return err
+		}
 		return b.EndStudy(aria, id)
 	}
 	undo := b.ObserveForAppend(aria, id)
@@ -932,16 +935,16 @@ func tellOneMovedAway(b MoveTeller, aria, id string, death uint64) error {
 	return b.EndStudy(aria, id)
 }
 
-func toldOfDeath(log arialog.Log[message.Message], id string, death uint64) bool {
+func toldOfDeath(log arialog.Log[message.Message], id string, death uint64) (arialog.Entry[message.Message], bool) {
 	es := log.Read()
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
 		if mark := e.Payload.Study; mark != nil && mark.FormID == id {
-			return !mark.Began && e.StudyVersions[id] >= death
+			return e, !mark.Began && e.StudyVersions[id] >= death
 		}
 		if v, ok := e.StudyVersions[id]; ok && v < death {
-			return false
+			break
 		}
 	}
-	return false
+	return arialog.Entry[message.Message]{}, false
 }

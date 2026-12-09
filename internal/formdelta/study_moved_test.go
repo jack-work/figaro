@@ -200,3 +200,41 @@ func TestAStudierWhoseAgentTookTheTellGetsNoRecordFromTheMove(t *testing.T) {
 		}
 	}
 }
+
+// A crash lands between the told record and its row. The move lets go again
+// at start: the told record already in the log is completed, not skipped, so
+// the studier still gets the death and the tail.
+func TestATellCutBeforeItsRowIsCompletedWhenTheMoveLetsGoAgain(t *testing.T) {
+	be, src, aria := movedFixture(t)
+	release := be.HoldGoing([]string{src})
+	if _, err := be.MarkMovedAway(src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := be.OpenFigIR(aria)
+	undo := be.ObserveForAppend(aria, src)
+	if _, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{
+		Role: message.RoleInput, Study: &message.StudyMark{FormID: src}}}); err != nil {
+		t.Fatal(err)
+	}
+	undo()
+	if err := TellMovedAway(be, src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	deaths, sawTail, to := deathsOf(t, be, aria, src)
+	if deaths != 1 || to != `"node-b"` {
+		t.Fatalf("deaths %d, destination %s", deaths, to)
+	}
+	if !sawTail {
+		t.Fatal("the change made just before the move was never told")
+	}
+	told := 0
+	for _, e := range log.Read() {
+		if m := e.Payload.Study; m != nil && !m.Began && m.FormID == src {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("%d told records for one move", told)
+	}
+}
