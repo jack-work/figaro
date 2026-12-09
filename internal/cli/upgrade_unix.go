@@ -329,6 +329,9 @@ func runUpgrade(o upgradeOptions) {
 	if err != nil {
 		die("%s", err)
 	}
+	if !o.dryRun {
+		_ = os.Remove(filepath.Join(boot.StateDir(), "switched-to"))
+	}
 	seen := liveUpgradeProbe().look()
 	if switchedAlready(o, to, seen.serving) {
 		fmt.Fprintf(stderrw, "figaro: %s is the build already running; nothing to restart\n", to)

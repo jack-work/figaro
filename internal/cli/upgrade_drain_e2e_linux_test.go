@@ -391,6 +391,10 @@ func TestAnAriaUpgradesItsOwnAngelusFromAToolCall(t *testing.T) {
 	})
 	screen := func() string { return tmux("capture-pane", "-p", "-J", "-t", "l5", "-S", "-200") }
 
+	orphan := filepath.Join(r.root, "state", "switched-to")
+	if err := os.WriteFile(orphan, []byte("/nix/store/old-figaro/bin/figaro\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r.point(r.newExe)
 	sent := time.Now()
 	r.must("send", "-f", "--id", aria, "--", "upgrade yourself")
@@ -412,6 +416,9 @@ func TestAnAriaUpgradesItsOwnAngelusFromAToolCall(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	r.awaitUpgradeDone("0.102.2", 30*time.Second)
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Errorf("the upgrade left the unread %s behind: %v", orphan, err)
+	}
 
 	result := r.toolResult(aria, "toolu_up")
 	if !strings.Contains(result, "restart queued") {
