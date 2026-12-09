@@ -335,3 +335,37 @@ func names(es []os.DirEntry) []string {
 	}
 	return out
 }
+
+func TestAForkAskedAtExactlyTheParentsTailTakesItsResidentAuthority(t *testing.T) {
+	be, gate, parent, log := gatedConversation(t)
+	var tail uint64
+	for i := 0; i < 4; i++ {
+		tail = put(t, log, ask(uint64(i+1), fmt.Sprintf("a%d", i)))
+	}
+	narrowInTheWindow(t, be, gate, parent)
+
+	child, _, err := be.ForkWith(parent, tail, birth("c"))
+	require.NoError(t, err)
+	requireNarrowChild(t, be, child)
+}
+
+func TestACopyOfAJustRecastRoleKeepsItsDurablePointer(t *testing.T) {
+	be, gate := gatedBackend(t, t.TempDir())
+	t.Cleanup(func() { be.Close() })
+	role, _, err := be.CreateForm("", birthPatch("role"))
+	require.NoError(t, err)
+	before, after := mustNewAriaTB(t, be), mustNewAriaTB(t, be)
+	applyTB(t, be, role, map[string]string{targetAriaKey: fmt.Sprintf("%q", before)})
+	be.store.FlushSyncs()
+	t.Cleanup(gate.shut(role))
+	applyTB(t, be, role, map[string]string{targetAriaKey: fmt.Sprintf("%q", after)})
+
+	copied, _, err := be.CreateForm(role, birthPatch("copy"))
+	require.NoError(t, err)
+	for _, id := range []string{copied} {
+		snap, err := be.FormState(id)
+		require.NoError(t, err)
+		got, _ := snap.Get(targetAriaKey)
+		require.JSONEq(t, fmt.Sprintf("%q", before), string(got), "a copy keeps the pointer the role held durably, never the one recast in the window")
+	}
+}

@@ -84,3 +84,26 @@ func TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow(t *testing.T) {
 	effParent, _, _ := r.a.Policies.Effective(parent)
 	require.Equal(t, effParent.String(), eff.String(), "the child's effective scopes are the parent's")
 }
+
+func TestTheOwnersForkAskedAtExactlyTheTailAfterANarrowingIsBornNarrow(t *testing.T) {
+	gate := &syncGate{}
+	r := newRigStoring(t, lifetimeLentPolicy, "", func(string, provider.Knobs) (provider.Provider, error) {
+		return &mockProviderForIntegration{}, nil
+	}, []store.BackendOption{store.DelayingSyncs(gate.hold)})
+	require.NoError(t, wire.Install(r.backend.Store(), t.TempDir(), wire.Capabilities{Trunks: true}))
+	root, err := r.create(asOwner(), "mock")
+	require.NoError(t, err)
+	parent := root.FigaroID
+	ownerSetsHeld(t, r, parent, map[string]any{store.SystemTTLKey: "1h", "system.scopes": []string{"*:*"}, "system.grants.outfits": []string{"*"}})
+	tail := talk(t, r, parent, 3)
+	r.backend.Store().FlushSyncs()
+	t.Cleanup(gate.close(parent))
+	ownerSetsHeld(t, r, parent, map[string]any{"system.sandbox": "judge", store.SystemTTLKey: "10m", "system.grants.outfits": []string{}})
+
+	out, err := r.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent, AtLT: tail})
+	require.NoError(t, err)
+	child := out.(rpc.ForkResponse).Alternative
+	require.Equal(t, "judge", r.sandboxOf(t, child), "a fork asked at the tail is a head fork and takes the parent's acked box")
+	ttl, _ := keyOn(t, r, child, store.SystemTTLKey)
+	require.JSONEq(t, `"10m"`, string(ttl))
+}

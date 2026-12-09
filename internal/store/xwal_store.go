@@ -803,18 +803,18 @@ func (s *XwalStore) writeStumpBirth(stump string, cbPatch *message.Patch) error 
 }
 
 // mainTailOf keys a record to the LT the next append will take.
-func inheritedFormVersion(x *xwal.XWAL) uint64 {
-	if _, last, ok := x.ChannelBounds(chanForm); ok {
-		return last
-	}
-	return 0
-}
-
 func mainTailOf(x *xwal.XWAL) uint64 {
 	for _, ch := range x.Channels() {
 		if ch.Name == chanIR {
 			return ch.Last
 		}
+	}
+	return 0
+}
+
+func inheritedFormVersion(x *xwal.XWAL) uint64 {
+	if _, last, ok := x.ChannelBounds(chanForm); ok {
+		return last
 	}
 	return 0
 }

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -51,25 +52,31 @@ func replaceAt(path []string, before json.RawMessage, had bool, after json.RawMe
 	return p
 }
 
-func (b *XwalBackend) residentLift(parent string, atMainLT uint64, warm *formState) authorityLift {
-	return func(inherited uint64) (message.Patch, error) {
-		target, now := warm.version, warm.snap
-		if atMainLT > 0 {
-			cut, err := b.store.formIndexAt(parent, atMainLT)
-			if err != nil || cut <= inherited {
-				return message.Patch{}, nil
-			}
-			if now, err = b.FormStateAt(parent, cut); err != nil {
-				return message.Patch{}, ErrParentNotDurable
-			}
-			target = cut
+func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *formState) (BirthOption, error) {
+	if warm == nil {
+		if b.store.awaitParentSyncs(parent) != nil && b.store.formUnsynced(parent) {
+			return nil, ErrParentNotDurable
 		}
+		return nil, nil
+	}
+	target, now := warm.version, warm.snap
+	if atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {
+		cut, err := b.store.formIndexAt(parent, atMainLT)
+		if err != nil {
+			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %v", ErrParentNotDurable, err)
+		}
+		if now, err = b.FormStateAt(parent, cut); err != nil {
+			return nil, ErrParentNotDurable
+		}
+		target = cut
+	}
+	return liftAuthority(func(inherited uint64) (message.Patch, error) {
 		if inherited >= target {
 			return message.Patch{}, nil
 		}
 		was, err := b.FormStateAt(parent, inherited)
 		return residentAuthority(was, err == nil, now), nil
-	}
+	}), nil
 }
 
 func (s *XwalStore) formIndexAt(aria string, atMainLT uint64) (uint64, error) {
@@ -81,14 +88,13 @@ func (s *XwalStore) formIndexAt(aria string, atMainLT uint64) (uint64, error) {
 	return x.ChannelIndexAt(chanForm, atMainLT)
 }
 
-func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *formState) (BirthOption, error) {
-	if warm != nil {
-		return liftAuthority(b.residentLift(parent, atMainLT, warm)), nil
+func (s *XwalStore) atOrPastMainTail(aria string, atMainLT uint64) bool {
+	x, err := s.trunks.Head(aria)
+	if err != nil {
+		return false
 	}
-	if b.store.awaitParentSyncs(parent) != nil && b.store.formUnsynced(parent) {
-		return nil, ErrParentNotDurable
-	}
-	return nil, nil
+	defer x.Close()
+	return atMainLT >= mainTailOf(x)
 }
 
 func (s *XwalStore) formUnsynced(aria string) bool {
