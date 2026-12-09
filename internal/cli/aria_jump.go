@@ -107,19 +107,16 @@ type visitor struct {
 
 type visitTicket struct{ n, screen uint64 }
 
-func (v *visitor) onScreen() uint64 {
-	if v.screen == nil {
-		return 0
-	}
-	return v.screen()
-}
-
 func (v *visitor) ask() visitTicket {
-	return visitTicket{n: v.seq.Add(1), screen: v.onScreen()}
+	return visitTicket{n: v.seq.Add(1), screen: v.screen()}
 }
 
 func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
-	if now := v.onScreen(); v.seq.Load() != tk.n || now != tk.screen && now != v.moved {
+	if v.seq.Load() != tk.n {
+		return
+	}
+	if now := v.screen(); now != tk.screen && now != v.moved {
+		v.note(a.spec+": not attended, another figaro came on screen first", nil)
 		return
 	}
 	id, ep, err := v.resolve(ctx, a.spec)
@@ -141,7 +138,7 @@ func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
 		return
 	}
 	msg, err := v.attend(ctx, id)
-	v.moved = v.onScreen()
+	v.moved = v.screen()
 	if err != nil {
 		v.note("", err)
 		return

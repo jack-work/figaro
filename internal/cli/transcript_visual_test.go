@@ -437,7 +437,7 @@ func TestVisual_AttendsANewLongIDUnderTheCursor(t *testing.T) {
 	tr.enter()
 	tr.render()
 	var attended, opened []string
-	tr.attendAria = func(id string) { attended = append(attended, id) }
+	tr.visit = func(a ariaVisit) { attended = append(attended, a.spec) }
 	tr.openPath = func(p string) { opened = append(opened, p) }
 	tr.key('v')
 	stepTo(t, tr, id)

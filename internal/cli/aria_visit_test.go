@@ -235,6 +235,9 @@ func TestVisit_AScreenChangeAfterTheAskDropsIt(t *testing.T) {
 	if got := p.did(); got != "" {
 		t.Fatalf("a request older than the screen ran: %q", got)
 	}
+	if !strings.Contains(p.said(), "another figaro came on screen first") {
+		t.Fatalf("the dropped request was silent: %q", p.said())
+	}
 }
 
 // A request superseded before it ran does nothing: it does not flash its
@@ -282,5 +285,32 @@ func TestVisit_ARequestAfterTheRetargetIsStillOrdered(t *testing.T) {
 	waitVisits(t, in.visits)
 	if got := p.did(); strings.Contains(got, "land xxxxxxxx") || !strings.HasSuffix(got, "land yyyyyyyy turn 2") {
 		t.Fatalf("did %q", got)
+	}
+}
+
+func TestVisit_AReapedCheckThatFailsRefuses(t *testing.T) {
+	p := &visitProbe{}
+	v := p.visitor()
+	v.reaped = func(context.Context, sdk.Addr) (bool, error) { return false, errors.New("dial: connection refused") }
+	v.visit(context.Background(), v.ask(), ariaVisit{spec: "bbbbbbbb", at: at(3)})
+	if strings.Contains(p.did(), "attend") || !strings.Contains(p.said(), "connection refused") {
+		t.Fatalf("did %q, said %q", p.did(), p.said())
+	}
+}
+
+func TestVisit_ANodeQualifiedRefIsResolvedCheckedAndAttendedWhole(t *testing.T) {
+	const ref = "spain2/a5647bfbc216b8a09ffea9586393c289:4"
+	id, tg, why, ok := ariaTurnRef(ref)
+	if !ok || why != "" {
+		t.Fatalf("%q did not parse: %q", ref, why)
+	}
+	p := &visitProbe{}
+	v := p.visitor()
+	var checked string
+	v.reaped = func(_ context.Context, ep sdk.Addr) (bool, error) { checked = ep.ID; return false, nil }
+	v.visit(context.Background(), v.ask(), ariaVisit{spec: id, at: &tg})
+	whole := "spain2/a5647bfbc216b8a09ffea9586393c289"
+	if checked != whole || p.did() != "resolve "+whole+"; attend "+whole+"; land "+whole+" turn 4" {
+		t.Fatalf("checked %q, did %q", checked, p.did())
 	}
 }
