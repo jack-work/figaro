@@ -107,6 +107,8 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 
 const foldedGeneration = 4
 
+const OldestImportableGeneration = foldedGeneration
+
 func (b *XwalBackend) LastLibrettoFold() LibrettosOut { return b.lastFold }
 
 func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {

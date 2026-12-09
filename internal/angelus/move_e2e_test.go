@@ -306,7 +306,7 @@ func shipByHand(t *testing.T, from, to *fedNode, id, token string, commit bool) 
 		require.NoError(t, err, method)
 	}
 	comp, _ := json.Marshal(out.Component)
-	call(rpc.MethodImportBegin, rpc.ImportBeginRequest{Token: token, Component: comp})
+	call(rpc.MethodImportBegin, rpc.ImportBeginRequest{Token: token, Component: comp, StoreGeneration: store.KnownStoreGeneration()})
 	for _, f := range out.Files {
 		r, err := f.Open()
 		require.NoError(t, err)
@@ -781,4 +781,30 @@ func TestAReturnWhoseReclaimFailsIsNotLetGo(t *testing.T) {
 	_, here = be.Node(x)
 	require.True(t, here)
 	require.Empty(t, be.Moves().Departures())
+}
+
+// A node from before the fold names no store generation in its import, or an
+// older one: its arias carry stamps this store no longer reads, so the import
+// is refused before anything is staged.
+func TestAnImportFromAnUnfoldedStoreIsRefused(t *testing.T) {
+	for _, gen := range []int{0, store.OldestImportableGeneration - 1} {
+		a, b := newFedPair(t)
+		id := a.mint()
+		ctx := callCtx(t)
+		const token = "00000000000000000000000000000074"
+		out, err := mover(t, a).ExportComponent(id, token)
+		require.NoError(t, err)
+		d := &peer.Dialer{Members: a.members}
+		l, err := d.Open(ctx, b.id, rpc.Passage{Forwarded: true, Bearer: a.issuer.Mint("probe", time.Hour)}, nil)
+		require.NoError(t, err)
+		comp, _ := json.Marshal(out.Component)
+		params, _ := json.Marshal(rpc.ImportBeginRequest{Token: token, Component: comp, StoreGeneration: gen})
+		_, err = l.Call(ctx, rpc.MethodImportBegin, params)
+		l.Close()
+		out.Close()
+		require.ErrorContains(t, err, "upgrade that node")
+		_, staged := mover(t, b).Moves().Arrival(token)
+		require.False(t, staged, "the refused import recorded an arrival")
+		require.Empty(t, mover(t, b).PendingImports(), "the refused import staged a graft")
+	}
 }

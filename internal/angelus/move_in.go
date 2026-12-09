@@ -96,6 +96,9 @@ func (h *handlers) importBegin(ctx context.Context, params json.RawMessage) (any
 	if mine := h.storeGeneration(); req.StoreGeneration > mine {
 		return nil, fmt.Errorf("%s: node %s keeps store generation %d and this node %d: an aria from a newer store cannot move to an older one", rpc.MethodImportBegin, via, req.StoreGeneration, mine)
 	}
+	if req.StoreGeneration < store.OldestImportableGeneration {
+		return nil, fmt.Errorf("%s: node %s keeps store generation %d, older than %d: its arias are not folded for this store; upgrade that node to this release first", rpc.MethodImportBegin, via, req.StoreGeneration, store.OldestImportableGeneration)
+	}
 	var comp xwal.Component
 	if err := json.Unmarshal(req.Component, &comp); err != nil {
 		return nil, fmt.Errorf("%s: component: %w", rpc.MethodImportBegin, err)

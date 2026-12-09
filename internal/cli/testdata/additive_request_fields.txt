@@ -70,7 +70,8 @@ IRRequest.From
 IRRequest.Limit
 ImportBeginRequest.Component
 ImportBeginRequest.Sandboxes
-# a mover refuses a peer whose Hello names an older or no store generation before it sends this
+# a mover refuses a peer whose Hello names an older or no store generation before it sends this;
+# an importer refuses a request without it before staging (TestAnImportFromAnUnfoldedStoreIsRefused)
 ImportBeginRequest.StoreGeneration
 ImportBeginRequest.Token
 ImportChunkRequest.Channel
