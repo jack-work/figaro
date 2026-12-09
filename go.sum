@@ -103,8 +103,8 @@ github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUq
 github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/jack-work/glamour/v2 v2.0.1-figaro.1 h1:nHQ5TU9DIxOe7gdYK8vBtlWQm5yfOKdCMjC1rW1gs4Y=
 github.com/jack-work/glamour/v2 v2.0.1-figaro.1/go.mod h1:+54UqPU5UEkJBl6nqxKOgRBW9NF0xlN5vyqHM0l9Y1w=
-github.com/jack-work/hush v0.18.2 h1:zuKyz97yXHspoHUdu7GDGwSsg6tCibxzoqzgMVbUXUw=
-github.com/jack-work/hush v0.18.2/go.mod h1:5pdZSYg6BPScq0/a5LfU/YKYAh9BhAclgKUvENgNB4c=
+github.com/jack-work/hush v0.18.5 h1:iK6KMamZaDTnrT2Lh7nYQL365dIk3QpUcT1T0uOGdQs=
+github.com/jack-work/hush v0.18.5/go.mod h1:5pdZSYg6BPScq0/a5LfU/YKYAh9BhAclgKUvENgNB4c=
 github.com/jack-work/jkauthz v0.5.1 h1:RUZ2A1lWtr8YM+5YA/s9kwpBvcnrn17JedZn0njsn6Q=
 github.com/jack-work/jkauthz v0.5.1/go.mod h1:kEMjCKddE5EuaQXNE+Fm/lmViMTnmz7CTmvtIJRJ2ZM=
 github.com/jack-work/jkrpc v0.1.0 h1:qx03oLiVLuCL/2j3MDy0KLPvGs0Soja/oaQ4YlM9cVg=
