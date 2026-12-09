@@ -324,6 +324,9 @@ func refuseSecrets(path string) error {
 			held = append(held, "headers."+name)
 		}
 	}
+	if oauth, ok := doc["oauth"].(map[string]any); ok {
+		held = append(held, secretKeys("oauth", oauth)...)
+	}
 	transports, _ := doc["transport_headers"].(map[string]any)
 	for transport, v := range transports {
 		headers, _ := v.(map[string]any)
@@ -439,6 +442,25 @@ func (l *Loaded) RefuseProviderKeys(name string, keys ...string) error {
 		}
 	}
 	return nil
+}
+
+func secretKeys(at string, table map[string]any) []string {
+	var held []string
+	for k, v := range table {
+		if sub, ok := v.(map[string]any); ok {
+			held = append(held, secretKeys(at+"."+k, sub)...)
+			continue
+		}
+		if secretKeyName(k) {
+			held = append(held, at+"."+k)
+		}
+	}
+	return held
+}
+
+func secretKeyName(name string) bool {
+	n := strings.ToLower(name)
+	return n == "secret" || n == "password" || strings.HasSuffix(n, "_secret") || strings.HasSuffix(n, "token") || strings.HasSuffix(n, "token_prev")
 }
 
 func secretHeader(name string) bool {

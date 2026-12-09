@@ -172,6 +172,34 @@ func TestABaseNeverHoldsASecret(t *testing.T) {
 	}
 }
 
+func TestABaseNeverHoldsAnOAuthSecret(t *testing.T) {
+	for _, line := range []string{
+		"client_secret = \"cs\"",
+		"secret = \"s\"",
+		"signing_secret = \"s\"",
+		"refresh_token = \"r\"",
+		"Token = \"t\"",
+		"refresh_token_prev = \"r\"",
+		"password = \"p\"",
+		"[oauth.extra]\napi_secret = \"s\"",
+	} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nclient_id = \"c\"\n"+line+"\n")
+		_, err := LoadLayers(r.overlay, []string{r.b1}, false)
+		if err == nil || !strings.Contains(err.Error(), "never holds a secret") {
+			t.Errorf("[oauth] %q in a base was accepted: %v", line, err)
+		}
+	}
+}
+
+func TestABaseMayDescribeItsOAuthClient(t *testing.T) {
+	r := newLayerRig(t)
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nclient_id = \"c\"\ntoken_url = \"https://auth/token\"\nissuer = \"https://auth\"\nclient_secret_file = \"gw-secret\"\ntoken_mode = \"m\"\nsubject_token_type = \"t\"\nscopes = [\"a\"]\n")
+	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestABaseMayNameItsCredentialsByFileOrMinter(t *testing.T) {
 	r := newLayerRig(t)
 	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "api_key_file = \"gw\"\nservice_token = \"spain\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n")
