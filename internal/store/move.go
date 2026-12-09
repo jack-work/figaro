@@ -119,9 +119,6 @@ func (b *XwalBackend) retainDeclared(studier string) {
 			slog.Warn("move: a returning studier's study not indexed; the next sweep indexes it",
 				"aria", studier, "form", source, "err", err)
 		}
-		if b.goneOrGoing(source) {
-			b.withdrawStudy(studier, source)
-		}
 	}
 }
 
