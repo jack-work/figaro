@@ -17,6 +17,12 @@ var _ MoveTeller = (*store.XwalBackend)(nil)
 func movedFixture(t *testing.T) (*store.XwalBackend, string, string) {
 	t.Helper()
 	be := backend(t)
+	src, aria := movedFixtureOn(t, be)
+	return be, src, aria
+}
+
+func movedFixtureOn(t *testing.T, be *store.XwalBackend) (string, string) {
+	t.Helper()
 	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +46,7 @@ func movedFixture(t *testing.T) (*store.XwalBackend, string, string) {
 	if _, err := be.ApplyForm(src, patchOf(map[string]string{"k": `"tail"`})); err != nil {
 		t.Fatal(err)
 	}
-	return be, src, aria
+	return src, aria
 }
 
 func deathsOf(t *testing.T, be *store.XwalBackend, aria, src string) (deaths int, sawTail bool, to string) {
@@ -202,21 +208,37 @@ func TestAStudierWhoseAgentTookTheTellGetsNoRecordFromTheMove(t *testing.T) {
 }
 
 // A crash lands between the told record and its row. The move lets go again
-// at start: the told record already in the log is completed, not skipped, so
-// the studier still gets the death and the tail.
+// after the restart: the told record already in the log is completed, not
+// skipped, so the studier still gets the death and the tail.
 func TestATellCutBeforeItsRowIsCompletedWhenTheMoveLetsGoAgain(t *testing.T) {
-	be, src, aria := movedFixture(t)
-	release := be.HoldGoing([]string{src})
-	if _, err := be.MarkMovedAway(src, "node-b"); err != nil {
+	dir := t.TempDir()
+	first, err := store.NewXwalBackend(dir, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	log, _ := be.OpenFigIR(aria)
-	undo := be.ObserveForAppend(aria, src)
+	src, aria := movedFixtureOn(t, first)
+	release := first.HoldGoing([]string{src})
+	if _, err := first.MarkMovedAway(src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := first.OpenFigIR(aria)
+	undo := first.ObserveForAppend(aria, src)
 	if _, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{
 		Role: message.RoleInput, Study: &message.StudyMark{FormID: src}}}); err != nil {
 		t.Fatal(err)
 	}
 	undo()
+	release()
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	be, err := store.NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	release = be.HoldGoing([]string{src})
 	if err := TellMovedAway(be, src, "node-b"); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +250,7 @@ func TestATellCutBeforeItsRowIsCompletedWhenTheMoveLetsGoAgain(t *testing.T) {
 	if !sawTail {
 		t.Fatal("the change made just before the move was never told")
 	}
+	log, _ = be.OpenFigIR(aria)
 	told := 0
 	for _, e := range log.Read() {
 		if m := e.Payload.Study; m != nil && !m.Began && m.FormID == src {
