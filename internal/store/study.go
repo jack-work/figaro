@@ -236,6 +236,10 @@ func (b *XwalBackend) DropGoneStudy(observerID, sourceFormID string) error {
 	if _, here := b.store.trunks.Kind(sourceFormID); here {
 		return nil
 	}
+	return b.endStudy(observerID, sourceFormID)
+}
+
+func (b *XwalBackend) endStudy(observerID, sourceFormID string) error {
 	at, err := b.FormAt(observerID)
 	if err != nil {
 		return err

@@ -1356,6 +1356,22 @@ func (s *XwalStore) SetObservedForms(ariaID string, formIDs []string) {
 	s.observedMu.Unlock()
 }
 
+func (s *XwalStore) observeAlso(ariaID, formID string) bool {
+	s.observedMu.Lock()
+	defer s.observedMu.Unlock()
+	cur := *s.observed.Load()
+	if slices.Contains(cur[ariaID], formID) {
+		return false
+	}
+	next := make(map[string][]string, len(cur)+1)
+	for k, v := range cur {
+		next[k] = v
+	}
+	next[ariaID] = append(slices.Clone(cur[ariaID]), formID)
+	s.observed.Store(&next)
+	return true
+}
+
 func (s *XwalStore) forgetObserved(ariaID, formID string) {
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()

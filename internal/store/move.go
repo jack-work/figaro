@@ -209,27 +209,27 @@ func (b *XwalBackend) MarkMovedAway(id, dest string) (uint64, error) {
 }
 
 func (b *XwalBackend) ObserveForAppend(aria, formID string) (undo func()) {
-	ids := (*b.store.observed.Load())[aria]
-	if slices.Contains(ids, formID) {
+	if !b.store.observeAlso(aria, formID) {
 		return func() {}
 	}
-	b.store.SetObservedForms(aria, append(slices.Clone(ids), formID))
 	return func() { b.store.forgetObserved(aria, formID) }
 }
 
 func (b *XwalBackend) EndStudy(aria, formID string) error {
-	at, err := b.FormAt(aria)
+	if b.sourceAlive(formID) {
+		return fmt.Errorf("%s is here and alive: its study is not ended", formID)
+	}
+	return b.endStudy(aria, formID)
+}
+
+func (b *XwalBackend) sourceAlive(id string) bool {
+	if _, here := b.store.trunks.Kind(id); !here {
+		return false
+	}
+	snap, err := b.FormState(id)
 	if err != nil {
-		return err
+		return false
 	}
-	if slices.Contains(studiesOf(at.Snapshot), formID) {
-		if _, err := b.DropForm(aria, formID); err != nil {
-			return err
-		}
-	}
-	if err := b.SettleDroppedStudy(aria, formID); err != nil {
-		return err
-	}
-	b.store.forgetObserved(aria, formID)
-	return nil
+	raw, ok := snap.Get(form.KeyLibrettoAlive)
+	return !ok || string(raw) != "false"
 }

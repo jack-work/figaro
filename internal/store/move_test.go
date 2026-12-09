@@ -305,3 +305,17 @@ func TestAStudierThatMovesAwayAndBackStillHoldsWhatItStudies(t *testing.T) {
 	}
 	requireOwed(t, home, src, at.Version)
 }
+
+func TestEndingAStudyOfAFormStillHereAndAliveIsRefused(t *testing.T) {
+	be, src, w, _ := studiedUnboundForm(t)
+	if err := be.EndStudy(w, src); err == nil {
+		t.Fatal("the study of a live form here was ended")
+	}
+	snap, err := be.FormState(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(studiesOf(snap), src) {
+		t.Fatal("the refused end still dropped the study")
+	}
+}
