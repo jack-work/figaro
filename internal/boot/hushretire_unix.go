@@ -42,7 +42,7 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		slog.Warn("the agent at the old socket is not run by this user; leaving it alone", "socket", sock)
 		return nil
 	default:
-		return olderAgentRefusal(sock, runtimeDir, status)
+		return olderAgentRefusal(sock, runtimeDir, HushAgentPidText(oldDir), status)
 	}
 	refusedDial := status == oldAgentGone
 	pidPath := filepath.Join(oldDir, "agent.pid")
@@ -60,15 +60,15 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 	}
 	if conn != nil {
 		if refusal := askToShutDown(conn); refusal != "" {
-			return olderAgentRefusal(sock, runtimeDir, refusal)
+			return olderAgentRefusal(sock, runtimeDir, pidOfVerifiedFile(pidFile), refusal)
 		}
 	}
 	switch pid, state := awaitLockOf(ctx, pidFile, hushRetireWait); state {
 	case agentHeld:
 		if refusedDial {
-			return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("no longer answers on its socket but is still alive: it holds the lock of %s (pid %s)", pidPath, pid))
+			return olderAgentRefusal(sock, runtimeDir, pid, fmt.Sprintf("no longer answers on its socket but is still alive: it holds the lock of %s (pid %s)", pidPath, pid))
 		}
-		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
+		return olderAgentRefusal(sock, runtimeDir, pid, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
 	}
 	os.Remove(HushClaimPath())
 	return nil
@@ -154,10 +154,16 @@ func pathKind(fi os.FileInfo) string {
 	return "special file"
 }
 
-func olderAgentRefusal(sock, runtimeDir, why string) error {
+func olderAgentRefusal(sock, runtimeDir, pid, why string) error {
 	oldDir := filepath.Dir(sock)
-	pid := HushAgentPidText(oldDir)
 	return fmt.Errorf("an older hush agent (pid %s) still runs at %s, outside this daemon's runtime dir %s, and %s: figaro does not signal it; stop it with `HUSH_RUNTIME_DIR=%s hush down` and try again", pid, sock, runtimeDir, why, oldDir)
+}
+
+func pidOfVerifiedFile(f *os.File) string {
+	if f == nil {
+		return "unknown"
+	}
+	return trustedPidText(f)
 }
 
 func dirIsOurs(dir string) bool {

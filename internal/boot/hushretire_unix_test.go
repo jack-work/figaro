@@ -33,6 +33,7 @@ type oldAgent struct {
 	lockMu   sync.Mutex
 	lockOpen bool
 	finished chan struct{}
+	hook     atomic.Pointer[func()]
 }
 
 func startOldAgent(t *testing.T, dir string, obey, silent bool) *oldAgent {
@@ -84,6 +85,9 @@ func (a *oldAgent) serve() {
 			a.mu.Lock()
 			a.ops = append(a.ops, req.Op)
 			a.mu.Unlock()
+			if h := a.hook.Load(); h != nil {
+				(*h)()
+			}
 			refused := a.refuse.Load()
 			json.NewEncoder(c).Encode(map[string]any{"ok": !refused})
 			if req.Op == "shutdown" && a.obey && !refused {
@@ -848,7 +852,7 @@ func TestNothingIsOpenedBeforeThePidPathIsKnownToBeOurRegularFile(t *testing.T) 
 			awaitHushAgentExit(context.Background(), dir, time.Millisecond)
 			waitOutHushHolder(context.Background(), dir, time.Millisecond)
 			HushAgentPidText(dir)
-			olderAgentRefusal(HushAgentSocket(dir), "run", "why")
+			olderAgentRefusal(HushAgentSocket(dir), "run", "unknown", "why")
 			if n := opens.Load(); n != 0 {
 				t.Fatalf("a %s at the pid path was opened %d times before it was known to be a regular file of ours", kind, n)
 			}
