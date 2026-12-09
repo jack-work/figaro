@@ -746,3 +746,22 @@ func TestDeletingTheUnreadableFormLetsDeletesAndTheCollectorGoOn(t *testing.T) {
 		t.Fatal("a delete after the unreadable form was deleted still kept a husk")
 	}
 }
+
+func TestADeleteOfAStudiedFormDoesNotScanTheBoundForms(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	scans := 0
+	be.scanningDeclarations = func() { scans++ }
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	be.scanningDeclarations = nil
+	if scans != 0 {
+		t.Fatalf("a delete the index already answers scanned the bound forms %d times", scans)
+	}
+	if _, err := be.Studied(src); err != nil {
+		t.Fatalf("the studied form was not kept as a husk: %v", err)
+	}
+}

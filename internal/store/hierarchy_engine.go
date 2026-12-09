@@ -145,7 +145,12 @@ func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
 	}
 	marked := e.b.markRemoving(id)
 	c := &owedCheck{b: e.b}
-	c.scan()
+	for _, t := range orSelf(e.b.store.tree.DeleteSet(id), id) {
+		if huskKind(e.b.store.trunks.Kind(t)) && !e.b.studied(t) {
+			c.scan()
+			break
+		}
+	}
 	p := &preparedRemove{marked: marked, owed: c.owed}
 	if _, taken := e.b.preparedRemoves.LoadOrStore(id, p); taken {
 		e.b.unmarkRemoving(marked)

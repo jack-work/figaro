@@ -310,9 +310,10 @@ func (h *Hierarchy) prepareRemove(p Plan) func() {
 }
 
 func (h *Hierarchy) Apply(ctx context.Context, by Principal, p Plan) (Plan, error) {
-	defer h.prepareRemove(p)()
+	release := h.prepareRemove(p)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	defer release()
 	if p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotApply, p.Op)
 	}
@@ -468,9 +469,10 @@ func (h *Hierarchy) Under(ctx context.Context, by Principal, p Plan, commit func
 	if !p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotUnder, p.Op)
 	}
-	defer h.prepareRemove(p)()
+	release := h.prepareRemove(p)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	defer release()
 	p.Consent = nil
 	plan, v, err := h.checkLocked(ctx, by, p)
 	if err != nil {
