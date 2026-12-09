@@ -176,6 +176,7 @@ func TestFailureIsRecordedAndRetriedOnlyAfterTheWindow(t *testing.T) {
 
 	c.Want("p", "m")
 	waitFor(t, func() bool { return limitOf(c, "p", "m") == 100 })
+	waitFor(t, func() bool { return !c.inflight("p") })
 
 	fp.fail(errors.New("401 unauthorized"))
 	clk.advance(2 * time.Hour)
@@ -203,6 +204,44 @@ func TestFailureIsRecordedAndRetriedOnlyAfterTheWindow(t *testing.T) {
 	waitFor(t, func() bool {
 		st, _ := models.ProviderStatus(c.Snapshot(), "p")
 		return st.Error == "" && calls.Load() == listings+1
+	})
+}
+
+// A Want that lands while a listing is still committing is not a second
+// listing, and it is not lost: the next Want after the listing ends is served.
+func TestAWantWhileTheListingCommitsIsServedByTheNextOne(t *testing.T) {
+	var calls atomic.Int32
+	fp := &fakeProvider{calls: &calls, list: []provider.ModelInfo{{ID: "m", Entry: models.Entry{Context: models.Context{Default: 100}}}}}
+	clk := newClock()
+	c := New(Config{
+		Build: func(string) (provider.Provider, error) { return fp, nil },
+		Now:   clk.Now, Interval: fixedInterval(time.Hour), Retry: 10 * time.Minute,
+	})
+	hold := make(chan struct{})
+	c.Form().OnCommit(func(store.Commit) { <-hold })
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(hold)
+		}
+	}
+	defer release()
+
+	c.Want("p", "m")
+	waitFor(t, func() bool { return limitOf(c, "p", "m") == 100 })
+
+	fp.fail(errors.New("401 unauthorized"))
+	clk.advance(2 * time.Hour)
+	c.Want("p", "m")
+	require.Equal(t, int32(1), calls.Load(), "a Want during the commit is not a second listing")
+
+	release()
+	waitFor(t, func() bool { return !c.inflight("p") })
+	c.Want("p", "m")
+	waitFor(t, func() bool {
+		st, _ := models.ProviderStatus(c.Snapshot(), "p")
+		return st.Error == "401 unauthorized"
 	})
 }
 
