@@ -618,11 +618,9 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 	}
 	defer x.Close()
 	if b.lift != nil {
-		lifted, err := b.lift(inheritedFormVersion(x))
-		if err != nil {
+		if patch, err = b.lift(inheritedFormVersion(x), patch); err != nil {
 			return 0, message.Patch{}, 0, err
 		}
-		patch = form.Merge(lifted, patch)
 	}
 	pb, err := json.Marshal(patch)
 	if err != nil {

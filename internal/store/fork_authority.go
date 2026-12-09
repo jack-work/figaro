@@ -16,8 +16,35 @@ var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.Sandb
 
 type authorityLift func(inherited uint64) (message.Patch, error)
 
-func liftAuthority(lift authorityLift) BirthOption {
-	return func(b *birthSpec) { b.lift = lift }
+type birthWrite func(inherited uint64, patch message.Patch) (message.Patch, error)
+
+func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound func(form.Snapshot) (message.Patch, error)) BirthOption {
+	if lift == nil && bound == nil {
+		return nil
+	}
+	return func(s *birthSpec) {
+		s.lift = func(inherited uint64, patch message.Patch) (message.Patch, error) {
+			if lift != nil {
+				lifted, err := lift(inherited)
+				if err != nil {
+					return message.Patch{}, err
+				}
+				patch = form.Merge(lifted, patch)
+			}
+			if bound == nil {
+				return patch, nil
+			}
+			was, err := b.FormStateAt(parent, inherited)
+			if err != nil {
+				return message.Patch{}, fmt.Errorf("%w: the inherited form cannot be read: %v", ErrParentNotDurable, err)
+			}
+			held, err := bound(was.Apply(patch))
+			if err != nil {
+				return message.Patch{}, err
+			}
+			return form.Merge(patch, held), nil
+		}
+	}
 }
 
 func residentAuthority(was form.Snapshot, exact bool, now form.Snapshot) message.Patch {
@@ -52,7 +79,7 @@ func replaceAt(path []string, before json.RawMessage, had bool, after json.RawMe
 	return p
 }
 
-func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *formState) (BirthOption, error) {
+func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *formState) (authorityLift, error) {
 	if warm == nil {
 		if b.store.awaitParentSyncs(parent) != nil && b.store.formUnsynced(parent) {
 			return nil, ErrParentNotDurable
@@ -70,13 +97,13 @@ func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *form
 		}
 		target = cut
 	}
-	return liftAuthority(func(inherited uint64) (message.Patch, error) {
+	return func(inherited uint64) (message.Patch, error) {
 		if inherited >= target {
 			return message.Patch{}, nil
 		}
 		was, err := b.FormStateAt(parent, inherited)
 		return residentAuthority(was, err == nil, now), nil
-	}), nil
+	}, nil
 }
 
 func (s *XwalStore) formIndexAt(aria string, atMainLT uint64) (uint64, error) {

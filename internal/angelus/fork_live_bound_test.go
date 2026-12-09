@@ -124,3 +124,30 @@ func TestAGuestsForkOfARetiredFigaroIsBornUnretired(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, store.RetiredIn(snap), "retirement is the parent's lifecycle, not authority: a fork carries its work on")
 }
+
+func stateAtBirth(t *testing.T, r grantRig, child string) form.Snapshot {
+	t.Helper()
+	ps, err := r.backend.FormPatchesBetween(child, 0, ^uint64(0))
+	require.NoError(t, err)
+	for _, vp := range ps {
+		if _, ok := vp.Patch.Entry(form.ForkedFromKey); ok {
+			snap, err := r.backend.FormStateAt(child, vp.Version)
+			require.NoError(t, err)
+			return snap
+		}
+	}
+	t.Fatalf("no birth record on %s", child)
+	return form.Snapshot{}
+}
+
+func TestAGuestsForkIsBoundInItsBirthRecordSoACrashCannotLeaveItWide(t *testing.T) {
+	r, parent, cut := preBoxCut(t)
+	narrowAfterTheCut(t, r, parent, map[string]any{"system.grants.outfits": []string{"mock"}, store.SystemTTLKey: "10m"})
+	child, err := interiorFork(t, r, as("user", "guest"), parent, cut)
+	require.NoError(t, err)
+	born := stateAtBirth(t, r, child)
+	outfits, _ := born.Get("system.grants.outfits")
+	require.JSONEq(t, `["mock"]`, string(outfits), "the bound is in the birth record: a crash right after birth leaves no wider fork")
+	ttl, _ := born.Get(store.SystemTTLKey)
+	require.JSONEq(t, `"10m"`, string(ttl), "the holder's lifetime is in the birth record")
+}

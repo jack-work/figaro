@@ -494,7 +494,16 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 				alt, err = h.bearFresh(ctx, req.FigaroID, holder, req.Outfits, birth)
 			}
 		} else {
-			alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, mintedBy(ctx), ariaIDStamp())
+			opts := []store.BirthOption{mintedBy(ctx), ariaIDStamp()}
+			if !byOwner {
+				live, lerr := h.angelus.Backend.FormState(req.FigaroID)
+				if lerr != nil {
+					release()
+					return lerr
+				}
+				opts = append(opts, store.BoundBy(h.boundByTheLiveBoard(live, birth)))
+			}
+			alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, opts...)
 		}
 		markStore()
 		release()
@@ -534,13 +543,6 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		markStep()
 		markStep = mark.Span("fork.step", "step", "sandbox")
-		if !fresh && !byOwner {
-			if gerr := h.boundToTheLiveBoard(alt, req.FigaroID, birth); gerr != nil {
-				h.discardBirth(alt)
-				alt = ""
-				return gerr
-			}
-		}
 		if gerr := h.grantSandboxOn(ctx, alt, pinned); gerr != nil {
 			h.discardBirth(alt)
 			alt = ""

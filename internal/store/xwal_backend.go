@@ -794,8 +794,8 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 		if err != nil {
 			return "", 0, err
 		}
-		if lift != nil {
-			opts = append(opts, lift)
+		if write := b.writtenAtBirth(parent, lift, births(opts).bound); write != nil {
+			opts = append(opts, write)
 		}
 	}
 	child, version, stamped, err := b.store.ForkWith(parent, atMainLT, patch, opts...)
@@ -861,8 +861,8 @@ func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...Bir
 		if err != nil {
 			return "", 0, err
 		}
-		if lift != nil {
-			opts = append(opts, lift)
+		if write := b.writtenAtBirth(parent, lift, births(opts).bound); write != nil {
+			opts = append(opts, write)
 		}
 	}
 	id, version, stamped, err := b.store.CreateForm(parent, patch, opts...)

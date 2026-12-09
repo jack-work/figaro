@@ -1,13 +1,21 @@
 package store
 
-import "github.com/jack-work/figaro/api/message"
+import (
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
+)
 
 type birthSpec struct {
 	mintedBy string
 	atRoot   bool
 	template bool
 	stamp    func(child string) message.Patch
-	lift     authorityLift
+	lift     birthWrite
+	bound    func(born form.Snapshot) (message.Patch, error)
+}
+
+func BoundBy(bound func(born form.Snapshot) (message.Patch, error)) BirthOption {
+	return func(b *birthSpec) { b.bound = bound }
 }
 
 type BirthOption func(*birthSpec)

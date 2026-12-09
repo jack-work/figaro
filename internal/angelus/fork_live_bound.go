@@ -9,44 +9,48 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func (h *handlers) boundToTheLiveBoard(child, parent string, birth form.Patch) error {
-	live, err := h.angelus.Backend.FormState(parent)
-	if err != nil {
-		return err
-	}
-	snap, err := h.angelus.Backend.FormState(child)
-	if err != nil {
-		return err
-	}
-	set := map[string]json.RawMessage{}
-	var drop []string
-	for _, key := range authorityLeaves(snap, live) {
-		if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) || bornWithin(birth, key) || heldToTheHolder(key) {
-			continue
-		}
-		have, had := snap.Get(key)
-		now, has := live.Get(key)
-		if key == "system.sandbox" && !has {
-			continue
-		}
-		want, keep := noWiderThanNow(have, had, now, has)
-		if key == form.ScopesKey && had && has && !form.NewValue(have).Equal(form.NewValue(now)) && h.angelus.Policies != nil {
-			if both, err := h.angelus.Policies.NarrowerScopes(have, now); err == nil {
-				want = both
+func (h *handlers) boundByTheLiveBoard(live form.Snapshot, birth form.Patch) func(born form.Snapshot) (form.Patch, error) {
+	return func(born form.Snapshot) (form.Patch, error) {
+		set := map[string]json.RawMessage{}
+		var drop []string
+		for _, key := range authorityLeaves(born, live) {
+			if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) || bornWithin(birth, key) {
+				continue
+			}
+			have, had := born.Get(key)
+			now, has := live.Get(key)
+			if heldToTheHolder(key) {
+				if h.lifetimeShortened(key, live, born) {
+					continue
+				}
+				if has {
+					set[key] = now
+				} else if had {
+					drop = append(drop, key)
+				}
+				continue
+			}
+			if key == "system.sandbox" && !has {
+				continue
+			}
+			want, keep := noWiderThanNow(have, had, now, has)
+			if key == form.ScopesKey && had && has && !form.NewValue(have).Equal(form.NewValue(now)) && h.angelus.Policies != nil {
+				if both, err := h.angelus.Policies.NarrowerScopes(have, now); err == nil {
+					want = both
+				}
+			}
+			switch {
+			case !keep && had:
+				drop = append(drop, key)
+			case keep && (!had || !form.NewValue(have).Equal(form.NewValue(want))):
+				set[key] = want
 			}
 		}
-		switch {
-		case !keep && had:
-			drop = append(drop, key)
-		case keep && (!had || !form.NewValue(have).Equal(form.NewValue(want))):
-			set[key] = want
+		if len(set) == 0 && len(drop) == 0 {
+			return form.Patch{}, nil
 		}
+		return form.Build(born, set, drop), nil
 	}
-	if len(set) == 0 && len(drop) == 0 {
-		return nil
-	}
-	_, err = h.angelus.Backend.ApplyFormPrivileged(child, form.Build(snap, set, drop))
-	return err
 }
 
 func authorityLeaves(snaps ...form.Snapshot) []string {

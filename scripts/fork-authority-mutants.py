@@ -9,33 +9,33 @@ XB = "internal/store/xwal_backend.go"
 XS = "internal/store/xwal_store.go"
 TH = "internal/angelus/topology_handlers.go"
 LB = "internal/angelus/fork_live_bound.go"
-STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart")
-RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps|ExactlyTheTail|ChildPolicyAsOneValue|TheLiveBoundCovers|LiveScopesCover|RetiredFigaro")
+STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart|ExactlyThe|Recast|LeavesNothing")
+RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps|ExactlyTheTail|ChildPolicyAsOneValue|TheLiveBoundCovers|LiveScopesCover|RetiredFigaro|BoundInItsBirthRecord")
 PATHS = 'var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}'
 
-NO_LIFT = (XB, "\t\t\topts = append(opts, lift)\n\t\t}\n\t}\n\tchild, version", "\t\t\t_ = lift\n\t\t}\n\t}\n\tchild, version")
-NO_BELT = (TH, "\t\tif !fresh && !byOwner {\n\t\t\tif gerr := h.boundToTheLiveBoard(", "\t\tif false {\n\t\t\tif gerr := h.boundToTheLiveBoard(")
-NO_HEAD_CLAMP = (TH, "\t\tif !byOwner && !heir {\n\t\t\tif cerr := h.clampToHolderLifetime(", "\t\tif (interior || fresh) && !byOwner && !heir {\n\t\t\tif cerr := h.clampToHolderLifetime(")
+NO_LIFT = (XB, "\t\tlift, err := b.authorityAtFork(parent, atMainLT, warm)\n", "\t\t_, err := b.authorityAtFork(parent, atMainLT, warm)\n\t\tvar lift authorityLift\n")
+NO_BELT = (TH, "				opts = append(opts, store.BoundBy(h.boundByTheLiveBoard(live, birth)))", "				_ = live")
+NO_LIFETIME_BOUND = (LB, "				if h.lifetimeShortened(key, live, born) {", "				if true {")
 
 MUTANTS = [
     ("M1 a fork never lifts the resident authority", [NO_LIFT], [STORE, RPC], r"--- FAIL"),
     ("M2 interior forks skip the lift", [(FA, "\t\tif inherited >= target {", "\t\tif inherited >= target || atMainLT > 0 {")], [STORE], r"--- FAIL"),
     ("M9 interior forks lift the resident head, not the cut", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif false {")], [STORE, RPC], r"--- FAIL"),
-    ("M10 a fork asked at the tail takes the cut branch", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif atMainLT > 0 {")], [STORE, RPC], r"--- FAIL"),
+    ("M10 a fork asked at the tail takes the cut branch (equivalent: a fork at or past the tail bears from the parent's whole tail, unsynced form records included; only a head fork takes the durable cut)", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif atMainLT > 0 {")], [STORE, RPC], None),
     ("M3 a key removed on the parent is kept", [(FA, "\t\to.Delete = map[string]form.Value{leaf: was}", "\t\treturn message.Patch{}")], [STORE], r"--- FAIL"),
     ("M4 role and identity keys lifted too", [(FA, PATHS, PATHS[:-1] + ', "target-aria", "name", "role-name"}')], [STORE], r"--- FAIL"),
-    ("M5 the lift laid over the caller's birth patch", [(XS, "\t\tpatch = form.Merge(lifted, patch)", "\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),
+    ("M5 the lift laid over the caller's birth patch", [(FA, "\t\t\t\tpatch = form.Merge(lifted, patch)", "\t\t\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),
     ("M6 no resident board never refuses", [(FA, "\t\t\treturn nil, ErrParentNotDurable\n\t\t}\n\t\treturn nil, nil", "\t\t\treturn nil, nil\n\t\t}\n\t\treturn nil, nil")], [STORE], r"--- FAIL"),
     ("M7 the runtime sandbox keys not lifted", [(FA, PATHS, 'var residentAuthorityPaths = []string{"system"}')], [STORE], r"--- FAIL"),
     ("M8 form.create from a live form skips the lift", [(XB, "\t\tlift, err := b.authorityAtFork(parent, 0, b.residentForm(parent))", "\t\tlift, err := b.authorityAtFork(parent, 0, nil)")], [STORE], r"--- FAIL"),
     ("B1 no live bound on a guest's interior fork", [NO_BELT], [RPC], r"--- FAIL: TestAGuestsInteriorFork"),
-    ("B3 the live bound applied to the owner too", [(TH, "\t\tif !fresh && !byOwner {\n\t\t\tif gerr := h.boundToTheLiveBoard(", "\t\tif !fresh {\n\t\t\tif gerr := h.boundToTheLiveBoard(")], [RPC], r"--- FAIL: TestTheOwnersInteriorFork"),
+    ("B3 the live bound applied to the owner too", [(TH, "\t\t\tif !byOwner {\n\t\t\t\tlive, lerr", "\t\t\tif true {\n\t\t\t\tlive, lerr")], [RPC], r"--- FAIL: TestTheOwnersInteriorFork"),
     ("B4 a list keeps the cut's value instead of the intersection", [(LB, "\t\tout, _ := json.Marshal(both)\n\t\treturn out, true", "\t\treturn have, true")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerRemoved"),
     ("B6 a child policy walked leaf by leaf", [(LB, "\t\t\tif strings.HasPrefix(key, form.ChildPolicyKey+\".\") {\n\t\t\t\tkey = form.ChildPolicyKey\n\t\t\t}", "")], [RPC], r"--- FAIL: TestAGuestsInteriorForkTakesTheChildPolicyAsOneValue"),
     ("B7 the live bound walks a hand list", [(LB, "\t\t\tif w := form.WriterOf(key); w == form.WriterOwner || w == form.WriterLineage {", "\t\t\tif w := form.WriterOf(key); slices.Contains([]string{\"system.sandbox\", \"system.scopes\", \"system.grants.outfits\", \"system.tools\"}, key) && (w == form.WriterOwner || w == form.WriterLineage) {")], [RPC], r"--- FAIL: TestTheLiveBoundCovers"),
     ("B8 scopes intersected as strings", [(LB, "\t\tif key == form.ScopesKey && had && has && !form.NewValue(have).Equal(form.NewValue(now)) && h.angelus.Policies != nil {", "\t\tif false {")], [RPC], r"--- FAIL: TestAGuestsInteriorForkKeepsACutScopeTheLiveScopesCover"),
     ("B5 the live sandbox never binds", [(LB, "\t\tif key == \"system.sandbox\" && !has {", "\t\tif key == \"system.sandbox\" {")], [RPC], r"--- FAIL: TestAGuestsInteriorForkAtACutBeforeTheOwnerBoxed"),
-    ("B2 with no lift, a head fork is not clamped to its holder", [NO_LIFT, NO_HEAD_CLAMP], [RPC], r"the child keeps the parent's acked ttl"),
+    ("B2 the bound leaves lifetimes to a later write", [NO_LIFETIME_BOUND], [RPC], r"--- FAIL: TestAGuestsForkIsBoundInItsBirthRecord"),
 ]
 
 
@@ -66,6 +66,9 @@ for name, swaps, suites, killed_by in MUTANTS:
         for f, text in saved.items():
             open(f, "w").write(text)
     built = "build failed" not in out
+    if killed_by is None:
+        print(("EQUIVALENT " if built and "--- FAIL" not in out else "NOT EQUIVALENT ") + name, flush=True)
+        continue
     killed = built and re.search(killed_by, out) is not None
     failed = sorted(set(re.findall(r"--- FAIL: (\w+)", out)))
     print(("KILLED " if killed else ("NO BUILD " if not built else "SURVIVED ")) + name + " :: " + ",".join(failed), flush=True)
