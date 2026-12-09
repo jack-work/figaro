@@ -887,7 +887,8 @@ func tellMovedAway(b MoveTeller, resident ResidentTeller, id, dest string, studi
 	if len(studiers) == 0 {
 		return nil
 	}
-	if _, err := b.MarkMovedAway(id, dest); err != nil {
+	death, err := b.MarkMovedAway(id, dest)
+	if err != nil {
 		return fmt.Errorf("move %s: the death of its study: %w", id, err)
 	}
 	var errs error
@@ -900,17 +901,20 @@ func tellMovedAway(b MoveTeller, resident ResidentTeller, id, dest string, studi
 				continue
 			}
 		}
-		if err := tellOneMovedAway(b, s, id); err != nil {
+		if err := tellOneMovedAway(b, s, id, death); err != nil {
 			errs = errors.Join(errs, fmt.Errorf("move %s: telling %s: %w", id, s, err))
 		}
 	}
 	return errs
 }
 
-func tellOneMovedAway(b MoveTeller, aria, id string) error {
+func tellOneMovedAway(b MoveTeller, aria, id string, death uint64) error {
 	log, err := b.OpenFigIR(aria)
 	if err != nil {
 		return err
+	}
+	if toldOfDeath(log, id, death) {
+		return b.EndStudy(aria, id)
 	}
 	undo := b.ObserveForAppend(aria, id)
 	e, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{
@@ -926,4 +930,18 @@ func tellOneMovedAway(b MoveTeller, aria, id string) error {
 		return err
 	}
 	return b.EndStudy(aria, id)
+}
+
+func toldOfDeath(log arialog.Log[message.Message], id string, death uint64) bool {
+	es := log.Read()
+	for i := len(es) - 1; i >= 0; i-- {
+		e := es[i]
+		if mark := e.Payload.Study; mark != nil && mark.FormID == id {
+			return !mark.Began && e.StudyVersions[id] >= death
+		}
+		if v, ok := e.StudyVersions[id]; ok && v < death {
+			return false
+		}
+	}
+	return false
 }

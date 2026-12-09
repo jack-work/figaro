@@ -1,6 +1,7 @@
 package formdelta
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -120,5 +121,52 @@ func TestARecordThatEndsAStudySeedsNoCursorForIt(t *testing.T) {
 	}
 	if seed.Studies["@g"] != 7 {
 		t.Fatalf("another study's cursor was lost: %v", seed.Studies)
+	}
+}
+
+type endFailsOnce struct {
+	*store.XwalBackend
+	failed bool
+}
+
+func (f *endFailsOnce) EndStudy(aria, id string) error {
+	if !f.failed {
+		f.failed = true
+		return errors.New("the study could not be ended")
+	}
+	return f.XwalBackend.EndStudy(aria, id)
+}
+
+// The old home tells, then cannot end the study (a crash, a failed write), so
+// the move lets go again later. The second pass ends the study and tells
+// nothing twice.
+func TestAMoveLetGoAgainAfterItsTellTellsNobodyTwice(t *testing.T) {
+	be, src, aria := movedFixture(t)
+	release := be.HoldGoing([]string{src})
+	if err := TellMovedAway(&endFailsOnce{XwalBackend: be}, src, "node-b"); err == nil {
+		t.Fatal("the fixture's EndStudy did not fail")
+	}
+	if err := TellMovedAway(be, src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if slices.Contains(be.StudiersOf(src), aria) {
+		t.Fatal("the second pass did not end the study")
+	}
+	log, _ := be.OpenFigIR(aria)
+	if err := RecordDelivered(be, aria, log, appendRecord(t, log, message.RoleOutput)); err != nil {
+		t.Fatal(err)
+	}
+	if deaths, _, _ := deathsOf(t, be, aria, src); deaths != 1 {
+		t.Fatalf("a move let go twice told the death %d times", deaths)
+	}
+	told := 0
+	for _, e := range log.Read() {
+		if m := e.Payload.Study; m != nil && !m.Began && m.FormID == src {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("%d told records for one move", told)
 	}
 }
