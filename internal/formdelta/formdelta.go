@@ -114,6 +114,9 @@ func scanSpans(seed Seed, entries []arialog.Entry[message.Message]) (versionSpan
 			sp.add(prev, upTo)
 			studies[fid] = sp
 		}
+		if fid, ok := StudyEnded(entry); ok {
+			delete(curStudy, fid)
+		}
 	}
 	return bound, studies
 }

@@ -248,6 +248,9 @@ func (b *XwalBackend) releaseStudy(source, studier string) error {
 }
 
 func (b *XwalBackend) dropStudy(source, studier string) error {
+	if err := b.MarkStudyRebase(studier, source, false); err != nil {
+		return err
+	}
 	e, ok, err := b.studyEntry(source, studier)
 	if err != nil || !ok || e.Dropped {
 		return err
