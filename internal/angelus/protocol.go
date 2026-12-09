@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jack-work/figaro/internal/decide"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/navstack"
 	"github.com/jack-work/figaro/internal/primitive"
 	"log/slog"
@@ -417,6 +418,7 @@ func (hs *Handlers) RequireAria(ariaID string) error {
 
 type handlers struct {
 	storeGenerationAs  int
+	tellMovedAway      func(formdelta.MoveTeller, []string, string) error
 	seated             sync.Map
 	handovers          sourceLocks
 	angelus            *Angelus

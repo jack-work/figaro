@@ -2,10 +2,12 @@ package angelus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/jkauthz"
 	"github.com/jack-work/jkrpc"
 
@@ -210,3 +212,9 @@ func (a *Angelus) liveChildrenOf(id string) []string {
 func (hs *Handlers) FanoutDriftForTest() []rpc.FanoutDrift { return hs.h.angelus.fanoutDrift() }
 
 func (hs *Handlers) KeepStoreGenerationForTest(n int) { hs.h.storeGenerationAs = n }
+
+func (hs *Handlers) FailTellingMovedForTest() {
+	hs.h.tellMovedAway = func(formdelta.MoveTeller, []string, string) error {
+		return errors.New("the studier could not be told")
+	}
+}

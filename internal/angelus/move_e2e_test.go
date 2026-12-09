@@ -467,3 +467,18 @@ func TestAMoveToANodeKeepingAnOlderStoreIsRefused(t *testing.T) {
 	_, ok = b.a.Backend.Node(id)
 	require.False(t, ok)
 }
+
+// A studier that cannot be told where its form went does not hold the move:
+// the old home lets go all the same.
+func TestATellThatFailsDoesNotHoldTheMove(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	a.hs.FailTellingMovedForTest()
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.NoError(t, err)
+	_, ok := a.a.Backend.Node(id)
+	require.False(t, ok, "a failing tell held the move on the old home")
+	require.False(t, a.hs.MovingForTest(id))
+	_, ok = b.a.Backend.Node(id)
+	require.True(t, ok)
+}
