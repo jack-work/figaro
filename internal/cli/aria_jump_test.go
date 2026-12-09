@@ -236,3 +236,37 @@ func TestFormLeaf_AValueIsTrimmed(t *testing.T) {
 		t.Fatalf("leaf read %q ok=%v", s, ok)
 	}
 }
+
+// A form value shaped like a ref that resolves to no aria gets the leaf's
+// own Enter: it folds open, as any value does.
+func TestFormLeaf_AnUnresolvedRefFallsBackToTheLeafsOwnEnter(t *testing.T) {
+	for _, val := range []string{"4f3bf1df4:12", "foo-bar:3"} {
+		var out countingWriter
+		in, lt := navInput(t, &out, true)
+		v := &formView{src: things("ref", `"`+val+`"`), open: map[string]bool{}}
+		var got []ariaVisit
+		lt.tr.visit = func(a ariaVisit) { got = append(got, a) }
+		in.mu.Lock()
+		lt.tr.showLivePit("form", v, false)
+		v.Items(100)
+		lt.tr.pit.lines(100, 30)
+		ok := lt.tr.pit.focus("ref")
+		in.mu.Unlock()
+		if !ok {
+			t.Fatalf("%s: no ref row in %v", val, drawnIDs(v))
+		}
+		in.consume([]byte("\r"))
+		if len(got) != 1 || got[0].orElse == nil {
+			t.Fatalf("%s: visited %+v, want one visit with a fallback", val, got)
+		}
+		if v.open["ref"] {
+			t.Fatalf("%s: the leaf folded open before the visit failed", val)
+		}
+		in.mu.Lock()
+		got[0].orElse(lt.tr)
+		in.mu.Unlock()
+		if !v.open["ref"] {
+			t.Fatalf("%s: the fallback did not run the leaf's own Enter", val)
+		}
+	}
+}

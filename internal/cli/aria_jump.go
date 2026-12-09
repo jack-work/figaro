@@ -68,6 +68,10 @@ func (t *transcript) attendRef(text string, orElse func(*transcript)) bool {
 	return true
 }
 
+func activateRow(iv itemView, id string) func(*transcript) {
+	return func(*transcript) { iv.Activate(id) }
+}
+
 func (v *formView) leafString(id string) (string, bool) {
 	if m, inner := v.split(id); m != nil {
 		return m.view.leafString(inner)
