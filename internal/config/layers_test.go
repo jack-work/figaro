@@ -195,6 +195,8 @@ func TestABaseNeverHoldsAnOAuthSecret(t *testing.T) {
 		"APIKey = \"k\"",
 		"PRIVATE_KEY = \"k\"",
 		"ClientSecret = \"cs\"",
+		"proxy_password = \"p\"",
+		"HTTPSProxyPassword = \"p\"",
 		"[[oauth.clients]]\nname = \"a\"\n[[oauth.clients]]\nclient_secret = \"cs\"",
 		"[oauth.authorize_params]\nclientSecret = \"cs\"",
 	} {

@@ -476,7 +476,7 @@ func secretKeyName(name string) bool {
 	case "secret", "password", "private_key", "api_key":
 		return true
 	}
-	for _, suffix := range []string{"_secret", "token", "token_prev", "assertion"} {
+	for _, suffix := range []string{"_secret", "_password", "token", "token_prev", "assertion"} {
 		if strings.HasSuffix(n, suffix) {
 			return true
 		}
