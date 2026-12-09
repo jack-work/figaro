@@ -3,6 +3,7 @@
 
     python3 scripts/hush-start-wait-mutants.py
 """
+import os
 import subprocess
 import sys
 
@@ -68,10 +69,22 @@ MUTANTS = [
     ('W47 the wait after the shutdown follows the path, not the verified file', RETIRE, 'switch pid, state := awaitLockOf(ctx, pidFile, hushRetireWait); state {', 'switch pid, state := awaitHushAgentExit(ctx, oldDir, hushRetireWait); state {', './internal/boot/', 'TestAStartWaitsOnTheFileItVerifiedNotOnWhateverNowHoldsThePath'),
     ('W48 the owner is not checked again on the opened file', WAIT, '!ok || int(st.Uid) != ownUID() || (requirePrivate', '!ok || int(st.Uid) != int(st.Uid) || (requirePrivate', './internal/boot/', 'TestAPidFileWhoseOwnerChangesBetweenTheCheckAndTheOpenIsRefused'),
     ('W49 a foreign agent falls through to the pid path check', RETIRE, '"the agent at the old socket is not run by this user; leaving it alone", "socket", sock)\n\t\treturn nil\n', '"the agent at the old socket is not run by this user; leaving it alone", "socket", sock)\n', './internal/boot/', 'TestAForeignOldAgentWithANonRegularPidPathIsLeftAloneWithoutOpeningAnything'),
+    ('W50 a refused shutdown names the pid read from the path', RETIRE, 'pidOfVerifiedFile(pidFile), refusal)', 'HushAgentPidText(oldDir), refusal)', './internal/boot/', 'TestARefusedShutdownNamesThePidOfTheFileTheStartVerified'),
+    ('W51 a held lock after a refused dial names the pid read from the path', RETIRE, 'return olderAgentRefusal(sock, runtimeDir, pid, fmt.Sprintf("no longer answers', 'return olderAgentRefusal(sock, runtimeDir, HushAgentPidText(oldDir), fmt.Sprintf("no longer answers', './internal/boot/', 'TestAHeldLockAfterARefusedDialNamesThePidOfTheFileTheStartVerified'),
 ]
 
 failed = False
 only = sys.argv[1:]
+root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+if root.returncode != 0 or os.path.realpath(root.stdout.strip()) != os.path.realpath(os.getcwd()):
+    print("run this from the root of the git work tree: the scans in the cli tests find nothing elsewhere and the mutants would pass for free", file=sys.stderr)
+    sys.exit(2)
+known = {m[0].split()[0] for m in MUTANTS}
+unknown = [n for n in only if n not in known]
+if unknown:
+    for n in unknown:
+        print(f"{n}: ERROR (no such mutant)")
+    sys.exit(1)
 for name, path, old, new, pkg, test in MUTANTS:
     if only and name.split()[0] not in only:
         continue
