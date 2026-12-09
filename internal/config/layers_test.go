@@ -182,6 +182,21 @@ func TestABaseNeverHoldsAnOAuthSecret(t *testing.T) {
 		"refresh_token_prev = \"r\"",
 		"password = \"p\"",
 		"[oauth.extra]\napi_secret = \"s\"",
+		"clientSecret = \"cs\"",
+		"client-secret = \"cs\"",
+		"refreshToken = \"r\"",
+		"private_key = \"k\"",
+		"privateKey = \"k\"",
+		"client_assertion = \"a\"",
+		"api_key = \"k\"",
+		"api-key = \"k\"",
+		"CLIENT_SECRET = \"cs\"",
+		"API_KEY = \"k\"",
+		"APIKey = \"k\"",
+		"PRIVATE_KEY = \"k\"",
+		"ClientSecret = \"cs\"",
+		"[[oauth.clients]]\nname = \"a\"\n[[oauth.clients]]\nclient_secret = \"cs\"",
+		"[oauth.authorize_params]\nclientSecret = \"cs\"",
 	} {
 		r := newLayerRig(t)
 		put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nclient_id = \"c\"\n"+line+"\n")
@@ -194,7 +209,7 @@ func TestABaseNeverHoldsAnOAuthSecret(t *testing.T) {
 
 func TestABaseMayDescribeItsOAuthClient(t *testing.T) {
 	r := newLayerRig(t)
-	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nclient_id = \"c\"\ntoken_url = \"https://auth/token\"\nissuer = \"https://auth\"\nclient_secret_file = \"gw-secret\"\ntoken_mode = \"m\"\nsubject_token_type = \"t\"\nscopes = [\"a\"]\n")
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "[oauth]\nclient_id = \"c\"\ntoken_url = \"https://auth/token\"\nissuer = \"https://auth\"\nclient_secret_file = \"gw-secret\"\ntoken_mode = \"m\"\nsubject_token_type = \"t\"\nclient_assertion_type = \"t\"\nclientId = \"c\"\nredirect-uri = \"u\"\nauthority = \"a\"\ntenant = \"t\"\nflow = \"f\"\ndiscovery = true\nexpires_at = 1\nissued_at = 1\nauthorize_url = \"u\"\nscopes = [\"a\"]\n[oauth.claim_headers]\nx = \"y\"\n[[oauth.clients]]\nclient_id = \"c\"\n")
 	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
 		t.Fatal(err)
 	}

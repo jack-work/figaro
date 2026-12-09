@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 )
@@ -447,20 +448,60 @@ func (l *Loaded) RefuseProviderKeys(name string, keys ...string) error {
 func secretKeys(at string, table map[string]any) []string {
 	var held []string
 	for k, v := range table {
-		if sub, ok := v.(map[string]any); ok {
-			held = append(held, secretKeys(at+"."+k, sub)...)
-			continue
-		}
-		if secretKeyName(k) {
-			held = append(held, at+"."+k)
+		switch v := v.(type) {
+		case map[string]any:
+			held = append(held, secretKeys(at+"."+k, v)...)
+		case []map[string]any:
+			for i, sub := range v {
+				held = append(held, secretKeys(fmt.Sprintf("%s.%s[%d]", at, k, i), sub)...)
+			}
+		case []any:
+			for i, e := range v {
+				if sub, ok := e.(map[string]any); ok {
+					held = append(held, secretKeys(fmt.Sprintf("%s.%s[%d]", at, k, i), sub)...)
+				}
+			}
+		default:
+			if secretKeyName(k) {
+				held = append(held, at+"."+k)
+			}
 		}
 	}
 	return held
 }
 
 func secretKeyName(name string) bool {
-	n := strings.ToLower(name)
-	return n == "secret" || n == "password" || strings.HasSuffix(n, "_secret") || strings.HasSuffix(n, "token") || strings.HasSuffix(n, "token_prev")
+	n := snakeName(name)
+	switch n {
+	case "secret", "password", "private_key", "api_key":
+		return true
+	}
+	for _, suffix := range []string{"_secret", "token", "token_prev", "assertion"} {
+		if strings.HasSuffix(n, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func snakeName(name string) string {
+	rs := []rune(name)
+	var b strings.Builder
+	for i, r := range rs {
+		if r == '-' {
+			b.WriteByte('_')
+			continue
+		}
+		if i > 0 && unicode.IsUpper(r) {
+			prev := rs[i-1]
+			nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
+				b.WriteByte('_')
+			}
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
 }
 
 func secretHeader(name string) bool {
