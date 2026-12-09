@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -57,6 +58,26 @@ func (t *transcript) attendRef(text, orPath string) bool {
 	t.leaveVisual()
 	t.visit(ariaVisit{spec: id, at: &tg, orPath: orPath})
 	return true
+}
+
+func (v *formView) leafString(id string) (string, bool) {
+	if m, inner := v.split(id); m != nil {
+		return m.view.leafString(inner)
+	}
+	path := valuePath(id)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, n := range v.rows {
+		if n.path != path || !n.leaf() {
+			continue
+		}
+		var s string
+		if json.Unmarshal(n.value, &s) != nil {
+			return "", false
+		}
+		return strings.TrimSpace(s), true
+	}
+	return "", false
 }
 
 type visitor struct {

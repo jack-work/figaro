@@ -111,6 +111,65 @@ func TestVisual_TurnZeroRefIsRefused(t *testing.T) {
 	}
 }
 
+func TestFormLeaf_EnterOnARefAttendsAtItsTurn(t *testing.T) {
+	const id = "a5647bfbc216b8a09ffea9586393c289"
+	var out countingWriter
+	in, lt := navInput(t, &out, true)
+	v := &formView{src: things("cite.x._.ref", `"`+id+`:4"`, "cite.x._.note", `"10:30"`), open: map[string]bool{}}
+	var got string
+	var at jumpTarget
+	lt.tr.visit = func(a ariaVisit) { got, at = a.spec, *a.at }
+	in.mu.Lock()
+	lt.tr.showLivePit("form", v, false)
+	for _, row := range []string{"cite", "cite.x", "cite.x._"} {
+		v.Activate(row)
+		v.Items(100)
+	}
+	lt.tr.pit.lines(100, 30)
+	ok := lt.tr.pit.focus("cite.x._.note")
+	in.mu.Unlock()
+	if !ok {
+		t.Fatalf("no note row in %v", drawnIDs(v))
+	}
+	in.consume([]byte("\r"))
+	if got != "" {
+		t.Fatalf("a time leaf attended %q", got)
+	}
+	in.mu.Lock()
+	ok = lt.tr.pit.focus("cite.x._.ref")
+	in.mu.Unlock()
+	if !ok {
+		t.Fatal("no ref row")
+	}
+	in.consume([]byte("\r"))
+	if got != id || at.turn != 4 {
+		t.Fatalf("Enter on a ref leaf attended %q at %+v", got, at)
+	}
+}
+
+func TestFormLeaf_EnterOnAMountedRefAttendsAtItsTurn(t *testing.T) {
+	const id = "a5647bfbc216b8a09ffea9586393c289"
+	f := newFakeMounts()
+	f.forms["far/@things"] = things("items.a.ref", `"`+id+`:6"`)
+	in, lt, v := mountedPit(t, f, "far")
+	var got string
+	var at jumpTarget
+	lt.tr.visit = func(a ariaVisit) { got, at = a.spec, *a.at }
+	in.mu.Lock()
+	for _, row := range []string{"far\x1fitems.a"} {
+		v.Activate(row)
+		v.Items(100)
+	}
+	in.mu.Unlock()
+	if !focusLocked(in, lt, "far\x1fitems.a.ref") {
+		t.Fatalf("no mounted ref row in %v", drawnIDs(v))
+	}
+	in.consume([]byte("\r"))
+	if got != id || at.turn != 6 {
+		t.Fatalf("Enter on a mounted ref leaf attended %q at %+v", got, at)
+	}
+}
+
 func TestLandOn_JumpsOnlyOnTheArrivedSubject(t *testing.T) {
 	var out countingWriter
 	in, lt := navInput(t, &out, true)
@@ -162,5 +221,13 @@ func TestVisual_ABareIdGoesThroughTheVisitor(t *testing.T) {
 	pressAOn(t, tr, id)
 	if len(got) != 1 || got[0].spec != id || got[0].at != nil || got[0].orPath != id {
 		t.Fatalf("visited %+v", got)
+	}
+}
+
+func TestFormLeaf_AValueIsTrimmed(t *testing.T) {
+	v := &formView{src: things("ref", `" a5647bfb:4 "`), open: map[string]bool{}}
+	v.Items(100)
+	if s, ok := v.leafString("ref"); !ok || s != "a5647bfb:4" {
+		t.Fatalf("leaf read %q ok=%v", s, ok)
 	}
 }

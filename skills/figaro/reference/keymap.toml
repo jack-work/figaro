@@ -418,7 +418,7 @@ summary = "submit, leave visual mode, and snap to the live tail"
 [action.activate]
 summary = "the row's own action; open tool bodies, quoted passages and form deltas"
 in.visual = "select the node under the cursor (then e expands it)"
-in.list = "the row's own action: open a form value or a notification, attend an aria"
+in.list = "the row's own action: open a form value or a notification, attend an aria; a value <id>:<turn> attends it at that turn"
 in.panel = "the row's own action"
 in.search = "accept the search"
 in.command = "run the line"

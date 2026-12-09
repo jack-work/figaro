@@ -134,6 +134,11 @@ func pagerPitActivate(t *transcript) {
 				t.attendAria(row.to)
 				return
 			}
+			if fv, ok := iv.(*formView); ok {
+				if s, ok := fv.leafString(row.id); ok && t.attendRef(s, "") {
+					return
+				}
+			}
 			iv.Activate(row.id)
 		}
 		return

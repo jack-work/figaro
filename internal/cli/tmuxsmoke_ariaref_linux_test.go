@@ -84,6 +84,7 @@ func TestSmoke_AriaTurnRefLandsThere(t *testing.T) {
 		smokeRun(t, env, bin, body.String(), "send", "--id", a.ID, "--stdin", "-j")
 	}
 	smokeRun(t, env, bin, fmt.Sprintf("SELF %s:1", a.ID), "send", "--id", a.ID, "--stdin", "-j")
+	smokeRun(t, env, bin, "", "set", "--id", a.ID, "ref", " "+b.ID+":5 ")
 
 	p := newPane(t, env, bin, 100, 30)
 	p.send(bin + " attend " + a.ID + " && " + bin + " listen")
@@ -153,4 +154,17 @@ func TestSmoke_AriaTurnRefLandsThere(t *testing.T) {
 		t.Errorf("a turn past B's end was not said:\n%s", vis)
 	}
 
+	back()
+	p.key("Escape")
+	p.send(":form show")
+	p.key("Enter")
+	p.waitFor(10*time.Second, func(s string) bool { return strings.Contains(s, "ref:") })
+	for _, k := range []string{"j", "j", "j"} {
+		p.send(k)
+	}
+	p.key("Enter")
+	vis = p.waitFor(15*time.Second, func(s string) bool { return onB(s) && strings.Contains(s, "BODY-5") })
+	if !onB(vis) || !strings.Contains(vis, "BODY-5") || strings.Contains(vis, "BODY-12") {
+		t.Errorf("Enter on the form value %s:5 did not land on B at turn 5:\n%s", b.Handle, vis)
+	}
 }
