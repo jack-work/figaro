@@ -288,6 +288,30 @@ func TestAPendingMoveTheNewHomeNeverSawIsCancelled(t *testing.T) {
 	require.False(t, ok)
 }
 
+// commitReturnByHand plays a return's import on the old home up to its
+// commit, with no landing, so a test can fault the landing that follows.
+func commitReturnByHand(t *testing.T, home, away *store.XwalBackend, from, id, token string) *store.Outbound {
+	t.Helper()
+	out, err := away.ExportComponent(id, token)
+	require.NoError(t, err)
+	t.Cleanup(func() { out.Close() })
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: from, IDs: out.TrunkIDs()}))
+	g, err := home.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	return out
+}
+
 // shipByHand plays the old home's half of a move up to the commit, so a test
 // can stop the old home between the new home's commit and its own.
 func shipByHand(t *testing.T, from, to *fedNode, id, token string, commit bool) {
@@ -430,23 +454,7 @@ func TestAReturnBeforeACrashIsNotHeldByItsOldDeparture(t *testing.T) {
 	a = a.restart()
 	const token = "00000000000000000000000000000003"
 	home, away := mover(t, a), mover(t, b)
-	out, err := away.ExportComponent(id, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := home.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, home, away, b.id, id, token)
 	a.start()
 
 	require.Eventually(t, func() bool {
@@ -664,23 +672,7 @@ func TestASettleLandsAReturnBeforeLettingGo(t *testing.T) {
 	require.NoError(t, err)
 	const token = "00000000000000000000000000000073"
 	home, away := mover(t, a), mover(t, b)
-	out, err := away.ExportComponent(id, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := home.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, home, away, b.id, id, token)
 
 	a.hs.SettleDeparturesForTest(callCtx(t))
 
@@ -706,23 +698,7 @@ func TestALetGoLandsAReturnThatCommittedAfterTheTickBegan(t *testing.T) {
 	require.Len(t, deps, 1)
 	before, _ := studyDeaths(t, be, w, x)
 	const token = "00000000000000000000000000000081"
-	out, err := mover(t, b).ExportComponent(x, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := be.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, be, mover(t, b), b.id, x, token)
 
 	require.NoError(t, a.hs.LetGoForTest(deps[0].Token))
 
@@ -748,23 +724,7 @@ func TestAReturnWhoseReclaimFailsIsNotLetGo(t *testing.T) {
 	deps := be.Moves().Departures()
 	require.Len(t, deps, 1)
 	const token = "00000000000000000000000000000082"
-	out, err := mover(t, b).ExportComponent(x, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := be.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, be, mover(t, b), b.id, x, token)
 	outDir := a.dir + "/arias/_moves/out"
 	require.NoError(t, os.Chmod(outDir, 0o500))
 	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
@@ -820,23 +780,7 @@ func TestAReturnThatCannotLandHoldsNoOtherMove(t *testing.T) {
 	deps := be.Moves().Departures()
 	require.Len(t, deps, 1)
 	const token = "00000000000000000000000000000083"
-	out, err := mover(t, b).ExportComponent(x, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := be.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, be, mover(t, b), b.id, x, token)
 	stuck := a.dir + "/arias/_moves/out/" + deps[0].Token + ".json"
 	require.NoError(t, os.Remove(stuck))
 	require.NoError(t, os.MkdirAll(stuck+"/held", 0o700))
@@ -903,23 +847,7 @@ func TestAStartHoldEndsWithItsLanding(t *testing.T) {
 	a = a.restart()
 	const token = "00000000000000000000000000000086"
 	home, away := mover(t, a), mover(t, b)
-	out, err := away.ExportComponent(id, token)
-	require.NoError(t, err)
-	defer out.Close()
-	digest, err := out.Digest()
-	require.NoError(t, err)
-	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
-	g, err := home.BeginImport(token, out.Component)
-	require.NoError(t, err)
-	for _, f := range out.Files {
-		r, err := f.Open()
-		require.NoError(t, err)
-		data, err := io.ReadAll(r)
-		r.Close()
-		require.NoError(t, err)
-		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
-	}
-	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	commitReturnByHand(t, home, away, b.id, id, token)
 	outDir := a.dir + "/arias/_moves/out"
 	require.NoError(t, os.Chmod(outDir, 0o500))
 	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
