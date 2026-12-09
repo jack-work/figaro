@@ -305,13 +305,16 @@ func (r *drainRig) bindNull() string {
 	return born.FigaroID
 }
 
-func (r *drainRig) awaitUpgradeDone(within time.Duration) {
+func (r *drainRig) awaitUpgradeDone(release string, within time.Duration) {
 	r.t.Helper()
+	want := ": figaro " + release + " is running"
 	deadline := time.Now().Add(within)
 	for {
-		out, _ := exec.Command("journalctl", "--user", "--no-pager", "-u", r.unit+"-upgrade.service").CombinedOutput()
-		if strings.Contains(string(out), " is running") {
-			return
+		out, _ := exec.Command("journalctl", "--user", "--no-pager", "-o", "short", "-u", r.unit+"-upgrade.service").CombinedOutput()
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.HasSuffix(strings.TrimSpace(line), want) {
+				return
+			}
 		}
 		if time.Now().After(deadline) {
 			r.t.Fatalf("the detached upgrade never reported the new build running:\n%s", out)
@@ -408,7 +411,7 @@ func TestAnAriaUpgradesItsOwnAngelusFromAToolCall(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	r.awaitUpgradeDone(30 * time.Second)
+	r.awaitUpgradeDone("0.102.2", 30*time.Second)
 
 	result := r.toolResult(aria, "toolu_up")
 	if !strings.Contains(result, "restart queued") {
