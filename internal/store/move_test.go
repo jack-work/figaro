@@ -237,3 +237,71 @@ func TestAStudyLandingWhileAFormMovesAwayIsRefused(t *testing.T) {
 		t.Fatalf("a study that landed while %s moved away declares a form this node no longer has (study err %v)", a, studyErr)
 	}
 }
+
+func moveWhole(t *testing.T, from, to *XwalBackend, id, token string) {
+	t.Helper()
+	out, err := from.ExportComponent(id, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	digest, err := out.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := to.BeginImport(token, out.Component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipOutbound(t, out, g)
+	if err := to.CommitImport(g, digest, out.Metas); err != nil {
+		t.Fatal(err)
+	}
+	if err := from.RemoveMoved(out.Component, token); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnAriaThatMovesAwayAndBackCanBeStudiedAgain(t *testing.T) {
+	home, away := moveBackend(t), moveBackend(t)
+	ws := newWatchers(t, home, 2)
+	a, w := ws[0], ws[1]
+	talk(t, home, a, 1, "alpha")
+	moveWhole(t, home, away, a, "feedf00d")
+	moveWhole(t, away, home, a, "beefcafe")
+	if home.Buried(a) {
+		t.Fatalf("%s came back and is still buried", a)
+	}
+	if _, err := home.StudyForm(w, a, nil); err != nil {
+		t.Fatalf("an aria that came back cannot be studied: %v", err)
+	}
+}
+
+func TestAStudierThatMovesAwayAndBackStillHoldsWhatItStudies(t *testing.T) {
+	home, away := moveBackend(t), moveBackend(t)
+	src, _, err := home.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, home, 1)[0]
+	if _, err := home.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	talk(t, home, w, 1, "alpha")
+	moveWhole(t, home, away, w, "feedf00d")
+	moveWhole(t, away, home, w, "beefcafe")
+	if _, ok := startOf(home, src, w); !ok {
+		t.Fatalf("%s came back declaring %s but is not in its study index", w, src)
+	}
+	at, err := home.FormAt(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := home.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+		t.Fatal(err)
+	}
+	if err := home.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	requireOwed(t, home, src, at.Version)
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -84,13 +85,41 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 		return err
 	}
+	for id := range members {
+		b.unbury(id)
+	}
 	for id, m := range decoded {
 		b.ttlNoted(id, m)
 		if kind, ok := b.store.trunks.Kind(id); ok && kind == string(kindForm) {
 			b.roleFromState(id)
 		}
 	}
+	for id := range members {
+		b.retainDeclared(id)
+	}
 	return nil
+}
+
+func (b *XwalBackend) unbury(id string) {
+	b.ttlMu.Lock()
+	delete(b.buried, id)
+	b.ttlMu.Unlock()
+}
+
+func (b *XwalBackend) retainDeclared(studier string) {
+	snap, err := b.FormState(studier)
+	if err != nil {
+		return
+	}
+	for _, source := range studiesOf(snap) {
+		if _, here := b.store.trunks.Kind(source); !here || b.Buried(source) {
+			continue
+		}
+		if _, err := b.retainStudy(source, studier, b.studyStart(studier, source)); err != nil {
+			slog.Warn("move: a returning studier's study not indexed; the next sweep indexes it",
+				"aria", studier, "form", source, "err", err)
+		}
+	}
 }
 
 func (b *XwalBackend) AbortImport(g *xwal.Graft) error {
