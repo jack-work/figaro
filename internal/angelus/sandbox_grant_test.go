@@ -73,6 +73,11 @@ func newRigConfigured(t *testing.T, policyText, extraConfig string) grantRig {
 
 func newRigProviding(t *testing.T, policyText, extraConfig string, factory func(string, provider.Knobs) (provider.Provider, error), opts ...func(*angelus.ServerConfig)) grantRig {
 	t.Helper()
+	return newRigStoring(t, policyText, extraConfig, factory, nil, opts...)
+}
+
+func newRigStoring(t *testing.T, policyText, extraConfig string, factory func(string, provider.Knobs) (provider.Provider, error), storeOpts []store.BackendOption, opts ...func(*angelus.ServerConfig)) grantRig {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "outfits"), 0o700); err != nil {
 		t.Fatal(err)
@@ -112,7 +117,7 @@ func newRigProviding(t *testing.T, policyText, extraConfig string, factory func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err := store.NewXwalBackend(t.TempDir(), 0)
+	backend, err := store.NewXwalBackend(t.TempDir(), 0, storeOpts...)
 	if err != nil {
 		t.Fatal(err)
 	}
