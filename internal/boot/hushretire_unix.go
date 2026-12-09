@@ -32,27 +32,43 @@ func retireAgentOutsideRuntimeDir(ctx context.Context, runtimeDir string) error 
 		slog.Warn("an older hush agent's directory is not ours; leaving it alone", "dir", oldDir)
 		return nil
 	}
-	if err := refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, filepath.Join(oldDir, "agent.pid")); err != nil {
-		return err
+	conn, status := dialOldAgent(sock)
+	if conn != nil {
+		defer conn.Close()
 	}
-	refusal := shutDownOldAgent(sock)
-	refusedDial := refusal == oldAgentGone
-	switch refusal {
+	switch status {
 	case "", oldAgentGone:
 	case oldAgentForeign:
 		slog.Warn("the agent at the old socket is not run by this user; leaving it alone", "socket", sock)
 		return nil
 	default:
-		return olderAgentRefusal(sock, runtimeDir, refusal)
+		return olderAgentRefusal(sock, runtimeDir, status)
 	}
-	switch pid, state := awaitHushAgentExit(ctx, oldDir, hushRetireWait); state {
+	refusedDial := status == oldAgentGone
+	pidPath := filepath.Join(oldDir, "agent.pid")
+	if err := refuseAPidPathThatIsNotOurRegularFile(sock, runtimeDir, pidPath); err != nil {
+		return err
+	}
+	pidFile, err := openPidFile(pidPath, false)
+	switch {
+	case err == nil:
+		defer pidFile.Close()
+	case errors.Is(err, os.ErrNotExist):
+		pidFile = nil
+	default:
+		return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that cannot be opened to check whether the agent still holds its lock: figaro does not follow, signal or remove it, sends the agent nothing and starts no second agent; stop the agent and fix or remove that file yourself", sock, runtimeDir, pidPath)
+	}
+	if conn != nil {
+		if refusal := askToShutDown(conn); refusal != "" {
+			return olderAgentRefusal(sock, runtimeDir, refusal)
+		}
+	}
+	switch pid, state := awaitLockOf(ctx, pidFile, hushRetireWait); state {
 	case agentHeld:
 		if refusedDial {
-			return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("no longer answers on its socket but is still alive: it holds the lock of %s (pid %s)", filepath.Join(oldDir, "agent.pid"), pid))
+			return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("no longer answers on its socket but is still alive: it holds the lock of %s (pid %s)", pidPath, pid))
 		}
 		return olderAgentRefusal(sock, runtimeDir, fmt.Sprintf("did not exit within %s of being asked to shut down (pid %s)", hushRetireWait, pid))
-	case agentUnverifiable:
-		return fmt.Errorf("an older hush agent at %s, outside this daemon's runtime dir %s, has a pid path (%s) that cannot be opened to check whether the agent still holds its lock: figaro does not follow, signal or remove it and starts no second agent; stop the agent and fix or remove that file yourself", sock, runtimeDir, filepath.Join(oldDir, "agent.pid"))
 	}
 	os.Remove(HushClaimPath())
 	return nil
@@ -63,23 +79,28 @@ const (
 	oldAgentForeign = "foreign"
 )
 
-func shutDownOldAgent(sock string) string {
+func dialOldAgent(sock string) (net.Conn, string) {
 	conn, err := net.DialTimeout("unix", sock, time.Second)
 	if err != nil {
 		if dialRefused(err) {
-			return oldAgentGone
+			return nil, oldAgentGone
 		}
-		return "did not answer the request to shut down"
+		return nil, "did not answer the request to shut down"
 	}
-	defer conn.Close()
 	uid, err := peerUID(conn)
 	switch {
 	case errors.Is(err, errNoPeerCred):
 	case err != nil:
-		return "could not be told apart from another user's agent"
+		conn.Close()
+		return nil, "could not be told apart from another user's agent"
 	case uid != expectedPeerUID():
-		return oldAgentForeign
+		conn.Close()
+		return nil, oldAgentForeign
 	}
+	return conn, ""
+}
+
+func askToShutDown(conn net.Conn) string {
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if err := json.NewEncoder(conn).Encode(map[string]string{"op": "shutdown"}); err != nil {
 		return "did not answer the request to shut down"

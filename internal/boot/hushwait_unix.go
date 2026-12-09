@@ -60,6 +60,13 @@ func awaitHushAgentExit(ctx context.Context, runtimeDir string, within time.Dura
 		return "unknown", agentUnverifiable
 	}
 	defer f.Close()
+	return awaitLockOf(ctx, f, within)
+}
+
+func awaitLockOf(ctx context.Context, f *os.File, within time.Duration) (pid string, state exitState) {
+	if f == nil {
+		return "", agentGone
+	}
 	for deadline := time.Now().Add(within); ; {
 		if lockFree(f) {
 			return "", agentGone

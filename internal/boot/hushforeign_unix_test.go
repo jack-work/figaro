@@ -52,6 +52,14 @@ func TestForeignOldAgentHelperProcess(t *testing.T) {
 }
 
 func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
+	foreignAgentIsLeftAlone(t, "")
+}
+
+func TestAnOldAgentReallyRunByAnotherUserIsLeftAloneWhateverIsAtItsPidPath(t *testing.T) {
+	foreignAgentIsLeftAlone(t, "fifo")
+}
+
+func foreignAgentIsLeftAlone(t *testing.T, pidKind string) {
 	unshare := foreignUserNamespaceOrSkip(t)
 	shortRetireWait(t)
 	parent, err := os.MkdirTemp(sharedTempRoot(), "hf")
@@ -110,6 +118,9 @@ func TestAnOldAgentReallyRunByAnotherUserReceivesNothing(t *testing.T) {
 		t.Fatalf("the peer of an agent run by uid %d was read as uid %d (%v)", want, uid, err)
 	}
 	isolatedClaim(t, oldDir)
+	if pidKind != "" {
+		makePidPathOfKind(t, oldDir, pidKind)
+	}
 	logs := captureLogs(t)
 	calls := 0
 	if err := ensureStarted(context.Background(), func() error { calls++; return nil }, true, filepath.Join(t.TempDir(), "new")); err != nil || calls != 1 {

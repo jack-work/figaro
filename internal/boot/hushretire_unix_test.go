@@ -854,6 +854,27 @@ func TestNothingIsOpenedBeforeThePidPathIsKnownToBeOurRegularFile(t *testing.T) 
 			}
 		})
 	}
+	t.Run("owned by someone else", func(t *testing.T) {
+		dir := shortTempDir(t)
+		if err := os.WriteFile(filepath.Join(dir, "agent.pid"), []byte("1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		own := ownUID
+		ownUID = func() int { return os.Getuid() + 1 }
+		var opens atomic.Int64
+		prev := openPidPath
+		openPidPath = func(path string, mode int, perm uint32) (int, error) {
+			opens.Add(1)
+			return prev(path, mode, perm)
+		}
+		t.Cleanup(func() { ownUID = own; openPidPath = prev })
+		awaitHushAgentExit(context.Background(), dir, time.Millisecond)
+		waitOutHushHolder(context.Background(), dir, time.Millisecond)
+		HushAgentPidText(dir)
+		if n := opens.Load(); n != 0 {
+			t.Fatalf("a regular file owned by someone else was opened %d times", n)
+		}
+	})
 	dir := shortTempDir(t)
 	if err := os.WriteFile(filepath.Join(dir, "agent.pid"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
@@ -914,6 +935,45 @@ func TestAPathSwappedBetweenTheCheckAndTheOpenIsStillSafe(t *testing.T) {
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatalf("a %s swapped in between the check and the open hung the open", swapTo)
+			}
+		})
+	}
+}
+
+func TestAStartThatWillRefuseForAnUnreadablePidFileSendsTheOldAgentNothing(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can open any file, so a pid file without an owner read bit cannot be made unreadable here")
+	}
+	for _, mode := range []os.FileMode{0o200, 0o000} {
+		t.Run(mode.String(), func(t *testing.T) {
+			shortRetireWait(t)
+			oldDir, newDir := filepath.Join(shortTempDir(t), "old"), filepath.Join(t.TempDir(), "new")
+			old := startOldAgent(t, oldDir, true, false)
+			if err := os.Chmod(filepath.Join(oldDir, "agent.pid"), mode); err != nil {
+				t.Fatal(err)
+			}
+			isolatedClaim(t, oldDir)
+			started := 0
+			err := ensureStarted(context.Background(), func() error { started++; return nil }, true, newDir)
+			if err == nil || !strings.Contains(err.Error(), "cannot be opened to check whether the agent still holds its lock") {
+				t.Fatalf("an unreadable pid file did not refuse the start: %v", err)
+			}
+			if started != 0 {
+				t.Fatal("an agent was started next to a live old agent")
+			}
+			if ops := old.received(); len(ops) != 0 {
+				t.Fatalf("a start that refuses sent the live old agent %v", ops)
+			}
+			if !hushAgentAnswers(oldDir) {
+				t.Fatal("the live old agent no longer answers after a start that refused")
+			}
+			select {
+			case <-old.finished:
+				t.Fatal("a start that refused stopped the live old agent")
+			default:
+			}
+			if _, statErr := os.Stat(HushClaimPath()); statErr != nil {
+				t.Fatalf("the refusal dropped the claim: %v", statErr)
 			}
 		})
 	}
