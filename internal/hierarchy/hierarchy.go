@@ -302,15 +302,23 @@ type removePreparer interface {
 	PrepareRemove(id string) (release func())
 }
 
-func (h *Hierarchy) prepareRemove(p Plan) func() {
-	if pr, ok := h.eng.(removePreparer); ok && p.Op.Deletes() && p.Node != "" {
-		return pr.PrepareRemove(p.Node)
+func (h *Hierarchy) prepareRemove(ctx context.Context, by Principal, p Plan) func() {
+	pr, ok := h.eng.(removePreparer)
+	if !ok || !p.Op.Deletes() || p.Op.committedByCaller() || p.Node == "" {
+		return func() {}
 	}
-	return func() {}
+	h.mu.Lock()
+	p.Consent = nil
+	_, v, err := h.checkLocked(ctx, by, p)
+	h.mu.Unlock()
+	if err != nil || v.Park != "" {
+		return func() {}
+	}
+	return pr.PrepareRemove(p.Node)
 }
 
 func (h *Hierarchy) Apply(ctx context.Context, by Principal, p Plan) (Plan, error) {
-	release := h.prepareRemove(p)
+	release := h.prepareRemove(ctx, by, p)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer release()
@@ -469,10 +477,8 @@ func (h *Hierarchy) Under(ctx context.Context, by Principal, p Plan, commit func
 	if !p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotUnder, p.Op)
 	}
-	release := h.prepareRemove(p)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	defer release()
 	p.Consent = nil
 	plan, v, err := h.checkLocked(ctx, by, p)
 	if err != nil {

@@ -830,3 +830,34 @@ func TestAStudyLandingJustAfterADeletesScanIsRefused(t *testing.T) {
 	}
 	requireNoDanglingStudy(t, be, w, src)
 }
+
+type refusingGuard struct {
+	hierarchytest.Open
+	checked func()
+}
+
+func (g refusingGuard) Check(context.Context, hierarchy.Principal, hierarchy.Plan) (hierarchy.Verdict, error) {
+	g.checked()
+	return hierarchy.Verdict{}, errors.New("not yours to delete")
+}
+
+func TestARefusedDeleteMarksNothingAndScansNothing(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	scans := 0
+	be.scanningDeclarations = func() { scans++ }
+	goingAtCheck := false
+	h := hierarchy.New(be.HierarchyEngine(), refusingGuard{checked: func() { goingAtCheck = goingAtCheck || be.goingNow(src) }})
+	if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "stranger"}, hierarchy.Plan{Op: hierarchy.Kill, Node: src}); err == nil {
+		t.Fatal("the guard's refusal did not stop the delete")
+	}
+	be.scanningDeclarations = nil
+	if goingAtCheck {
+		t.Fatal("a delete plan the guard refuses marked the form going before it was refused")
+	}
+	if scans != 0 {
+		t.Fatalf("a refused delete scanned the bound forms %d times", scans)
+	}
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatalf("a study after a refused delete was refused: %v", err)
+	}
+}
