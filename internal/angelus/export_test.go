@@ -234,3 +234,10 @@ func (hs *Handlers) LetGoForTest(token string) error {
 	}
 	return hs.h.letGo(mv, dep)
 }
+
+func (hs *Handlers) DuringTellForTest(fn func()) {
+	hs.h.tellMovedAway = func(t formdelta.MoveTeller, r formdelta.ResidentTeller, ids []string, to string) error {
+		fn()
+		return formdelta.TellAllMovedAway(t, r, ids, to)
+	}
+}

@@ -834,9 +834,9 @@ func TestACommittedReturnThatCannotLandIsReportedCommitted(t *testing.T) {
 	require.True(t, kept, "the committed return's arrival was abandoned")
 }
 
-// A start over a return whose landing failed holds the old departure's arias
-// as moving. When a later settle lands the return, that hold ends with it.
-func TestAStartHoldEndsWithItsLanding(t *testing.T) {
+// A start over a return whose landing failed does not hold the aria that came
+// back as moving: it lives here, and a later settle lands the return.
+func TestAStartOverAFailedLandingHoldsNothing(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes through a read-only directory")
 	}
@@ -852,11 +852,48 @@ func TestAStartHoldEndsWithItsLanding(t *testing.T) {
 	require.NoError(t, os.Chmod(outDir, 0o500))
 	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
 	a.start()
-	require.True(t, a.hs.MovingForTest(id), "the fixture's landing at start did not fail")
+	require.NotEmpty(t, home.Moves().Departures(), "the fixture's landing at start did not fail")
+	require.False(t, a.hs.MovingForTest(id), "a start held the aria that came back as moving")
 
 	require.NoError(t, os.Chmod(outDir, 0o700))
 	a.hs.SettleDeparturesForTest(callCtx(t))
 
 	require.Empty(t, home.Moves().Departures())
-	require.False(t, a.hs.MovingForTest(id), "the hold taken at start outlived the landing")
+	require.False(t, a.hs.MovingForTest(id), "the aria that came back is held as moving")
+}
+
+// A return whose Reclaim ran and whose Land write failed stays unlanded, and
+// the next move of its aria lands it inside its own let-go. That landing keeps
+// the outgoing move's claim: a write to the aria and a second move of it are
+// refused as moving while the old home lets it go.
+func TestALandingInsideALetGoKeepsTheMovesClaim(t *testing.T) {
+	a, b := newFedPair(t)
+	be, bb := mover(t, a), mover(t, b)
+	x := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+	const token = "00000000000000000000000000000091"
+	out := commitReturnByHand(t, be, bb, b.id, x, token)
+	require.NoError(t, bb.RemoveMoved(out.Component, token))
+	arrival, ok := be.Moves().Arrival(token)
+	require.True(t, ok)
+	require.NoError(t, be.Moves().Reclaim(arrival))
+	require.Empty(t, be.Moves().Departures())
+
+	var tells int
+	var claimed bool
+	var setErr, second error
+	a.hs.DuringTellForTest(func() {
+		tells++
+		claimed = a.hs.MovingForTest(x)
+		_, setErr = a.ariaAs("probe", x, nil).Set(callCtx(t), *rawPatch(map[string]string{"mantra": `"written during the let-go"`}), 0)
+		_, second = a.as("probe").Move(callCtx(t), x, b.id)
+	})
+	_, err = a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+
+	require.Equal(t, 1, tells)
+	require.True(t, claimed, "the landing of the earlier return released the outgoing move's claim")
+	require.Error(t, setErr, "a write to the aria was accepted during its let-go")
+	require.ErrorContains(t, second, "moving")
 }

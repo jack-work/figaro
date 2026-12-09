@@ -492,6 +492,15 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 	return nil
 }
 
+func meetsAny(ids []string, unlanded map[string]error) bool {
+	for _, id := range ids {
+		if _, ok := unlanded[id]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *handlers) holdsAny(ids []string) bool { return len(h.heldOf(ids)) > 0 }
 
 func (h *handlers) heldOf(ids []string) []string {
@@ -586,10 +595,13 @@ func (h *handlers) holdDepartures() bool {
 	if err != nil {
 		return false
 	}
-	h.landReturns(mv)
+	unlanded := h.landReturns(mv)
 	held := false
 	for _, dep := range mv.Moves().Departures() {
 		ids := dep.Component.TrunkIDs()
+		if dep.State == store.MoveFinal && meetsAny(ids, unlanded) {
+			continue
+		}
 		if dep.State == store.MoveAborted || dep.State == store.MoveFinal && !h.holdsAny(ids) {
 			held = held || dep.State == store.MoveAborted
 			continue
