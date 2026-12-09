@@ -59,6 +59,9 @@ func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable [
 			want[src] = append(want[src], n.ID)
 		}
 	}
+	if hook := b.declarationsScanned; hook != nil {
+		hook()
+	}
 	return want, unreadable
 }
 

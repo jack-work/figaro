@@ -801,3 +801,32 @@ func TestAPanicInADeletesScanLeavesNothingMarked(t *testing.T) {
 		t.Fatal("a delete whose scan panicked left the form marked going")
 	}
 }
+
+func TestAStudyLandingJustAfterADeletesScanIsRefused(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	landed := false
+	be.declarationsScanned = func() {
+		if landed {
+			return
+		}
+		landed = true
+		at, err := be.FormAt(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := be.setStudies(w, append(studiesOf(at.Snapshot), src), studyKeysEdit{source: src}, at.Version); err != nil {
+			t.Fatal(err)
+		}
+		if be.goneOrGoing(src) {
+			be.withdrawStudy(w, src)
+		}
+	}
+	if err := be.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	be.declarationsScanned = nil
+	if !landed {
+		t.Fatal("the delete never scanned")
+	}
+	requireNoDanglingStudy(t, be, w, src)
+}

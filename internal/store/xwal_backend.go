@@ -114,6 +114,7 @@ type XwalBackend struct {
 	studyLanded          func(observer, source string)
 	preparedRemoves      sync.Map
 	indexListed          func(source string)
+	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
 }
 
