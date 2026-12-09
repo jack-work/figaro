@@ -144,6 +144,12 @@ func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
 		return func() {}
 	}
 	marked := e.b.markRemoving(id)
+	kept := false
+	defer func() {
+		if !kept {
+			e.b.unmarkRemoving(marked)
+		}
+	}()
 	c := &owedCheck{b: e.b}
 	for _, t := range orSelf(e.b.store.tree.DeleteSet(id), id) {
 		if huskKind(e.b.store.trunks.Kind(t)) && !e.b.studied(t) {
@@ -153,9 +159,9 @@ func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
 	}
 	p := &preparedRemove{marked: marked, owed: c.owed}
 	if _, taken := e.b.preparedRemoves.LoadOrStore(id, p); taken {
-		e.b.unmarkRemoving(marked)
 		return func() {}
 	}
+	kept = true
 	return func() {
 		e.b.preparedRemoves.CompareAndDelete(id, p)
 		e.b.unmarkRemoving(marked)

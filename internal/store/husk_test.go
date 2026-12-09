@@ -787,3 +787,17 @@ func TestADeleteThatBorrowsAnotherPrepareStaysGoingWhenThatOneLetsGo(t *testing.
 	be.removeStage = nil
 	requireNoDanglingStudy(t, be, w, src)
 }
+
+func TestAPanicInADeletesScanLeavesNothingMarked(t *testing.T) {
+	be, src, _ := racingStudyDelete(t)
+	eng := be.HierarchyEngine().(interface{ PrepareRemove(string) func() })
+	be.scanningDeclarations = func() { panic("scan broke") }
+	func() {
+		defer func() { _ = recover() }()
+		eng.PrepareRemove(src)
+	}()
+	be.scanningDeclarations = nil
+	if be.goingNow(src) {
+		t.Fatal("a delete whose scan panicked left the form marked going")
+	}
+}
