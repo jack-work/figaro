@@ -808,3 +808,48 @@ func TestAnImportFromAnUnfoldedStoreIsRefused(t *testing.T) {
 		require.Empty(t, mover(t, b).PendingImports(), "the refused import staged a graft")
 	}
 }
+
+// One return that cannot land holds only the moves of its own arias: another
+// aria moves away as usual.
+func TestAReturnThatCannotLandHoldsNoOtherMove(t *testing.T) {
+	a, b := newFedPair(t)
+	be := mover(t, a)
+	x, y := a.mint(), a.mint()
+	_, err := a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+	deps := be.Moves().Departures()
+	require.Len(t, deps, 1)
+	const token = "00000000000000000000000000000083"
+	out, err := mover(t, b).ExportComponent(x, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := be.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+	stuck := a.dir + "/arias/_moves/out/" + deps[0].Token + ".json"
+	require.NoError(t, os.Remove(stuck))
+	require.NoError(t, os.MkdirAll(stuck+"/held", 0o700))
+	t.Cleanup(func() { os.RemoveAll(stuck) })
+
+	_, err = a.as("probe").Move(callCtx(t), y, b.id)
+	require.NoError(t, err, "a return that cannot land held an unrelated move")
+	_, onA := be.Node(y)
+	require.False(t, onA)
+	_, onB := b.a.Backend.Node(y)
+	require.True(t, onB)
+
+	require.Error(t, a.hs.LetGoForTest(deps[0].Token))
+	_, here := be.Node(x)
+	require.True(t, here, "the old departure was let go over the aria that came back")
+}

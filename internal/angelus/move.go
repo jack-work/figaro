@@ -426,25 +426,35 @@ type goingHolder interface {
 	HoldGoing(ids []string) (release func())
 }
 
-func (h *handlers) landReturns(mv mover) error {
-	var errs error
+func (h *handlers) landReturns(mv mover) (unlanded map[string]error) {
 	for _, a := range mv.Moves().Arrivals() {
-		if !a.Landed && h.holdsAll(a.IDs) {
-			errs = errors.Join(errs, h.landed(mv, a))
+		if a.Landed || !h.holdsAll(a.IDs) {
+			continue
+		}
+		if err := h.landed(mv, a); err != nil {
+			if unlanded == nil {
+				unlanded = map[string]error{}
+			}
+			for _, id := range a.IDs {
+				unlanded[id] = err
+			}
 		}
 	}
-	return errs
+	return unlanded
 }
 
 func (h *handlers) letGo(mv mover, dep store.Departure) error {
-	if err := h.landReturns(mv); err != nil {
-		return err
-	}
+	unlanded := h.landReturns(mv)
 	dep, ok := mv.Moves().Departure(dep.Token)
 	if !ok {
 		return nil
 	}
 	ids := dep.Component.TrunkIDs()
+	for _, id := range ids {
+		if err := unlanded[id]; err != nil {
+			return fmt.Errorf("%s came back and its return has not landed: %w", id, err)
+		}
+	}
 	for _, id := range ids {
 		h.killSessions(id)
 	}
