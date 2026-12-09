@@ -177,9 +177,10 @@ func (h *handlers) importCommit(ctx context.Context, params json.RawMessage) (an
 	return struct{}{}, nil
 }
 
-func (h *handlers) landed(mv mover, a store.Arrival) {
+func (h *handlers) landed(mv mover, a store.Arrival) error {
 	if err := mv.Moves().Reclaim(a); err != nil {
-		slog.Error("move: old tombstones for returning arias", "token", a.Token, "err", err)
+		slog.Error("move: old tombstones for returning arias not reclaimed; the arrival is landed at the next settle", "token", a.Token, "err", err)
+		return fmt.Errorf("move %s: the returning arias' old departures: %w", a.Token, err)
 	}
 	if err := mv.Moves().Land(a.Token); err != nil && !errors.Is(err, store.ErrLandStillFailing) {
 		slog.Error("move: arrival not recorded as landed; it is retried at every settle", "token", a.Token, "err", err)
@@ -190,6 +191,7 @@ func (h *handlers) landed(mv mover, a store.Arrival) {
 		}
 	}
 	slog.Info("arias arrived", "from", a.From, "ids", a.IDs)
+	return nil
 }
 
 func (h *handlers) importAbort(ctx context.Context, params json.RawMessage) (any, error) {
@@ -235,8 +237,7 @@ func (h *handlers) importStatus(ctx context.Context, params json.RawMessage) (an
 		return rpc.ImportStatusResponse{State: rpc.ImportUnknown}, nil
 	}
 	if !a.Landed && h.holdsAll(a.IDs) {
-		h.landed(mv, a)
-		a.Landed = true
+		a.Landed = h.landed(mv, a) == nil
 	}
 	if a.Landed {
 		return rpc.ImportStatusResponse{State: rpc.ImportCommitted}, nil

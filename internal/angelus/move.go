@@ -426,16 +426,20 @@ type goingHolder interface {
 	HoldGoing(ids []string) (release func())
 }
 
-func (h *handlers) landReturns(mv mover) {
+func (h *handlers) landReturns(mv mover) error {
+	var errs error
 	for _, a := range mv.Moves().Arrivals() {
 		if !a.Landed && h.holdsAll(a.IDs) {
-			h.landed(mv, a)
+			errs = errors.Join(errs, h.landed(mv, a))
 		}
 	}
+	return errs
 }
 
 func (h *handlers) letGo(mv mover, dep store.Departure) error {
-	h.landReturns(mv)
+	if err := h.landReturns(mv); err != nil {
+		return err
+	}
 	dep, ok := mv.Moves().Departure(dep.Token)
 	if !ok {
 		return nil

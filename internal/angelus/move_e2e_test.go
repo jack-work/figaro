@@ -732,3 +732,53 @@ func TestALetGoLandsAReturnThatCommittedAfterTheTickBegan(t *testing.T) {
 	after, _ := studyDeaths(t, be, w, x)
 	require.Len(t, after, len(before), "a studier was told the aria moved while it was here")
 }
+
+// When the return's old departures cannot be reclaimed (a failed write), the
+// arrival stays unlanded for the next settle, and the old departure is not let
+// go over the aria that came back.
+func TestAReturnWhoseReclaimFailsIsNotLetGo(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	a, b := newFedPair(t)
+	be := mover(t, a)
+	x := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+	deps := be.Moves().Departures()
+	require.Len(t, deps, 1)
+	const token = "00000000000000000000000000000082"
+	out, err := mover(t, b).ExportComponent(x, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := be.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, be.CommitImport(g, digest, out.Metas))
+	outDir := a.dir + "/arias/_moves/out"
+	require.NoError(t, os.Chmod(outDir, 0o500))
+	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
+
+	require.Error(t, a.hs.LetGoForTest(deps[0].Token))
+
+	_, here := be.Node(x)
+	require.True(t, here, "the old departure was let go over the aria that came back")
+	arrival, ok := be.Moves().Arrival(token)
+	require.True(t, ok)
+	require.False(t, arrival.Landed, "an arrival whose reclaim failed was recorded as landed: it is never retried")
+	require.NoError(t, os.Chmod(outDir, 0o700))
+	require.NoError(t, a.hs.LetGoForTest(deps[0].Token))
+	_, here = be.Node(x)
+	require.True(t, here)
+	require.Empty(t, be.Moves().Departures())
+}
