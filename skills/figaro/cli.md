@@ -164,7 +164,7 @@ The wire behind all of this: the interrupt's queue disposition, the
 |---|---|
 | `figaro ls [<id>]` | List figaros. Attended, the default scope is you and everything forked below you, then a ROLES block of up to 5 roles held outside it: above you, studied by you, then held at top level, and on stderr how many more `ls -g -a` shows; detached it is home. `<id>` names another subtree, `/` is home. Alias `list`. Through a troupe door, this node's rows come from its own daemon, not from the door. Without one, it lists this node only and says how many peers it did not ask. |
 | `figaro ls ^` / `^2` / `^^` | Climb N layers: your parent's subtree, you still in it. Past the root it clamps to the top-level figaro and prints a note. |
-| `figaro ls -H` | Home view: every top-level figaro, without unbinding you. (`-h` is help, on every verb.) |
+| `figaro ls -H` | Home view: every top-level figaro, without unbinding you, then on stderr how many roles `ls -g -a` lists. (`-h` is help, on every verb.) |
 | `figaro lsh` | `ls -H`, spelled shorter. Same flags. |
 | `figaro ls -g` | Home plus the null root and outfit anchors. |
 | `figaro ls -a` / `-n N` | Remove the 10-row cap, or set it. Mutually exclusive. `-a` also lifts the ROLES cap; `-n` does not touch it. |

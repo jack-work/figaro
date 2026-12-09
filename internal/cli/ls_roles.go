@@ -45,6 +45,7 @@ type plainView struct {
 	RefusedWhy   string
 	Roles        []rolePick
 	MoreRoles    int
+	RoleCount    int
 	RoleNames    map[string]string
 }
 
@@ -56,6 +57,11 @@ func plainListing(plain, global *rpc.ListResponse, attended string, studies []st
 		everything, _ := dropExpired(global.Figaros, nowMS)
 		v.Roles, v.MoreRoles = pickRoles(everything, attended, studies, all)
 		v.RoleNames = namesOf(everything)
+		for _, f := range everything {
+			if isRoleRow(f) {
+				v.RoleCount++
+			}
+		}
 	}
 	return v
 }
@@ -202,14 +208,23 @@ func roleBlockLines(picks []rolePick, short map[string]string) []string {
 	return lines
 }
 
-func printRoleSlice(out, errw io.Writer, picks []rolePick, more int, short map[string]string, width int) {
+func printRoleSlice(out, errw io.Writer, picks []rolePick, more int, all bool, short map[string]string, width int) {
 	if lines := roleBlockLines(picks, short); len(lines) > 0 {
 		fmt.Fprintln(out)
 		for _, l := range lines {
 			fmt.Fprintln(out, truncateVisible(l, width))
 		}
 	}
-	if more > 0 {
+	switch {
+	case more > 0 && all:
+		fmt.Fprintf(errw, "\n… %d other role(s), not held above you, studied or at top level (figaro ls -g -a, or figaro form ls)\n", more)
+	case more > 0:
 		fmt.Fprintf(errw, "\n… %d more role(s) (figaro ls -g -a, or figaro form ls)\n", more)
+	}
+}
+
+func printRoleCount(errw io.Writer, n int) {
+	if n > 0 {
+		fmt.Fprintf(errw, "\n%d role(s): figaro ls -g -a\n", n)
 	}
 }

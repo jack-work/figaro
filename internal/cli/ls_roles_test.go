@@ -76,6 +76,7 @@ func TestPlainListingFixtures(t *testing.T) {
 				RefusedWhy string      `json:"refused_why"`
 				Picks      [][2]string `json:"picks"`
 				More       int         `json:"more"`
+				RoleCount  *int        `json:"role_count"`
 			} `json:"want"`
 		} `json:"cases"`
 	}
@@ -83,7 +84,7 @@ func TestPlainListingFixtures(t *testing.T) {
 	require.NotEmpty(t, fx.Cases)
 	for _, c := range fx.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			v := plainListing(&c.Plain, c.Global, c.Attended, c.Studies, c.All, 1)
+			v := plainListing(&c.Plain, c.Global, c.Attended, c.Studies, c.All, 1000)
 			arias := []string{}
 			for _, f := range v.Arias {
 				arias = append(arias, f.ID)
@@ -97,6 +98,9 @@ func TestPlainListingFixtures(t *testing.T) {
 			require.Equal(t, c.Want.RefusedWhy, v.RefusedWhy, "refused why")
 			require.Equal(t, c.Want.Picks, picks, "picks")
 			require.Equal(t, c.Want.More, v.MoreRoles, "more")
+			if c.Want.RoleCount != nil {
+				require.Equal(t, *c.Want.RoleCount, v.RoleCount, "role count")
+			}
 		})
 	}
 }

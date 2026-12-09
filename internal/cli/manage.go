@@ -180,16 +180,19 @@ func runList(loaded *config.Loaded, o lsOpts) {
 
 		limit := o.limit
 		withRoles := boundID != "" && !o.home && o.rootID == ""
+		homeView := o.rootID == "/" || (o.rootID == "" && (o.home || boundID == ""))
 		resp, err := listWithHome(ctx, acli, rpc.ListRequest{})
 		if err != nil {
 			die("list: %s", err)
 		}
 		var global *rpc.ListResponse
 		var studies []string
-		if withRoles {
+		if withRoles || homeView {
 			if g, gerr := listWithHome(ctx, acli, rpc.ListRequest{Global: true}); gerr == nil {
 				global = g
 			}
+		}
+		if withRoles {
 			if fr, ferr := acli.FormQuiet(ctx, boundID); ferr == nil {
 				studies = studiesOf(fr.Snapshot)
 			}
@@ -256,8 +259,11 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		if limit > 0 && total > limit {
 			fmt.Fprintf(stderrw, "\n… %d more (-a for all, -n N for N)\n", total-limit)
 		}
-		if global != nil {
-			printRoleSlice(stdout, stderrw, view.Roles, view.MoreRoles, view.RoleNames, width)
+		switch {
+		case global != nil && withRoles:
+			printRoleSlice(stdout, stderrw, view.Roles, view.MoreRoles, limit == 0, view.RoleNames, width)
+		case global != nil && homeView:
+			printRoleCount(stderrw, view.RoleCount)
 		}
 		if note != "" {
 			fmt.Fprintf(stderrw, "\n%s\n", note)

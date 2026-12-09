@@ -52,7 +52,22 @@
         {"id": "gone", "kind": "conversation", "state": "idle", "vector": [2], "reaps_at": 1, "last_active": 90},
         {"id": "@gone", "kind": "form", "name": "Gone", "target_aria": "gone"}
       ]},
-      "want": {"arias": ["lane"], "refused": 0, "refused_why": "", "picks": [], "more": 1}
+      "want": {"arias": ["lane"], "refused": 0, "refused_why": "", "picks": [], "more": 1, "role_count": 1}
+    },
+    {
+      "name": "the home view counts the readable roles for its sign",
+      "attended": "",
+      "studies": [],
+      "all": false,
+      "plain": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}
+      ]},
+      "global": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
+        {"id": "@a", "kind": "form", "name": "A", "target_aria": "lane"},
+        {"id": "@notes", "kind": "form", "name": "notes"}
+      ], "refused": 4},
+      "want": {"arias": ["lane"], "refused": 0, "refused_why": "", "picks": [], "more": 0, "role_count": 1}
     }
   ]
 }

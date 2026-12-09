@@ -694,7 +694,8 @@ positional slot belongs to the sub-verb.`,
 		Long: "Lists arias `ls`-style relative to where you're attended (attend is\nthe `cd`).\n\n" +
 			"Scope:\n" +
 			"  (default)     attended → you and everything forked below you (● = you);\n" +
-			"                detached → home (all top-level arias)\n" +
+			"                detached → home (all top-level arias), and on stderr\n" +
+			"                how many roles `ls -g -a` lists\n" +
 			"                attended, a ROLES block follows: up to 5 roles held\n" +
 			"                above you, studied by you, or held at top level\n" +
 			"  <id>          that aria's subtree\n" +
