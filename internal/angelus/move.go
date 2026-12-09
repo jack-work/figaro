@@ -448,11 +448,9 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 		defer hold.HoldGoing(ids)()
 	}
 	if teller, ok := mv.(formdelta.MoveTeller); ok {
-		for _, id := range ids {
-			if err := formdelta.TellMovedAway(teller, id, dep.To); err != nil {
-				slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
-					"form", id, "to", dep.To, "err", err)
-			}
+		if err := formdelta.TellAllMovedAway(teller, ids, dep.To); err != nil {
+			slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
+				"to", dep.To, "err", err)
 		}
 	}
 	if held := h.heldOf(ids); len(held) > 0 {

@@ -857,7 +857,7 @@ func deliveredView(b Backend, ariaID, fid string, beforeLT uint64) (form.Snapsho
 
 type MoveTeller interface {
 	Backend
-	StudiersOf(id string) []string
+	StudiersOfEach(ids []string) map[string][]string
 	MarkMovedAway(id, dest string) (uint64, error)
 	ObserveForAppend(aria, formID string) (undo func())
 	OpenFigIR(aria string) (arialog.Log[message.Message], error)
@@ -865,7 +865,18 @@ type MoveTeller interface {
 }
 
 func TellMovedAway(b MoveTeller, id, dest string) error {
-	studiers := b.StudiersOf(id)
+	return TellAllMovedAway(b, []string{id}, dest)
+}
+
+func TellAllMovedAway(b MoveTeller, ids []string, dest string) error {
+	var errs error
+	for id, studiers := range b.StudiersOfEach(ids) {
+		errs = errors.Join(errs, tellMovedAway(b, id, dest, studiers))
+	}
+	return errs
+}
+
+func tellMovedAway(b MoveTeller, id, dest string, studiers []string) error {
 	if len(studiers) == 0 {
 		return nil
 	}

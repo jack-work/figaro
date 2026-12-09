@@ -174,19 +174,30 @@ func (b *XwalBackend) HoldGoing(ids []string) (release func()) {
 }
 
 func (b *XwalBackend) StudiersOf(id string) []string {
-	var out []string
-	if ix, err := b.StudyIndexOf(id); err == nil {
-		for s := range ix.Studiers {
-			out = append(out, sourceID(b, s))
-		}
+	return b.StudiersOfEach([]string{id})[id]
+}
+
+func (b *XwalBackend) StudiersOfEach(ids []string) map[string][]string {
+	out := make(map[string][]string, len(ids))
+	if len(ids) == 0 {
+		return out
 	}
 	declared, _ := b.studiersBySource()
-	for _, s := range declared[strings.TrimPrefix(id, "@")] {
-		if !slices.Contains(out, s) {
-			out = append(out, s)
+	for _, id := range ids {
+		var of []string
+		if ix, err := b.StudyIndexOf(id); err == nil {
+			for s := range ix.Studiers {
+				of = append(of, sourceID(b, s))
+			}
 		}
+		for _, s := range declared[strings.TrimPrefix(id, "@")] {
+			if !slices.Contains(of, s) {
+				of = append(of, s)
+			}
+		}
+		slices.Sort(of)
+		out[id] = of
 	}
-	slices.Sort(out)
 	return out
 }
 

@@ -354,3 +354,33 @@ func TestEndingAStudyOfAFormHereThatCannotBeReadIsRefused(t *testing.T) {
 		t.Fatal("the refused end still dropped the study")
 	}
 }
+
+func TestTheStudiersOfAMovingTreeAreFoundInOneScan(t *testing.T) {
+	be := moveBackend(t)
+	var ids []string
+	for i := 0; i < 5; i++ {
+		id, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "b"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	w := newWatchers(t, be, 1)[0]
+	for _, id := range ids {
+		if _, err := be.StudyForm(w, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scans := 0
+	be.scanningDeclarations = func() { scans++ }
+	got := be.StudiersOfEach(ids)
+	be.scanningDeclarations = nil
+	if scans != 1 {
+		t.Fatalf("finding the studiers of %d forms scanned the bound forms %d times", len(ids), scans)
+	}
+	for _, id := range ids {
+		if !slices.Equal(got[id], []string{w}) {
+			t.Fatalf("studiers of %s: %v, want [%s]", id, got[id], w)
+		}
+	}
+}
