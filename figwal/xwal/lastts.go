@@ -141,7 +141,7 @@ func tailFrameTS(dir string, codec segment.SegmentCodec) int64 {
 	if err != nil {
 		return 0
 	}
-	rec, err := decodeRecordFrom(0, payload, false, verifiesReads(codec))
+	rec, err := decodeRecordFrom(0, payload, verifiesReads(codec))
 	if err != nil {
 		return 0
 	}
@@ -191,7 +191,7 @@ func (x *XWAL) hydrateLastTS() {
 		if err != nil {
 			continue
 		}
-		r, err := decodeRecordFrom(last, f, name == x.main, ch.verified)
+		r, err := decodeRecordFrom(last, f, ch.verified)
 		if err != nil {
 			continue
 		}

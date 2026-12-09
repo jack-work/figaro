@@ -141,21 +141,12 @@ func TestLegacyFramesReadZeroTS(t *testing.T) {
 		{"main with cursors", []byte(`{"m":7,"p":{},"c":{"chalkboard":3}}`)},
 	}
 	for _, tt := range legacy {
-		// Fast path (related channel).
-		rec, err := decodeRecordFrom(1, tt.frame, false, false)
+		rec, err := decodeRecordFrom(1, tt.frame, false)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
 		if rec.TS != 0 {
 			t.Errorf("%s: TS = %d, want 0", tt.name, rec.TS)
-		}
-		// Slow path (main).
-		rec, err = decodeRecordFrom(1, tt.frame, true, false)
-		if err != nil {
-			t.Fatalf("%s (main): %v", tt.name, err)
-		}
-		if rec.TS != 0 {
-			t.Errorf("%s (main): TS = %d, want 0", tt.name, rec.TS)
 		}
 	}
 }
@@ -175,8 +166,8 @@ func TestFastDecodeParsesTimestampShapes(t *testing.T) {
 		{"p64+t", []byte(`{"m":3,"p64":"eyJ6IjoxfQ==","t":9}`), 9, true},
 		{"legacy p", []byte(`{"m":3,"p":{"a":1}}`), 0, true},
 		{"legacy p+x", []byte(`{"m":3,"p":1,"x":2}`), 0, true},
-		{"x before t (non-canonical) falls back", []byte(`{"m":3,"p":true,"x":"m","t":5}`), 5, false},
-		{"t then c falls back", []byte(`{"m":3,"p":{},"t":5,"c":{"b":1}}`), 5, false},
+		{"x before t", []byte(`{"m":3,"p":true,"x":"m","t":5}`), 5, true},
+		{"t then c is left to the stamped decoder", []byte(`{"m":3,"p":{},"t":5,"c":{"b":1}}`), 5, false},
 	}
 	for _, tt := range cases {
 		_, _, _, ts, ok := fastDecodeFrame(tt.frame, false)
@@ -191,7 +182,7 @@ func TestFastDecodeParsesTimestampShapes(t *testing.T) {
 		// it — and wantTS is the truth for BOTH paths: order-agnostic
 		// json.Unmarshal reads t wherever it sits.
 		var rec Record
-		rec, err := decodeRecordFrom(1, tt.frame, true, false)
+		rec, err := decodeRecordFrom(1, tt.frame, false)
 		if err != nil {
 			t.Fatalf("%s: slow path: %v", tt.name, err)
 		}

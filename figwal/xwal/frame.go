@@ -77,9 +77,9 @@ func decodeFrame(f []byte) (uint64, []byte, error) {
 	return o.M, payload, nil
 }
 
-func decodeRecordFrom(channelLT uint64, f []byte, isMain, verified bool) (Record, error) {
-	if m, p, x, ts, ok := fastDecodeFrame(f, verified); ok && !isMain {
-		return Record{ChannelLT: channelLT, MainLT: m, Payload: p, Meta: x, TS: ts}, nil
+func decodeRecordFrom(channelLT uint64, f []byte, verified bool) (Record, error) {
+	if m, p, x, ts, c, ok := fastDecodeStampedFrame(f, verified); ok {
+		return Record{ChannelLT: channelLT, MainLT: m, Payload: p, Meta: x, TS: ts, Cursors: c}, nil
 	}
 	var o frameObj
 	if err := json.Unmarshal(f, &o); err != nil {
@@ -136,87 +136,117 @@ func fastDecodeMainLT(f []byte, verified bool) (uint64, bool) {
 }
 
 func fastDecodeFrame(f []byte, verified bool) (uint64, []byte, []byte, int64, bool) {
-	const prefix = `{"m":`
-	if len(f) <= len(prefix) || string(f[:len(prefix)]) != prefix || !(verified || json.Valid(f)) {
+	m, p, x, ts, stamped, ok := fastDecodeStampedFrame(f, verified)
+	if !ok || stamped != nil {
 		return 0, nil, nil, 0, false
 	}
-	i := len(prefix)
-	var mainLT uint64
-	start := i
-	for i < len(f) && f[i] >= '0' && f[i] <= '9' {
-		d := uint64(f[i] - '0')
-		if mainLT > (^uint64(0)-d)/10 {
-			return 0, nil, nil, 0, false
+	return m, p, x, ts, true
+}
+
+func fastDecodeStampedFrame(f []byte, verified bool) (mainLT uint64, payload, meta []byte, ts int64, cursors map[string]uint64, ok bool) {
+	if len(f) < 2 || f[0] != '{' || f[len(f)-1] != '}' || !(verified || json.Valid(f)) {
+		return 0, nil, nil, 0, nil, false
+	}
+	seen := map[string]bool{}
+	var opaque []byte
+	i := 1
+	for {
+		key, at, found := frameKey(f, i)
+		if !found || seen[key] {
+			return 0, nil, nil, 0, nil, false
 		}
-		mainLT = mainLT*10 + d
-		i++
-	}
-	if i == start {
-		return 0, nil, nil, 0, false
-	}
-	opaque := false
-	switch {
-	case i+5 <= len(f) && string(f[i:i+5]) == `,"p":`:
-		i += 5
-	case i+7 <= len(f) && string(f[i:i+7]) == `,"p64":`:
-		i += 7
-		opaque = true
-	default:
-		return 0, nil, nil, 0, false
-	}
-	end, ok := jsonValueEnd(f, i)
-	if !ok {
-		return 0, nil, nil, 0, false
-	}
-	payload := f[i:end]
-	if paddedJSON(payload) {
-		return 0, nil, nil, 0, false
-	}
-	if opaque {
-		if len(payload) < 2 || payload[0] != '"' || payload[len(payload)-1] != '"' {
-			return 0, nil, nil, 0, false
+		seen[key] = true
+		end, found := jsonValueEnd(f, at)
+		if !found {
+			return 0, nil, nil, 0, nil, false
 		}
-		decoded := make([]byte, base64.StdEncoding.DecodedLen(len(payload)-2))
-		n, err := base64.StdEncoding.Decode(decoded, payload[1:len(payload)-1])
+		value := f[at:end]
+		if (key == "p" || key == "x") && paddedJSON(value) {
+			return 0, nil, nil, 0, nil, false
+		}
+		switch key {
+		case "m":
+			if mainLT, found = frameUint(value); !found {
+				return 0, nil, nil, 0, nil, false
+			}
+		case "t":
+			n, found := frameUint(value)
+			if !found || n > 1<<63-1 {
+				return 0, nil, nil, 0, nil, false
+			}
+			ts = int64(n)
+		case "p":
+			payload = value
+		case "p64":
+			opaque = value
+		case "x":
+			meta = value
+		case "c":
+			if value[0] != '{' || json.Unmarshal(value, &cursors) != nil || cursors == nil {
+				return 0, nil, nil, 0, nil, false
+			}
+		default:
+			return 0, nil, nil, 0, nil, false
+		}
+		if end == len(f)-1 {
+			break
+		}
+		if f[end] != ',' {
+			return 0, nil, nil, 0, nil, false
+		}
+		i = end + 1
+	}
+	if !seen["m"] || seen["p"] == seen["p64"] {
+		return 0, nil, nil, 0, nil, false
+	}
+	if opaque != nil {
+		if len(opaque) < 2 || opaque[0] != '"' || opaque[len(opaque)-1] != '"' {
+			return 0, nil, nil, 0, nil, false
+		}
+		decoded := make([]byte, base64.StdEncoding.DecodedLen(len(opaque)-2))
+		n, err := base64.StdEncoding.Decode(decoded, opaque[1:len(opaque)-1])
 		if err != nil {
-			return 0, nil, nil, 0, false
+			return 0, nil, nil, 0, nil, false
 		}
 		payload = decoded[:n]
 	}
-	if end+1 == len(f) && f[end] == '}' {
-		return mainLT, payload, nil, 0, true
+	return mainLT, payload, meta, ts, cursors, true
+}
+
+func frameKey(f []byte, at int) (key string, valueAt int, ok bool) {
+	if at >= len(f) || f[at] != '"' {
+		return "", 0, false
 	}
-	var ts int64
-	const tsPrefix = `,"t":`
-	if end+len(tsPrefix) < len(f) && string(f[end:end+len(tsPrefix)]) == tsPrefix {
-		i = end + len(tsPrefix)
-		start = i
-		for i < len(f) && f[i] >= '0' && f[i] <= '9' {
-			d := int64(f[i] - '0')
-			if ts > ((1<<63-1)-d)/10 {
-				return 0, nil, nil, 0, false
+	for i := at + 1; i < len(f); i++ {
+		switch f[i] {
+		case '\\':
+			return "", 0, false
+		case '"':
+			if i+1 >= len(f) || f[i+1] != ':' {
+				return "", 0, false
 			}
-			ts = ts*10 + d
-			i++
+			return string(f[at+1 : i]), i + 2, true
 		}
-		if i == start {
-			return 0, nil, nil, 0, false
+	}
+	return "", 0, false
+}
+
+func frameUint(v []byte) (uint64, bool) {
+	if len(v) == 0 || len(v) > 1 && v[0] == '0' {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return 0, false
 		}
-		if i+1 == len(f) && f[i] == '}' {
-			return mainLT, payload, nil, ts, true
+		d := uint64(c - '0')
+		if n > (^uint64(0)-d)/10 {
+			return 0, false
 		}
-		end = i
+		n = n*10 + d
 	}
-	const metaPrefix = `,"x":`
-	if end+len(metaPrefix) >= len(f) || string(f[end:end+len(metaPrefix)]) != metaPrefix {
-		return 0, nil, nil, 0, false
-	}
-	i = end + len(metaPrefix)
-	end, ok = jsonValueEnd(f, i)
-	if !ok || end+1 != len(f) || f[end] != '}' || paddedJSON(f[i:end]) {
-		return 0, nil, nil, 0, false
-	}
-	return mainLT, payload, f[i:end], ts, true
+	return n, true
 }
 
 func paddedJSON(v []byte) bool {

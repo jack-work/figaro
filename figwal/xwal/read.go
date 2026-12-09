@@ -27,7 +27,7 @@ func (x *XWAL) ReadAt(channelName string, channelLT uint64) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	return decodeRecordFrom(channelLT, f, channelName == x.main, ch.verified)
+	return decodeRecordFrom(channelLT, f, ch.verified)
 }
 
 func (x *XWAL) Lookup(channelName string, mainLT uint64) (Record, bool, error) {
@@ -99,7 +99,7 @@ func (x *XWAL) RecordsFrom(channelName string, fromMainLT uint64, limit int) ([]
 
 	records := make([]Record, 0)
 	err = snapshot.Range(first, func(idx uint64, frame []byte) error {
-		record, err := decodeRecordFrom(idx, frame, channelName == x.main, ch.verified)
+		record, err := decodeRecordFrom(idx, frame, ch.verified)
 		if err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func (x *XWAL) LatestChannelRecord(channelName string, minMainLT uint64) (Record
 	var latest Record
 	found := false
 	err := l.Snapshot().ScanFromEnd(0, func(idx uint64, frame []byte) error {
-		record, err := decodeRecordFrom(idx, frame, channelName == x.main, ch.verified)
+		record, err := decodeRecordFrom(idx, frame, ch.verified)
 		if err != nil {
 			return err
 		}

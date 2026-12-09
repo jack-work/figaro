@@ -28,12 +28,9 @@ func TestDecodeFrameFastPathMatchesJSON(t *testing.T) {
 	}
 }
 
-func TestDecodeFrameFallsBackForNonCanonicalOrder(t *testing.T) {
+func TestAFrameInAnyFieldOrderDecodesToTheSameRecord(t *testing.T) {
 	frame := []byte(`{"p":{"ok":true},"m":7,"x":"meta"}`)
-	if _, _, _, _, ok := fastDecodeFrame(frame, false); ok {
-		t.Fatal("non-canonical frame took fast path")
-	}
-	r, err := decodeRecordFrom(3, frame, false, false)
+	r, err := decodeRecordFrom(3, frame, false)
 	if err != nil {
 		t.Fatal(err)
 	}

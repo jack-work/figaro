@@ -42,6 +42,39 @@ func FuzzFastFrameAgreesWithJSON(f *testing.F) {
 	})
 }
 
+// The stamped decoder reads every canonical frame, cursors included, as
+// encoding/json reads it.
+func FuzzFastStampedFrameAgreesWithJSON(f *testing.F) {
+	f.Add([]byte(`{"m":3,"p":{"a":1},"c":{"form":2}}`))
+	f.Add([]byte(`{"m":3,"p":"x","t":17,"x":{"k":[1,2]},"c":{"a":1,"b":2}}`))
+	f.Add([]byte(`{"m":0,"p64":"YWJj","c":{"study:x":9}}`))
+	f.Add([]byte(`{"m":1,"p":{"c":{"a":1}},"t":2}`))
+	f.Add([]byte(`{"m":1,"p":[1,"]"],"x":{"c":{"z":1}}}`))
+	f.Add([]byte(`{"c":{"form":2,"study:a":7},"m":312,"p":{"content":[],"role":"user"},"t":5}`))
+	f.Add([]byte(`{"c":{"a":1},"m":1,"m":2,"p":null}`))
+	f.Add([]byte(`{"m":1,"p":null,"q":3}`))
+	f.Fuzz(func(t *testing.T, frame []byte) {
+		if !json.Valid(frame) {
+			return
+		}
+		m, p, x, ts, c, ok := fastDecodeStampedFrame(append([]byte(nil), frame...), false)
+		if !ok {
+			return
+		}
+		var o frameObj
+		if err := json.Unmarshal(frame, &o); err != nil {
+			t.Fatalf("fast path read %q, encoding/json refuses it: %v", frame, err)
+		}
+		slow, err := o.payload()
+		if err != nil {
+			t.Fatalf("fast path read %q, slow payload refuses it: %v", frame, err)
+		}
+		if m != o.M || ts != o.T || !bytes.Equal(p, slow) || !bytes.Equal(x, o.X) || !reflect.DeepEqual(c, o.C) {
+			t.Fatalf("%q: fast m=%d t=%d p=%q x=%q c=%v; slow m=%d t=%d p=%q x=%q c=%v", frame, m, ts, p, x, c, o.M, o.T, slow, o.X, o.C)
+		}
+	})
+}
+
 func FuzzFrameRoundTrip(f *testing.F) {
 	f.Add(uint64(7), []byte(`{"a":1}`), []byte(`{"m":2}`), false, int64(5))
 	f.Add(uint64(0), []byte("raw\x00bytes"), []byte(nil), true, int64(0))
@@ -53,8 +86,8 @@ func FuzzFrameRoundTrip(f *testing.F) {
 			ts = 0
 		}
 		frame := encodeStampedFrame(mainLT, payload, meta, opaque, nil, ts)
-		for _, isMain := range []bool{false, true} {
-			r, err := decodeRecordFrom(9, frame, isMain, true)
+		{
+			r, err := decodeRecordFrom(9, frame, true)
 			if err != nil {
 				t.Fatalf("decode %q: %v", frame, err)
 			}
