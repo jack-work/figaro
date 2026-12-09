@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
 	"testing"
 
@@ -433,4 +434,43 @@ func TestABirthRefusedInItsWriteLeavesNoNodeEvenAfterAReopen(t *testing.T) {
 			require.Len(t, again.store.trunks.List(), nodes, "nor after a reopen")
 		})
 	}
+}
+
+const spawnCrashDir = "FIGARO_SPAWN_CRASH_DIR"
+
+func TestACrashAfterTheSpawnBeforeTheBirthWriteLeavesNoNode(t *testing.T) {
+	if dir := os.Getenv(spawnCrashDir); dir != "" {
+		spawnThenDie(dir, os.Getenv(birthCrashParent))
+		return
+	}
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	require.NoError(t, err)
+	parent := mustNewAriaTB(t, be)
+	nodes := len(be.store.trunks.List())
+	require.NoError(t, be.Close())
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestACrashAfterTheSpawnBeforeTheBirthWriteLeavesNoNode$")
+	cmd.Env = append(os.Environ(), spawnCrashDir+"="+dir, birthCrashParent+"="+parent)
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit, "the child must die inside the birth write: %s", out)
+	require.Equal(t, birthCrashExit, exit.ExitCode(), "child: %s %s", out, exit.Stderr)
+
+	again, err := NewXwalBackend(dir, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { again.Close() })
+	require.Len(t, again.store.trunks.List(), nodes, "a node spawned but never written is not there after the crash")
+}
+
+func spawnThenDie(dir, parent string) {
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		os.Exit(5)
+	}
+	_, _, _ = be.ForkWith(parent, 0, birth("c"), BoundBy(func(form.Snapshot) (message.Patch, error) {
+		os.Exit(birthCrashExit)
+		return message.Patch{}, nil
+	}))
+	os.Exit(6)
 }
