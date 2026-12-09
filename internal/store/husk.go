@@ -77,10 +77,6 @@ func (b *XwalBackend) studyOwed() func(string) bool {
 	return c.owed
 }
 
-func (b *XwalBackend) studiedSince(owed func(string) bool) func(string) bool {
-	return func(id string) bool { return b.studied(id) || owed(id) }
-}
-
 func (b *XwalBackend) studied(id string) bool {
 	ix, err := b.StudyIndexOf(id)
 	if err != nil {

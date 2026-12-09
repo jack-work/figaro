@@ -200,7 +200,6 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	set := e.b.huskSet(id, owed)
 	e.b.atRemoveStage(id, "decided")
 	if set == nil {
-		owed = e.b.studiedSince(owed)
 		set = e.b.huskSet(id, owed)
 	}
 	if set != nil {
