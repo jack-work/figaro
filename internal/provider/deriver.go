@@ -58,6 +58,7 @@ func (d *Deriver) SeedAt(log arialog.Log[message.Message], rows arialog.Log[[]js
 			d.lastStudy[fid] = v
 			d.lastStudyLT[fid] = at.LT
 		}
+		d.forgetEnded(at)
 	}
 	switch {
 	case d.form != nil:
@@ -246,6 +247,7 @@ func (d *Deriver) Commit(entry arialog.Entry[message.Message], msg message.Messa
 		}
 		d.lastStudyLT[fid] = entry.LT
 	}
+	d.forgetEnded(entry)
 	d.snap = form.Fold(d.snap, msg.Patches)
 }
 
@@ -290,6 +292,7 @@ func (d *Deriver) Skip(entry arialog.Entry[message.Message]) {
 		}
 		d.lastStudyLT[fid] = entry.LT
 	}
+	d.forgetEnded(entry)
 }
 
 const studyCollapseFrom = 32
@@ -342,5 +345,12 @@ func (d *Deriver) forgetGone(entry arialog.Entry[message.Message]) {
 	for _, fid := range entry.StudyGone {
 		delete(d.lastStudy, fid)
 		delete(d.lastStudyLT, fid)
+	}
+}
+
+func (d *Deriver) forgetEnded(entry arialog.Entry[message.Message]) {
+	if mark := entry.Payload.Study; mark != nil && !mark.Began {
+		delete(d.lastStudy, mark.FormID)
+		delete(d.lastStudyLT, mark.FormID)
 	}
 }

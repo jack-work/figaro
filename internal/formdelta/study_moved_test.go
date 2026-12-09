@@ -6,6 +6,7 @@ import (
 
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -107,5 +108,17 @@ func TestAMoveCutBetweenTheDeathAndTheUnlinkTellsNobodyTwice(t *testing.T) {
 	}
 	if deaths, _, _ := deathsOf(t, be, aria, src); deaths != 1 {
 		t.Fatalf("a move finished after a cut told the death %d times", deaths)
+	}
+}
+
+func TestARecordThatEndsAStudySeedsNoCursorForIt(t *testing.T) {
+	told := arialog.Entry[message.Message]{LT: 2, StudyVersions: map[string]uint64{"@f": 41, "@g": 7},
+		Payload: message.Message{Role: message.RoleInput, Study: &message.StudyMark{FormID: "@f"}}}
+	seed := SeedFrom(told)
+	if v, ok := seed.Studies["@f"]; ok {
+		t.Fatalf("a study that ended seeds the next window at %d: a form that comes back skips its change numbered %d", v, v)
+	}
+	if seed.Studies["@g"] != 7 {
+		t.Fatalf("another study's cursor was lost: %v", seed.Studies)
 	}
 }

@@ -42,7 +42,17 @@ func SeedFrom(e arialog.Entry[message.Message]) Seed {
 			s.Studies[k] = v
 		}
 	}
+	if fid, ok := StudyEnded(e); ok {
+		delete(s.Studies, fid)
+	}
 	return s
+}
+
+func StudyEnded(e arialog.Entry[message.Message]) (string, bool) {
+	if mark := e.Payload.Study; mark != nil && !mark.Began {
+		return mark.FormID, true
+	}
+	return "", false
 }
 
 // PerRecord returns each record's deltas keyed by LT, then "<formid>.<path>".
@@ -276,6 +286,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				for _, fid := range entry.StudyGone {
 					wasGone[fid] = true
 				}
+				if fid, ok := StudyEnded(entry); ok {
+					delete(lastStudy, fid)
+				}
 				continue
 			}
 		}
@@ -431,6 +444,9 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		}
 		if len(sd) > 0 {
 			deltas = merge(deltas, sd)
+		}
+		if fid, ok := StudyEnded(entry); ok {
+			delete(lastStudy, fid)
 		}
 
 		if len(deltas) > 0 {

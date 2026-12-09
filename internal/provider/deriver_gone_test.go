@@ -25,3 +25,18 @@ func TestAStudiedFormThatLeftIsForgottenSoItsReturnStartsWhole(t *testing.T) {
 		t.Fatalf("the returned form's cursor is %d, want 3", d.lastStudy["@f"])
 	}
 }
+
+func TestAStudyThatEndsAtItsSourcesMoveIsForgottenSoItsReturnStartsWhole(t *testing.T) {
+	d := NewDeriver(nil, nil)
+	d.Skip(arialog.Entry[message.Message]{LT: 1, StudyVersions: map[string]uint64{"@f": 40}})
+	told := arialog.Entry[message.Message]{LT: 2, StudyVersions: map[string]uint64{"@f": 41},
+		Payload: message.Message{Role: message.RoleInput, Study: &message.StudyMark{FormID: "@f"}}}
+	d.Commit(told, message.Message{Role: message.RoleInput, StudyPatches: map[string][]message.Patch{"@f": nil}})
+	if v, ok := d.lastStudy["@f"]; ok {
+		t.Fatalf("the cursor %d of the old home's death outlives the study: the destination's change numbered %d is skipped on return", v, v)
+	}
+	d.Skip(arialog.Entry[message.Message]{LT: 3, StudyVersions: map[string]uint64{"@f": 41}})
+	if d.lastStudy["@f"] != 41 {
+		t.Fatalf("the returned form's cursor is %d, want 41", d.lastStudy["@f"])
+	}
+}
