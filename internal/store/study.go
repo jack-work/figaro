@@ -231,3 +231,26 @@ func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {
 		slog.Warn("study: a withdrawn study not settled", "aria", observerID, "form", sourceFormID, "err", err)
 	}
 }
+
+// DropGoneStudy ends a study whose source is no longer in this store, once the
+// studier has been told of its death; it does nothing while the source is here
+// or the study is not declared.
+func (b *XwalBackend) DropGoneStudy(observerID, sourceFormID string) error {
+	if _, here := b.store.trunks.Kind(sourceFormID); here {
+		return nil
+	}
+	at, err := b.FormAt(observerID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(studiesOf(at.Snapshot), sourceFormID) {
+		if _, err := b.DropForm(observerID, sourceFormID); err != nil {
+			return err
+		}
+	}
+	if err := b.SettleDroppedStudy(observerID, sourceFormID); err != nil {
+		return err
+	}
+	b.store.forgetObserved(observerID, sourceFormID)
+	return nil
+}

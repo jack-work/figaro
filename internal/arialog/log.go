@@ -18,6 +18,7 @@ type Entry[T any] struct {
 	FormChannelVersion uint64
 
 	StudyVersions map[string]uint64
+	StudyGone     []string
 
 	EncodedBytes int
 

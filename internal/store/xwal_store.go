@@ -1289,12 +1289,31 @@ const KindNull = string(kindNull)
 
 const studyCursorPrefix = "form:"
 
+// GoneStudyStamp is the cursor a record carries for a studied form that is no
+// longer in this store; it is never a real version and never leaves the store
+// as one: readers see the form in StudyGone instead.
+const GoneStudyStamp = uint64(1<<63 - 1)
+
+func goneStudies(cursors map[string]uint64) []string {
+	var gone []string
+	for k, v := range cursors {
+		if rest, ok := strings.CutPrefix(k, studyCursorPrefix); ok && v == GoneStudyStamp {
+			gone = append(gone, rest)
+		}
+	}
+	slices.Sort(gone)
+	return gone
+}
+
 const legacyCursorPrefix = "libretto:"
 
 func (s *XwalStore) studyCursors(cursors map[string]uint64) map[string]uint64 {
 	var out map[string]uint64
 	for k, v := range cursors {
 		if rest, ok := strings.CutPrefix(k, studyCursorPrefix); ok {
+			if v == GoneStudyStamp {
+				continue
+			}
 			if out == nil {
 				out = map[string]uint64{}
 			}
@@ -1340,6 +1359,26 @@ func (s *XwalStore) SetObservedForms(ariaID string, formIDs []string) {
 	s.observedMu.Unlock()
 }
 
+func (s *XwalStore) forgetObserved(ariaID, formID string) {
+	s.observedMu.Lock()
+	defer s.observedMu.Unlock()
+	cur := *s.observed.Load()
+	ids := cur[ariaID]
+	if !slices.Contains(ids, formID) {
+		return
+	}
+	next := make(map[string][]string, len(cur))
+	for k, v := range cur {
+		next[k] = v
+	}
+	if left := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == formID }); len(left) > 0 {
+		next[ariaID] = left
+	} else {
+		delete(next, ariaID)
+	}
+	s.observed.Store(&next)
+}
+
 func (s *XwalStore) observedCursors(ariaID string) map[string]uint64 {
 	ids := (*s.observed.Load())[ariaID]
 	if len(ids) == 0 {
@@ -1353,6 +1392,8 @@ func (s *XwalStore) observedCursors(ariaID string) map[string]uint64 {
 		}
 		if ok {
 			out[studyCursorPrefix+fid] = v
+		} else if _, here := s.trunks.Kind(fid); !here {
+			out[studyCursorPrefix+fid] = GoneStudyStamp
 		}
 	}
 	return out

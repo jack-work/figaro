@@ -84,6 +84,7 @@ func decodeRecordInto[T any](r xwal.Record, alias bool) (arialog.Entry[T], bool)
 		FigaroHash:         recordHashOf(r.Meta),
 		FormChannelVersion: r.Cursors[chanForm],
 		StudyVersions:      studyCursors(r.Cursors),
+		StudyGone:          goneStudies(r.Cursors),
 		EncodedBytes:       len(r.Payload),
 	}, true
 }
@@ -518,6 +519,7 @@ func (l *xwalLog[T]) Append(e arialog.Entry[T]) (arialog.Entry[T], error) {
 		// the main channel's lock.
 		e.FormChannelVersion = cursors[chanForm]
 		e.StudyVersions = studyCursors(cursors)
+		e.StudyGone = goneStudies(cursors)
 		return e, nil
 	}
 	appendTo := l.store.trunks.Append
@@ -578,6 +580,7 @@ func (l *xwalLog[T]) decodeRecord(r xwal.Record, alias bool) (arialog.Entry[T], 
 	e, ok := decodeRecordInto[T](r, alias)
 	if ok {
 		e.StudyVersions = l.store.studyCursors(r.Cursors)
+		e.StudyGone = goneStudies(r.Cursors)
 	}
 	return e, ok
 }

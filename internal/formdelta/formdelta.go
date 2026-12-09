@@ -30,10 +30,11 @@ type Backend interface {
 type Seed struct {
 	Form    uint64
 	Studies map[string]uint64
+	Gone    []string
 }
 
 func SeedFrom(e arialog.Entry[message.Message]) Seed {
-	s := Seed{Form: e.FormChannelVersion}
+	s := Seed{Form: e.FormChannelVersion, Gone: e.StudyGone}
 	if len(e.StudyVersions) > 0 {
 		s.Studies = make(map[string]uint64, len(e.StudyVersions))
 		for k, v := range e.StudyVersions {
@@ -140,6 +141,10 @@ type rebaseLedger interface {
 	MarkStudyRebase(ariaID, fid string, owed bool) error
 }
 
+type goneDropper interface {
+	DropGoneStudy(ariaID, fid string) error
+}
+
 const studyStallBound = 16
 
 type pass struct {
@@ -162,7 +167,7 @@ func heal(b Backend, ariaID string, seed Seed, entries []arialog.Entry[message.M
 }
 
 func RecordDelivered(b Backend, ariaID string, log arialog.Log[message.Message], e arialog.Entry[message.Message]) error {
-	if len(e.StudyVersions) == 0 {
+	if len(e.StudyVersions) == 0 && len(e.StudyGone) == 0 {
 		return nil
 	}
 	from := e.LT
@@ -207,6 +212,11 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 	}
 	studied := map[string]*studiedForm{}
 	observer := observerState{b: b, id: ariaID}
+	wasGone := map[string]bool{}
+	for _, fid := range seed.Gone {
+		wasGone[fid] = true
+	}
+	dropper, _ := b.(goneDropper)
 
 	rows := openStudyRows(b, ariaID, entries)
 	owedRebase := map[string]bool{}
@@ -261,6 +271,10 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				if len(deltas) > 0 {
 					out[entry.LT] = deltas
 				}
+				wasGone = map[string]bool{}
+				for _, fid := range entry.StudyGone {
+					wasGone[fid] = true
+				}
 				continue
 			}
 		}
@@ -268,6 +282,22 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		var sd map[string]livedoc.FormDelta
 		var resynced, lost, rebased, died map[string]bool
 		giveUp := heals && run.giveUpAt == entry.LT
+		before := wasGone
+		nowGone := map[string]bool{}
+		for _, fid := range entry.StudyGone {
+			nowGone[fid] = true
+			if wasGone[fid] {
+				continue
+			}
+			delete(lastStudy, fid)
+			if studied[fid] == nil {
+				studied[fid] = &studiedForm{gone: true}
+			}
+			resynced = withForm(resynced, fid)
+			died = withForm(died, fid)
+			advanced = true
+		}
+		wasGone = nowGone
 		for fid, upTo := range entry.StudyVersions {
 			prev := lastStudy[fid]
 			lastStudy[fid] = maxU64(prev, upTo)
@@ -382,6 +412,19 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 					if err := markRebase(fid, false); err != nil {
 						foldErr = errors.Join(foldErr, err)
 					}
+				}
+				for fid := range nowGone {
+					before[fid] = true
+				}
+			}
+		}
+		if heals && dropper != nil && !stopRows {
+			for fid := range nowGone {
+				if !before[fid] {
+					continue
+				}
+				if err := dropper.DropGoneStudy(ariaID, fid); err != nil {
+					foldErr = errors.Join(foldErr, err)
 				}
 			}
 		}
