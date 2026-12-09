@@ -2,29 +2,57 @@
   "cases": [
     {
       "name": "the not-listed line counts the plain listing's arias only, not the global listing's forms",
-      "attended": "lane", "studies": [], "all": false,
-      "plain": {"figaros": [{"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}],
-                "refused": 2, "refused_why": "no read grant"},
-      "global": {"figaros": [{"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}],
-                 "refused": 9, "refused_why": "no read grant on a form"},
+      "attended": "lane",
+      "studies": [],
+      "all": false,
+      "plain": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}
+      ], "refused": 2, "refused_why": "no read grant"},
+      "global": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}
+      ], "refused": 9, "refused_why": "no read grant on a form"},
       "want": {"arias": ["lane"], "refused": 2, "refused_why": "no read grant", "picks": [], "more": 0}
     },
     {
       "name": "an unreadable role is neither named nor counted in the role sign",
-      "attended": "lane", "studies": ["@hidden"], "all": false,
-      "plain": {"figaros": [{"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
-                            {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90}]},
-      "global": {"figaros": [{"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
-                             {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90},
-                             {"id": "@boss", "kind": "form", "name": "Boss", "target_aria": "boss"}],
-                 "refused": 1, "refused_why": "the @hidden role is not readable"},
+      "attended": "lane",
+      "studies": ["@hidden"],
+      "all": false,
+      "plain": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
+        {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90}
+      ]},
+      "global": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
+        {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90},
+        {"id": "@boss", "kind": "form", "name": "Boss", "target_aria": "boss"}
+      ], "refused": 1, "refused_why": "the @hidden role is not readable"},
       "want": {"arias": ["lane", "boss"], "refused": 0, "refused_why": "", "picks": [["@boss", "root"]], "more": 0}
     },
     {
       "name": "no global listing (attended elsewhere, or it failed) draws the rows and no block",
-      "attended": "lane", "studies": [], "all": false,
-      "plain": {"figaros": [{"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}]},
+      "attended": "lane",
+      "studies": [],
+      "all": false,
+      "plain": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}
+      ]},
       "want": {"arias": ["lane"], "refused": 0, "refused_why": "", "picks": [], "more": 0}
+    },
+    {
+      "name": "a role whose holder's lifetime is spent is dropped before picking, and still counted",
+      "attended": "lane",
+      "studies": [],
+      "all": false,
+      "plain": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100}
+      ]},
+      "global": {"figaros": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
+        {"id": "gone", "kind": "conversation", "state": "idle", "vector": [2], "reaps_at": 1, "last_active": 90},
+        {"id": "@gone", "kind": "form", "name": "Gone", "target_aria": "gone"}
+      ]},
+      "want": {"arias": ["lane"], "refused": 0, "refused_why": "", "picks": [], "more": 1}
     }
   ]
 }

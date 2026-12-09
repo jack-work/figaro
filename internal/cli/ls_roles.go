@@ -48,9 +48,6 @@ type plainView struct {
 	RoleNames    map[string]string
 }
 
-// plainListing is what plain ls prints from its two listings: the rows and
-// the refusal line from the plain one, the role block from the global one,
-// whose refusals mix forms in and so are never shown.
 func plainListing(plain, global *rpc.ListResponse, attended string, studies []string, all bool, nowMS int64) plainView {
 	v := plainView{Refused: plain.Refused, RefusedWhy: plain.RefusedWhy}
 	v.Arias, v.Hidden = dropExpired(plain.Figaros, nowMS)
@@ -75,9 +72,6 @@ func studiesOf(snap form.Snapshot) []string {
 	return ids
 }
 
-// pickRoles chooses the roles plain ls draws under the attended subtree: the
-// roles above it, the roles it studies, then the roles held at top level. It
-// returns them and how many roles in the listing it left out.
 func pickRoles(figs []rpc.FigaroInfoResponse, attended string, studies []string, all bool) ([]rolePick, int) {
 	byID := make(map[string]rpc.FigaroInfoResponse, len(figs))
 	for _, f := range figs {

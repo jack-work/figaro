@@ -2,7 +2,9 @@
   "cases": [
     {
       "name": "a lane sees its lead's role above it and the root's role at top level",
-      "attended": "lane", "studies": [], "all": false,
+      "attended": "lane",
+      "studies": [],
+      "all": false,
       "rows": [
         {"id": "king", "handle": "usher-poultry", "kind": "conversation", "state": "idle", "vector": [1], "last_active": 300},
         {"id": "lead", "handle": "nylon-itunes", "kind": "conversation", "state": "idle", "vector": [2], "last_active": 200},
@@ -10,19 +12,17 @@
         {"id": "@king", "handle": "@mahogany-apple", "kind": "form", "state": "form", "name": "King", "target_aria": "king", "last_active": 10},
         {"id": "@lead", "handle": "@rewrite-usher", "kind": "form", "state": "form", "name": "Engineer", "target_aria": "lead", "last_active": 20}
       ],
-      "want": {
-        "picks": [["@lead", "above"], ["@king", "root"]],
-        "more": 0,
-        "block": [
-          "ROLE       FORM             HOLDER           WHY",
-          "@Engineer  @rewrite-usher   → nylon-itunes   above",
-          "@King      @mahogany-apple  → usher-poultry  root"
-        ]
-      }
+      "want": {"picks": [["@lead", "above"], ["@king", "root"]], "more": 0, "block": [
+        "ROLE       FORM             HOLDER           WHY",
+        "@Engineer  @rewrite-usher   → nylon-itunes   above",
+        "@King      @mahogany-apple  → usher-poultry  root"
+      ]}
     },
     {
       "name": "a studied role comes after the roles above and before the top-level ones",
-      "attended": "lane", "studies": ["@rev", "@gone"], "all": false,
+      "attended": "lane",
+      "studies": ["@rev", "@gone"],
+      "all": false,
       "rows": [
         {"id": "king", "handle": "usher-poultry", "kind": "conversation", "vector": [1], "last_active": 300},
         {"id": "rev", "handle": "gooey-licorice", "kind": "conversation", "vector": [1, 1], "parent": "king", "last_active": 250},
@@ -36,7 +36,9 @@
     },
     {
       "name": "an aria drawn under a role form finds that role above it once",
-      "attended": "lane", "studies": [], "all": false,
+      "attended": "lane",
+      "studies": [],
+      "all": false,
       "rows": [
         {"id": "@seat", "handle": "@oak-chair", "kind": "form", "name": "Seat", "target_aria": "holder", "last_active": 5},
         {"id": "holder", "handle": "quiet-heron", "kind": "conversation", "vector": [1], "present": "@seat", "last_active": 50},
@@ -45,8 +47,42 @@
       "want": {"picks": [["@seat", "above"]], "more": 0}
     },
     {
+      "name": "the walk up follows where a row is drawn (present), not where it forked from (parent)",
+      "attended": "lane",
+      "studies": [],
+      "all": false,
+      "rows": [
+        {"id": "other", "kind": "conversation", "vector": [1], "last_active": 50},
+        {"id": "x", "kind": "conversation", "vector": [2], "last_active": 40},
+        {"id": "y", "kind": "conversation", "vector": [3], "last_active": 30},
+        {"id": "mid", "kind": "conversation", "vector": [3, 1], "parent": "x", "present": "y", "last_active": 20},
+        {"id": "lane", "kind": "conversation", "vector": [3, 1, 1], "parent": "other", "present": "mid", "last_active": 10},
+        {"id": "@other", "kind": "form", "name": "Other", "target_aria": "other"},
+        {"id": "@x", "kind": "form", "name": "X", "target_aria": "x"},
+        {"id": "@y", "kind": "form", "name": "Y", "target_aria": "y"}
+      ],
+      "want": {"picks": [["@y", "above"], ["@other", "root"], ["@x", "root"]], "more": 0}
+    },
+    {
+      "name": "two studied roles come most recently active first",
+      "attended": "lane",
+      "studies": ["@a", "@b"],
+      "all": false,
+      "rows": [
+        {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
+        {"id": "top", "kind": "conversation", "vector": [2], "last_active": 90},
+        {"id": "ha", "kind": "conversation", "vector": [2, 1], "parent": "top", "last_active": 80},
+        {"id": "hb", "kind": "conversation", "vector": [2, 2], "parent": "top", "last_active": 70},
+        {"id": "@a", "kind": "form", "name": "A", "target_aria": "ha", "last_active": 10},
+        {"id": "@b", "kind": "form", "name": "B", "target_aria": "hb", "last_active": 20}
+      ],
+      "want": {"picks": [["@b", "studied"], ["@a", "studied"]], "more": 0}
+    },
+    {
       "name": "the cap is five, top-level roles by holder recency, the rest counted",
-      "attended": "solo", "studies": [], "all": false,
+      "attended": "solo",
+      "studies": [],
+      "all": false,
       "rows": [
         {"id": "solo", "handle": "lone-wolf", "kind": "conversation", "vector": [9], "last_active": 1},
         {"id": "h1", "kind": "conversation", "vector": [1], "last_active": 10},
@@ -68,7 +104,9 @@
     },
     {
       "name": "-a lifts the cap but keeps the three classes",
-      "attended": "solo", "studies": [], "all": true,
+      "attended": "solo",
+      "studies": [],
+      "all": true,
       "rows": [
         {"id": "solo", "kind": "conversation", "vector": [9], "last_active": 1},
         {"id": "h1", "kind": "conversation", "vector": [1], "last_active": 10},
@@ -90,7 +128,9 @@
     },
     {
       "name": "retired, reaped and vanished holders, and roles held in the subtree, are dropped but counted",
-      "attended": "lane", "studies": ["@unread"], "all": false,
+      "attended": "lane",
+      "studies": ["@unread"],
+      "all": false,
       "rows": [
         {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
         {"id": "kid", "kind": "conversation", "vector": [1, 1], "parent": "lane", "last_active": 90},
@@ -102,20 +142,26 @@
         {"id": "@dead", "kind": "form", "name": "Dead", "target_aria": "dead"},
         {"id": "@unread", "kind": "form", "name": "Unread", "target_aria": "hidden-holder"}
       ],
-      "want": {"picks": [], "more": 5, "block": []}
+      "want": {"picks": [], "more": 5, "block": [
+      ]}
     },
     {
       "name": "a role the caller cannot read is not in the listing, so it is never named or counted",
-      "attended": "lane", "studies": ["@secret"], "all": false,
+      "attended": "lane",
+      "studies": ["@secret"],
+      "all": false,
       "rows": [
         {"id": "lane", "kind": "conversation", "vector": [1], "last_active": 100},
         {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90}
       ],
-      "want": {"picks": [], "more": 0, "block": []}
+      "want": {"picks": [], "more": 0, "block": [
+      ]}
     },
     {
       "name": "an attended aria missing from the listing draws no block",
-      "attended": "elsewhere", "studies": [], "all": false,
+      "attended": "elsewhere",
+      "studies": [],
+      "all": false,
       "rows": [
         {"id": "boss", "kind": "conversation", "vector": [2], "last_active": 90},
         {"id": "@boss", "kind": "form", "name": "Boss", "target_aria": "boss"}
@@ -124,7 +170,9 @@
     },
     {
       "name": "ceremonial anchors and unbound forms that are not roles are ignored",
-      "attended": "lane", "studies": [], "all": false,
+      "attended": "lane",
+      "studies": [],
+      "all": false,
       "rows": [
         {"id": "null", "kind": "null", "state": "anchor"},
         {"id": "outfit-x", "kind": "outfit", "state": "anchor", "vector": [5]},
