@@ -568,3 +568,36 @@ func TestAResidentStudierIsToldTheMoveOnceThroughItsAgent(t *testing.T) {
 	require.Same(t, agent, a.a.Registry.Get(w), "the studier stopped being resident")
 	require.NotContains(t, agent.StudyList(), x, "the running agent still holds the study of a form that left")
 }
+
+// An arrival that never recorded itself as landed (its write failed) is landed
+// again at every settle. When the aria has since left once more, landing the
+// old arrival must not reclaim the new departure.
+func TestAStaleArrivalDoesNotSwallowALaterDeparture(t *testing.T) {
+	a, b := newFedPair(t)
+	x, w := a.mint(), a.mint()
+	ctx := callCtx(t)
+	_, err := a.as("probe").Move(ctx, x, b.id)
+	require.NoError(t, err)
+	_, err = b.as("probe").Move(ctx, x, a.id)
+	require.NoError(t, err)
+	be := mover(t, a)
+	comp, err := be.Component(x)
+	require.NoError(t, err)
+	require.NoError(t, be.Moves().Arrive(store.Arrival{Token: "00000000000000000000000000000071", From: b.id, Caller: "probe", IDs: comp.TrunkIDs()}))
+	decl, err := be.StudyForm(w, x, nil)
+	require.NoError(t, err)
+	be.SetObservedForms(w, decl.Studies)
+
+	_, err = a.as("probe").Move(ctx, x, b.id)
+	require.NoError(t, err)
+
+	_, onA := be.Node(x)
+	_, onB := b.a.Backend.Node(x)
+	require.False(t, onA, "the old home was never let go: the aria lives on both nodes")
+	require.True(t, onB)
+	tomb, ok := be.Moves().Tombstone(x)
+	require.True(t, ok, "the old home forgot where the aria went")
+	require.Equal(t, b.id, tomb.To)
+	deaths, _ := studyDeaths(t, be, w, x)
+	require.Len(t, deaths, 1, "the studier was not told the move exactly once")
+}

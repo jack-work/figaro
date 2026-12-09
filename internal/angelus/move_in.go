@@ -175,11 +175,11 @@ func (h *handlers) importCommit(ctx context.Context, params json.RawMessage) (an
 }
 
 func (h *handlers) landed(mv mover, a store.Arrival) {
-	if err := mv.Moves().Reclaim(a.IDs); err != nil {
+	if err := mv.Moves().Reclaim(a); err != nil {
 		slog.Error("move: old tombstones for returning arias", "token", a.Token, "err", err)
 	}
-	if err := mv.Moves().Land(a.Token); err != nil {
-		slog.Error("move: arrival not recorded as landed", "token", a.Token, "err", err)
+	if err := mv.Moves().Land(a.Token); err != nil && !errors.Is(err, store.ErrLandStillFailing) {
+		slog.Error("move: arrival not recorded as landed; it is retried at every settle", "token", a.Token, "err", err)
 	}
 	if h.fed != nil {
 		for _, id := range a.IDs {

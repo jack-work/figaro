@@ -33,6 +33,7 @@ type Departure struct {
 	To        string                `json:"to"`
 	State     MoveState             `json:"state"`
 	AtMS      int64                 `json:"at_ms"`
+	Seq       uint64                `json:"seq,omitempty"`
 	Component xwal.Component        `json:"component"`
 	Facts     map[string]MovedFacts `json:"facts"`
 }
@@ -43,6 +44,9 @@ type Arrival struct {
 	Caller string   `json:"caller"`
 	IDs    []string `json:"ids"`
 	Landed bool     `json:"landed,omitempty"`
+	Seq    uint64   `json:"seq,omitempty"`
+
+	landFailed bool
 }
 
 type Tombstone struct {
@@ -58,6 +62,7 @@ type Moves struct {
 	tombs atomic.Int64
 
 	mu       sync.RWMutex
+	seq      uint64
 	departed map[string]*Departure
 	byID     map[string]string
 	arrived  map[string]*Arrival
@@ -81,6 +86,7 @@ func OpenMoves(root string) (*Moves, error) {
 	}
 	for _, d := range outs {
 		m.indexLocked(d)
+		m.seq = max(m.seq, d.Seq)
 	}
 	ins, err := readAllJSON[Arrival](filepath.Join(m.dir, "in"))
 	if err != nil {
@@ -88,6 +94,7 @@ func OpenMoves(root string) (*Moves, error) {
 	}
 	for _, a := range ins {
 		m.arrived[a.Token] = a
+		m.seq = max(m.seq, a.Seq)
 	}
 	return m, nil
 }
@@ -175,9 +182,11 @@ func (m *Moves) Depart(d Departure) error {
 		}
 	}
 	d.State = MovePending
+	d.Seq = m.seq + 1
 	if err := m.write("out", d.Token, d); err != nil {
 		return err
 	}
+	m.seq = d.Seq
 	m.indexLocked(&d)
 	return nil
 }
@@ -307,9 +316,11 @@ func (m *Moves) Arrive(a Arrival) error {
 	if _, ok := m.arrived[a.Token]; ok {
 		return fmt.Errorf("store: move %s already arriving", a.Token)
 	}
+	a.Seq = m.seq + 1
 	if err := m.write("in", a.Token, a); err != nil {
 		return err
 	}
+	m.seq = a.Seq
 	m.arrived[a.Token] = &a
 	return nil
 }
@@ -345,11 +356,17 @@ func (m *Moves) Land(token string) error {
 	next := *a
 	next.Landed = true
 	if err := m.write("in", token, next); err != nil {
+		if a.landFailed {
+			return fmt.Errorf("%w: %w", ErrLandStillFailing, err)
+		}
+		a.landFailed = true
 		return err
 	}
 	m.arrived[token] = &next
 	return nil
 }
+
+var ErrLandStillFailing = errors.New("store: the arrival still cannot be recorded as landed")
 
 func (m *Moves) Abandon(token string) error {
 	m.mu.Lock()
@@ -368,18 +385,23 @@ func (m *Moves) Abandon(token string) error {
 	return nil
 }
 
-func (m *Moves) Reclaim(ids []string) error {
+func (m *Moves) Reclaim(a Arrival) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	back := map[string]bool{}
-	for _, id := range ids {
+	for _, id := range a.IDs {
 		back[id] = true
 	}
 	touched := map[string]bool{}
-	for _, id := range ids {
-		if tok, ok := m.byID[id]; ok {
-			touched[tok] = true
+	for _, id := range a.IDs {
+		tok, ok := m.byID[id]
+		if !ok {
+			continue
 		}
+		if d := m.departed[tok]; a.Seq != 0 && d.Seq != 0 && d.Seq > a.Seq {
+			continue
+		}
+		touched[tok] = true
 	}
 	for tok := range touched {
 		d := *m.departed[tok]

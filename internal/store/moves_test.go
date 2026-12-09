@@ -1,6 +1,9 @@
 package store
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jack-work/figaro/figwal/xwal"
@@ -83,7 +86,7 @@ func TestAReturningAriaIsReclaimed(t *testing.T) {
 	if err := m.Settle("t1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Reclaim([]string{"b"}); err != nil {
+	if err := m.Reclaim(Arrival{IDs: []string{"b"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := m.Tombstone("b"); ok {
@@ -92,7 +95,7 @@ func TestAReturningAriaIsReclaimed(t *testing.T) {
 	if _, ok := m.Tombstone("a"); !ok {
 		t.Fatal("a stopped forwarding")
 	}
-	if err := m.Reclaim([]string{"a"}); err != nil {
+	if err := m.Reclaim(Arrival{IDs: []string{"a"}}); err != nil {
 		t.Fatal(err)
 	}
 	m, err = OpenMoves(root)
@@ -101,5 +104,81 @@ func TestAReturningAriaIsReclaimed(t *testing.T) {
 	}
 	if len(m.Departures()) != 0 || len(m.MatchTombstones("", -1)) != 0 {
 		t.Fatalf("an emptied departure was kept: %+v", m.Departures())
+	}
+}
+
+// An arrival that never landed must not reclaim a move away made after it:
+// the aria left again, and that departure is the one that forwards it.
+func TestAnArrivalReclaimsOnlyTheDeparturesBeforeIt(t *testing.T) {
+	root := t.TempDir()
+	m, err := OpenMoves(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Depart(departureOf("t1", "nb", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Arrive(Arrival{Token: "t2", From: "nb", IDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(mustArrival(t, m, "t2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Depart(departureOf("t3", "nb", "a")); err != nil {
+		t.Fatal(err)
+	}
+	m, err = OpenMoves(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(mustArrival(t, m, "t2")); err != nil {
+		t.Fatal(err)
+	}
+	if tomb, ok := m.Tombstone("a"); !ok || tomb.To != "nb" {
+		t.Fatal("an old arrival reclaimed the departure made after it: the aria is forwarded nowhere")
+	}
+	if _, ok := m.Departure("t3"); !ok {
+		t.Fatal("the later departure is gone")
+	}
+}
+
+func mustArrival(t *testing.T, m *Moves, token string) Arrival {
+	t.Helper()
+	a, ok := m.Arrival(token)
+	if !ok {
+		t.Fatalf("no arrival %s", token)
+	}
+	return a
+}
+
+func TestALandThatKeepsFailingSaysSoOnce(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	m, err := OpenMoves(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Arrive(Arrival{Token: "t1", From: "nb", IDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	in := filepath.Join(m.dir, "in")
+	if err := os.Chmod(in, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(in, 0o700) })
+	first := m.Land("t1")
+	if first == nil || errors.Is(first, ErrLandStillFailing) {
+		t.Fatalf("the first failed land: %v", first)
+	}
+	if again := m.Land("t1"); !errors.Is(again, ErrLandStillFailing) {
+		t.Fatalf("a land failing again is not told apart from the first: %v", again)
+	}
+	if a := mustArrival(t, m, "t1"); a.Landed {
+		t.Fatal("a land that failed is recorded as landed")
+	}
+	os.Chmod(in, 0o700)
+	if err := m.Land("t1"); err != nil {
+		t.Fatal(err)
 	}
 }
