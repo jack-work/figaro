@@ -27,7 +27,10 @@ func TestPrefetchStopsWhenAPageMakesNoProgress(t *testing.T) {
 	}
 
 	done := make(chan struct{})
-	go in.prefetchTranscriptPages(req, done)
+	in.mu.Lock()
+	in.pageInFlight, in.pageDone = true, done
+	in.mu.Unlock()
+	go in.prefetchTranscriptPages(context.Background(), req, done)
 
 	select {
 	case <-done:

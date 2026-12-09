@@ -150,6 +150,8 @@ type interactiveInput struct {
 	searchDone     chan struct{}
 	pageInFlight   bool
 	pageDone       chan struct{}
+	pageGen        uint64
+	pageCancel     context.CancelFunc
 	pageWanted     bool
 	caughtUp       bool
 	gate           inputGate
@@ -294,8 +296,12 @@ func (in *interactiveInput) pageTranscript() {
 		return
 	}
 	if in.pageInFlight {
-		in.mu.Unlock()
-		return
+		if in.pageGen == in.lt.tr.subjectGen {
+			in.mu.Unlock()
+			return
+		}
+		in.pageCancel()
+		in.pageInFlight, in.pageDone = false, nil
 	}
 	req, need := in.lt.transcriptPageCursor()
 	if !need {
@@ -305,14 +311,20 @@ func (in *interactiveInput) pageTranscript() {
 	in.pageInFlight = true
 	done := make(chan struct{})
 	in.pageDone = done
+	in.pageGen = in.lt.tr.subjectGen
+	ctx, cancel := context.WithCancel(context.Background())
+	in.pageCancel = cancel
 	in.mu.Unlock()
-	goSettled(func() { in.prefetchTranscriptPages(req, done) })
+	goSettled(func() {
+		defer cancel()
+		in.prefetchTranscriptPages(ctx, req, done)
+	})
 }
 
-func (in *interactiveInput) prefetchTranscriptPages(req transcriptPageRequest, done chan struct{}) {
+func (in *interactiveInput) prefetchTranscriptPages(ctx context.Context, req transcriptPageRequest, done chan struct{}) {
 	defer close(done)
 	for {
-		rctx, rcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		rctx, rcancel := context.WithTimeout(ctx, 5*time.Second)
 		var err error
 		if req.fill != nil {
 			err = in.lt.fillGap(rctx, *req.fill)
@@ -324,6 +336,10 @@ func (in *interactiveInput) prefetchTranscriptPages(req transcriptPageRequest, d
 		rcancel()
 
 		in.mu.Lock()
+		if in.pageDone != done {
+			in.mu.Unlock()
+			return
+		}
 		stale := in.lt.tr.pageIsStale(req)
 		if err != nil && !stale {
 			in.lt.transcriptPageFailed()

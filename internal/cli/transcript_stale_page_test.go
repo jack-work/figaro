@@ -112,3 +112,100 @@ func TestStalePageReadIsDroppedAcrossAnAttend(t *testing.T) {
 		})
 	}
 }
+
+// The old aria's read is held open (its connection never closes): the new
+// aria's jump must not wait on it.
+func TestAStaleReadDoesNotHoldTheNewJump(t *testing.T) {
+	in, _ := travelFixture(t, 8, 64)
+	x := &gatedReader{travelReader: travelReader{turns: spokenTurns("X", 8, 64)},
+		asked: make(chan struct{}, 4), release: make(chan struct{})}
+	in.mu.Lock()
+	in.fcli = x
+	in.mu.Unlock()
+	jumpTo(in, jumpTarget{turn: 1})
+	select {
+	case <-x.asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the jump never read")
+	}
+
+	y := &travelReader{turns: spokenTurns("Y", 8, 64)}
+	in.mu.Lock()
+	in.figaroID = "yaria"
+	in.fcli = y
+	in.subjectGen++
+	in.lt.retarget("yaria", newSessionStatus("yaria", time.Time{}), 0)
+	in.lt.apply(livelog.PaginateBefore(y.turns, aria.Anchor{}, aria.Anchor{}, 8192))
+	in.lt.client.SetMoreBefore(true)
+	in.lt.setHistoryFetcher(in.historyFetcher())
+	in.mu.Unlock()
+	jumpTo(in, jumpTarget{turn: 2})
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		in.mu.Lock()
+		landed := in.lt.tr.jump == nil && in.lt.tr.selection.focus.nodeRef.turn == 2
+		in.mu.Unlock()
+		if landed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Y's jump waited on X's open read")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(x.release)
+	settle(t, in)
+	in.mu.Lock()
+	leaked := heldInquiries(in, "X")
+	in.mu.Unlock()
+	if len(leaked) > 0 {
+		t.Fatalf("X's page landed in Y: %v", leaked)
+	}
+	assertInquiry(t, in, 2)
+}
+
+// When the orphaned read finally returns, the new subject's read is still
+// in flight: the orphan must leave its state alone.
+func TestAnOrphanedReadLeavesTheNewReadInFlight(t *testing.T) {
+	in, _ := travelFixture(t, 8, 64)
+	x := &gatedReader{travelReader: travelReader{turns: spokenTurns("X", 8, 64)},
+		asked: make(chan struct{}, 4), release: make(chan struct{})}
+	in.mu.Lock()
+	in.fcli = x
+	in.mu.Unlock()
+	jumpTo(in, jumpTarget{turn: 1})
+	<-x.asked
+	in.mu.Lock()
+	xDone := in.pageDone
+	in.mu.Unlock()
+
+	y := &gatedReader{travelReader: travelReader{turns: spokenTurns("Y", 8, 64)},
+		asked: make(chan struct{}, 4), release: make(chan struct{})}
+	in.mu.Lock()
+	in.figaroID = "yaria"
+	in.fcli = y
+	in.subjectGen++
+	in.lt.retarget("yaria", newSessionStatus("yaria", time.Time{}), 0)
+	in.lt.apply(livelog.PaginateBefore(y.turns, aria.Anchor{}, aria.Anchor{}, 8192))
+	in.lt.client.SetMoreBefore(true)
+	in.lt.setHistoryFetcher(in.historyFetcher())
+	in.mu.Unlock()
+	jumpTo(in, jumpTarget{turn: 1})
+	<-y.asked
+	in.mu.Lock()
+	yDone := in.pageDone
+	in.mu.Unlock()
+
+	close(x.release)
+	<-xDone
+	in.mu.Lock()
+	inFlight, done := in.pageInFlight, in.pageDone
+	in.mu.Unlock()
+	if !inFlight || done != yDone {
+		t.Fatalf("the orphan cleared the live read: in flight %v, done is Y's %v", inFlight, done == yDone)
+	}
+	close(y.release)
+	settle(t, in)
+	assertInquiry(t, in, 1)
+}
