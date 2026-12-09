@@ -239,7 +239,7 @@ func (h *handlers) importStatus(ctx context.Context, params json.RawMessage) (an
 	if !ok || a.From != node {
 		return rpc.ImportStatusResponse{State: rpc.ImportUnknown}, nil
 	}
-	if !a.Landed && h.holdsAll(a.IDs) {
+	if !a.Landed && h.holdsAny(a.IDs) {
 		_ = h.landed(mv, a)
 		return rpc.ImportStatusResponse{State: rpc.ImportCommitted}, nil
 	}
@@ -253,15 +253,6 @@ func (h *handlers) importStatus(ctx context.Context, params json.RawMessage) (an
 		return rpc.ImportStatusResponse{State: rpc.ImportUnknown}, nil
 	}
 	return rpc.ImportStatusResponse{State: rpc.ImportStaged}, nil
-}
-
-func (h *handlers) holdsAll(ids []string) bool {
-	for _, id := range ids {
-		if _, ok := h.angelus.Backend.NodeLink(id); !ok {
-			return false
-		}
-	}
-	return len(ids) > 0
 }
 
 func asPeerNode(ctx context.Context, method string) (string, error) {

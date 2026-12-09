@@ -897,3 +897,58 @@ func TestALandingInsideALetGoKeepsTheMovesClaim(t *testing.T) {
 	require.Error(t, setErr, "a write to the aria was accepted during its let-go")
 	require.ErrorContains(t, second, "moving")
 }
+
+// A fork tree came back and committed while its Reclaim failed, then one of
+// its forks died before the landing. The aria that is here is still the
+// return's: the old departure is not let go over it, its studier is told
+// nothing, and once the write works again the return lands and no claim stays.
+func TestAReturnMissingAForkStillHoldsItsOldDeparture(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	a, b := newFedPair(t)
+	be, bb := mover(t, a), mover(t, b)
+	ctx := callCtx(t)
+	x, w := a.mint(), a.mint()
+	kid, err := a.as("probe").Fork(ctx, x, 0, 0, nil, nil)
+	require.NoError(t, err)
+	decl, err := be.StudyForm(w, x, nil)
+	require.NoError(t, err)
+	be.SetObservedForms(w, decl.Studies)
+	_, err = a.as("probe").Move(ctx, x, b.id)
+	require.NoError(t, err)
+	require.Len(t, be.Moves().Departures(), 1)
+	before, _ := studyDeaths(t, be, w, x)
+	const token = "00000000000000000000000000000092"
+	out := commitReturnByHand(t, be, bb, b.id, x, token)
+	require.NoError(t, bb.RemoveMoved(out.Component, token))
+	outDir := a.dir + "/arias/_moves/out"
+	require.NoError(t, os.Chmod(outDir, 0o500))
+	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
+	if again, err := be.StudyForm(w, x, nil); err == nil {
+		be.SetObservedForms(w, again.Studies)
+	}
+	victim := kid.Alternative
+	if victim == "" || victim == x {
+		victim = kid.Continuation
+	}
+	_, err = a.as("probe").Kill(ctx, rpc.KillRequest{FigaroID: victim, Now: true})
+	require.NoError(t, err)
+
+	a.hs.SettleDeparturesForTest(ctx)
+
+	_, here := be.Node(x)
+	require.True(t, here)
+	require.False(t, be.Buried(x), "the old departure buried the aria that came back")
+	after, _ := studyDeaths(t, be, w, x)
+	require.Len(t, after, len(before), "the studier was told the aria moved while it was here")
+
+	require.NoError(t, os.Chmod(outDir, 0o700))
+	a = a.restart()
+	a.start()
+	be = mover(t, a)
+	require.False(t, a.hs.MovingForTest(x), "the aria that came back stays claimed as moving")
+	require.Empty(t, be.Moves().Departures())
+	_, err = a.as("probe").Form(ctx, x)
+	require.NoError(t, err)
+}

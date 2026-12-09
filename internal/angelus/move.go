@@ -428,7 +428,7 @@ type goingHolder interface {
 
 func (h *handlers) landReturns(mv mover) (unlanded map[string]error) {
 	for _, a := range mv.Moves().Arrivals() {
-		if a.Landed || !h.holdsAll(a.IDs) {
+		if a.Landed || !h.holdsAny(a.IDs) {
 			continue
 		}
 		if err := h.landed(mv, a); err != nil {
