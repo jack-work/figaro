@@ -384,3 +384,37 @@ func TestTheStudiersOfAMovingTreeAreFoundInOneScan(t *testing.T) {
 		}
 	}
 }
+
+func TestARemovalOfAMovedComponentThatNoLongerStandsBuriesNothing(t *testing.T) {
+	src := moveBackend(t)
+	outfit, err := src.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{"credo": json.RawMessage(`"figaro"`)}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := src.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := talk(t, src, a, 1, "alpha")
+	b, _, err := src.ForkWith(a, at, birth("b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := src.ExportComponent(a, "feedf00d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := src.Remove(b, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.RemoveMoved(out.Component, "feedf00d"); err == nil {
+		t.Fatal("a removal of a component that lost a node was not refused")
+	}
+	if src.Buried(a) {
+		t.Fatalf("a refused removal buried %s", a)
+	}
+	if _, ok := src.Node(a); !ok {
+		t.Fatalf("a refused removal removed %s", a)
+	}
+}

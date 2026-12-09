@@ -777,7 +777,22 @@ func (t *Trunks) RemoveComponent(c Component, token string) ([]string, error) {
 	return c.TrunkIDs(), nil
 }
 
+func (t *Trunks) ComponentStands(c Component) error {
+	if err := t.lockCurrent(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	return t.componentStandsLocked(c)
+}
+
 func (t *Trunks) removeComponentLocked(c Component, token string) error {
+	if err := t.componentStandsLocked(c); err != nil {
+		return err
+	}
+	return t.commitRemoval(c, token)
+}
+
+func (t *Trunks) componentStandsLocked(c Component) error {
 	inside := map[string]bool{}
 	for _, n := range c.Nodes {
 		inside[n.Key] = true
@@ -794,7 +809,7 @@ func (t *Trunks) removeComponentLocked(c Component, token string) error {
 			}
 		}
 	}
-	return t.commitRemoval(c, token)
+	return nil
 }
 
 func (t *Trunks) removeNodes(c Component, plan string) error {
