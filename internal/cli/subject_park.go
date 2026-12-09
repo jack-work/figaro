@@ -47,6 +47,7 @@ func (t *transcript) adopt(p *parkedSubject, status *sessionStatus, here bool, b
 	t.client = p.client
 	t.setStatus(status)
 	t.switching = 0
+	t.subjectGen++
 	t.rowCache, t.stickyCache = p.rows, p.sticky
 	t.dropWidthStash()
 	t.expanded, t.metaOpen = p.expand, p.adorn

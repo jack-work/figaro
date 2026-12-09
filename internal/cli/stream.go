@@ -323,18 +323,21 @@ func (in *interactiveInput) prefetchTranscriptPages(req transcriptPageRequest, d
 		rcancel()
 
 		in.mu.Lock()
-		if err != nil {
+		stale := in.lt.tr.pageIsStale(req)
+		if err != nil && !stale {
 			in.lt.transcriptPageFailed()
 			in.pageInFlight, in.pageDone = false, nil
 			in.mu.Unlock()
 			return
 		}
-		if req.fill != nil {
+		switch {
+		case stale:
+		case req.fill != nil:
 			in.lt.transcriptFilled()
-		} else {
+		default:
 			in.lt.transcriptApplyPage(req, messages)
 		}
-		if req.seek != 0 && in.lt.tr.jump == nil {
+		if !stale && req.seek != 0 && in.lt.tr.jump == nil {
 			in.pageInFlight, in.pageDone = false, nil
 			in.mu.Unlock()
 			return
@@ -381,6 +384,11 @@ func (in *interactiveInput) pageTranscriptSearch(ctx context.Context, cancel con
 
 		in.mu.Lock()
 		if !in.searchMatchesLocked(gen, query) {
+			in.mu.Unlock()
+			return
+		}
+		if in.lt.tr.pageIsStale(req) {
+			in.finishSearchWorkerLocked(gen)
 			in.mu.Unlock()
 			return
 		}

@@ -15,6 +15,7 @@ type transcriptPageRequest struct {
 	seek  int
 	jump  *transcriptJump
 	fill  *aria.Gap
+	gen   uint64
 }
 
 const (
@@ -143,6 +144,14 @@ func (t *transcript) reachedFloor() {
 }
 
 func (t *transcript) pageCursor() (transcriptPageRequest, bool) {
+	req, ok := t.nextPage()
+	req.gen = t.subjectGen
+	return req, ok
+}
+
+func (t *transcript) pageIsStale(req transcriptPageRequest) bool { return req.gen != t.subjectGen }
+
+func (t *transcript) nextPage() (transcriptPageRequest, bool) {
 	if !t.active {
 		return transcriptPageRequest{}, false
 	}
@@ -198,7 +207,7 @@ func (t *transcript) absorbOlder(gained []aria.Message, anchor sliceKey, within 
 }
 
 func (t *transcript) applyPage(req transcriptPageRequest, page aria.Page) {
-	if !t.active {
+	if !t.active || t.pageIsStale(req) {
 		return
 	}
 	anchor, within := sliceKey(0), 0
@@ -231,6 +240,9 @@ func (t *transcript) applyPage(req transcriptPageRequest, page aria.Page) {
 }
 
 func (t *transcript) applySeek(req transcriptPageRequest, page aria.Page) {
+	if t.pageIsStale(req) {
+		return
+	}
 	t.client.Apply(page, aria.Quiet)
 	t.invalidateWindow()
 	if t.jump == nil || req.jump != t.jump {

@@ -45,6 +45,7 @@ type transcript struct {
 	awaitInput        []awaitedInput
 	switching         uint64
 	switchSeq         uint64
+	subjectGen        uint64
 	queueDismissed    bool
 	quietDrain        bool
 	queuedRows        []string
@@ -348,6 +349,7 @@ func (t *transcript) retarget(client *aria.Client, figaroID string, status *sess
 	t.client = client
 	t.setStatus(status)
 	t.switching = 0
+	t.subjectGen++
 	keepScroll := t.keepsScroll(base)
 	t.kept = keepScroll
 	t.rowCache = keepRowsBelow(t.rowCache, base)
