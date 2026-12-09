@@ -85,6 +85,10 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 			return err
 		}
 		f.LibrettosOut = true
+		if f.StoreVersion < foldedGeneration {
+			f.StoreVersion = foldedGeneration
+			f.Downgrade = DowngradeCommand(b.liveRoot())
+		}
 		if err := writeSchema(b.root, f); err != nil {
 			return err
 		}

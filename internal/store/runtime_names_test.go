@@ -232,3 +232,25 @@ func TestARefusedNewerStoreNamesTheCommandThatTakesItBack(t *testing.T) {
 		t.Errorf("a reverted store still names a downgrade: %q", f.Downgrade)
 	}
 }
+
+// The fold and the generation it makes are one schema write. A store folded
+// before the fold stamped a generation is stamped at its next open.
+func TestAFoldedStoreIsAtTheFoldedGeneration(t *testing.T) {
+	root := t.TempDir()
+	openStore(t, root).Close()
+	f, err := readSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.LibrettosOut || f.StoreVersion != foldedGeneration {
+		t.Fatalf("folded %v at generation %d", f.LibrettosOut, f.StoreVersion)
+	}
+	f.StoreVersion = runtimeNamesGeneration
+	if err := writeSchema(root, f); err != nil {
+		t.Fatal(err)
+	}
+	openStore(t, root).Close()
+	if g := generationOf(t, root); g != foldedGeneration {
+		t.Fatalf("a store folded at generation %d stayed there", g)
+	}
+}
