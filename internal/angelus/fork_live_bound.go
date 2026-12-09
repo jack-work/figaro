@@ -9,7 +9,11 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func (h *handlers) boundToTheLiveBoard(child string, live form.Snapshot, birth form.Patch) error {
+func (h *handlers) boundToTheLiveBoard(child, parent string, birth form.Patch) error {
+	live, err := h.angelus.Backend.FormState(parent)
+	if err != nil {
+		return err
+	}
 	snap, err := h.angelus.Backend.FormState(child)
 	if err != nil {
 		return err
@@ -17,7 +21,7 @@ func (h *handlers) boundToTheLiveBoard(child string, live form.Snapshot, birth f
 	set := map[string]json.RawMessage{}
 	var drop []string
 	for _, key := range authorityLeaves(snap, live) {
-		if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) || heldToTheHolder(key) {
+		if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) || bornWithin(birth, key) || heldToTheHolder(key) {
 			continue
 		}
 		have, had := snap.Get(key)
@@ -26,6 +30,11 @@ func (h *handlers) boundToTheLiveBoard(child string, live form.Snapshot, birth f
 			continue
 		}
 		want, keep := noWiderThanNow(have, had, now, has)
+		if key == form.ScopesKey && had && has && !form.NewValue(have).Equal(form.NewValue(now)) && h.angelus.Policies != nil {
+			if both, err := h.angelus.Policies.NarrowerScopes(have, now); err == nil {
+				want = both
+			}
+		}
 		switch {
 		case !keep && had:
 			drop = append(drop, key)
@@ -47,6 +56,12 @@ func authorityLeaves(snaps ...form.Snapshot) []string {
 			if !strings.HasPrefix(key, "system.") || slices.Contains(keys, key) {
 				continue
 			}
+			if strings.HasPrefix(key, form.ChildPolicyKey+".") {
+				key = form.ChildPolicyKey
+			}
+			if slices.Contains(keys, key) {
+				continue
+			}
 			if w := form.WriterOf(key); w == form.WriterOwner || w == form.WriterLineage {
 				keys = append(keys, key)
 			}
@@ -58,6 +73,15 @@ func authorityLeaves(snaps ...form.Snapshot) []string {
 
 func heldToTheHolder(key string) bool {
 	return key == store.SystemTTLKey || key == store.SystemKeepaliveKey
+}
+
+func bornWithin(birth form.Patch, key string) bool {
+	for _, e := range birth.Entries() {
+		if strings.HasPrefix(e.Key, key+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func bornUnder(birth form.Patch, key string) bool {

@@ -535,7 +535,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		markStep()
 		markStep = mark.Span("fork.step", "step", "sandbox")
 		if !fresh && !byOwner {
-			if gerr := h.boundToTheLiveBoard(alt, inherited, birth); gerr != nil {
+			if gerr := h.boundToTheLiveBoard(alt, req.FigaroID, birth); gerr != nil {
 				h.discardBirth(alt)
 				alt = ""
 				return gerr

@@ -2,13 +2,16 @@ package angelus_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func talk(t *testing.T, r grantRig, id string, n int) uint64 {
@@ -81,4 +84,43 @@ func TestTheOwnersInteriorForkAtTheSameCutKeepsItAsItStood(t *testing.T) {
 	require.NotEqual(t, "judge", r.sandboxOf(t, child), "the owner forks as it likes: the cut's sandbox")
 	outfits, _ := keyOn(t, r, child, "system.grants.outfits")
 	require.JSONEq(t, `["mock","lasting"]`, string(outfits), "the owner's fork keeps the cut's outfit grants")
+}
+
+func TestAGuestsInteriorForkTakesTheChildPolicyAsOneValue(t *testing.T) {
+	r, parent, _ := preBoxCut(t)
+	ownerSetsHeld(t, r, parent, map[string]any{form.ChildPolicyKey: map[string]any{"system.scopes": []string{"read:*"}}})
+	cut := talk(t, r, parent, 3)
+	r.backend.Store().FlushSyncs()
+	narrowAfterTheCut(t, r, parent, map[string]any{form.ChildPolicyKey: map[string]any{"system.scopes": []string{"send:*"}}})
+	child, err := interiorFork(t, r, as("user", "guest"), parent, cut)
+	require.NoError(t, err)
+	snap, err := r.backend.FormState(child)
+	require.NoError(t, err)
+	policy, _, err := form.ChildPolicy(snap)
+	require.NoError(t, err, "the child's policy names each key once")
+	require.JSONEq(t, `["send:*"]`, string(policy["system.scopes"]), "the guest's fork carries the parent's present policy")
+}
+
+func TestAGuestsInteriorForkKeepsACutScopeTheLiveScopesCover(t *testing.T) {
+	r, parent, _ := preBoxCut(t)
+	ownerSetsHeld(t, r, parent, map[string]any{form.ScopesKey: []string{"read:aria:" + parent, "fork:aria:" + parent}})
+	cut := talk(t, r, parent, 3)
+	r.backend.Store().FlushSyncs()
+	narrowAfterTheCut(t, r, parent, map[string]any{form.ScopesKey: []string{"read:*", "fork:*"}})
+	child, err := interiorFork(t, r, as("user", "guest"), parent, cut)
+	require.NoError(t, err)
+	raw, _ := keyOn(t, r, child, form.ScopesKey)
+	var got []string
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.ElementsMatch(t, []string{"read:aria:" + parent, "fork:aria:" + parent}, got, "a cut scope the parent's present scopes cover survives")
+}
+
+func TestAGuestsForkOfARetiredFigaroIsBornUnretired(t *testing.T) {
+	r, parent, _ := preBoxCut(t)
+	ownerSetsHeld(t, r, parent, map[string]any{store.SystemRetiredKey: store.RetiredManual})
+	out, err := r.call(as("user", "guest"), rpc.MethodFork, rpc.ForkRequest{FigaroID: parent})
+	require.NoError(t, err)
+	snap, err := r.backend.FormState(out.(rpc.ForkResponse).Alternative)
+	require.NoError(t, err)
+	require.False(t, store.RetiredIn(snap), "retirement is the parent's lifecycle, not authority: a fork carries its work on")
 }

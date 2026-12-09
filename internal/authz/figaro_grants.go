@@ -768,3 +768,20 @@ func ExportGrants(gs jkauthz.Grants) []string {
 	}
 	return strs
 }
+
+func (p *Policies) NarrowerScopes(a, b json.RawMessage) (json.RawMessage, error) {
+	ga, err := p.parsed.get(a)
+	if err != nil {
+		return nil, err
+	}
+	gb, err := p.parsed.get(b)
+	if err != nil {
+		return nil, err
+	}
+	m, _ := p.schema.Selectors.(selectors)
+	both := m.intersect(ga, gb).Strings()
+	if both == nil {
+		both = []string{}
+	}
+	return json.Marshal(both)
+}
