@@ -160,7 +160,6 @@ func TestProvidersMergeByKeyAcrossLayers(t *testing.T) {
 func TestABaseNeverHoldsASecret(t *testing.T) {
 	for _, line := range []string{
 		"api_key = \"sk-x\"",
-		"service_token = \"t\"",
 		"access_token = \"a\"",
 		"refresh_token = \"r\"",
 	} {
@@ -175,7 +174,7 @@ func TestABaseNeverHoldsASecret(t *testing.T) {
 
 func TestABaseMayNameItsCredentialsByFileOrMinter(t *testing.T) {
 	r := newLayerRig(t)
-	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "api_key_file = \"gw\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n")
+	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "api_key_file = \"gw\"\nservice_token = \"spain\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n")
 	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
 		t.Fatal(err)
 	}

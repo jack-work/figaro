@@ -307,7 +307,6 @@ func refuseSecrets(path string) error {
 		set  bool
 	}{
 		{"api_key", pa.APIKey != ""},
-		{"service_token", pa.ServiceToken != ""},
 		{"access_token", pa.AccessToken != ""},
 		{"refresh_token", pa.RefreshToken != ""},
 	} {
