@@ -652,3 +652,39 @@ func TestASilentPeerIsRefusedAMove(t *testing.T) {
 	require.True(t, ok)
 	require.Empty(t, mover(t, a).Moves().Departures())
 }
+
+// The old home's store has taken its aria back and the arrival is not yet
+// recorded as landed (the window inside the import's commit) when a settle
+// runs. The arrival lands before any departure is let go, so the returned aria
+// is not taken for one still leaving.
+func TestASettleLandsAReturnBeforeLettingGo(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.NoError(t, err)
+	const token = "00000000000000000000000000000073"
+	home, away := mover(t, a), mover(t, b)
+	out, err := away.ExportComponent(id, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := home.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+
+	a.hs.SettleDeparturesForTest(callCtx(t))
+
+	_, here := home.Node(id)
+	require.True(t, here, "the settle let go of the aria that had come back")
+	require.Empty(t, home.Moves().Departures())
+}
