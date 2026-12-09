@@ -781,6 +781,14 @@ func pagerVisualAttend(t *transcript) {
 		t.note("nothing under the cursor")
 		return
 	}
+	if t.attendRef(text, text) {
+		return
+	}
+	if looksLikeAriaID(text) && t.visit != nil {
+		t.leaveVisual()
+		t.visit(ariaVisit{spec: text, orPath: text})
+		return
+	}
 	if looksLikeAriaID(text) {
 		if t.attendAria == nil {
 			t.note("this session cannot attend (no shell to bind)")

@@ -63,6 +63,7 @@ type transcript struct {
 	openStudies       func(tab int)
 	dropRow           func(pit, id, next string)
 	attendAria        func(id string)
+	visit             func(ariaVisit)
 	sendTo            func(to, handle, text string)
 	openState         func(id string)
 	ariaHop           func(dir int)

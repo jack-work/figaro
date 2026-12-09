@@ -1052,6 +1052,7 @@ func (in *interactiveInput) wireHooks() {
 	in.lt.setCatchUp(in.pagerCatchUp)
 	in.lt.tr.dropRow = in.dropPitRow
 	in.lt.tr.attendAria = in.attendFromPager
+	in.lt.tr.visit = in.visitFromPager(in.newVisitor())
 	in.lt.tr.sendTo = in.sendToRow
 	in.lt.tr.openState = func(id string) { in.runCommand("state " + id) }
 	in.lt.tr.ariaHop = in.hopAria

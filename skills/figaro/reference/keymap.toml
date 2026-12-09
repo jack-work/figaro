@@ -433,7 +433,7 @@ summary = "forward through the figaros this shell attended (:forward)"
 
 [action.attend-row]
 summary = "attend the selected figaro, or the fork point's"
-in.visual = "attend the highlighted id, or the word under the cursor; a path opens in your editor"
+in.visual = "attend the highlighted id, or the word under the cursor; <id>:<turn> lands at that turn; a path opens in your editor"
 
 [action.attend-parent]
 summary = "attend the parent of the attended figaro"
