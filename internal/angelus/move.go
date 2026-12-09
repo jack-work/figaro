@@ -423,7 +423,20 @@ type goingHolder interface {
 	HoldGoing(ids []string) (release func())
 }
 
+func (h *handlers) landReturns(mv mover) {
+	for _, a := range mv.Moves().Arrivals() {
+		if !a.Landed && h.holdsAll(a.IDs) {
+			h.landed(mv, a)
+		}
+	}
+}
+
 func (h *handlers) letGo(mv mover, dep store.Departure) error {
+	h.landReturns(mv)
+	dep, ok := mv.Moves().Departure(dep.Token)
+	if !ok {
+		return nil
+	}
 	ids := dep.Component.TrunkIDs()
 	for _, id := range ids {
 		h.killSessions(id)
@@ -554,6 +567,7 @@ func (h *handlers) holdDepartures() bool {
 	if err != nil {
 		return false
 	}
+	h.landReturns(mv)
 	held := false
 	for _, dep := range mv.Moves().Departures() {
 		ids := dep.Component.TrunkIDs()
@@ -575,6 +589,7 @@ func (h *handlers) settleDepartures(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	h.landReturns(mv)
 	for _, dep := range mv.Moves().Departures() {
 		switch {
 		case dep.State != store.MoveFinal:

@@ -408,3 +408,43 @@ func TestMoveNamesNoForkTheCallerCannotRead(t *testing.T) {
 	_, ok := a.a.Backend.Node(child)
 	require.True(t, ok, "the fork left")
 }
+
+// A crash after the old home's store took its arias back and before it
+// recorded the arrival as landed: on start the stale departure for those ids
+// neither holds them as moving nor tells their studiers they left.
+func TestAReturnBeforeACrashIsNotHeldByItsOldDeparture(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.NoError(t, err)
+	require.NotEmpty(t, mover(t, a).Moves().Departures())
+	a = a.restart()
+	const token = "00000000000000000000000000000003"
+	home, away := mover(t, a), mover(t, b)
+	out, err := away.ExportComponent(id, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := home.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	a.start()
+
+	require.Eventually(t, func() bool {
+		return setMantra(t, a, "probe", id, `"back"`) == nil
+	}, 10*time.Second, 50*time.Millisecond, "the returned aria answers as moving")
+	require.False(t, a.hs.MovingForTest(id))
+	require.Empty(t, mover(t, a).Moves().Departures())
+	_, ok := a.a.Backend.Node(id)
+	require.True(t, ok, "the old departure let go of the aria that came back")
+}

@@ -324,6 +324,17 @@ func (m *Moves) Arrival(token string) (Arrival, bool) {
 	return *a, true
 }
 
+func (m *Moves) Arrivals() []Arrival {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Arrival, 0, len(m.arrived))
+	for _, a := range m.arrived {
+		out = append(out, *a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Token < out[j].Token })
+	return out
+}
+
 func (m *Moves) Land(token string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
