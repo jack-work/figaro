@@ -170,3 +170,33 @@ func TestAMoveLetGoAgainAfterItsTellTellsNobodyTwice(t *testing.T) {
 		t.Fatalf("%d told records for one move", told)
 	}
 }
+
+type busyResident struct{ asked []string }
+
+func (r *busyResident) TellResident(aria, id string) (bool, error) {
+	r.asked = append(r.asked, aria)
+	return true, errors.New("still inside its round")
+}
+
+// A studier whose agent took the tell is left to it, even when the agent has
+// not reached its round boundary yet: a record written for it now could land
+// between a tool call and its result.
+func TestAStudierWhoseAgentTookTheTellGetsNoRecordFromTheMove(t *testing.T) {
+	be, src, aria := movedFixture(t)
+	resident := &busyResident{}
+	release := be.HoldGoing([]string{src})
+	err := TellAllMovedAway(be, resident, []string{src}, "node-b")
+	release()
+	if err == nil {
+		t.Fatal("the busy agent's error was lost")
+	}
+	if !slices.Equal(resident.asked, []string{aria}) {
+		t.Fatalf("asked %v", resident.asked)
+	}
+	log, _ := be.OpenFigIR(aria)
+	for _, e := range log.Read() {
+		if m := e.Payload.Study; m != nil && !m.Began && m.FormID == src {
+			t.Fatalf("the move wrote a told record at LT %d for a studier whose agent holds the tell", e.LT)
+		}
+	}
+}
