@@ -69,7 +69,7 @@ func decodeRecordAliased[T any](r xwal.Record) (arialog.Entry[T], bool) {
 
 func decodeRecordInto[T any](r xwal.Record, alias bool) (arialog.Entry[T], bool) {
 	var v T
-	if len(r.Payload) > 0 {
+	if _, stampsOnly := any(&v).(*studyStampsOnly); !stampsOnly && len(r.Payload) > 0 {
 		if !(alias && aliasRows(r.Payload, &v)) {
 			if err := json.Unmarshal(r.Payload, &v); err != nil {
 				return arialog.Entry[T]{}, false

@@ -333,12 +333,21 @@ func (b *XwalBackend) repinStudiers(source, except string, declared []string) bo
 }
 
 func (b *XwalBackend) studyStart(studier, source string) uint64 {
-	if log, err := b.OpenFigIR(studier); err == nil {
-		for _, e := range log.Read() {
-			if v, ok := e.StudyVersions[source]; ok && v > 0 {
-				return v
-			}
-		}
+	return b.studyStartFrom(b.firstStudyVersions(studier), source)
+}
+
+func (b *XwalBackend) studyStartIn(starts map[string]map[string]uint64, studier, source string) uint64 {
+	first, ok := starts[studier]
+	if !ok {
+		first = b.firstStudyVersions(studier)
+		starts[studier] = first
+	}
+	return b.studyStartFrom(first, source)
+}
+
+func (b *XwalBackend) studyStartFrom(first map[string]uint64, source string) uint64 {
+	if v := first[source]; v > 0 {
+		return v
 	}
 	if x, err := b.store.openNode(source); err == nil {
 		defer x.Close()
@@ -389,6 +398,7 @@ type StudyIndexAudit struct {
 func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 	want, _ := b.studiersBySource()
 	var audit StudyIndexAudit
+	starts := map[string]map[string]uint64{}
 	sources := map[string]bool{}
 	for s := range want {
 		sources[s] = true
@@ -403,12 +413,12 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 		for _, id := range want[source] {
 			declared[strings.TrimPrefix(id, "@")] = id
 		}
-		b.reconcileSource(source, declared, &audit)
+		b.reconcileSource(source, declared, starts, &audit)
 	}
 	return audit
 }
 
-func (b *XwalBackend) reconcileSource(source string, declared map[string]string, audit *StudyIndexAudit) {
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]map[string]uint64, audit *StudyIndexAudit) {
 	if err := checkIndexIDs(source); err != nil {
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
 		return
@@ -428,7 +438,7 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		_, isDeclared := declared[studier]
 		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
 		if err != nil {
-			rebuilt := StudyEntry{From: b.studyStart(studier, sourceID(b, source)), Dropped: !isDeclared}
+			rebuilt := StudyEntry{From: b.studyStartIn(starts, studier, sourceID(b, source)), Dropped: !isDeclared}
 			if werr := b.putStudyEntry(source, studier, rebuilt); werr != nil {
 				slog.Warn("study index: an unreadable entry not rebuilt", "form", source, "aria", studier, "err", werr)
 			} else {
@@ -453,7 +463,7 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		if held[bare] {
 			continue
 		}
-		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStart(id, sourceID(b, source))}); err != nil {
+		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStartIn(starts, id, sourceID(b, source))}); err != nil {
 			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", id, "err", err)
 			continue
 		}

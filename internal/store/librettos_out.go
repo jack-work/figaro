@@ -1,9 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/progress"
 	"log/slog"
 	"os"
@@ -323,8 +325,7 @@ func (b *XwalBackend) retainLegacyWindows() error {
 		if b.foldDone(mark) {
 			continue
 		}
-		log, err := b.OpenFigIR(n.ID)
-		if err != nil {
+		if err := b.refuseUnreadableChannel(n.ID, chanIR); err != nil {
 			return err
 		}
 		declared, err := b.studiesOfBoundForm(n.ID)
@@ -332,8 +333,7 @@ func (b *XwalBackend) retainLegacyWindows() error {
 			return err
 		}
 		seen := map[string]bool{}
-		for _, e := range log.Read() {
-			progress.Bump(1)
+		for _, e := range b.studyStamps(n.ID) {
 			for source, at := range e.StudyVersions {
 				if seen[source] {
 					continue
@@ -401,13 +401,57 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 		if err != nil {
 			continue
 		}
-		var m struct {
-			Role message.Role `json:"role"`
-		}
-		_ = json.Unmarshal(r.Payload, &m)
-		if !visit(lt, m.Role, r.Cursors) {
+		if !visit(lt, leadingRole(r.Payload), r.Cursors) {
 			return nil
 		}
 	}
 	return nil
+}
+
+func leadingRole(payload []byte) message.Role {
+	if raw, ok := topLevelValue(payload, "role"); ok {
+		var role message.Role
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &role)
+		}
+		return role
+	}
+	var m struct {
+		Role message.Role `json:"role"`
+	}
+	_ = json.Unmarshal(payload, &m)
+	return m.Role
+}
+
+func topLevelValue(obj []byte, want string) ([]byte, bool) {
+	if len(obj) < 2 || obj[0] != '{' {
+		return nil, false
+	}
+	i := 1
+	for i < len(obj) && obj[i] == '"' {
+		keyEnd := bytes.IndexByte(obj[i+1:], '"')
+		if keyEnd < 0 {
+			return nil, false
+		}
+		key := obj[i+1 : i+1+keyEnd]
+		at := i + 1 + keyEnd + 1
+		if bytes.IndexByte(key, '\\') >= 0 || at >= len(obj) || obj[at] != ':' {
+			return nil, false
+		}
+		end, ok := xwal.JSONValueEnd(obj, at+1)
+		if !ok {
+			return nil, false
+		}
+		if string(key) == want {
+			return obj[at+1 : end], true
+		}
+		if end == len(obj)-1 && obj[end] == '}' {
+			return nil, true
+		}
+		if end >= len(obj) || obj[end] != ',' {
+			return nil, false
+		}
+		i = end + 1
+	}
+	return nil, false
 }
