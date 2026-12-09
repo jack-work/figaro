@@ -185,6 +185,7 @@ func (h *handlers) landed(mv mover, a store.Arrival) error {
 		slog.Error("move: old tombstones for returning arias not reclaimed; the arrival is landed at the next settle", "token", a.Token, "err", err)
 		return fmt.Errorf("move %s: the returning arias' old departures: %w", a.Token, err)
 	}
+	h.moving.release(a.IDs)
 	if err := mv.Moves().Land(a.Token); err != nil && !errors.Is(err, store.ErrLandStillFailing) {
 		slog.Error("move: arrival not recorded as landed; it is retried at every settle", "token", a.Token, "err", err)
 	}

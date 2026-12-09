@@ -889,3 +889,46 @@ func TestACommittedReturnThatCannotLandIsReportedCommitted(t *testing.T) {
 	_, kept := be.Moves().Arrival(token)
 	require.True(t, kept, "the committed return's arrival was abandoned")
 }
+
+// A start over a return whose landing failed holds the old departure's arias
+// as moving. When a later settle lands the return, that hold ends with it.
+func TestAStartHoldEndsWithItsLanding(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	a, b := newFedPair(t)
+	id := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.NoError(t, err)
+	a = a.restart()
+	const token = "00000000000000000000000000000086"
+	home, away := mover(t, a), mover(t, b)
+	out, err := away.ExportComponent(id, token)
+	require.NoError(t, err)
+	defer out.Close()
+	digest, err := out.Digest()
+	require.NoError(t, err)
+	require.NoError(t, home.Moves().Arrive(store.Arrival{Token: token, From: b.id, IDs: out.TrunkIDs()}))
+	g, err := home.BeginImport(token, out.Component)
+	require.NoError(t, err)
+	for _, f := range out.Files {
+		r, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(r)
+		r.Close()
+		require.NoError(t, err)
+		require.NoError(t, g.Write(f.Node, f.Channel, f.Name, 0, data))
+	}
+	require.NoError(t, home.CommitImport(g, digest, out.Metas))
+	outDir := a.dir + "/arias/_moves/out"
+	require.NoError(t, os.Chmod(outDir, 0o500))
+	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
+	a.start()
+	require.True(t, a.hs.MovingForTest(id), "the fixture's landing at start did not fail")
+
+	require.NoError(t, os.Chmod(outDir, 0o700))
+	a.hs.SettleDeparturesForTest(callCtx(t))
+
+	require.Empty(t, home.Moves().Departures())
+	require.False(t, a.hs.MovingForTest(id), "the hold taken at start outlived the landing")
+}
