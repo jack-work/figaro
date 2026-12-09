@@ -45,11 +45,15 @@ func (h *handlers) quarantineList(ctx context.Context, params json.RawMessage) (
 		return nil, err
 	}
 	keeper, _ := h.angelus.Backend.(studyKeeper)
+	buried, _ := h.angelus.Backend.(interface{ Buried(id string) bool })
 	out := rpc.QuarantineListResponse{Entries: []rpc.QuarantineEntry{}}
 	for _, f := range found {
 		e := quarantineEntry(f)
 		if keeper != nil && f.Channel == store.FormChannel {
 			e.Keeps = keeper.StudiesKeptBy(f.Trunk)
+		}
+		if f.Channel == store.FormChannel && buried != nil && !buried.Buried(f.Trunk) {
+			e.HoldsDeletes = true
 		}
 		out.Entries = append(out.Entries, e)
 	}

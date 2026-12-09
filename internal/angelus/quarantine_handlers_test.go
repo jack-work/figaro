@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -233,15 +235,32 @@ func TestAQuarantinedFormNamesTheStudiesItKeepsFromTheDaemonsOwnStore(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range out.(rpc.QuarantineListResponse).Entries {
-		if e.Figaro == w && e.Channel == store.FormChannel {
-			for _, k := range e.Keeps {
-				if strings.TrimPrefix(k, "@") == strings.TrimPrefix(src, "@") {
-					return
-				}
+	entryOf := func(out any) (rpc.QuarantineEntry, bool) {
+		for _, e := range out.(rpc.QuarantineListResponse).Entries {
+			if e.Figaro == w && e.Channel == store.FormChannel {
+				return e, true
 			}
-			t.Fatalf("the unreadable form's entry does not name the study it keeps: %+v", e)
 		}
+		return rpc.QuarantineEntry{}, false
 	}
-	t.Fatalf("no quarantine entry for the studier's form: %+v", out)
+	e, ok := entryOf(out)
+	if !ok {
+		t.Fatalf("no quarantine entry for the studier's form: %+v", out)
+	}
+	if !slices.ContainsFunc(e.Keeps, func(k string) bool { return strings.TrimPrefix(k, "@") == strings.TrimPrefix(src, "@") }) {
+		t.Fatalf("the unreadable form's entry does not name the study it keeps: %+v", e)
+	}
+	if !e.HoldsDeletes {
+		t.Fatalf("the unreadable form's entry does not say it holds deletes: %+v", e)
+	}
+	if err := hierarchytest.Of(be2).Remove(w, false); err != nil {
+		t.Fatal(err)
+	}
+	out, err = hs.Map[rpc.MethodQuarantineList](inProcess(context.Background()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := entryOf(out); ok && e.HoldsDeletes {
+		t.Fatalf("a deleted unreadable form still says it holds deletes: %+v", e)
+	}
 }
