@@ -219,8 +219,13 @@ func TestVisual_ABareIdGoesThroughTheVisitor(t *testing.T) {
 	tr.visit = func(a ariaVisit) { got = append(got, a) }
 	tr.attendAria = func(string) { t.Fatal("a bare id skipped the visitor") }
 	pressAOn(t, tr, id)
-	if len(got) != 1 || got[0].spec != id || got[0].at != nil || got[0].orPath != id {
+	if len(got) != 1 || got[0].spec != id || got[0].at != nil || got[0].orElse == nil {
 		t.Fatalf("visited %+v", got)
+	}
+	var opened []string
+	got[0].orElse(&transcript{openPath: func(p string) { opened = append(opened, p) }})
+	if len(opened) != 1 || opened[0] != id {
+		t.Fatalf("the fallback opened %v, want the id as a path", opened)
 	}
 }
 

@@ -135,7 +135,7 @@ func pagerPitActivate(t *transcript) {
 				return
 			}
 			if fv, ok := iv.(*formView); ok {
-				if s, ok := fv.leafString(row.id); ok && t.attendRef(s, "") {
+				if s, ok := fv.leafString(row.id); ok && t.attendRef(s, nil) {
 					return
 				}
 			}

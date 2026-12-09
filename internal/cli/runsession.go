@@ -120,6 +120,7 @@ func runSession(ctx context.Context, cancel context.CancelFunc, opt sessionOpts)
 		intrinsics:  newIntrinsicMirrors(),
 		catalog:     &formMirror{},
 	}
+	in.visits = in.startVisits(ctx)
 	if in.replaying {
 		in.tape = opt.ep
 	}

@@ -781,12 +781,12 @@ func pagerVisualAttend(t *transcript) {
 		t.note("nothing under the cursor")
 		return
 	}
-	if t.attendRef(text, text) {
+	if t.attendRef(text, openAsPath(text)) {
 		return
 	}
 	if looksLikeAriaID(text) && t.visit != nil {
 		t.leaveVisual()
-		t.visit(ariaVisit{spec: text, orPath: text})
+		t.visit(ariaVisit{spec: text, orElse: openAsPath(text)})
 		return
 	}
 	if looksLikeAriaID(text) {

@@ -105,6 +105,7 @@ type interactiveInput struct {
 	ownsSubject    bool
 	subjectGen     uint64
 	subjectDead    chan struct{}
+	visits         *visits
 	replaying      bool
 	tape           sdk.Addr
 	recordedWindow int

@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/actor"
 	"github.com/jack-work/figaro/sdk"
 )
 
@@ -39,10 +39,18 @@ func ariaTurnRef(s string) (string, jumpTarget, string, bool) {
 type ariaVisit struct {
 	spec   string
 	at     *jumpTarget
-	orPath string
+	orElse func(*transcript)
 }
 
-func (t *transcript) attendRef(text, orPath string) bool {
+func openAsPath(text string) func(*transcript) {
+	return func(t *transcript) {
+		if t.openPath != nil {
+			t.openPath(text)
+		}
+	}
+}
+
+func (t *transcript) attendRef(text string, orElse func(*transcript)) bool {
 	id, tg, why, ok := ariaTurnRef(text)
 	if why != "" {
 		t.note(why)
@@ -56,7 +64,7 @@ func (t *transcript) attendRef(text, orPath string) bool {
 		return true
 	}
 	t.leaveVisual()
-	t.visit(ariaVisit{spec: id, at: &tg, orPath: orPath})
+	t.visit(ariaVisit{spec: id, at: &tg, orElse: orElse})
 	return true
 }
 
@@ -81,7 +89,6 @@ func (v *formView) leafString(id string) (string, bool) {
 }
 
 type visitor struct {
-	mu    sync.Mutex
 	seq   atomic.Uint64
 	moved uint64
 
@@ -90,7 +97,7 @@ type visitor struct {
 	reaped   func(ctx context.Context, ep sdk.Addr) (bool, error)
 	attend   func(ctx context.Context, id string) (string, error)
 	land     func(id string, tg jumpTarget) bool
-	openPath func(text string)
+	fallback func(func(*transcript))
 	note     func(msg string, err error)
 }
 
@@ -108,15 +115,13 @@ func (v *visitor) ask() visitTicket {
 }
 
 func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
 	if now := v.onScreen(); v.seq.Load() != tk.n || now != tk.screen && now != v.moved {
 		return
 	}
 	id, ep, err := v.resolve(ctx, a.spec)
 	if err != nil {
-		if a.orPath != "" {
-			v.openPath(a.orPath)
+		if a.orElse != nil {
+			v.fallback(a.orElse)
 			return
 		}
 		v.note("", fmt.Errorf("attend: %w", err))
@@ -150,10 +155,11 @@ func (in *interactiveInput) newVisitor() *visitor {
 		reaped:  ariaWasReaped,
 		attend:  in.attendNote,
 		land:    in.landOn,
-		openPath: func(text string) {
+		fallback: func(f func(*transcript)) {
 			in.mu.Lock()
 			defer in.mu.Unlock()
-			in.openPath(text)
+			f(in.lt.tr)
+			in.lt.renderNow()
 		},
 		note: func(msg string, err error) {
 			if err != nil {
@@ -165,18 +171,36 @@ func (in *interactiveInput) newVisitor() *visitor {
 	}
 }
 
-func (in *interactiveInput) visitFromPager(v *visitor) func(ariaVisit) {
-	return func(a ariaVisit) {
-		if a.spec == "" {
-			return
-		}
-		tk := v.ask()
-		goSettled(func() {
-			ctx, cancel := commandContext()
-			defer cancel()
-			v.visit(withProgress(ctx, in.note), tk, a)
-		})
+type visitRequest struct {
+	tk visitTicket
+	a  ariaVisit
+}
+
+type visits struct {
+	v *visitor
+	q *actor.Queue[visitRequest]
+}
+
+func newVisits(life context.Context, v *visitor, ctxFor func() (context.Context, context.CancelFunc)) *visits {
+	return &visits{v: v, q: actor.Start(life, func(r visitRequest) {
+		ctx, cancel := ctxFor()
+		defer cancel()
+		v.visit(ctx, r.tk, r.a)
+	}, nil)}
+}
+
+func (vs *visits) ask(a ariaVisit) {
+	if a.spec == "" {
+		return
 	}
+	vs.q.Send(visitRequest{tk: vs.v.ask(), a: a})
+}
+
+func (in *interactiveInput) startVisits(life context.Context) *visits {
+	return newVisits(life, in.newVisitor(), func() (context.Context, context.CancelFunc) {
+		ctx, cancel := commandContext()
+		return withProgress(ctx, in.note), cancel
+	})
 }
 
 func (in *interactiveInput) landOn(id string, tg jumpTarget) bool {

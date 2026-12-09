@@ -20,6 +20,7 @@ type visitProbe struct {
 	unknown  map[string]bool
 	onScreen string
 	gate     map[string]chan struct{}
+	entered  chan string
 	switches atomic.Uint64
 }
 
@@ -43,6 +44,9 @@ func (p *visitProbe) visitor() *visitor {
 			return p.reaped[ep.ID], nil
 		},
 		attend: func(_ context.Context, id string) (string, error) {
+			if p.entered != nil {
+				p.entered <- id
+			}
 			if g := p.gate[id]; g != nil {
 				<-g
 			}
@@ -62,7 +66,9 @@ func (p *visitProbe) visitor() *visitor {
 			p.log = append(p.log, "land "+id+" "+tg.String())
 			return p.onScreen == id
 		},
-		openPath: func(text string) { p.record("open " + text) },
+		fallback: func(f func(*transcript)) {
+			f(&transcript{openPath: func(text string) { p.record("open " + text) }})
+		},
 		note: func(msg string, err error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
@@ -88,6 +94,36 @@ func (p *visitProbe) did() string {
 
 func at(turn int) *jumpTarget { return &jumpTarget{turn: turn} }
 
+func probeVisits(t *testing.T, v *visitor) *visits {
+	t.Helper()
+	life, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return newVisits(life, v, func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) })
+}
+
+func waitVisits(t *testing.T, vs *visits) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !vs.q.Quiet() {
+		if time.Now().After(deadline) {
+			t.Fatal("the visitor never went quiet")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func entered(t *testing.T, p *visitProbe, want string) {
+	t.Helper()
+	select {
+	case got := <-p.entered:
+		if got != want {
+			t.Fatalf("attend entered for %q, want %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("attend for %q never started", want)
+	}
+}
+
 func TestVisit_AttendsThenLands(t *testing.T) {
 	p := &visitProbe{}
 	v := p.visitor()
@@ -107,7 +143,7 @@ func TestVisit_TheAriaOnScreenJumpsInPlace(t *testing.T) {
 }
 
 func TestVisit_ReapedIsRefusedBareOrAtATurn(t *testing.T) {
-	for _, a := range []ariaVisit{{spec: "cccccccc", at: at(2)}, {spec: "cccccccc", orPath: "cccccccc"}} {
+	for _, a := range []ariaVisit{{spec: "cccccccc", at: at(2)}, {spec: "cccccccc", orElse: openAsPath("cccccccc")}} {
 		p := &visitProbe{reaped: map[string]bool{"cccccccc": true}}
 		v := p.visitor()
 		v.visit(context.Background(), v.ask(), a)
@@ -125,7 +161,7 @@ func TestVisit_AnUnresolvedLookalikeOpensAsAPath(t *testing.T) {
 		}
 		p := &visitProbe{unknown: map[string]bool{id: true}}
 		v := p.visitor()
-		v.visit(context.Background(), v.ask(), ariaVisit{spec: id, at: &tg, orPath: text})
+		v.visit(context.Background(), v.ask(), ariaVisit{spec: id, at: &tg, orElse: openAsPath(text)})
 		if got := p.did(); got != "resolve "+id+"; open "+text || p.said() != "" {
 			t.Fatalf("%q: did %q, said %q", text, got, p.said())
 		}
@@ -151,21 +187,18 @@ func TestVisit_AnotherFigaroOnScreenIsSaidNotJumped(t *testing.T) {
 	}
 }
 
-// Two asks of one aria at different turns: the last asked wins, whatever
-// order the work finishes in.
+// Two asks of one aria at different turns: the second arrives while the
+// first is attending, and only the second lands.
 func TestVisit_TheLastAskedWins(t *testing.T) {
 	gate := make(chan struct{})
-	p := &visitProbe{gate: map[string]chan struct{}{"bbbbbbbb": gate}}
-	v := p.visitor()
-	first, second := v.ask(), v.ask()
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() { defer wg.Done(); v.visit(context.Background(), first, ariaVisit{spec: "bbbbbbbb", at: at(3)}) }()
-	time.Sleep(20 * time.Millisecond)
-	go func() { defer wg.Done(); v.visit(context.Background(), second, ariaVisit{spec: "bbbbbbbb", at: at(9)}) }()
-	time.Sleep(20 * time.Millisecond)
+	p := &visitProbe{gate: map[string]chan struct{}{"bbbbbbbb": gate}, entered: make(chan string, 4)}
+	vs := probeVisits(t, p.visitor())
+	vs.ask(ariaVisit{spec: "bbbbbbbb", at: at(3)})
+	entered(t, p, "bbbbbbbb")
+	vs.ask(ariaVisit{spec: "bbbbbbbb", at: at(9)})
 	close(gate)
-	wg.Wait()
+	entered(t, p, "bbbbbbbb")
+	waitVisits(t, vs)
 	got := p.did()
 	if strings.Contains(got, "turn 3") || !strings.HasSuffix(got, "land bbbbbbbb turn 9") {
 		t.Fatalf("did %q, want only turn 9 landed", got)
@@ -176,16 +209,14 @@ func TestVisit_TheLastAskedWins(t *testing.T) {
 // jump, and Y must end on screen.
 func TestVisit_ALateRequestDoesNotJumpOverANewerOne(t *testing.T) {
 	gate := make(chan struct{})
-	p := &visitProbe{gate: map[string]chan struct{}{"xxxxxxxx": gate}}
-	v := p.visitor()
-	first := v.ask()
-	done := make(chan struct{})
-	go func() { v.visit(context.Background(), first, ariaVisit{spec: "xxxxxxxx", at: at(5)}); close(done) }()
-	time.Sleep(20 * time.Millisecond)
-	second := v.ask()
+	p := &visitProbe{gate: map[string]chan struct{}{"xxxxxxxx": gate}, entered: make(chan string, 4)}
+	vs := probeVisits(t, p.visitor())
+	vs.ask(ariaVisit{spec: "xxxxxxxx", at: at(5)})
+	entered(t, p, "xxxxxxxx")
+	vs.ask(ariaVisit{spec: "yyyyyyyy", at: at(2)})
 	close(gate)
-	<-done
-	v.visit(context.Background(), second, ariaVisit{spec: "yyyyyyyy", at: at(2)})
+	entered(t, p, "yyyyyyyy")
+	waitVisits(t, vs)
 	got := p.did()
 	if strings.Contains(got, "land xxxxxxxx") || !strings.HasSuffix(got, "land yyyyyyyy turn 2") || p.onScreen != "yyyyyyyy" {
 		t.Fatalf("did %q, on screen %q", got, p.onScreen)
@@ -216,5 +247,40 @@ func TestVisit_ASupersededRequestDoesNotAttend(t *testing.T) {
 	v.visit(context.Background(), second, ariaVisit{spec: "yyyyyyyy", at: at(2)})
 	if got := p.did(); strings.Contains(got, "xxxxxxxx") {
 		t.Fatalf("the superseded request ran: %q", got)
+	}
+}
+
+// The attend a visit makes re-arms the pager's hooks. A request made after
+// that, before the visit lands, must still be ordered after it: the hooks
+// must not hand it to a fresh visitor that knows nothing of the first.
+func TestVisit_ARequestAfterTheRetargetIsStillOrdered(t *testing.T) {
+	var out countingWriter
+	in, lt := navInput(t, &out, true)
+	gate := make(chan struct{})
+	p := &visitProbe{gate: map[string]chan struct{}{"xxxxxxxx": gate}, entered: make(chan string, 4)}
+	v := p.visitor()
+	attend := v.attend
+	v.attend = func(ctx context.Context, id string) (string, error) {
+		in.mu.Lock()
+		in.wireHooks()
+		in.mu.Unlock()
+		return attend(ctx, id)
+	}
+	in.visits = probeVisits(t, v)
+	in.mu.Lock()
+	in.wireHooks()
+	in.mu.Unlock()
+
+	lt.tr.visit(ariaVisit{spec: "xxxxxxxx", at: at(5)})
+	entered(t, p, "xxxxxxxx")
+	in.mu.Lock()
+	ask := lt.tr.visit
+	in.mu.Unlock()
+	ask(ariaVisit{spec: "yyyyyyyy", at: at(2)})
+	close(gate)
+	entered(t, p, "yyyyyyyy")
+	waitVisits(t, in.visits)
+	if got := p.did(); strings.Contains(got, "land xxxxxxxx") || !strings.HasSuffix(got, "land yyyyyyyy turn 2") {
+		t.Fatalf("did %q", got)
 	}
 }
