@@ -240,7 +240,8 @@ func (h *handlers) importStatus(ctx context.Context, params json.RawMessage) (an
 		return rpc.ImportStatusResponse{State: rpc.ImportUnknown}, nil
 	}
 	if !a.Landed && h.holdsAll(a.IDs) {
-		a.Landed = h.landed(mv, a) == nil
+		_ = h.landed(mv, a)
+		return rpc.ImportStatusResponse{State: rpc.ImportCommitted}, nil
 	}
 	if a.Landed {
 		return rpc.ImportStatusResponse{State: rpc.ImportCommitted}, nil

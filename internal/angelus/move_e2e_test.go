@@ -853,3 +853,39 @@ func TestAReturnThatCannotLandHoldsNoOtherMove(t *testing.T) {
 	_, here := be.Node(x)
 	require.True(t, here, "the old departure was let go over the aria that came back")
 }
+
+// The old home asks after a return the new home committed but could not
+// land (its reclaim failed). The arias are here, so the answer is committed:
+// an abandon would drop the arrival and the old home would keep the aria too.
+func TestACommittedReturnThatCannotLandIsReportedCommitted(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes through a read-only directory")
+	}
+	a, b := newFedPair(t)
+	be := mover(t, a)
+	x := a.mint()
+	_, err := a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+	const token = "00000000000000000000000000000084"
+	outDir := a.dir + "/arias/_moves/out"
+	require.NoError(t, os.Chmod(outDir, 0o500))
+	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
+	shipByHand(t, b, a, x, token, true)
+	arrival, ok := be.Moves().Arrival(token)
+	require.True(t, ok)
+	require.False(t, arrival.Landed, "the fixture's landing did not fail")
+
+	ctx := callCtx(t)
+	d := &peer.Dialer{Members: b.members}
+	l, err := d.Open(ctx, a.id, rpc.Passage{}, nil)
+	require.NoError(t, err)
+	defer l.Close()
+	params, _ := json.Marshal(rpc.ImportStatusRequest{Token: token, Abandon: true})
+	raw, err := l.Call(ctx, rpc.MethodImportStatus, params)
+	require.NoError(t, err)
+	var resp rpc.ImportStatusResponse
+	require.NoError(t, json.Unmarshal(raw, &resp))
+	require.Equal(t, rpc.ImportCommitted, resp.State)
+	_, kept := be.Moves().Arrival(token)
+	require.True(t, kept, "the committed return's arrival was abandoned")
+}
