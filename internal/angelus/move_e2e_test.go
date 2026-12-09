@@ -718,27 +718,29 @@ func TestAReturnWhoseReclaimFailsIsNotLetGo(t *testing.T) {
 	}
 	a, b := newFedPair(t)
 	be := mover(t, a)
-	x := a.mint()
+	x, w := a.mint(), a.mint()
+	studyFor(t, be, w, x)
 	_, err := a.as("probe").Move(callCtx(t), x, b.id)
 	require.NoError(t, err)
 	deps := be.Moves().Departures()
 	require.Len(t, deps, 1)
 	const token = "00000000000000000000000000000082"
 	commitReturnByHand(t, be, mover(t, b), b.id, x, token)
+	studyFor(t, be, w, x)
+	before, _ := studyDeaths(t, be, w, x)
 	outDir := a.dir + "/arias/_moves/out"
 	require.NoError(t, os.Chmod(outDir, 0o500))
 	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
 
 	require.Error(t, a.hs.LetGoForTest(deps[0].Token))
 
-	_, here := be.Node(x)
-	require.True(t, here, "the old departure was let go over the aria that came back")
+	requireUntouchedByTheOldDeparture(t, a, be, w, x, before)
 	arrival, ok := be.Moves().Arrival(token)
 	require.True(t, ok)
 	require.False(t, arrival.Landed, "an arrival whose reclaim failed was recorded as landed: it is never retried")
 	require.NoError(t, os.Chmod(outDir, 0o700))
 	require.NoError(t, a.hs.LetGoForTest(deps[0].Token))
-	_, here = be.Node(x)
+	_, here := be.Node(x)
 	require.True(t, here)
 	require.Empty(t, be.Moves().Departures())
 }
@@ -779,8 +781,11 @@ func TestAReturnThatCannotLandHoldsNoOtherMove(t *testing.T) {
 	require.NoError(t, err)
 	deps := be.Moves().Departures()
 	require.Len(t, deps, 1)
+	w := a.mint()
 	const token = "00000000000000000000000000000083"
 	commitReturnByHand(t, be, mover(t, b), b.id, x, token)
+	studyFor(t, be, w, x)
+	before, _ := studyDeaths(t, be, w, x)
 	stuck := a.dir + "/arias/_moves/out/" + deps[0].Token + ".json"
 	require.NoError(t, os.Remove(stuck))
 	require.NoError(t, os.MkdirAll(stuck+"/held", 0o700))
@@ -794,8 +799,28 @@ func TestAReturnThatCannotLandHoldsNoOtherMove(t *testing.T) {
 	require.True(t, onB)
 
 	require.Error(t, a.hs.LetGoForTest(deps[0].Token))
+	requireUntouchedByTheOldDeparture(t, a, be, w, x, before)
+}
+
+func studyFor(t *testing.T, be *store.XwalBackend, studier, formID string) {
+	t.Helper()
+	decl, err := be.StudyForm(studier, formID, nil)
+	require.NoError(t, err)
+	be.SetObservedForms(studier, decl.Studies)
+}
+
+// requireUntouchedByTheOldDeparture holds that a let-go refused over an aria
+// that came back left it as it was: here, unburied, its studier told nothing,
+// and open to a new study.
+func requireUntouchedByTheOldDeparture(t *testing.T, a *fedNode, be *store.XwalBackend, studier, x string, deathsBefore []string) {
+	t.Helper()
 	_, here := be.Node(x)
 	require.True(t, here, "the old departure was let go over the aria that came back")
+	require.False(t, be.Buried(x), "the refused let-go buried the aria that came back")
+	after, _ := studyDeaths(t, be, studier, x)
+	require.Len(t, after, len(deathsBefore), "the studier was told the aria moved while it was here")
+	_, err := be.StudyForm(a.mint(), x, nil)
+	require.NoError(t, err, "a new study of the aria that came back was refused")
 }
 
 // The old home asks after a return the new home committed but could not
