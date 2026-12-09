@@ -228,10 +228,9 @@ func TestUpgradeNeverCarriesASecretIntoTheTmuxCommandLine(t *testing.T) {
 	}
 }
 
-// The home-manager activation passes --if-changed: a switch that leaves the
-// figaro build where it was restarts nothing. Only the build serving the
-// socket decides; a record of an earlier switch can go stale (a hand-edited
-// unit, a rollback) and must never skip a needed restart.
+// Only the build serving the socket decides --if-changed; a record of an
+// earlier switch can go stale (a hand-edited unit, a rollback) and must
+// never skip a needed restart.
 func TestIfChangedAsksTheServingBuildNotARecord(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("FIGARO_STATE_DIR", state)
