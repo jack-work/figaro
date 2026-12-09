@@ -452,7 +452,7 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 		if tell == nil {
 			tell = formdelta.TellAllMovedAway
 		}
-		if err := tell(residentMoveTeller{MoveTeller: teller, h: h}, ids, dep.To); err != nil {
+		if err := tell(teller, residentMoveTeller{h: h}, ids, dep.To); err != nil {
 			slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
 				"to", dep.To, "err", err)
 		}
@@ -726,7 +726,6 @@ func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to s
 const residentTellBound = 5 * time.Second
 
 type residentMoveTeller struct {
-	formdelta.MoveTeller
 	h *handlers
 }
 

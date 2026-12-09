@@ -13,8 +13,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/jack-work/figaro/api/livedoc"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/angelus"
+	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/peer"
 	"github.com/jack-work/figaro/internal/peer/peertest"
 	"github.com/jack-work/figaro/internal/store"
@@ -481,4 +485,86 @@ func TestATellThatFailsDoesNotHoldTheMove(t *testing.T) {
 	require.False(t, a.hs.MovingForTest(id))
 	_, ok = b.a.Backend.Node(id)
 	require.True(t, ok)
+}
+
+func studyDeaths(t *testing.T, be *store.XwalBackend, studier, formID string) (deaths []string, rows []string) {
+	t.Helper()
+	log, err := be.OpenStudyDeltas(studier)
+	require.NoError(t, err)
+	for _, e := range log.Read() {
+		for _, p := range e.Payload {
+			rows = append(rows, string(p))
+			var ds map[string]livedoc.FormDelta
+			if json.Unmarshal(p, &ds) != nil {
+				continue
+			}
+			if d, ok := ds[formID]; ok && d.Event == livedoc.FormDeleted {
+				deaths = append(deaths, string(d.Value))
+			}
+		}
+	}
+	return deaths, rows
+}
+
+// A studier with no agent running (here: after a restart) is told by a record
+// written for it. That record must still carry the death, with the
+// destination, and every change since the studier's last record.
+func TestADormantStudierIsToldTheMoveWithItsTail(t *testing.T) {
+	a, b := newFedPair(t)
+	x, w := a.mint(), a.mint()
+	be := mover(t, a)
+	decl, err := be.StudyForm(w, x, nil)
+	require.NoError(t, err)
+	be.SetObservedForms(w, decl.Studies)
+	log, err := be.OpenFigIR(w)
+	require.NoError(t, err)
+	e, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleOutput}})
+	require.NoError(t, err)
+	require.NoError(t, formdelta.RecordDelivered(be, w, log, e))
+	a = a.restart()
+	a.start()
+	be = mover(t, a)
+	require.Nil(t, a.a.Registry.Get(w), "the studier must be dormant for this test")
+	require.NoError(t, setMantra(t, a, "probe", x, `"the tail"`))
+
+	_, err = a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+
+	deaths, rows := studyDeaths(t, be, w, x)
+	require.Len(t, deaths, 1, "the dormant studier was not told the move exactly once")
+	require.Contains(t, deaths[0], b.id)
+	require.Contains(t, strings.Join(rows, "\n"), "the tail", "the change made before the move was lost")
+}
+
+// A studier whose agent is running is told through its own inbox, once: the
+// agent ends the study it holds, and no second record is written for it.
+func TestAResidentStudierIsToldTheMoveOnceThroughItsAgent(t *testing.T) {
+	a, b := newFedPair(t)
+	x, w := a.mint(), a.mint()
+	be := mover(t, a)
+	_, _, err := a.ariaAs("probe", w, nil).Qua(callCtx(t), "wake", nil)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		f := a.a.Registry.Get(w)
+		return f != nil && f.Info().State == "idle"
+	}, 10*time.Second, 20*time.Millisecond)
+	agent, ok := a.a.Registry.Get(w).(interface {
+		Study(formID string, keys []string) ([]string, error)
+		StudyList() []string
+	})
+	require.True(t, ok)
+	_, err = agent.Study(x, nil)
+	require.NoError(t, err)
+	require.Contains(t, agent.StudyList(), x)
+	require.NoError(t, setMantra(t, a, "probe", x, `"the tail"`))
+
+	_, err = a.as("probe").Move(callCtx(t), x, b.id)
+	require.NoError(t, err)
+
+	deaths, rows := studyDeaths(t, be, w, x)
+	require.Len(t, deaths, 1, "the resident studier was not told the move exactly once")
+	require.Contains(t, deaths[0], b.id)
+	require.Contains(t, strings.Join(rows, "\n"), "the tail")
+	require.Same(t, agent, a.a.Registry.Get(w), "the studier stopped being resident")
+	require.NotContains(t, agent.StudyList(), x, "the running agent still holds the study of a form that left")
 }

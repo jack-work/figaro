@@ -865,25 +865,28 @@ type MoveTeller interface {
 }
 
 func TellMovedAway(b MoveTeller, id, dest string) error {
-	return TellAllMovedAway(b, []string{id}, dest)
+	return TellAllMovedAway(b, nil, []string{id}, dest)
 }
 
-func TellAllMovedAway(b MoveTeller, ids []string, dest string) error {
+type ResidentTeller interface {
+	TellResident(aria, id string) (handled bool, err error)
+}
+
+func TellAllMovedAway(b MoveTeller, resident ResidentTeller, ids []string, dest string) error {
 	var errs error
 	for id, studiers := range b.StudiersOfEach(ids) {
-		errs = errors.Join(errs, tellMovedAway(b, id, dest, studiers))
+		errs = errors.Join(errs, tellMovedAway(b, resident, id, dest, studiers))
 	}
 	return errs
 }
 
-func tellMovedAway(b MoveTeller, id, dest string, studiers []string) error {
+func tellMovedAway(b MoveTeller, resident ResidentTeller, id, dest string, studiers []string) error {
 	if len(studiers) == 0 {
 		return nil
 	}
 	if _, err := b.MarkMovedAway(id, dest); err != nil {
 		return fmt.Errorf("move %s: the death of its study: %w", id, err)
 	}
-	resident, _ := b.(residentTeller)
 	var errs error
 	for _, s := range studiers {
 		if resident != nil {
@@ -899,10 +902,6 @@ func tellMovedAway(b MoveTeller, id, dest string, studiers []string) error {
 		}
 	}
 	return errs
-}
-
-type residentTeller interface {
-	TellResident(aria, id string) (handled bool, err error)
 }
 
 func tellOneMovedAway(b MoveTeller, aria, id string) error {

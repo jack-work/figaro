@@ -214,7 +214,7 @@ func (hs *Handlers) FanoutDriftForTest() []rpc.FanoutDrift { return hs.h.angelus
 func (hs *Handlers) KeepStoreGenerationForTest(n int) { hs.h.storeGenerationAs = n }
 
 func (hs *Handlers) FailTellingMovedForTest() {
-	hs.h.tellMovedAway = func(formdelta.MoveTeller, []string, string) error {
+	hs.h.tellMovedAway = func(formdelta.MoveTeller, formdelta.ResidentTeller, []string, string) error {
 		return errors.New("the studier could not be told")
 	}
 }
