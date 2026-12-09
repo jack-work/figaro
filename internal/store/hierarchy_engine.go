@@ -181,16 +181,14 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
-	var owed func(string) bool
+	marked := e.b.markRemoving(id)
+	defer e.b.unmarkRemoving(marked)
+	owed := e.b.studyOwed()
 	if p, taken, ok := e.prepared(id); ok {
 		owed = p.owed
 		if expect == nil {
 			expect = taken
 		}
-	} else {
-		owed = e.b.studyOwed()
-		marked := e.b.markRemoving(id)
-		defer e.b.unmarkRemoving(marked)
 	}
 	e.b.atRemoveStage(id, "marked")
 	set := e.b.huskSet(id, owed)
