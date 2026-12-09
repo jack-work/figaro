@@ -695,6 +695,8 @@ positional slot belongs to the sub-verb.`,
 			"Scope:\n" +
 			"  (default)     attended → you and everything forked below you (● = you);\n" +
 			"                detached → home (all top-level arias)\n" +
+			"                attended, a ROLES block follows: up to 5 roles held\n" +
+			"                above you, studied by you, or held at top level\n" +
 			"  <id>          that aria's subtree\n" +
 			"  ^, ^2, ^^     climb N layers: the ancestor's subtree, you still in it;\n" +
 			"                past the root it clamps to the top-level aria and says so\n" +
@@ -704,7 +706,7 @@ positional slot belongs to the sub-verb.`,
 			"  -g, --global  home plus the null + outfit anchors (the full tree)\n\n" +
 			"Cap (mutually exclusive):\n" +
 			"  (default)     10 rows, trees ordered by their most recent member\n" +
-			"  -a, --all     no cap\n" +
+			"  -a, --all     no cap, on the rows and on the ROLES block\n" +
 			"  -n <count>    cap to <count>\n\n" +
 			"  -j, --json    pro/dev: every aria incl. null + outfits as JSON;\n" +
 			"                takes no other flags",

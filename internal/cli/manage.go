@@ -179,14 +179,29 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		}
 
 		limit := o.limit
-		resp, err := listWithHome(ctx, acli, rpc.ListRequest{})
+		withRoles := boundID != "" && !o.home && o.rootID == ""
+		resp, err := listWithHome(ctx, acli, rpc.ListRequest{Global: withRoles})
 		if err != nil {
 			die("list: %s", err)
 		}
 		printUnreachable(resp.Unreachable)
 		printRefused(resp.Refused, resp.RefusedWhy)
-		figs, hidden := dropExpired(resp.Figaros, time.Now().UnixMilli())
-		reapedHidden := withheldReaped(resp.Figaros, figs)
+		listed := resp.Figaros
+		var picks []rolePick
+		var moreRoles int
+		var roleNames map[string]string
+		if withRoles {
+			everything, _ := dropExpired(listed, time.Now().UnixMilli())
+			var studies []string
+			if fr, ferr := acli.FormQuiet(ctx, boundID); ferr == nil {
+				studies = studiesOf(fr.Snapshot)
+			}
+			picks, moreRoles = pickRoles(everything, boundID, studies, limit == 0)
+			roleNames = namesOf(everything)
+			listed = ariaRowsOf(listed)
+		}
+		figs, hidden := dropExpired(listed, time.Now().UnixMilli())
+		reapedHidden := withheldReaped(listed, figs)
 
 		if o.rootID != "" && o.rootID != "/" && !strings.HasPrefix(o.rootID, "^") {
 			if id, aerr := doorID(ctx, acli, o.rootID); aerr == nil {
@@ -244,6 +259,9 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		printListRows(stdout, rows, width, false)
 		if limit > 0 && total > limit {
 			fmt.Fprintf(stderrw, "\n… %d more (-a for all, -n N for N)\n", total-limit)
+		}
+		if withRoles {
+			printRoleSlice(stdout, stderrw, picks, moreRoles, roleNames, width)
 		}
 		if note != "" {
 			fmt.Fprintf(stderrw, "\n%s\n", note)
