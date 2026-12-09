@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 
@@ -299,4 +300,38 @@ func TestAnInteriorForkCutInAnAncestorKeepsTheFormAsItStoodAtTheCut(t *testing.T
 	child, _, err := be.ForkWith(b, 4, birth("c"))
 	require.NoError(t, err)
 	requireWideChild(t, be, child)
+}
+
+func TestARefusedForkLeavesNothingBehind(t *testing.T) {
+	root := t.TempDir()
+	be, gate := gatedBackend(t, root)
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", birthPatch("form"))
+	require.NoError(t, err)
+	be.store.FlushSyncs()
+	t.Cleanup(gate.shut(src))
+	applyTB(t, be, src, narrowedBoard)
+	f, err := be.form(src)
+	require.NoError(t, err)
+	_, err = f.Tombstone("")
+	require.NoError(t, err)
+
+	nodes := len(be.store.trunks.List())
+	before, err := os.ReadDir(root)
+	require.NoError(t, err)
+
+	_, _, err = be.ForkWith(src, 0, birth("c"))
+	require.ErrorIs(t, err, ErrParentNotDurable)
+	require.Len(t, be.store.trunks.List(), nodes, "a refused fork leaves no node")
+	after, err := os.ReadDir(root)
+	require.NoError(t, err)
+	require.Equal(t, names(before), names(after), "a refused fork leaves nothing at the store root")
+}
+
+func names(es []os.DirEntry) []string {
+	out := make([]string, 0, len(es))
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out
 }
