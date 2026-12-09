@@ -107,7 +107,12 @@ func readSchema(root string) (schemaFile, error) {
 	return f, nil
 }
 
+var schemaWriting func(schemaFile)
+
 func writeSchema(root string, f schemaFile) error {
+	if seen := schemaWriting; seen != nil {
+		seen(f)
+	}
 	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err

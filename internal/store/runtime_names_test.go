@@ -233,11 +233,23 @@ func TestARefusedNewerStoreNamesTheCommandThatTakesItBack(t *testing.T) {
 	}
 }
 
-// The fold and the generation it makes are one schema write. A store folded
-// before the fold stamped a generation is stamped at its next open.
+// The fold and the generation it makes are one schema write: no write ever
+// leaves a folded store at an older generation, where a crash would let a
+// figaro from before open it. A store folded before the fold stamped a
+// generation is stamped at its next open.
 func TestAFoldedStoreIsAtTheFoldedGeneration(t *testing.T) {
 	root := t.TempDir()
+	var torn []int
+	schemaWriting = func(f schemaFile) {
+		if f.LibrettosOut && f.StoreVersion < foldedGeneration {
+			torn = append(torn, f.StoreVersion)
+		}
+	}
 	openStore(t, root).Close()
+	schemaWriting = nil
+	if len(torn) > 0 {
+		t.Fatalf("the fold wrote a folded store at generation %v before stamping it", torn)
+	}
 	f, err := readSchema(root)
 	if err != nil {
 		t.Fatal(err)
