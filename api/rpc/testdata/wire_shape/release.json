@@ -1,5 +1,5 @@
 {
-  "version": "0.103.1",
+  "version": "0.103.2",
   "protocol": 1,
   "types": {
     "AdmissionResponse": {
@@ -230,6 +230,7 @@
       "trunk": "string|omitempty",
       "ttl_ms": "int64|omitempty",
       "turn_count": "int|omitempty",
+      "unreaped": "[]string|omitempty",
       "vector": "[]int|omitempty",
       "woke_by": "string|omitempty"
     },
@@ -312,6 +313,7 @@
     },
     "FormInput": {
       "context": "map[string]json.RawMessage|omitempty",
+      "if_version": "uint64|omitempty",
       "outfits": "[]string|omitempty",
       "patch": "*FormPatch|omitempty"
     },
