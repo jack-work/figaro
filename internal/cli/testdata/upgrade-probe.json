@@ -1,0 +1,49 @@
+[
+  {
+    "name": "the unit is stopped",
+    "unit": {"ActiveState": "inactive", "SubState": "dead", "MainPID": "0"},
+    "socket_listens": true,
+    "to": "self",
+    "want": {"governed": true, "unit_up": false, "serving": "", "already": false, "may_dial": false, "dials": 0}
+  },
+  {
+    "name": "the unit failed",
+    "unit": {"ActiveState": "failed", "SubState": "failed", "MainPID": "0"},
+    "socket_listens": true,
+    "to": "self",
+    "want": {"governed": true, "unit_up": false, "serving": "", "already": false, "may_dial": false, "dials": 0}
+  },
+  {
+    "name": "the unit waits to restart",
+    "unit": {"ActiveState": "activating", "SubState": "auto-restart", "MainPID": "0"},
+    "socket_listens": true,
+    "to": "self",
+    "want": {"governed": true, "unit_up": false, "serving": "", "already": false, "may_dial": false, "dials": 0}
+  },
+  {
+    "name": "the unit runs the requested build",
+    "unit": {"ActiveState": "active", "SubState": "running", "MainPID": "self"},
+    "socket_listens": true,
+    "to": "self",
+    "want": {"governed": true, "unit_up": true, "serving": "self", "already": true, "may_dial": true, "dials": 0}
+  },
+  {
+    "name": "the unit runs another build",
+    "unit": {"ActiveState": "active", "SubState": "running", "MainPID": "self"},
+    "socket_listens": true,
+    "to": "other",
+    "want": {"governed": true, "unit_up": true, "serving": "self", "already": false, "may_dial": true, "dials": 0}
+  },
+  {
+    "name": "no unit, the requested build owns the socket",
+    "socket_listens": true,
+    "to": "self",
+    "want": {"governed": false, "unit_up": false, "serving": "self", "already": true, "may_dial": true, "dials": 1}
+  },
+  {
+    "name": "no unit, nothing listens",
+    "socket_listens": false,
+    "to": "self",
+    "want": {"governed": false, "unit_up": false, "serving": "", "already": false, "may_dial": true, "dials": 0}
+  }
+]

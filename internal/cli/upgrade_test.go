@@ -251,7 +251,7 @@ func TestIfChangedAsksTheServingBuildNotARecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := upgradeOptions{ifChanged: true}
-	serving := func(p string) func() string { return func() string { return p } }
+	serving := func(p string) string { return p }
 	if switchedAlready(o, next, serving(old)) {
 		t.Error("a stale switched-to naming the new build skipped the restart while the old one serves")
 	}

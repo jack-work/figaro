@@ -329,15 +329,20 @@ func runUpgrade(o upgradeOptions) {
 	if err != nil {
 		die("%s", err)
 	}
-	if switchedAlready(o, to, servingExe) {
+	seen := liveUpgradeProbe().look()
+	if switchedAlready(o, to, seen.serving) {
 		fmt.Fprintf(stderrw, "figaro: %s is the build already running; nothing to restart\n", to)
 		return
 	}
-	running, up := runningAngelus()
+	var running string
+	var up bool
+	if seen.mayDial() {
+		running, up = runningAngelus()
+	}
 	if err := boot.SpawnRefusal(os.Getenv); up && err != nil {
 		die("%s", err)
 	}
-	unit := governingUnit()
+	unit := seen.unit
 	if unit != nil {
 		if err := unitMayServe(unit, to); err != nil {
 			die("%s", err)
@@ -469,21 +474,53 @@ func recordAttendance(clients []paneClient) {
 	}
 }
 
-func switchedAlready(o upgradeOptions, to string, serving func() string) bool {
-	return o.ifChanged && !o.dryRun && sameExecutable(serving(), to)
+func switchedAlready(o upgradeOptions, to, serving string) bool {
+	return o.ifChanged && !o.dryRun && sameExecutable(serving, to)
 }
 
-func servingExe() string {
-	scope := ""
-	if u := governingUnit(); u != nil {
-		scope = u.Scope
-	}
-	pid := servingPID(scope)
-	if pid <= 0 {
-		return ""
-	}
-	return procExe(pid)
+type upgradeProbe struct {
+	unit  func() *daemonUnit
+	exeOf func(pid int) string
+	owner func() int
 }
+
+type upgradeSeen struct {
+	unit    *daemonUnit
+	unitUp  bool
+	serving string
+}
+
+func liveUpgradeProbe() upgradeProbe {
+	return upgradeProbe{
+		unit:  governingUnit,
+		exeOf: procExe,
+		owner: func() int {
+			pid, err := socketOwnerPID(boot.AngelusSocketPath())
+			if err != nil {
+				return 0
+			}
+			return pid
+		},
+	}
+}
+
+func (p upgradeProbe) look() upgradeSeen {
+	seen := upgradeSeen{unit: p.unit()}
+	if seen.unit != nil {
+		if seen.unit.down() || seen.unit.MainPID <= 0 {
+			return seen
+		}
+		seen.unitUp = true
+		seen.serving = p.exeOf(seen.unit.MainPID)
+		return seen
+	}
+	if pid := p.owner(); pid > 0 {
+		seen.serving = p.exeOf(pid)
+	}
+	return seen
+}
+
+func (s upgradeSeen) mayDial() bool { return s.unit == nil || s.unitUp }
 
 func orUnknown(s string) string {
 	if s == "" {
