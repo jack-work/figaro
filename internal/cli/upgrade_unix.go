@@ -329,7 +329,7 @@ func runUpgrade(o upgradeOptions) {
 	if err != nil {
 		die("%s", err)
 	}
-	if switchedAlready(o, to) {
+	if switchedAlready(o, to, servingExe) {
 		fmt.Fprintf(stderrw, "figaro: %s is the build already running; nothing to restart\n", to)
 		return
 	}
@@ -350,7 +350,6 @@ func runUpgrade(o upgradeOptions) {
 		}
 	}
 	if !up && !o.dryRun {
-		recordSwitchExe(to)
 		if unit != nil {
 			fmt.Fprintf(stderrw, "figaro: no angelus is running; the next figaro command starts %s, which runs %s\n", unit.Name, to)
 			return
@@ -434,7 +433,6 @@ func runUpgrade(o upgradeOptions) {
 	for _, u := range unconfirmed {
 		fmt.Fprintln(stderrw, u)
 	}
-	recordSwitchExe(to)
 	fmt.Fprintf(stderrw, "figaro %s is running\n", orUnknown(toRelease))
 }
 
@@ -471,25 +469,20 @@ func recordAttendance(clients []paneClient) {
 	}
 }
 
-func switchedAlready(o upgradeOptions, to string) bool {
-	return o.ifChanged && !o.dryRun && lastSwitchExe() == to
+func switchedAlready(o upgradeOptions, to string, serving func() string) bool {
+	return o.ifChanged && !o.dryRun && sameExecutable(serving(), to)
 }
 
-func switchStatePath() string { return filepath.Join(boot.StateDir(), "switched-to") }
-
-func lastSwitchExe() string {
-	raw, err := os.ReadFile(switchStatePath())
-	if err != nil {
+func servingExe() string {
+	scope := ""
+	if u := governingUnit(); u != nil {
+		scope = u.Scope
+	}
+	pid := servingPID(scope)
+	if pid <= 0 {
 		return ""
 	}
-	return strings.TrimSpace(string(raw))
-}
-
-func recordSwitchExe(exe string) {
-	if err := os.MkdirAll(filepath.Dir(switchStatePath()), 0o700); err != nil {
-		return
-	}
-	_ = os.WriteFile(switchStatePath(), []byte(exe+"\n"), 0o600)
+	return procExe(pid)
 }
 
 func orUnknown(s string) string {

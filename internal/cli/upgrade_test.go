@@ -3,7 +3,9 @@
 package cli
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -227,31 +229,46 @@ func TestUpgradeNeverCarriesASecretIntoTheTmuxCommandLine(t *testing.T) {
 }
 
 // The home-manager activation passes --if-changed: a switch that leaves the
-// figaro build where it was restarts nothing.
-func TestUpgradeRemembersTheBuildItLastSwitchedTo(t *testing.T) {
-	t.Setenv("FIGARO_STATE_DIR", t.TempDir())
-	if lastSwitchExe() != "" {
-		t.Fatal("a fresh state dir names no build")
+// figaro build where it was restarts nothing. Only the build serving the
+// socket decides; a record of an earlier switch can go stale (a hand-edited
+// unit, a rollback) and must never skip a needed restart.
+func TestIfChangedAsksTheServingBuildNotARecord(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("FIGARO_STATE_DIR", state)
+	dir := t.TempDir()
+	exe := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	recordSwitchExe("/nix/store/aaa-figaro/bin/figaro")
-	if got := lastSwitchExe(); got != "/nix/store/aaa-figaro/bin/figaro" {
-		t.Fatalf("got %q", got)
+	old, next := exe("figaro-old"), exe("figaro-new")
+	profile := filepath.Join(dir, "profile-figaro")
+	if err := os.Symlink(next, profile); err != nil {
+		t.Fatal(err)
 	}
-	recordSwitchExe("/nix/store/bbb-figaro/bin/figaro")
-	if got := lastSwitchExe(); got != "/nix/store/bbb-figaro/bin/figaro" {
-		t.Fatalf("a newer switch replaces it: got %q", got)
+	if err := os.WriteFile(filepath.Join(state, "switched-to"), []byte(next+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	o := upgradeOptions{ifChanged: true}
-	if !switchedAlready(o, "/nix/store/bbb-figaro/bin/figaro") {
-		t.Error("the same build again is a no-op")
+	serving := func(p string) func() string { return func() string { return p } }
+	if switchedAlready(o, next, serving(old)) {
+		t.Error("a stale switched-to naming the new build skipped the restart while the old one serves")
 	}
-	if switchedAlready(o, "/nix/store/ccc-figaro/bin/figaro") {
-		t.Error("a changed build restarts")
+	if !switchedAlready(o, next, serving(next)) {
+		t.Error("the build already serving is a no-op")
 	}
-	if switchedAlready(upgradeOptions{}, "/nix/store/bbb-figaro/bin/figaro") {
+	if !switchedAlready(o, profile, serving(next)) {
+		t.Error("a link to the serving build is the same build")
+	}
+	if switchedAlready(o, next, serving("")) {
+		t.Error("with nothing serving, nothing is known to be running")
+	}
+	if switchedAlready(upgradeOptions{}, next, serving(next)) {
 		t.Error("without --if-changed the same build still restarts")
 	}
-	if switchedAlready(upgradeOptions{ifChanged: true, dryRun: true}, "/nix/store/bbb-figaro/bin/figaro") {
+	if switchedAlready(upgradeOptions{ifChanged: true, dryRun: true}, next, serving(next)) {
 		t.Error("a dry run still prints the plan")
 	}
 }

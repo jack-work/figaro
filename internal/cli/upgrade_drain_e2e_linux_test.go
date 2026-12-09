@@ -305,16 +305,16 @@ func (r *drainRig) bindNull() string {
 	return born.FigaroID
 }
 
-func (r *drainRig) awaitSwitched(within time.Duration) string {
+func (r *drainRig) awaitUpgradeDone(within time.Duration) {
 	r.t.Helper()
-	path := filepath.Join(r.root, "state", "switched-to")
 	deadline := time.Now().Add(within)
 	for {
-		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
-			return strings.TrimSpace(string(b))
+		out, _ := exec.Command("journalctl", "--user", "--no-pager", "-u", r.unit+"-upgrade.service").CombinedOutput()
+		if strings.Contains(string(out), " is running") {
+			return
 		}
 		if time.Now().After(deadline) {
-			r.t.Fatalf("%s was never written", path)
+			r.t.Fatalf("the detached upgrade never reported the new build running:\n%s", out)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -408,10 +408,7 @@ func TestAnAriaUpgradesItsOwnAngelusFromAToolCall(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	switched := r.awaitSwitched(30 * time.Second)
-	if switched != r.link {
-		t.Fatalf("the detached upgrade recorded %q, want %q", switched, r.link)
-	}
+	r.awaitUpgradeDone(30 * time.Second)
 
 	result := r.toolResult(aria, "toolu_up")
 	if !strings.Contains(result, "restart queued") {
