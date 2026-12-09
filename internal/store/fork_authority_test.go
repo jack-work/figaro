@@ -409,3 +409,28 @@ func TestAForkWhoseCutCannotBeReadIsRefusedBeforeSpawn(t *testing.T) {
 	require.ErrorIs(t, err, ErrParentNotDurable, "a cut that cannot be read refuses rather than forking on the durable tail")
 	require.ErrorContains(t, err, "cannot be read", "the refusal keeps its cause")
 }
+
+func TestABirthRefusedInItsWriteLeavesNoNodeEvenAfterAReopen(t *testing.T) {
+	for _, failing := range []string{"the parent's board", "the inherited form", "a malformed policy"} {
+		t.Run(failing, func(t *testing.T) {
+			root := t.TempDir()
+			be, err := NewXwalBackend(root, 0)
+			require.NoError(t, err)
+			parent := mustNewAriaTB(t, be)
+			nodes := len(be.store.trunks.List())
+
+			refuse := BoundBy(func(form.Snapshot) (message.Patch, error) {
+				return message.Patch{}, fmt.Errorf("the bound could not read %s", failing)
+			})
+			_, _, err = be.ForkWith(parent, 0, birth("c"), refuse)
+			require.ErrorContains(t, err, failing)
+			require.Len(t, be.store.trunks.List(), nodes, "a refused birth leaves no node")
+			require.NoError(t, be.Close())
+
+			again, err := NewXwalBackend(root, 0)
+			require.NoError(t, err)
+			t.Cleanup(func() { again.Close() })
+			require.Len(t, again.store.trunks.List(), nodes, "nor after a reopen")
+		})
+	}
+}

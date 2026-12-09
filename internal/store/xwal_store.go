@@ -598,6 +598,9 @@ func (s *XwalStore) bear(parent string, atMainLT uint64, patch message.Patch, ki
 	defer markWrite()
 	version, stamped, mainLT, err = s.writeBirth(child, patch, b)
 	if err != nil {
+		if rerr := s.removeLocked(child, false); rerr != nil {
+			return "", 0, message.Patch{}, 0, errors.Join(err, fmt.Errorf("xwal store: %s outlived its refused birth: %w", child, rerr))
+		}
 		return "", 0, message.Patch{}, 0, err
 	}
 	s.trunks.Touch(child)
