@@ -93,8 +93,15 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 			"husks", rep.Husks, "studies_materialized", rep.Materialized, "studies_swept", rep.Swept,
 			"stamps_dropped", rep.StampsDropped, "ms", time.Since(start).Milliseconds())
 	}
+	if f.StoreVersion < foldedGeneration {
+		if err := stampGenerationAt(b.root, foldedGeneration, b.liveRoot()); err != nil {
+			return err
+		}
+	}
 	return b.loadLegacyCursors()
 }
+
+const foldedGeneration = 4
 
 func (b *XwalBackend) LastLibrettoFold() LibrettosOut { return b.lastFold }
 

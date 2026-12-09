@@ -452,7 +452,9 @@ records at `runtime.retired`. A store from before is moved once, at the first
 open (store generation 3): one rename patch per form, so history keeps the old
 names, and readers fall back to them for one release. `figaro doctor normalize
 --from <store>` does the same to a stopped store, and `--revert` moves the keys
-back for a figaro from before (generation 2).
+back for a figaro from before (generation 2). Folding the librettos into their
+forms at the first open makes a store generation 4: a figaro from before
+refuses to open it, and no aria moves from it to one.
 
 **Owner-held keys.** The registry in `api/form/registry.go` lists them, and
 [key-writers.md](key-writers.md) prints the list per writer class (owner,

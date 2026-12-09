@@ -70,6 +70,8 @@ IRRequest.From
 IRRequest.Limit
 ImportBeginRequest.Component
 ImportBeginRequest.Sandboxes
+# a mover refuses a peer whose Hello names an older or no store generation before it sends this
+ImportBeginRequest.StoreGeneration
 ImportBeginRequest.Token
 ImportChunkRequest.Channel
 ImportChunkRequest.Data

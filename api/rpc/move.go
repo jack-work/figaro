@@ -27,9 +27,10 @@ type MoveResponse struct {
 }
 
 type ImportBeginRequest struct {
-	Token     string            `json:"token"`
-	Component json.RawMessage   `json:"component"`
-	Sandboxes map[string]string `json:"sandboxes,omitempty"`
+	Token           string            `json:"token"`
+	Component       json.RawMessage   `json:"component"`
+	Sandboxes       map[string]string `json:"sandboxes,omitempty"`
+	StoreGeneration int               `json:"store_generation,omitempty"`
 }
 
 type ImportChunkRequest struct {

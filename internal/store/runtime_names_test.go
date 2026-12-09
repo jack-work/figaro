@@ -115,7 +115,7 @@ func TestOpeningAnOldStoreMovesTheDaemonKeysUnderRuntime(t *testing.T) {
 	if _, err := be.ApplyForm(ls.sealed, kv("brief", "after")); err == nil {
 		t.Error("a migrated tombstoned form took an ordinary patch")
 	}
-	if g := generationOf(t, ls.root); g != runtimeNamesGeneration {
+	if g := generationOf(t, ls.root); g != storeVersion {
 		t.Errorf("generation %d", g)
 	}
 	be.Close()
@@ -180,11 +180,11 @@ func TestTheReverseMigrationRoundTrips(t *testing.T) {
 	requireMigrated(t, fwd, ls)
 }
 
-func TestAFreshStoreIsBornAtTheRuntimeGeneration(t *testing.T) {
+func TestAFreshStoreIsBornAtThisBuildsGeneration(t *testing.T) {
 	root := t.TempDir()
 	be := openStore(t, root)
 	be.Close()
-	if g := generationOf(t, root); g != runtimeNamesGeneration {
+	if g := generationOf(t, root); g != storeVersion {
 		t.Errorf("generation %d", g)
 	}
 }

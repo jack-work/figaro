@@ -41,7 +41,7 @@ func TestAnOlderStorePlansExactlyWhatItsOpenRuns(t *testing.T) {
 	if want := []string{"runtime-names", "quota-mirror"}; !slices.Equal(p.Steps, want) {
 		t.Fatalf("plan %v, want %v", p.Steps, want)
 	}
-	if p.From.StoreVersion != 2 || p.To.StoreVersion != 3 || !p.From.Flat {
+	if p.From.StoreVersion != 2 || p.To.StoreVersion != store.KnownStoreGeneration() || !p.From.Flat {
 		t.Fatalf("plan shapes from %+v to %+v", p.From, p.To)
 	}
 	storetest.Close(t, storetest.Open(t, root))

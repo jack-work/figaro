@@ -75,7 +75,7 @@ func schemaFor(name string) (channelSchema, string, bool) {
 
 // storeVersion is the generation of meaning this build writes: not a record's
 // shape (channel schema) nor the arrangement on disk (figwal's layout).
-const storeVersion = runtimeNamesGeneration
+const storeVersion = foldedGeneration
 
 const closedGeneration = 2
 

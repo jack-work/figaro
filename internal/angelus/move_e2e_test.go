@@ -601,3 +601,41 @@ func TestAStaleArrivalDoesNotSwallowALaterDeparture(t *testing.T) {
 	deaths, _ := studyDeaths(t, be, w, x)
 	require.Len(t, deaths, 1, "the studier was not told the move exactly once")
 }
+
+// The generation is asked before anything is stopped: a refused move leaves
+// the tree as it was, its running agents included.
+func TestAMoveRefusedForItsStoreGenerationStopsNothing(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	_, _, err := a.ariaAs("probe", id, nil).Qua(callCtx(t), "wake", nil)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		f := a.a.Registry.Get(id)
+		return f != nil && f.Info().State == "idle"
+	}, 10*time.Second, 20*time.Millisecond)
+	b.hs.KeepStoreGenerationForTest(store.KnownStoreGeneration() - 1)
+	_, err = a.as("probe").Move(callCtx(t), id, b.id)
+	require.ErrorContains(t, err, "store generation")
+	require.NotNil(t, a.a.Registry.Get(id), "a move refused for the peer's store generation stopped the aria first")
+}
+
+// A source that says it keeps a newer store than this node is refused at the
+// first import call, before anything is staged.
+func TestAnImportFromANewerStoreIsRefusedBeforeAnyWrite(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	ctx := callCtx(t)
+	out, err := mover(t, a).ExportComponent(id, "00000000000000000000000000000072")
+	require.NoError(t, err)
+	defer out.Close()
+	d := &peer.Dialer{Members: a.members}
+	l, err := d.Open(ctx, b.id, rpc.Passage{Forwarded: true, Bearer: a.issuer.Mint("probe", time.Hour)}, nil)
+	require.NoError(t, err)
+	defer l.Close()
+	comp, _ := json.Marshal(out.Component)
+	params, _ := json.Marshal(rpc.ImportBeginRequest{Token: "00000000000000000000000000000072", Component: comp, StoreGeneration: store.KnownStoreGeneration() + 1})
+	_, err = l.Call(ctx, rpc.MethodImportBegin, params)
+	require.ErrorContains(t, err, "store generation")
+	_, staged := mover(t, b).Moves().Arrival("00000000000000000000000000000072")
+	require.False(t, staged, "the refused import recorded an arrival")
+}

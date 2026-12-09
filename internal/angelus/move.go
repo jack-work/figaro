@@ -170,6 +170,14 @@ func (h *handlers) move(ctx context.Context, params json.RawMessage) (any, error
 			h.moving.release(ids)
 		}
 	}()
+	link, done, err := h.linkFor(ctx, to)
+	if err != nil {
+		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
+	}
+	defer done()
+	if err := h.refuseAnOlderStore(ctx, link, to); err != nil {
+		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
+	}
 	if err := h.quiesce(ids); err != nil {
 		return nil, fmt.Errorf("move %s refused: %w", req.FigaroID, err)
 	}
@@ -186,14 +194,6 @@ func (h *handlers) move(ctx context.Context, params json.RawMessage) (any, error
 	defer out.Close()
 	if !sameIDs(out.TrunkIDs(), ids) {
 		return nil, fmt.Errorf("move %s: the fork tree changed while it was quiesced; try again", req.FigaroID)
-	}
-	link, done, err := h.linkFor(ctx, to)
-	if err != nil {
-		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
-	}
-	defer done()
-	if err := h.refuseAnOlderStore(ctx, link, to); err != nil {
-		return nil, fmt.Errorf("move %s: %w", req.FigaroID, err)
 	}
 	dep := store.Departure{Token: token, To: to, AtMS: start.UnixMilli(), Component: out.Component, Facts: h.movedFacts(ids)}
 	if err := mv.Moves().Depart(dep); err != nil {
@@ -336,7 +336,7 @@ func (h *handlers) ship(ctx context.Context, link *peer.Link, token string, out 
 	if err != nil {
 		return shipped{}, err
 	}
-	begin, _ := json.Marshal(rpc.ImportBeginRequest{Token: token, Component: comp, Sandboxes: h.sandboxesOf(out.TrunkIDs())})
+	begin, _ := json.Marshal(rpc.ImportBeginRequest{Token: token, Component: comp, Sandboxes: h.sandboxesOf(out.TrunkIDs()), StoreGeneration: h.storeGeneration()})
 	if _, err := link.Call(ctx, rpc.MethodImportBegin, begin); err != nil {
 		var answered *jkrpc.Error
 		return shipped{begun: !errors.As(err, &answered)}, err
