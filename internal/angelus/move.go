@@ -452,7 +452,7 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 		if tell == nil {
 			tell = formdelta.TellAllMovedAway
 		}
-		if err := tell(teller, residentMoveTeller{h: h}, ids, dep.To); err != nil {
+		if err := tell(teller, h.residentTeller(), ids, dep.To); err != nil {
 			slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
 				"to", dep.To, "err", err)
 		}
@@ -726,7 +726,12 @@ func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to s
 const residentTellBound = 5 * time.Second
 
 type residentMoveTeller struct {
-	h *handlers
+	h     *handlers
+	until time.Time
+}
+
+func (h *handlers) residentTeller() residentMoveTeller {
+	return residentMoveTeller{h: h, until: time.Now().Add(residentTellBound)}
 }
 
 func (t residentMoveTeller) TellResident(aria, id string) (bool, error) {
@@ -736,10 +741,13 @@ func (t residentMoveTeller) TellResident(aria, id string) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	told := agent.TellStudyLeft(id)
+	wait := time.NewTimer(time.Until(t.until))
+	defer wait.Stop()
 	select {
-	case err := <-agent.TellStudyLeft(id):
+	case err := <-told:
 		return true, err
-	case <-time.After(residentTellBound):
-		return true, fmt.Errorf("%s did not reach a round boundary within %s", aria, residentTellBound)
+	case <-wait.C:
+		return true, fmt.Errorf("%s did not reach a round boundary within %s of the move", aria, residentTellBound)
 	}
 }
