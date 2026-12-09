@@ -434,7 +434,8 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 	if teller, ok := mv.(formdelta.MoveTeller); ok {
 		for _, id := range ids {
 			if err := formdelta.TellMovedAway(teller, id, dep.To); err != nil {
-				return fmt.Errorf("the old home did not tell the moved forms' studiers: %w", err)
+				slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
+					"form", id, "to", dep.To, "err", err)
 			}
 		}
 	}
@@ -592,7 +593,7 @@ func (h *handlers) unsettled() bool {
 		return false
 	}
 	for _, dep := range mv.Moves().Departures() {
-		if dep.State != store.MoveFinal {
+		if dep.State != store.MoveFinal || h.holdsAny(dep.Component.TrunkIDs()) {
 			return true
 		}
 	}
