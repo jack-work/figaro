@@ -261,7 +261,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			lastForm = entry.FormChannelVersion
 		}
 
-		if advances(entry, lastStudy) {
+		if len(entry.StudyVersions) > 0 || len(entry.StudyGone) > 0 {
 			if cached, ok := rows.get(entry.LT); ok {
 				for fid, upTo := range entry.StudyVersions {
 					lastStudy[fid] = maxU64(lastStudy[fid], upTo)

@@ -579,4 +579,9 @@ func TestASourceThatComesBackQuietIsRebaselinedAtTheNextRecord(t *testing.T) {
 	if fb.StudyRebaseOwed(aria, bad) {
 		t.Fatal("the rebase stays owed after the rebaselined row")
 	}
+	entries, _ := log.ReadPage(1, back.LT+1, int(back.LT+1))
+	view := PerRecord(fb, aria, entries)
+	if d, ok := view[back.LT][bad+".k"]; !ok || string(d.Value) != `"v1"` {
+		t.Fatalf("the reader's view of the record does not carry the rebaseline the row holds: %v", view[back.LT])
+	}
 }
