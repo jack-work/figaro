@@ -43,9 +43,6 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				if set, ok := fold["set"]; ok {
 					body["state"] = set
 				}
-				if rm, ok := fold["removed"]; ok {
-					body["removed"] = rm
-				}
 				if note, ok := fold["elided"]; ok {
 					body["elided"] = note
 				}
