@@ -16,6 +16,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -129,6 +130,51 @@ func (a *Agent) appendStudyMark(formID string, began bool) {
 		typ:       eventStudyMark,
 		studyMark: &message.StudyMark{FormID: formID, Began: began},
 	})
+}
+
+func (a *Agent) TellStudyLeft(formID string) <-chan error {
+	done := make(chan error, 1)
+	if a.figLog == nil {
+		done <- fmt.Errorf("study: %s keeps no log", a.id)
+		return done
+	}
+	a.inbox.Send(event{
+		typ:       eventStudyMark,
+		studyMark: &message.StudyMark{FormID: formID},
+		studyLeft: done,
+	})
+	return done
+}
+
+func (a *Agent) serviceStudyMark(evt event) {
+	if evt.studyLeft == nil {
+		a.writeStudyMark(evt.studyMark)
+		return
+	}
+	evt.studyLeft <- a.tellStudyLeft(evt.studyMark)
+}
+
+func (a *Agent) tellStudyLeft(mark *message.StudyMark) error {
+	e, err := a.writer().Append(arialog.Entry[message.Message]{Payload: message.Message{
+		Role:      message.RoleInput,
+		Study:     mark,
+		Timestamp: time.Now().UnixMilli(),
+	}})
+	if err != nil {
+		return err
+	}
+	if fb, ok := a.backend.(formdelta.Backend); ok {
+		if err := formdelta.RecordDelivered(fb, a.id, a.figLog, e); err != nil {
+			return err
+		}
+	}
+	if _, err := a.declareStudy(mark.FormID, nil, true); err != nil {
+		return err
+	}
+	if ender, ok := a.backend.(interface{ EndStudy(string, string) error }); ok {
+		return ender.EndStudy(a.id, mark.FormID)
+	}
+	return nil
 }
 
 func (a *Agent) writeStudyMark(mark *message.StudyMark) {

@@ -61,6 +61,7 @@ type event struct {
 	merged []uint64
 
 	studyMark *message.StudyMark
+	studyLeft chan<- error
 
 	text   string
 	images []message.Content
@@ -1056,7 +1057,7 @@ func (a *Agent) act(ctx context.Context) {
 				"text", truncLog(merged.text, 60), "folded", len(batch))
 			a.runTurn(ctx, merged)
 		case eventStudyMark:
-			a.writeStudyMark(evt.studyMark)
+			a.serviceStudyMark(evt)
 		}
 	}
 }
@@ -1065,7 +1066,7 @@ func (a *Agent) act(ctx context.Context) {
 func (a *Agent) serviceSets() bool {
 	evts := a.inbox.TakeReadySet()
 	for _, evt := range evts {
-		a.writeStudyMark(evt.studyMark)
+		a.serviceStudyMark(evt)
 	}
 	return len(evts) > 0
 }

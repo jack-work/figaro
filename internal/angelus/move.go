@@ -452,7 +452,7 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 		if tell == nil {
 			tell = formdelta.TellAllMovedAway
 		}
-		if err := tell(teller, ids, dep.To); err != nil {
+		if err := tell(residentMoveTeller{MoveTeller: teller, h: h}, ids, dep.To); err != nil {
 			slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
 				"to", dep.To, "err", err)
 		}
@@ -721,4 +721,26 @@ func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to s
 		return fmt.Errorf("node %s keeps store generation %d and this node %d: an aria from a newer store cannot move to an older one", to, resp.StoreGeneration, mine)
 	}
 	return nil
+}
+
+const residentTellBound = 5 * time.Second
+
+type residentMoveTeller struct {
+	formdelta.MoveTeller
+	h *handlers
+}
+
+func (t residentMoveTeller) TellResident(aria, id string) (bool, error) {
+	agent, ok := t.h.angelus.Registry.Get(aria).(interface {
+		TellStudyLeft(formID string) <-chan error
+	})
+	if !ok {
+		return false, nil
+	}
+	select {
+	case err := <-agent.TellStudyLeft(id):
+		return true, err
+	case <-time.After(residentTellBound):
+		return true, fmt.Errorf("%s did not reach a round boundary within %s", aria, residentTellBound)
+	}
 }

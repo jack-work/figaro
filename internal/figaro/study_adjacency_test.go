@@ -110,3 +110,61 @@ func TestStudyEntersTheStudyIndex(t *testing.T) {
 	audit = ix.ReconcileStudyIndex()
 	require.Zero(t, audit.Added+audit.Removed, "after a drop the sweep disagreed: %+v", audit)
 }
+
+// The record that tells a studier its form left rides the same inbox: never
+// inside a round, stamped with the form while it is still observed, and the
+// study ends after it.
+func TestATellThatAFormLeftWaitsForTheRoundBoundary(t *testing.T) {
+	entered, gate := newGate()
+	prov := &gateProvider{name: "gate", entered: entered, gate: gate}
+	a, backend, id := fuzzAgent(t, prov, nil)
+	ch, unsub := subscribeChan(a)
+	defer unsub()
+
+	formID, _, err := backend.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"brief": json.RawMessage(`"observed"`)}, nil))
+	require.NoError(t, err)
+	_, err = a.Study(formID, nil)
+	require.NoError(t, err)
+
+	submitPrompt(a, "the long turn")
+	awaitEntered(t, entered)
+
+	ended := func() (int, bool) {
+		lg, err := backend.OpenFigIR(id)
+		require.NoError(t, err)
+		n, stamped := 0, false
+		for _, e := range lg.Read() {
+			if e.Payload.Study != nil && !e.Payload.Study.Began {
+				n++
+				_, stamped = e.StudyVersions[formID]
+			}
+		}
+		return n, stamped
+	}
+	mover, ok := backend.(interface {
+		MarkMovedAway(id, dest string) (uint64, error)
+	})
+	require.True(t, ok)
+	_, err = mover.MarkMovedAway(formID, "node-b")
+	require.NoError(t, err)
+	told := a.TellStudyLeft(formID)
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		n, _ := ended()
+		require.Zero(t, n, "the told record landed INSIDE a provider round: it will displace a tool_result")
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	openGate(gate, 1)
+	awaitTurnDone(t, ch)
+	select {
+	case err := <-told:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the tell never ran after the round boundary")
+	}
+	n, stamped := ended()
+	require.Equal(t, 1, n)
+	require.True(t, stamped, "the told record was written after the form stopped being observed: it carries no window for it")
+	require.NotContains(t, a.StudyList(), formID, "the study outlived the tell")
+}

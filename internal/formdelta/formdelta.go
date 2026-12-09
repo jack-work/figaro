@@ -883,13 +883,26 @@ func tellMovedAway(b MoveTeller, id, dest string, studiers []string) error {
 	if _, err := b.MarkMovedAway(id, dest); err != nil {
 		return fmt.Errorf("move %s: the death of its study: %w", id, err)
 	}
+	resident, _ := b.(residentTeller)
 	var errs error
 	for _, s := range studiers {
+		if resident != nil {
+			if handled, err := resident.TellResident(s, id); handled {
+				if err != nil {
+					errs = errors.Join(errs, fmt.Errorf("move %s: telling %s: %w", id, s, err))
+				}
+				continue
+			}
+		}
 		if err := tellOneMovedAway(b, s, id); err != nil {
 			errs = errors.Join(errs, fmt.Errorf("move %s: telling %s: %w", id, s, err))
 		}
 	}
 	return errs
+}
+
+type residentTeller interface {
+	TellResident(aria, id string) (handled bool, err error)
 }
 
 func tellOneMovedAway(b MoveTeller, aria, id string) error {
