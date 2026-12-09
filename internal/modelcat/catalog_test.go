@@ -207,8 +207,9 @@ func TestFailureIsRecordedAndRetriedOnlyAfterTheWindow(t *testing.T) {
 	})
 }
 
-// A Want that lands while a listing is still committing is not a second
-// listing, and it is not lost: the next Want after the listing ends is served.
+// A Want that lands while a listing is still committing does nothing: it is
+// not a second listing and it is not remembered. The next Want after the
+// listing ends is the one that is served.
 func TestAWantWhileTheListingCommitsDoesNothingAndTheNextWantIsServed(t *testing.T) {
 	var calls atomic.Int32
 	fp := &fakeProvider{calls: &calls, list: []provider.ModelInfo{{ID: "m", Entry: models.Entry{Context: models.Context{Default: 100}}}}}
