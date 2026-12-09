@@ -218,10 +218,23 @@ func TestABaseMayDescribeItsOAuthClient(t *testing.T) {
 }
 
 func TestABaseMayNameItsCredentialsByFileOrMinter(t *testing.T) {
-	r := newLayerRig(t)
-	put(t, filepath.Join(r.b1, "providers", "gw.toml"), "api_key_file = \"gw\"\nservice_token = \"spain\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n")
-	if _, err := LoadLayers(r.overlay, []string{r.b1}, false); err != nil {
-		t.Fatal(err)
+	for _, body := range []string{
+		"api_key_file = \"gw\"\n[cred]\nsocket = \"/run/minter.sock\"\nname = \"gw\"\n",
+		"service_token = \"spain\"\n",
+	} {
+		r := newLayerRig(t)
+		put(t, filepath.Join(r.b1, "providers", "gw.toml"), body)
+		l, err := LoadLayers(r.overlay, []string{r.b1}, false)
+		if err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+		var pa ProviderAuth
+		if err := l.LoadProviderAuth("gw", &pa); err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if err := pa.ValidateAuthSources(); err != nil {
+			t.Fatalf("the fixture %q is not a valid provider: %v", body, err)
+		}
 	}
 }
 
