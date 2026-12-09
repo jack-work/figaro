@@ -398,7 +398,7 @@ func (m *Moves) Reclaim(a Arrival) error {
 		if !ok {
 			continue
 		}
-		if d := m.departed[tok]; a.Seq != 0 && d.Seq != 0 && d.Seq > a.Seq {
+		if d := m.departed[tok]; d.Seq > a.Seq {
 			continue
 		}
 		touched[tok] = true

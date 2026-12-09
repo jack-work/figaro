@@ -86,7 +86,10 @@ func TestAReturningAriaIsReclaimed(t *testing.T) {
 	if err := m.Settle("t1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Reclaim(Arrival{IDs: []string{"b"}}); err != nil {
+	if err := m.Arrive(Arrival{Token: "t2", From: "nb", IDs: []string{"b"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(mustArrival(t, m, "t2")); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := m.Tombstone("b"); ok {
@@ -95,7 +98,10 @@ func TestAReturningAriaIsReclaimed(t *testing.T) {
 	if _, ok := m.Tombstone("a"); !ok {
 		t.Fatal("a stopped forwarding")
 	}
-	if err := m.Reclaim(Arrival{IDs: []string{"a"}}); err != nil {
+	if err := m.Arrive(Arrival{Token: "t3", From: "nb", IDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(mustArrival(t, m, "t3")); err != nil {
 		t.Fatal(err)
 	}
 	m, err = OpenMoves(root)
@@ -180,5 +186,23 @@ func TestALandThatKeepsFailingSaysSoOnce(t *testing.T) {
 	os.Chmod(in, 0o700)
 	if err := m.Land("t1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An arrival written before arrivals carried an order says nothing about which
+// came first: it must not reclaim a departure that does carry one.
+func TestAnArrivalOfUnknownOrderReclaimsNoOrderedDeparture(t *testing.T) {
+	m, err := OpenMoves(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Depart(departureOf("t1", "nb", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(Arrival{Token: "t0", From: "nb", IDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Tombstone("a"); !ok {
+		t.Fatal("an arrival of unknown order reclaimed a departure recorded in order")
 	}
 }
