@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,9 +77,9 @@ var aliasOfHush = regexp.MustCompile(`(?m)^\s*(type\s+)?[A-Za-z_][A-Za-z0-9_]*\s
 
 var renamedManagedImport = regexp.MustCompile(`^\s*(?:import\s+)?([A-Za-z_.][A-Za-z0-9_]*)\s+"github\.com/jack-work/hush/managed"`)
 
-var memberAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(Encrypt|Decrypt)\b`)
+var speedBumpMemberAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(Encrypt|Decrypt)\b`)
 
-var memberStartAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(EnsureReady|EnsureGrant)\b`)
+var speedBumpStartAcrossLines = regexp.MustCompile(`\.[ \t]*\r?\n\s*(EnsureReady|EnsureGrant)\b`)
 
 var hushMemberValue = regexp.MustCompile(`\.(Encrypt|Decrypt)\b`)
 
@@ -131,10 +132,10 @@ func TestEveryStartOfTheHushAgentGoesThroughTheOneEntryPoint(t *testing.T) {
 			}
 			checked++
 			isEntry := filepath.Clean(path) == filepath.Clean(entry)
-			if strings.Contains(path, "hush") && memberAcrossLines.MatchString(string(raw)) {
-				t.Errorf("%s names Encrypt or Decrypt across a line break: they start an agent behind the entry point's back", path)
+			if strings.Contains(path, "hush") && speedBumpMemberAcrossLines.MatchString(string(raw)) {
+				t.Errorf("%s names Encrypt or Decrypt across a line break (a speed bump, not a proof; the strace e2e is the proof): they start an agent behind the entry point's back", path)
 			}
-			if memberStartAcrossLines.MatchString(string(raw)) {
+			if speedBumpStartAcrossLines.MatchString(string(raw)) {
 				t.Errorf("%s names EnsureReady or EnsureGrant across a line break: every start goes through the entry point", path)
 			}
 			for n, line := range strings.Split(string(raw), "\n") {
@@ -171,10 +172,54 @@ func TestTheScansReadImportsAndMethodValuesRight(t *testing.T) {
 	require.False(t, hushMemberValue.MatchString("h.EncryptAll(x)"))
 }
 
-func TestTheScansSeeAMemberNamedOnTheNextLine(t *testing.T) {
-	require.True(t, memberAcrossLines.MatchString("x := h.Client().\n\t\tEncrypt(nil)"))
-	require.True(t, memberAcrossLines.MatchString("x := h.Client().   \n   Decrypt(nil)"))
-	require.False(t, memberAcrossLines.MatchString("x := h.Client()\n\tEncryptAll(nil)"))
-	require.True(t, memberStartAcrossLines.MatchString("h.\nEnsureReady()"))
-	require.False(t, memberStartAcrossLines.MatchString("// done.\n// EnsureReady is the entry"))
+func TestTheLineBreakScanIsASpeedBumpNotAProof(t *testing.T) {
+	require.True(t, speedBumpMemberAcrossLines.MatchString("x := h.Client().\n\t\tEncrypt(nil)"))
+	require.True(t, speedBumpMemberAcrossLines.MatchString("x := h.Client().   \n   Decrypt(nil)"))
+	require.False(t, speedBumpMemberAcrossLines.MatchString("x := h.Client()\n\tEncryptAll(nil)"))
+	require.True(t, speedBumpStartAcrossLines.MatchString("h.\nEnsureReady()"))
+	require.False(t, speedBumpStartAcrossLines.MatchString("// done.\n// EnsureReady is the entry"))
+}
+
+func TestStopNeverOpensAFifoAtThePidPath(t *testing.T) {
+	isolateRuntime(t)
+	short, err := os.MkdirTemp("", "hf")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(short) })
+	run := filepath.Join(short, "run")
+	require.NoError(t, os.MkdirAll(run, 0o700))
+	ln, err := net.Listen("unix", boot.HushAgentSocket(run))
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	pid := filepath.Join(run, "agent.pid")
+	require.NoError(t, syscall.Mkfifo(pid, 0o600))
+	require.NoError(t, boot.ClaimHushAgent(managed.ModeEmbedded, run))
+	type outcome struct {
+		stopped bool
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		_, stopped, _, err := retireHushAgent()
+		done <- outcome{stopped, err}
+	}()
+	select {
+	case o := <-done:
+		require.ErrorIs(t, o.err, errHushAgentStuck)
+		require.False(t, o.stopped)
+		require.ErrorContains(t, o.err, "pid unknown")
+	case <-time.After(5 * time.Second):
+		t.Fatal("a fifo at the pid path hung figaro stop")
+	}
+	fi, statErr := os.Lstat(pid)
+	require.NoError(t, statErr)
+	require.True(t, fi.Mode()&os.ModeNamedPipe != 0, "the pid path was replaced or removed")
 }
