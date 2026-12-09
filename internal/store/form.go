@@ -20,6 +20,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/models"
+	"github.com/jack-work/figaro/figwal/disk"
 	"github.com/jack-work/figaro/internal/actor"
 	figOtel "github.com/jack-work/figaro/internal/otel"
 )
@@ -407,7 +408,10 @@ func (f *Form) patchesFromLog(after, upTo uint64) ([]VersionedPatch, error) {
 		if errors.Is(err, ErrBelowFloor) {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %w", ErrBelowFloor, err)
+		if errors.Is(err, disk.ErrCompacted) {
+			return nil, fmt.Errorf("%w: %w", ErrBelowFloor, err)
+		}
+		return nil, err
 	}
 	return out, nil
 }

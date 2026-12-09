@@ -5,11 +5,12 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FA = "internal/store/fork_authority.go"
+FO = "internal/store/form.go"
 XB = "internal/store/xwal_backend.go"
 XS = "internal/store/xwal_store.go"
 TH = "internal/angelus/topology_handlers.go"
 LB = "internal/angelus/fork_live_bound.go"
-STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart|ExactlyThe|Recast|LeavesNothing|TailMovesBeforeSpawn|CutCannotBeRead|RefusedInItsWrite|NoParentCanBoundIt|CrashAfterTheSpawn|RetentionTrimmed|CannotBeReadIsRefusedWithout")
+STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart|ExactlyThe|Recast|LeavesNothing|TailMovesBeforeSpawn|CutCannotBeRead|RefusedInItsWrite|NoParentCanBoundIt|CrashAfterTheSpawn|RetentionTrimmed|CannotBeReadIsRefusedWithout|CorruptFormRecord")
 RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps|ExactlyTheTail|ChildPolicyAsOneValue|TheLiveBoundCovers|LiveScopesCover|RetiredFigaro|BoundInItsBirthRecord|TheLiveBoundReadsTheParent|ChildPolicyLeafTheBirthChose")
 PATHS = 'var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}'
 
@@ -27,6 +28,7 @@ MUTANTS = [
     ("M13 a bound with no parent to bound it by is dropped", [(XS, "\tif b.bound != nil && b.lift == nil {\n\t\treturn \"\", 0, message.Patch{}, ErrBoundWithoutAParent\n\t}", "")], [STORE], r"--- FAIL: TestABoundGivenWhereNoParentCanBoundItIsRefused"),
     ("M14 trimmed history refuses the fork", [(FA, "\treturn errors.Is(err, ErrBelowFloor) || errors.Is(err, disk.ErrCompacted)", "\treturn false && errors.Is(err, disk.ErrCompacted)")], [STORE], r"--- FAIL: TestAForkWhoseInheritedFormRetentionTrimmedTakesTheParentsLiveAuthority"),
     ("M15 an unreadable parent asks for a retry", [(FA, "\t\t\t\treturn message.Patch{}, fmt.Errorf(\"%w: the inherited form: %w\", ErrParentUnreadable, err)", "\t\t\t\treturn message.Patch{}, fmt.Errorf(\"%w: the inherited form: %w\", ErrParentNotDurable, err)")], [STORE], r"--- FAIL: TestAForkWhoseParentCannotBeReadIsRefusedWithoutAskingForARetry"),
+    ("M16 any log error is branded as trimmed history", [(FO, "\t\tif errors.Is(err, disk.ErrCompacted) {\n\t\t\treturn nil, fmt.Errorf(\"%w: %w\", ErrBelowFloor, err)\n\t\t}\n\t\treturn nil, err", "\t\t_ = disk.ErrCompacted\n\t\treturn nil, fmt.Errorf(\"%w: %w\", ErrBelowFloor, err)")], [STORE], r"--- FAIL: TestACorruptFormRecordIsNotTakenForTrimmedHistory"),
     ("M3 a key removed on the parent is kept", [(FA, "\t\to.Delete = map[string]form.Value{leaf: was}", "\t\treturn message.Patch{}")], [STORE], r"--- FAIL"),
     ("M4 role and identity keys lifted too", [(FA, PATHS, PATHS[:-1] + ', "target-aria", "name", "role-name"}')], [STORE], r"--- FAIL"),
     ("M5 the lift laid over the caller's birth patch", [(FA, "\t\t\t\tpatch = form.Merge(lifted, patch)", "\t\t\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),

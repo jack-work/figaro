@@ -462,7 +462,7 @@ func TestACrashAfterTheSpawnBeforeTheBirthWriteLeavesNoNode(t *testing.T) {
 	again, err := NewXwalBackend(dir, 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { again.Close() })
-	require.Len(t, again.store.trunks.List(), nodes, "a node spawned but never written is not there after the crash")
+	require.Len(t, again.store.trunks.List(), nodes, "a spawned node is pending until its .node rename (the birth's commit, a clean close, or a fork from it); a crash before any of them leaves none")
 }
 
 func spawnThenDie(dir, parent string) {
@@ -537,4 +537,22 @@ func TestAForkWhoseParentCannotBeReadIsRefusedWithoutAskingForARetry(t *testing.
 	_, err := spec.lift(1, birth("c"))
 	require.ErrorIs(t, err, ErrParentUnreadable)
 	require.False(t, errors.Is(err, ErrParentNotDurable), "a retry cannot help an unreadable parent")
+}
+
+func TestACorruptFormRecordIsNotTakenForTrimmedHistory(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", birthPatch("form"))
+	require.NoError(t, err)
+	f, err := be.form(src)
+	require.NoError(t, err)
+	_, head := f.Snapshot()
+	_, err = be.store.trunks.Append(src, chanForm, 0, []byte("not a patch"), nil)
+	require.NoError(t, err)
+
+	_, err = f.patchesFromLog(0, head+1)
+	require.Error(t, err)
+	require.False(t, errors.Is(err, ErrBelowFloor), "a record that does not decode is not a floor miss: %v", err)
+	require.False(t, trimmedAway(err), "so a fork over it refuses instead of proceeding as if trimmed")
 }
