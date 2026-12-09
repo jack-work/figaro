@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -836,4 +837,56 @@ func deliveredView(b Backend, ariaID, fid string, beforeLT uint64) (form.Snapsho
 		}
 	}
 	return view, true
+}
+
+type MoveTeller interface {
+	Backend
+	StudiersOf(id string) []string
+	MarkMovedAway(id, dest string) (uint64, error)
+	ObserveForAppend(aria, formID string) (undo func())
+	OpenFigIR(aria string) (arialog.Log[message.Message], error)
+	EndStudy(aria, formID string) error
+}
+
+// TellMovedAway tells every studier of id here that it left for dest, while it
+// is still here to be read: the death patch, then a record in each studier's
+// log stamped at it, whose row is written before the study ends. Run after the
+// destination has taken the form and before the form is unlinked; running it
+// again after a crash tells nobody twice.
+func TellMovedAway(b MoveTeller, id, dest string) error {
+	studiers := b.StudiersOf(id)
+	if len(studiers) == 0 {
+		return nil
+	}
+	if _, err := b.MarkMovedAway(id, dest); err != nil {
+		return fmt.Errorf("move %s: the death of its study: %w", id, err)
+	}
+	var errs error
+	for _, s := range studiers {
+		if err := tellOneMovedAway(b, s, id); err != nil {
+			errs = errors.Join(errs, fmt.Errorf("move %s: telling %s: %w", id, s, err))
+		}
+	}
+	return errs
+}
+
+func tellOneMovedAway(b MoveTeller, aria, id string) error {
+	log, err := b.OpenFigIR(aria)
+	if err != nil {
+		return err
+	}
+	undo := b.ObserveForAppend(aria, id)
+	e, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{
+		Role:      message.RoleInput,
+		Study:     &message.StudyMark{FormID: id},
+		Timestamp: time.Now().UnixMilli(),
+	}})
+	undo()
+	if err != nil {
+		return err
+	}
+	if err := RecordDelivered(b, aria, log, e); err != nil {
+		return err
+	}
+	return b.EndStudy(aria, id)
 }

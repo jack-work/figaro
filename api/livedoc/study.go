@@ -16,11 +16,15 @@ func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []st
 		}
 		if k == form.KeyLibrettoAlive {
 			if strings.TrimSpace(string(v)) == "false" {
-				deltas[fid] = FormDelta{Kind: kind, Event: FormDeleted, Form: fid}
+				d := FormDelta{Kind: kind, Event: FormDeleted, Form: fid}
+				if to, ok := p.Entry(form.KeyMovedTo); ok && !to.IsRemoval() {
+					d.Value = to.New
+				}
+				deltas[fid] = d
 			}
 			continue
 		}
-		if !form.StudyKeyShown(k, keys) {
+		if k == form.KeyMovedTo || !form.StudyKeyShown(k, keys) {
 			continue
 		}
 		putStudy(deltas, fid+"."+k, FormDelta{Value: v, Prev: ent.Old, Kind: kind, Event: FormSet, Form: fid})

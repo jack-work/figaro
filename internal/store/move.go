@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/figwal/xwal"
 )
 
@@ -135,3 +138,79 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string) error {
 }
 
 func (b *XwalBackend) Moves() *Moves { return b.moves }
+
+// HoldGoing marks forms as on their way out until release is called; a study
+// that lands meanwhile is refused.
+func (b *XwalBackend) HoldGoing(ids []string) (release func()) {
+	b.shiftGoing(ids, 1)
+	return func() { b.shiftGoing(ids, -1) }
+}
+
+// StudiersOf names every bound form that studies id, by the index or by its
+// declaration.
+func (b *XwalBackend) StudiersOf(id string) []string {
+	var out []string
+	if ix, err := b.StudyIndexOf(id); err == nil {
+		for s := range ix.Studiers {
+			out = append(out, sourceID(b, s))
+		}
+	}
+	declared, _ := b.studiersBySource()
+	for _, s := range declared[strings.TrimPrefix(id, "@")] {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// MarkMovedAway records on a departing form that it left for dest, as the last
+// patch its studiers here are told; it returns that patch's version, or the
+// version of an earlier such patch.
+func (b *XwalBackend) MarkMovedAway(id, dest string) (uint64, error) {
+	snap, err := b.FormState(id)
+	if err != nil {
+		return 0, err
+	}
+	if raw, ok := snap.Get(form.KeyLibrettoAlive); ok && string(raw) == "false" {
+		return b.FormVersion(id)
+	}
+	to, err := json.Marshal(dest)
+	if err != nil {
+		return 0, err
+	}
+	return b.ApplyFormPrivileged(id, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.KeyLibrettoAlive: json.RawMessage("false"),
+		form.KeyMovedTo:       to,
+	}, nil))
+}
+
+// ObserveForAppend makes the next record appended to aria stamp formID; the
+// returned func undoes it if it was not already observed.
+func (b *XwalBackend) ObserveForAppend(aria, formID string) (undo func()) {
+	ids := (*b.store.observed.Load())[aria]
+	if slices.Contains(ids, formID) {
+		return func() {}
+	}
+	b.store.SetObservedForms(aria, append(slices.Clone(ids), formID))
+	return func() { b.store.forgetObserved(aria, formID) }
+}
+
+// EndStudy drops and settles a study whose source has told its last.
+func (b *XwalBackend) EndStudy(aria, formID string) error {
+	at, err := b.FormAt(aria)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(studiesOf(at.Snapshot), formID) {
+		if _, err := b.DropForm(aria, formID); err != nil {
+			return err
+		}
+	}
+	if err := b.SettleDroppedStudy(aria, formID); err != nil {
+		return err
+	}
+	b.store.forgetObserved(aria, formID)
+	return nil
+}

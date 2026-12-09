@@ -9,6 +9,10 @@ import (
 const StudyKeysKey = "system.study_keys"
 const KeyLibrettoAlive = "system.libretto.alive"
 
+// KeyMovedTo names where a studied form went when it left this store; it rides
+// the patch that sets KeyLibrettoAlive false.
+const KeyMovedTo = "system.libretto.moved_to"
+
 func StudyKeys(snap interface {
 	Get(string) (json.RawMessage, bool)
 }, sourceFormID string) []string {

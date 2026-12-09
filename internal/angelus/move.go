@@ -19,6 +19,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/formdelta"
 	"github.com/jack-work/figaro/internal/hierarchy"
 	"github.com/jack-work/figaro/internal/peer"
 	"github.com/jack-work/figaro/internal/store"
@@ -418,10 +419,24 @@ func (h *handlers) arrive(token string) error {
 	return h.letGo(mv, dep)
 }
 
+type goingHolder interface {
+	HoldGoing(ids []string) (release func())
+}
+
 func (h *handlers) letGo(mv mover, dep store.Departure) error {
 	ids := dep.Component.TrunkIDs()
 	for _, id := range ids {
 		h.killSessions(id)
+	}
+	if hold, ok := mv.(goingHolder); ok {
+		defer hold.HoldGoing(ids)()
+	}
+	if teller, ok := mv.(formdelta.MoveTeller); ok {
+		for _, id := range ids {
+			if err := formdelta.TellMovedAway(teller, id, dep.To); err != nil {
+				return fmt.Errorf("the old home did not tell the moved forms' studiers: %w", err)
+			}
+		}
 	}
 	if held := h.heldOf(ids); len(held) > 0 {
 		_, err := h.angelus.topology().Under(context.Background(), hierarchy.System,

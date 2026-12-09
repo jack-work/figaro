@@ -1,0 +1,111 @@
+package formdelta
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/jack-work/figaro/api/livedoc"
+	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
+	"github.com/jack-work/figaro/internal/store"
+)
+
+var _ MoveTeller = (*store.XwalBackend)(nil)
+
+func movedFixture(t *testing.T) (*store.XwalBackend, string, string) {
+	t.Helper()
+	be := backend(t)
+	src, _, err := be.CreateForm("", patchOf(map[string]string{"brief": `"b"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aria, _, err := be.ForkWith("", 0, patchOf(map[string]string{"aria_id": `"a1"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decl, err := be.StudyForm(aria, src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.SetObservedForms(aria, decl.Studies)
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordDelivered(be, aria, log, appendRecord(t, log, message.RoleInput)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(src, patchOf(map[string]string{"k": `"tail"`})); err != nil {
+		t.Fatal(err)
+	}
+	return be, src, aria
+}
+
+func deathsOf(t *testing.T, be *store.XwalBackend, aria, src string) (deaths int, sawTail bool, to string) {
+	t.Helper()
+	rows, err := be.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range rows.Read() {
+		ds, _ := rowAt(t, be, aria, e.FigaroLT)
+		if d, ok := ds[src]; ok && d.Event == livedoc.FormDeleted {
+			deaths++
+			to = string(d.Value)
+		}
+		if d, ok := ds[src+".k"]; ok && string(d.Value) == `"tail"` {
+			sawTail = true
+		}
+	}
+	return deaths, sawTail, to
+}
+
+func TestAStudierOfAFormThatMovesIsToldWhereWithNoTailLost(t *testing.T) {
+	be, src, aria := movedFixture(t)
+	be.SetObservedForms(aria, nil)
+	release := be.HoldGoing([]string{src})
+	if err := TellMovedAway(be, src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	deaths, sawTail, to := deathsOf(t, be, aria, src)
+	if deaths != 1 || to != `"node-b"` {
+		t.Fatalf("deaths %d, destination %s", deaths, to)
+	}
+	if !sawTail {
+		t.Fatal("the change made just before the move was never told")
+	}
+	if slices.Contains(be.StudiersOf(src), aria) {
+		t.Fatal("the study outlived the death of its source")
+	}
+	if err := hierarchytest.Of(be).Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := be.OpenFigIR(aria)
+	if err := RecordDelivered(be, aria, log, appendRecord(t, log, message.RoleOutput)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := deathsOf(t, be, aria, src); again != 1 {
+		t.Fatalf("after the unlink the studier was told the death %d times", again)
+	}
+}
+
+func TestAMoveCutBetweenTheDeathAndTheUnlinkTellsNobodyTwice(t *testing.T) {
+	be, src, aria := movedFixture(t)
+	if _, err := be.MarkMovedAway(src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := be.OpenFigIR(aria)
+	undo := be.ObserveForAppend(aria, src)
+	e := appendRecord(t, log, message.RoleInput)
+	undo()
+	if err := RecordDelivered(be, aria, log, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := TellMovedAway(be, src, "node-b"); err != nil {
+		t.Fatal(err)
+	}
+	if deaths, _, _ := deathsOf(t, be, aria, src); deaths != 1 {
+		t.Fatalf("a move finished after a cut told the death %d times", deaths)
+	}
+}
