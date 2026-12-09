@@ -245,8 +245,8 @@ func TestAFoldedStoreIsAtTheFoldedGeneration(t *testing.T) {
 			torn = append(torn, f.StoreVersion)
 		}
 	}
+	t.Cleanup(func() { schemaWriting = nil })
 	openStore(t, root).Close()
-	schemaWriting = nil
 	if len(torn) > 0 {
 		t.Fatalf("the fold wrote a folded store at generation %v before stamping it", torn)
 	}
