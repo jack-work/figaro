@@ -2,11 +2,13 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -407,7 +409,7 @@ func TestAForkWhoseCutCannotBeReadIsRefusedBeforeSpawn(t *testing.T) {
 	warm := be.residentForm(parent)
 	require.NotNil(t, warm)
 	_, err := be.authorityAtFork("no-such-figaro", 3, warm)
-	require.ErrorIs(t, err, ErrParentNotDurable, "a cut that cannot be read refuses rather than forking on the durable tail")
+	require.ErrorIs(t, err, ErrParentUnreadable, "a cut that cannot be read refuses rather than forking on the durable tail")
 	require.ErrorContains(t, err, "cannot be read", "the refusal keeps its cause")
 }
 
@@ -490,4 +492,49 @@ func TestABoundGivenWhereNoParentCanBoundItIsRefused(t *testing.T) {
 	_, _, err = be.CreateForm("", birthPatch("f"), bound)
 	require.ErrorIs(t, err, ErrBoundWithoutAParent)
 	require.Len(t, be.store.trunks.List(), nodes, "a refused bound leaves nothing")
+}
+
+func TestAForkWhoseInheritedFormRetentionTrimmedTakesTheParentsLiveAuthority(t *testing.T) {
+	checkpointEvery(t, 0, 5)
+	b, err := NewXwalBackend(t.TempDir(), 64<<10)
+	require.NoError(t, err)
+	t.Cleanup(func() { b.Close() })
+	src := newBoardForm(t, b)
+	setHistoryShort(t, b, src)
+	applyTB(t, b, src, widerBoard)
+	patchBoard(t, b, src, 0, 400)
+	applyTB(t, b, src, narrowedBoard, "system.tools", "runtime.sandbox_bound", "system.fanout.max_children")
+	settleCheckpoints(t, b, src)
+	retainAt(t, b, time.Now().Add(ShortHistoryKeep+time.Hour))
+	b.dropForm(src)
+	_, err = b.FormStateAt(src, 2)
+	require.True(t, trimmedAway(err), "control: the start of the form's history is trimmed: %v", err)
+
+	bound := func(form.Snapshot) (message.Patch, error) { return message.Patch{}, nil }
+	var spec birthSpec
+	b.writtenAtBirth(src, nil, bound)(&spec)
+	patch, err := spec.lift(2, birth("c"))
+	require.NoError(t, err, "a trimmed history is a retention slide: the fork goes on")
+	live, err := b.FormState(src)
+	require.NoError(t, err)
+	got := form.Snapshot{}.Apply(patch)
+	for _, k := range []string{"system.sandbox", "system.scopes", "system.ttl", "system.keepalive"} {
+		want, _ := live.Get(k)
+		have, _ := got.Get(k)
+		require.JSONEq(t, string(want), string(have), "the fork takes the parent's live %s whole", k)
+	}
+	for _, k := range []string{"system.tools", "runtime.sandbox_bound"} {
+		_, kept := got.Get(k)
+		require.False(t, kept, "a key the live board lacks is not laid on: %s", k)
+	}
+}
+
+func TestAForkWhoseParentCannotBeReadIsRefusedWithoutAskingForARetry(t *testing.T) {
+	be, _, _, _ := gatedConversation(t)
+	bound := func(form.Snapshot) (message.Patch, error) { return message.Patch{}, nil }
+	var spec birthSpec
+	be.writtenAtBirth("no-such-figaro", nil, bound)(&spec)
+	_, err := spec.lift(1, birth("c"))
+	require.ErrorIs(t, err, ErrParentUnreadable)
+	require.False(t, errors.Is(err, ErrParentNotDurable), "a retry cannot help an unreadable parent")
 }

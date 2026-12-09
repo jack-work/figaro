@@ -8,9 +8,12 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/disk"
 )
 
 var ErrParentNotDurable = errors.New("the parent's last writes are not durable yet; retry the fork")
+
+var ErrParentUnreadable = errors.New("the parent's form cannot be read")
 
 var ErrBoundWithoutAParent = errors.New("a fork bounded by its parent's board needs a live parent to bound it by")
 
@@ -26,6 +29,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 	}
 	return func(s *birthSpec) {
 		s.lift = func(inherited uint64, patch message.Patch) (message.Patch, error) {
+			birth := patch
 			if lift != nil {
 				lifted, err := lift(inherited)
 				if err != nil {
@@ -37,8 +41,15 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 				return patch, nil
 			}
 			was, err := b.FormStateAt(parent, inherited)
+			if trimmedAway(err) {
+				live, lerr := b.FormState(parent)
+				if lerr != nil {
+					return message.Patch{}, fmt.Errorf("%w: %w", ErrParentUnreadable, lerr)
+				}
+				return form.Merge(residentAuthority(form.Snapshot{}, false, live), birth), nil
+			}
 			if err != nil {
-				return message.Patch{}, fmt.Errorf("%w: the inherited form cannot be read: %w", ErrParentNotDurable, err)
+				return message.Patch{}, fmt.Errorf("%w: the inherited form: %w", ErrParentUnreadable, err)
 			}
 			held, err := bound(was.Apply(patch))
 			if err != nil {
@@ -47,6 +58,10 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 			return form.Merge(patch, held), nil
 		}
 	}
+}
+
+func trimmedAway(err error) bool {
+	return errors.Is(err, ErrBelowFloor) || errors.Is(err, disk.ErrCompacted)
 }
 
 func residentAuthority(was form.Snapshot, exact bool, now form.Snapshot) message.Patch {
@@ -92,10 +107,16 @@ func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *form
 	if atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {
 		cut, err := b.store.formIndexAt(parent, atMainLT)
 		if err != nil {
-			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %w", ErrParentNotDurable, err)
+			return nil, fmt.Errorf("%w: the cut: %w", ErrParentUnreadable, err)
 		}
-		if now, err = b.FormStateAt(parent, cut); err != nil {
-			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %w", ErrParentNotDurable, err)
+		cutState, err := b.FormStateAt(parent, cut)
+		switch {
+		case trimmedAway(err):
+			cut = target
+		case err != nil:
+			return nil, fmt.Errorf("%w: the cut: %w", ErrParentUnreadable, err)
+		default:
+			now = cutState
 		}
 		target = cut
 	}
