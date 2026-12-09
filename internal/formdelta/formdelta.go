@@ -848,11 +848,6 @@ type MoveTeller interface {
 	EndStudy(aria, formID string) error
 }
 
-// TellMovedAway tells every studier of id here that it left for dest, while it
-// is still here to be read: the death patch, then a record in each studier's
-// log stamped at it, whose row is written before the study ends. Run after the
-// destination has taken the form and before the form is unlinked; running it
-// again after a crash tells nobody twice.
 func TellMovedAway(b MoveTeller, id, dest string) error {
 	studiers := b.StudiersOf(id)
 	if len(studiers) == 0 {

@@ -338,8 +338,6 @@ func (d *Deriver) studyStateAt(fid string, f Form, at uint64, load bool) (form.S
 	return s.StateAt(at)
 }
 
-// forgetGone drops the cursor of a studied form that left the store, so a
-// study of the same form begun later starts from its whole state.
 func (d *Deriver) forgetGone(entry arialog.Entry[message.Message]) {
 	for _, fid := range entry.StudyGone {
 		delete(d.lastStudy, fid)

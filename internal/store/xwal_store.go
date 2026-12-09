@@ -1289,9 +1289,6 @@ const KindNull = string(kindNull)
 
 const studyCursorPrefix = "form:"
 
-// GoneStudyStamp is the cursor a record carries for a studied form that is no
-// longer in this store; it is never a real version and never leaves the store
-// as one: readers see the form in StudyGone instead.
 const GoneStudyStamp = uint64(1<<63 - 1)
 
 func goneStudies(cursors map[string]uint64) []string {

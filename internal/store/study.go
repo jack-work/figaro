@@ -232,9 +232,6 @@ func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {
 	}
 }
 
-// DropGoneStudy ends a study whose source is no longer in this store, once the
-// studier has been told of its death; it does nothing while the source is here
-// or the study is not declared.
 func (b *XwalBackend) DropGoneStudy(observerID, sourceFormID string) error {
 	if _, here := b.store.trunks.Kind(sourceFormID); here {
 		return nil

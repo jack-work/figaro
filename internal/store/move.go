@@ -139,15 +139,11 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string) error {
 
 func (b *XwalBackend) Moves() *Moves { return b.moves }
 
-// HoldGoing marks forms as on their way out until release is called; a study
-// that lands meanwhile is refused.
 func (b *XwalBackend) HoldGoing(ids []string) (release func()) {
 	b.shiftGoing(ids, 1)
 	return func() { b.shiftGoing(ids, -1) }
 }
 
-// StudiersOf names every bound form that studies id, by the index or by its
-// declaration.
 func (b *XwalBackend) StudiersOf(id string) []string {
 	var out []string
 	if ix, err := b.StudyIndexOf(id); err == nil {
@@ -165,9 +161,6 @@ func (b *XwalBackend) StudiersOf(id string) []string {
 	return out
 }
 
-// MarkMovedAway records on a departing form that it left for dest, as the last
-// patch its studiers here are told; it returns that patch's version, or the
-// version of an earlier such patch.
 func (b *XwalBackend) MarkMovedAway(id, dest string) (uint64, error) {
 	snap, err := b.FormState(id)
 	if err != nil {
@@ -186,8 +179,6 @@ func (b *XwalBackend) MarkMovedAway(id, dest string) (uint64, error) {
 	}, nil))
 }
 
-// ObserveForAppend makes the next record appended to aria stamp formID; the
-// returned func undoes it if it was not already observed.
 func (b *XwalBackend) ObserveForAppend(aria, formID string) (undo func()) {
 	ids := (*b.store.observed.Load())[aria]
 	if slices.Contains(ids, formID) {
@@ -197,7 +188,6 @@ func (b *XwalBackend) ObserveForAppend(aria, formID string) (undo func()) {
 	return func() { b.store.forgetObserved(aria, formID) }
 }
 
-// EndStudy drops and settles a study whose source has told its last.
 func (b *XwalBackend) EndStudy(aria, formID string) error {
 	at, err := b.FormAt(aria)
 	if err != nil {
