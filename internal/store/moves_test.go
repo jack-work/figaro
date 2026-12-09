@@ -206,3 +206,28 @@ func TestAnArrivalOfUnknownOrderReclaimsNoOrderedDeparture(t *testing.T) {
 		t.Fatal("an arrival of unknown order reclaimed a departure recorded in order")
 	}
 }
+
+// The order continues across a reopen from whatever records are on disk: an
+// arrival after a reopen with only a departure on disk is later than it.
+func TestTheOrderOfMovesContinuesAcrossAReopen(t *testing.T) {
+	root := t.TempDir()
+	m, err := OpenMoves(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Depart(departureOf("t1", "nb", "a")); err != nil {
+		t.Fatal(err)
+	}
+	if m, err = OpenMoves(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Arrive(Arrival{Token: "t2", From: "nb", IDs: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reclaim(mustArrival(t, m, "t2")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Tombstone("a"); ok {
+		t.Fatal("an arrival after a reopen was ordered before the departure on disk")
+	}
+}
