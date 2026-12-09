@@ -496,12 +496,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		} else {
 			opts := []store.BirthOption{mintedBy(ctx), ariaIDStamp()}
 			if !byOwner {
-				live, lerr := h.angelus.Backend.FormState(req.FigaroID)
-				if lerr != nil {
-					release()
-					return lerr
-				}
-				opts = append(opts, store.BoundBy(h.boundByTheLiveBoard(live, birth)))
+				opts = append(opts, store.BoundBy(h.boundByTheLiveBoard(req.FigaroID, birth)))
 			}
 			alt, _, err = h.angelus.Backend.ForkWith(req.FigaroID, at, birth, opts...)
 		}

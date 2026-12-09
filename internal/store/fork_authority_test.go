@@ -369,3 +369,43 @@ func TestACopyOfAJustRecastRoleKeepsItsDurablePointer(t *testing.T) {
 		require.JSONEq(t, fmt.Sprintf("%q", before), string(got), "a copy keeps the pointer the role held durably, never the one recast in the window")
 	}
 }
+
+func TestAForkDecidedAtTheTailKeepsTheNarrowingWhenTheTailMovesBeforeSpawn(t *testing.T) {
+	for _, stall := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stall=%v", stall), func(t *testing.T) {
+			be, gate, parent, log := gatedConversation(t)
+			var tail uint64
+			for i := 0; i < 4; i++ {
+				tail = put(t, log, ask(uint64(i+1), fmt.Sprintf("a%d", i)))
+			}
+			applyTB(t, be, parent, widerBoard)
+			be.store.FlushSyncs()
+			applyTB(t, be, parent, narrowedBoard, "system.tools", "runtime.sandbox_bound", "system.fanout.max_children")
+			be.store.FlushSyncs()
+
+			lift, err := be.authorityAtFork(parent, tail, be.residentForm(parent))
+			require.NoError(t, err)
+			require.NotNil(t, lift)
+			moved := put(t, log, ask(5, "a4"))
+			require.Greater(t, moved, tail)
+			be.store.FlushSyncs()
+			if stall {
+				t.Cleanup(gate.shut(parent))
+			}
+
+			child, _, _, err := be.store.ForkWith(parent, tail, birth("c"), be.writtenAtBirth(parent, lift, nil))
+			require.NoError(t, err)
+			be.dropForm(child)
+			requireNarrowChild(t, be, child)
+		})
+	}
+}
+
+func TestAForkWhoseCutCannotBeReadIsRefusedBeforeSpawn(t *testing.T) {
+	be, _, parent, _ := gatedConversation(t)
+	warm := be.residentForm(parent)
+	require.NotNil(t, warm)
+	_, err := be.authorityAtFork("no-such-figaro", 3, warm)
+	require.ErrorIs(t, err, ErrParentNotDurable, "a cut that cannot be read refuses rather than forking on the durable tail")
+	require.ErrorContains(t, err, "cannot be read", "the refusal keeps its cause")
+}

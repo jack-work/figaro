@@ -2,6 +2,7 @@ package angelus
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -9,12 +10,26 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func (h *handlers) boundByTheLiveBoard(live form.Snapshot, birth form.Patch) func(born form.Snapshot) (form.Patch, error) {
+func (h *handlers) boundByTheLiveBoard(parent string, birth form.Patch) func(born form.Snapshot) (form.Patch, error) {
 	return func(born form.Snapshot) (form.Patch, error) {
+		live, err := h.angelus.Backend.FormState(parent)
+		if err != nil {
+			return form.Patch{}, err
+		}
 		set := map[string]json.RawMessage{}
 		var drop []string
 		for _, key := range authorityLeaves(born, live) {
-			if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) || bornWithin(birth, key) {
+			if _, chosen := birth.Entry(key); chosen || bornUnder(birth, key) {
+				continue
+			}
+			if key == form.ChildPolicyKey {
+				if policy, changed, err := policyNoWiderThanNow(born, live, birth); err != nil {
+					return form.Patch{}, err
+				} else if changed && policy == nil {
+					drop = append(drop, key)
+				} else if changed {
+					set[key] = policy
+				}
 				continue
 			}
 			have, had := born.Get(key)
@@ -30,7 +45,7 @@ func (h *handlers) boundByTheLiveBoard(live form.Snapshot, birth form.Patch) fun
 				}
 				continue
 			}
-			if key == "system.sandbox" && !has {
+			if anUnboxedParentLeavesTheCutsBox(key, has) {
 				continue
 			}
 			want, keep := noWiderThanNow(have, had, now, has)
@@ -79,13 +94,47 @@ func heldToTheHolder(key string) bool {
 	return key == store.SystemTTLKey || key == store.SystemKeepaliveKey
 }
 
-func bornWithin(birth form.Patch, key string) bool {
-	for _, e := range birth.Entries() {
-		if strings.HasPrefix(e.Key, key+".") {
-			return true
+func anUnboxedParentLeavesTheCutsBox(key string, liveHas bool) bool {
+	return key == "system.sandbox" && !liveHas
+}
+
+func policyNoWiderThanNow(born, live form.Snapshot, birth form.Patch) (json.RawMessage, bool, error) {
+	var was, now map[string]json.RawMessage
+	if raw, ok := born.Get(form.ChildPolicyKey); ok {
+		if err := json.Unmarshal(raw, &was); err != nil {
+			return nil, false, err
 		}
 	}
-	return false
+	if raw, ok := live.Get(form.ChildPolicyKey); ok {
+		if err := json.Unmarshal(raw, &now); err != nil {
+			return nil, false, err
+		}
+	}
+	chosen := map[string]bool{}
+	for _, e := range birth.Entries() {
+		if leaf, ok := strings.CutPrefix(e.Key, form.ChildPolicyKey+"."); ok {
+			chosen[leaf] = true
+		}
+	}
+	out := map[string]json.RawMessage{}
+	for k, v := range now {
+		if !chosen[k] {
+			out[k] = v
+		}
+	}
+	for k := range chosen {
+		if v, ok := was[k]; ok {
+			out[k] = v
+		}
+	}
+	if maps.EqualFunc(out, was, func(a, b json.RawMessage) bool { return form.NewValue(a).Equal(form.NewValue(b)) }) {
+		return nil, false, nil
+	}
+	if len(out) == 0 {
+		return nil, true, nil
+	}
+	raw, err := json.Marshal(out)
+	return raw, true, err
 }
 
 func bornUnder(birth form.Patch, key string) bool {

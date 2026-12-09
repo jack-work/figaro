@@ -36,7 +36,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 			}
 			was, err := b.FormStateAt(parent, inherited)
 			if err != nil {
-				return message.Patch{}, fmt.Errorf("%w: the inherited form cannot be read: %v", ErrParentNotDurable, err)
+				return message.Patch{}, fmt.Errorf("%w: the inherited form cannot be read: %w", ErrParentNotDurable, err)
 			}
 			held, err := bound(was.Apply(patch))
 			if err != nil {
@@ -90,10 +90,10 @@ func (b *XwalBackend) authorityAtFork(parent string, atMainLT uint64, warm *form
 	if atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {
 		cut, err := b.store.formIndexAt(parent, atMainLT)
 		if err != nil {
-			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %v", ErrParentNotDurable, err)
+			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %w", ErrParentNotDurable, err)
 		}
 		if now, err = b.FormStateAt(parent, cut); err != nil {
-			return nil, ErrParentNotDurable
+			return nil, fmt.Errorf("%w: the form at the cut cannot be read: %w", ErrParentNotDurable, err)
 		}
 		target = cut
 	}
