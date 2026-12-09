@@ -218,3 +218,5 @@ func (hs *Handlers) FailTellingMovedForTest() {
 		return errors.New("the studier could not be told")
 	}
 }
+
+func (hs *Handlers) SayNoStoreGenerationForTest() { hs.h.storeGenerationAs = -1 }

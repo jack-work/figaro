@@ -639,3 +639,16 @@ func TestAnImportFromANewerStoreIsRefusedBeforeAnyWrite(t *testing.T) {
 	_, staged := mover(t, b).Moves().Arrival("00000000000000000000000000000072")
 	require.False(t, staged, "the refused import recorded an arrival")
 }
+
+// A peer that answers the hello without naming its store generation is older
+// than the field: the move is refused before anything leaves.
+func TestASilentPeerIsRefusedAMove(t *testing.T) {
+	a, b := newFedPair(t)
+	id := a.mint()
+	b.hs.SayNoStoreGenerationForTest()
+	_, err := a.as("probe").Move(callCtx(t), id, b.id)
+	require.ErrorContains(t, err, "did not say")
+	_, ok := a.a.Backend.Node(id)
+	require.True(t, ok)
+	require.Empty(t, mover(t, a).Moves().Departures())
+}

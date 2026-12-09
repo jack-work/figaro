@@ -358,8 +358,8 @@ func (h *handlers) hello(ctx context.Context, params json.RawMessage) (any, erro
 }
 
 func (h *handlers) storeGeneration() int {
-	if h.storeGenerationAs > 0 {
-		return h.storeGenerationAs
+	if h.storeGenerationAs != 0 {
+		return max(h.storeGenerationAs, 0)
 	}
 	return store.KnownStoreGeneration()
 }
