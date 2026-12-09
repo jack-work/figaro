@@ -22,6 +22,7 @@ type visitProbe struct {
 	gate     map[string]chan struct{}
 	entered  chan string
 	switches atomic.Uint64
+	locking  func()
 }
 
 func (p *visitProbe) record(s string) {
@@ -66,7 +67,13 @@ func (p *visitProbe) visitor() *visitor {
 			p.log = append(p.log, "land "+id+" "+tg.String())
 			return p.onScreen == id
 		},
-		fallback: func(f func(*transcript)) {
+		fallback: func(f func(*transcript), still func() bool) {
+			if p.locking != nil {
+				p.locking()
+			}
+			if !still() {
+				return
+			}
 			f(&transcript{openPath: func(text string) { p.record("open " + text) }})
 		},
 		note: func(msg string, err error) {
@@ -336,5 +343,46 @@ func TestVisit_TheFallbackIsScreenCheckedLikeTheLand(t *testing.T) {
 		if strings.Contains(p.did(), "open") {
 			t.Fatalf("newer=%v: the fallback ran after the screen moved on: %q", newer, p.did())
 		}
+	}
+}
+
+// The switch lands after the check before the fallback, while the fallback
+// waits for the render lock: the check inside the lock catches it, and the
+// note names what was dropped.
+func TestVisit_TheFallbackRechecksInsideTheLock(t *testing.T) {
+	p := &visitProbe{unknown: map[string]bool{"12345": true}}
+	p.locking = func() { p.switches.Add(1) }
+	v := p.visitor()
+	v.visit(context.Background(), v.ask(), ariaVisit{spec: "12345", at: at(7), orElse: openAsPath("12345:7")})
+	if strings.Contains(p.did(), "open") {
+		t.Fatalf("the fallback ran on the new screen: %q", p.did())
+	}
+	if said := p.said(); !strings.Contains(said, "path open of 12345:7") || strings.Contains(said, "not attended") {
+		t.Fatalf("the drop did not name the path open: %q", said)
+	}
+}
+
+// The session's own fallback: the still check decides, under the render
+// lock, whether the fallback touches the transcript at all.
+func TestSessionFallback_RunsOnlyWhileStillCurrent(t *testing.T) {
+	fixtures := []struct {
+		name    string
+		still   bool
+		wantRan bool
+	}{
+		{name: "screen unchanged", still: true, wantRan: true},
+		{name: "screen moved while waiting for the lock", still: false, wantRan: false},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			var out countingWriter
+			in, lt := navInput(t, &out, true)
+			var ran bool
+			var onTranscript *transcript
+			in.newVisitor().fallback(func(tr *transcript) { ran, onTranscript = true, tr }, func() bool { return f.still })
+			if ran != f.wantRan || ran && onTranscript != lt.tr {
+				t.Fatalf("ran %v on the session transcript %v, want ran %v", ran, onTranscript == lt.tr, f.wantRan)
+			}
+		})
 	}
 }

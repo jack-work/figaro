@@ -219,11 +219,11 @@ func TestVisual_ABareIdGoesThroughTheVisitor(t *testing.T) {
 	tr.visit = func(a ariaVisit) { got = append(got, a) }
 	tr.attendAria = func(string) { t.Fatal("a bare id skipped the visitor") }
 	pressAOn(t, tr, id)
-	if len(got) != 1 || got[0].spec != id || got[0].at != nil || got[0].orElse == nil {
+	if len(got) != 1 || got[0].spec != id || got[0].at != nil || got[0].orElse.run == nil {
 		t.Fatalf("visited %+v", got)
 	}
 	var opened []string
-	got[0].orElse(&transcript{openPath: func(p string) { opened = append(opened, p) }})
+	got[0].orElse.run(&transcript{openPath: func(p string) { opened = append(opened, p) }})
 	if len(opened) != 1 || opened[0] != id {
 		t.Fatalf("the fallback opened %v, want the id as a path", opened)
 	}
@@ -256,14 +256,17 @@ func TestFormLeaf_AnUnresolvedRefFallsBackToTheLeafsOwnEnter(t *testing.T) {
 			t.Fatalf("%s: no ref row in %v", val, drawnIDs(v))
 		}
 		in.consume([]byte("\r"))
-		if len(got) != 1 || got[0].orElse == nil {
+		if len(got) != 1 || got[0].orElse.run == nil {
 			t.Fatalf("%s: visited %+v, want one visit with a fallback", val, got)
 		}
 		if v.open["ref"] {
 			t.Fatalf("%s: the leaf folded open before the visit failed", val)
 		}
+		if got[0].orElse.what != "Enter on ref" {
+			t.Fatalf("%s: the fallback is named %q", val, got[0].orElse.what)
+		}
 		in.mu.Lock()
-		got[0].orElse(lt.tr)
+		got[0].orElse.run(lt.tr)
 		in.mu.Unlock()
 		if !v.open["ref"] {
 			t.Fatalf("%s: the fallback did not run the leaf's own Enter", val)

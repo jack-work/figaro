@@ -39,18 +39,23 @@ func ariaTurnRef(s string) (string, jumpTarget, string, bool) {
 type ariaVisit struct {
 	spec   string
 	at     *jumpTarget
-	orElse func(*transcript)
+	orElse visitFallback
 }
 
-func openAsPath(text string) func(*transcript) {
-	return func(t *transcript) {
+type visitFallback struct {
+	what string
+	run  func(*transcript)
+}
+
+func openAsPath(text string) visitFallback {
+	return visitFallback{what: "path open of " + text, run: func(t *transcript) {
 		if t.openPath != nil {
 			t.openPath(text)
 		}
-	}
+	}}
 }
 
-func (t *transcript) attendRef(text string, orElse func(*transcript)) bool {
+func (t *transcript) attendRef(text string, orElse visitFallback) bool {
 	id, tg, why, ok := ariaTurnRef(text)
 	if why != "" {
 		t.note(why)
@@ -68,8 +73,8 @@ func (t *transcript) attendRef(text string, orElse func(*transcript)) bool {
 	return true
 }
 
-func activateRow(iv itemView, id string) func(*transcript) {
-	return func(*transcript) { iv.Activate(id) }
+func activateRow(iv itemView, id string) visitFallback {
+	return visitFallback{what: "Enter on " + id, run: func(*transcript) { iv.Activate(id) }}
 }
 
 func (v *formView) leafString(id string) (string, bool) {
@@ -101,7 +106,7 @@ type visitor struct {
 	reaped   func(ctx context.Context, ep sdk.Addr) (bool, error)
 	attend   func(ctx context.Context, id string) (string, error)
 	land     func(id string, tg jumpTarget) bool
-	fallback func(func(*transcript))
+	fallback func(run func(*transcript), still func() bool)
 	note     func(msg string, err error)
 }
 
@@ -111,26 +116,42 @@ func (v *visitor) ask() visitTicket {
 	return visitTicket{n: v.seq.Add(1), screen: v.screen()}
 }
 
-func (v *visitor) current(tk visitTicket, a ariaVisit) bool {
+type visitCheck uint8
+
+const (
+	visitCurrent visitCheck = iota
+	visitSuperseded
+	visitMoved
+)
+
+func (v *visitor) check(tk visitTicket) visitCheck {
 	if v.seq.Load() != tk.n {
-		return false
+		return visitSuperseded
 	}
 	if now := v.screen(); now != tk.screen && now != v.moved {
-		v.note(a.spec+": not attended, another figaro came on screen first", nil)
-		return false
+		return visitMoved
 	}
-	return true
+	return visitCurrent
 }
 
 func (v *visitor) visit(ctx context.Context, tk visitTicket, a ariaVisit) {
-	if !v.current(tk, a) {
+	switch v.check(tk) {
+	case visitSuperseded:
+		return
+	case visitMoved:
+		v.note(a.spec+": not attended, another figaro came on screen first", nil)
 		return
 	}
 	id, ep, err := v.resolve(ctx, a.spec)
 	if err != nil {
-		if a.orElse != nil {
-			if v.current(tk, a) {
-				v.fallback(a.orElse)
+		if a.orElse.run != nil {
+			why := visitCurrent
+			v.fallback(a.orElse.run, func() bool {
+				why = v.check(tk)
+				return why == visitCurrent
+			})
+			if why == visitMoved {
+				v.note(a.spec+": "+a.orElse.what+" dropped, another figaro came on screen first", nil)
 			}
 			return
 		}
@@ -165,10 +186,13 @@ func (in *interactiveInput) newVisitor() *visitor {
 		reaped:  ariaWasReaped,
 		attend:  in.attendNote,
 		land:    in.landOn,
-		fallback: func(f func(*transcript)) {
+		fallback: func(run func(*transcript), still func() bool) {
 			in.mu.Lock()
 			defer in.mu.Unlock()
-			f(in.lt.tr)
+			if !still() {
+				return
+			}
+			run(in.lt.tr)
 			in.lt.renderNow()
 		},
 		note: func(msg string, err error) {
