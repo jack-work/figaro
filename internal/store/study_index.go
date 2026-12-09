@@ -333,16 +333,11 @@ func (b *XwalBackend) repinStudiers(source, except string, declared []string) bo
 }
 
 func (b *XwalBackend) studyStart(studier, source string) uint64 {
-	return b.studyStartFrom(b.firstStudyVersions(studier), source)
+	return b.studyStartFrom(b.readStudyStamps(studier).first, source)
 }
 
-func (b *XwalBackend) studyStartIn(starts map[string]map[string]uint64, studier, source string) uint64 {
-	first, ok := starts[studier]
-	if !ok {
-		first = b.firstStudyVersions(studier)
-		starts[studier] = first
-	}
-	return b.studyStartFrom(first, source)
+func (b *XwalBackend) studyStartIn(reads map[string]studyStampsRead, studier, source string) uint64 {
+	return b.studyStartFrom(b.studyStampsIn(reads, studier).first, source)
 }
 
 func (b *XwalBackend) studyStartFrom(first map[string]uint64, source string) uint64 {
@@ -396,9 +391,12 @@ type StudyIndexAudit struct {
 }
 
 func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
+	return b.reconcileStudyIndex(map[string]studyStampsRead{})
+}
+
+func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) StudyIndexAudit {
 	want, _ := b.studiersBySource()
 	var audit StudyIndexAudit
-	starts := map[string]map[string]uint64{}
 	sources := map[string]bool{}
 	for s := range want {
 		sources[s] = true
@@ -418,7 +416,7 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 	return audit
 }
 
-func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]map[string]uint64, audit *StudyIndexAudit) {
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) {
 	if err := checkIndexIDs(source); err != nil {
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
 		return

@@ -305,7 +305,7 @@ func TestAReconcileWhoseScanMissedAFreshStudyKeepsItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var audit StudyIndexAudit
-	b.reconcileSource(bare(s.f), map[string]string{}, map[string]map[string]uint64{}, &audit)
+	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit)
 	if from, ok := startOf(b, s.f, s.p); !ok || from != pinned {
 		t.Fatalf("a sweep that scanned before the study landed lifted the declared studier's pin: from %d (present %v), want %d; audit %+v", from, ok, pinned, audit)
 	}
@@ -337,7 +337,7 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 		}
 	}
 	var audit StudyIndexAudit
-	b.reconcileSource(bare(s.f), map[string]string{}, map[string]map[string]uint64{}, &audit)
+	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit)
 	if !fired {
 		t.Fatal("the sweep never removed the stray entry")
 	}

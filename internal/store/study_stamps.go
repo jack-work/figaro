@@ -26,17 +26,41 @@ func (b *XwalBackend) studyStamps(id string) []arialog.Entry[studyStampsOnly] {
 	return rows
 }
 
-func (b *XwalBackend) firstStudyVersions(studier string) map[string]uint64 {
-	first := map[string]uint64{}
-	if err := b.refuseUnreadableChannel(studier, chanIR); err != nil {
-		return first
+type studyStampsRead struct {
+	seen  []sourceAt
+	first map[string]uint64
+}
+
+type sourceAt struct {
+	source string
+	at     uint64
+}
+
+func (b *XwalBackend) readStudyStamps(id string) studyStampsRead {
+	read := studyStampsRead{first: map[string]uint64{}}
+	if err := b.refuseUnreadableChannel(id, chanIR); err != nil {
+		return read
 	}
-	for _, e := range b.studyStamps(studier) {
+	seen := map[string]bool{}
+	for _, e := range b.studyStamps(id) {
 		for source, v := range e.StudyVersions {
-			if _, ok := first[source]; !ok && v > 0 {
-				first[source] = v
+			if !seen[source] {
+				seen[source] = true
+				read.seen = append(read.seen, sourceAt{source, v})
+			}
+			if _, ok := read.first[source]; !ok && v > 0 {
+				read.first[source] = v
 			}
 		}
 	}
-	return first
+	return read
+}
+
+func (b *XwalBackend) studyStampsIn(reads map[string]studyStampsRead, id string) studyStampsRead {
+	read, ok := reads[id]
+	if !ok {
+		read = b.readStudyStamps(id)
+		reads[id] = read
+	}
+	return read
 }

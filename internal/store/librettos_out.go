@@ -83,9 +83,10 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 			if err := b.loadLegacyCursors(); err != nil {
 				return err
 			}
-			b.ReconcileStudyIndex()
+			stamps := map[string]studyStampsRead{}
+			b.reconcileStudyIndex(stamps)
 			b.foldReached("reconciled")
-			if err := b.retainLegacyWindows(); err != nil {
+			if err := b.retainLegacyWindows(stamps); err != nil {
 				return err
 			}
 		}
@@ -319,7 +320,7 @@ func (b *XwalBackend) markLegacyDead(stump string) error {
 	return err
 }
 
-func (b *XwalBackend) retainLegacyWindows() error {
+func (b *XwalBackend) retainLegacyWindows(stamps map[string]studyStampsRead) error {
 	for _, n := range b.store.Conversations() {
 		mark := "retained/" + n.ID
 		if b.foldDone(mark) {
@@ -332,20 +333,13 @@ func (b *XwalBackend) retainLegacyWindows() error {
 		if err != nil {
 			return err
 		}
-		seen := map[string]bool{}
-		for _, e := range b.studyStamps(n.ID) {
-			for source, at := range e.StudyVersions {
-				if seen[source] {
-					continue
-				}
-				seen[source] = true
-				if _, err := b.retainStudy(source, n.ID, at); err != nil {
+		for _, s := range b.studyStampsIn(stamps, n.ID).seen {
+			if _, err := b.retainStudy(s.source, n.ID, s.at); err != nil {
+				return err
+			}
+			if !slices.Contains(declared, s.source) {
+				if err := b.dropStudy(s.source, n.ID); err != nil {
 					return err
-				}
-				if !slices.Contains(declared, source) {
-					if err := b.dropStudy(source, n.ID); err != nil {
-						return err
-					}
 				}
 			}
 		}
