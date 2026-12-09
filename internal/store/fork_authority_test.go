@@ -474,3 +474,20 @@ func spawnThenDie(dir, parent string) {
 	}))
 	os.Exit(6)
 }
+
+func TestABoundGivenWhereNoParentCanBoundItIsRefused(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { be.Close() })
+	outfit, err := be.CreateOutfit("o", birthPatch("outfit"))
+	require.NoError(t, err)
+	bound := BoundBy(func(form.Snapshot) (message.Patch, error) { return message.Patch{}, nil })
+	nodes := len(be.store.trunks.List())
+	for _, parent := range []string{"", outfit} {
+		_, _, err := be.ForkWith(parent, 0, birth("c"), bound)
+		require.ErrorIs(t, err, ErrBoundWithoutAParent, "parent %q", parent)
+	}
+	_, _, err = be.CreateForm("", birthPatch("f"), bound)
+	require.ErrorIs(t, err, ErrBoundWithoutAParent)
+	require.Len(t, be.store.trunks.List(), nodes, "a refused bound leaves nothing")
+}

@@ -12,6 +12,8 @@ import (
 
 var ErrParentNotDurable = errors.New("the parent's last writes are not durable yet; retry the fork")
 
+var ErrBoundWithoutAParent = errors.New("a fork bounded by its parent's board needs a live parent to bound it by")
+
 var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}
 
 type authorityLift func(inherited uint64) (message.Patch, error)

@@ -9,7 +9,7 @@ XB = "internal/store/xwal_backend.go"
 XS = "internal/store/xwal_store.go"
 TH = "internal/angelus/topology_handlers.go"
 LB = "internal/angelus/fork_live_bound.go"
-STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart|ExactlyThe|Recast|LeavesNothing|TailMovesBeforeSpawn|CutCannotBeRead|RefusedInItsWrite")
+STORE = ("./internal/store", "SyncBudget|NoResidentBoard|Interior|Restart|ExactlyThe|Recast|LeavesNothing|TailMovesBeforeSpawn|CutCannotBeRead|RefusedInItsWrite|NoParentCanBoundIt|CrashAfterTheSpawn")
 RPC = ("./internal/angelus", "TestAGuestCannotForkAHostCopyOfAFigaroItsOwnerJustBoxed|TestAGuestsForkRightAfterTheOwnerNarrowsIsBornNarrow|AtACutBefore|AtTheSameCut|HoldersLifetime|AtTheCutKeeps|ExactlyTheTail|ChildPolicyAsOneValue|TheLiveBoundCovers|LiveScopesCover|RetiredFigaro|BoundInItsBirthRecord|TheLiveBoundReadsTheParent|ChildPolicyLeafTheBirthChose")
 PATHS = 'var residentAuthorityPaths = []string{"system", form.SandboxBoundKey, form.SandboxUnreapedKey}'
 
@@ -24,6 +24,7 @@ MUTANTS = [
     ("M10 a fork asked at the tail takes the cut branch", [(FA, "\tif atMainLT > 0 && !b.store.atOrPastMainTail(parent, atMainLT) {", "\tif atMainLT > 0 {")], [STORE], r"--- FAIL"),
     ("M11 a cut that cannot be read forks on the durable tail", [(FA, "\t\t\treturn nil, fmt.Errorf(\"%w: the form at the cut cannot be read: %w\", ErrParentNotDurable, err)\n\t\t}\n\t\tif now, err", "\t\t\treturn nil, nil\n\t\t}\n\t\tif now, err")], [STORE], r"--- FAIL: TestAForkWhoseCutCannotBeReadIsRefusedBeforeSpawn"),
     ("M12 a birth refused in its write leaves its node", [(XS, "\t\tif rerr := s.removeLocked(child, false); rerr != nil {", "\t\tif rerr := error(nil); rerr != nil {")], [STORE], r"--- FAIL: TestABirthRefusedInItsWriteLeavesNoNodeEvenAfterAReopen"),
+    ("M13 a bound with no parent to bound it by is dropped", [(XS, "\tif b.bound != nil && b.lift == nil {\n\t\treturn \"\", 0, message.Patch{}, ErrBoundWithoutAParent\n\t}", "")], [STORE], r"--- FAIL: TestABoundGivenWhereNoParentCanBoundItIsRefused"),
     ("M3 a key removed on the parent is kept", [(FA, "\t\to.Delete = map[string]form.Value{leaf: was}", "\t\treturn message.Patch{}")], [STORE], r"--- FAIL"),
     ("M4 role and identity keys lifted too", [(FA, PATHS, PATHS[:-1] + ', "target-aria", "name", "role-name"}')], [STORE], r"--- FAIL"),
     ("M5 the lift laid over the caller's birth patch", [(FA, "\t\t\t\tpatch = form.Merge(lifted, patch)", "\t\t\t\tpatch = form.Merge(patch, lifted)")], [STORE], r"--- FAIL"),

@@ -528,6 +528,9 @@ func (s *XwalStore) forkWithKind(parent string, atMainLT uint64, patch message.P
 	if patch.IsIdentity() {
 		return "", 0, message.Patch{}, fmt.Errorf("xwal store: fork-with: a fork must carry a patch")
 	}
+	if b.bound != nil && b.lift == nil {
+		return "", 0, message.Patch{}, ErrBoundWithoutAParent
+	}
 	child, version, stamped, mainLT, err := s.bear(parent, atMainLT, patch, kind, b)
 	if err != nil {
 		return "", 0, message.Patch{}, err
