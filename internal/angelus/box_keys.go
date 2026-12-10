@@ -448,6 +448,9 @@ func (h *handlers) refuseCallerKeys(ctx context.Context, line lineage, before fo
 	if err := refuseDelegatedChanges(ctx, before, patch); err != nil {
 		return err
 	}
+	if err := h.refuseDelegatedPickBeyondAllowance(ctx, before, patch); err != nil {
+		return err
+	}
 	err := h.checkCallerKeys(ctx, line, before, patch)
 	p := h.angelus.Policies
 	if err == nil || h.enforcesKeyGrantsFor(ctx) {

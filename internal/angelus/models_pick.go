@@ -33,9 +33,6 @@ func (h *handlers) modelsPick(ctx context.Context, params json.RawMessage) (any,
 	if err := h.refusePickOffAnAria(req.FigaroID); err != nil {
 		return nil, err
 	}
-	if err := h.refuseDelegatedPickBeyondAllowance(ctx, req.FigaroID, req.Provider); err != nil {
-		return nil, err
-	}
 	set := map[string]json.RawMessage{}
 	for k, v := range map[string]string{models.ProviderKey: req.Provider, models.ModelKey: req.Model} {
 		raw, err := json.Marshal(v)
@@ -80,7 +77,10 @@ func (h *handlers) refusePickOffAnAria(id string) error {
 	return nil
 }
 
-func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, id, prov string) error {
+func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, before form.Snapshot, patch *form.Patch) error {
+	if picking, _ := ctx.Value(pickingModel{}).(bool); !picking || patch == nil {
+		return nil
+	}
 	sub, err := authz.SubjectOf(ctx)
 	if err != nil {
 		return err
@@ -89,19 +89,16 @@ func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, id, p
 	if !delegated || authz.ActsForOwner(h.angelus.owner(), sub) {
 		return nil
 	}
-	snap, err := h.angelus.Backend.FormState(id)
-	if err != nil {
-		return err
-	}
-	box := snap.Lookup("system.sandbox")
-	if box != nil && h.boxListsProvider(*box, prov) {
+	prov := before.Apply(*patch).Lookup(models.ProviderKey)
+	box := before.Lookup("system.sandbox")
+	if prov != nil && box != nil && h.boxListsProvider(*box, *prov) {
 		return nil
 	}
-	where := "is in no box"
+	where := "the aria is in no box"
 	if box != nil {
-		where = fmt.Sprintf("is in box %s, whose providers (sandbox.boxes.%s.providers) do not list it", *box, *box)
+		where = fmt.Sprintf("the aria is in box %s, whose providers (sandbox.boxes.%s.providers) do not list it", *box, *box)
 	}
-	return fmt.Errorf("models pick: %s acts for %s, who is not the owner, so it may pick only a provider the aria's box lists, and %s %s", via, sub.Principal, id, where)
+	return fmt.Errorf("%s acts for %s, who is not the owner, so it may pick only a provider the aria's box lists, and %s", via, sub.Principal, where)
 }
 
 func (h *handlers) boxListsProvider(name, prov string) bool {
