@@ -404,6 +404,7 @@ func topLevelValue(obj []byte, want string) ([]byte, bool) {
 	if len(obj) < 2 || obj[0] != '{' {
 		return nil, false
 	}
+	var found []byte
 	i := 1
 	for i < len(obj) && obj[i] == '"' {
 		keyEnd := bytes.IndexByte(obj[i+1:], '"')
@@ -419,11 +420,14 @@ func topLevelValue(obj []byte, want string) ([]byte, bool) {
 		if !ok {
 			return nil, false
 		}
-		if string(key) == want {
-			return obj[at+1 : end], true
+		if strings.EqualFold(string(key), want) {
+			if string(key) != want || found != nil {
+				return nil, false
+			}
+			found = obj[at+1 : end]
 		}
 		if end == len(obj)-1 && obj[end] == '}' {
-			return nil, true
+			return found, true
 		}
 		if end >= len(obj) || obj[end] != ',' {
 			return nil, false

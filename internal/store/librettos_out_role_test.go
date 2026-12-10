@@ -17,6 +17,16 @@ func TestTheFoldReadsAPayloadsRoleAsEncodingJSONDoes(t *testing.T) {
 		`{"role":null}`,
 		`[1,2]`,
 		``,
+		`{"Role":"user","content":[]}`,
+		`{"ROLE":"assistant"}`,
+		`{"role":"user","role":"genesis"}`,
+		`{"role":"genesis","Role":"user"}`,
+		`{"role": "a,b"}`,
+		`{"role":"genesis"} trailing`,
+		`{"role":"genesis",`,
+		`{"role":"genesis","content":[}`,
+		`{"content":[],"role":"genesis"}`,
+		`{}`,
 	} {
 		var want struct {
 			Role message.Role `json:"role"`
