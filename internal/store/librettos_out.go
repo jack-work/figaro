@@ -67,11 +67,7 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 	if !f.LibrettosOut {
 		start := time.Now()
 		var rep LibrettosOut
-		resumed := b.foldDone(foldStartedMark)
-		if resumed || b.holdsLibrettos() || b.holdsLegacyStamps() {
-			if err := b.markFoldDone(foldStartedMark); err != nil {
-				return err
-			}
+		if b.holdsLibrettos() || b.holdsLegacyStamps() {
 			if rep, err = b.materializeLegacyUI(); err != nil {
 				return err
 			}
@@ -103,7 +99,7 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 		}
 		b.foldReached("recorded")
 		b.lastFold = rep
-		slog.Info("librettos folded into their forms", "root", b.root, "resumed", resumed, "folded", rep.Folded,
+		slog.Info("librettos folded into their forms", "root", b.root, "folded", rep.Folded,
 			"husks", rep.Husks, "studies_materialized", rep.Materialized, "studies_swept", rep.Swept,
 			"stamps_dropped", rep.StampsDropped, "ms", time.Since(start).Milliseconds())
 	}
@@ -112,35 +108,12 @@ func (b *XwalBackend) foldLibrettosAtOpen() error {
 			return err
 		}
 	}
-	if err := os.RemoveAll(b.foldMarks()); err != nil {
-		slog.Warn("libretto fold: its resume marks were not removed", "err", err)
-	}
 	return b.loadLegacyCursors()
 }
 
 const foldedGeneration = 4
 
 const OldestImportableGeneration = foldedGeneration
-
-const foldStartedMark = "started"
-
-func (b *XwalBackend) foldMarks() string { return filepath.Join(b.root, "_librettos", "fold") }
-
-func (b *XwalBackend) foldDone(mark string) bool {
-	_, err := os.Stat(filepath.Join(b.foldMarks(), mark))
-	return err == nil
-}
-
-func (b *XwalBackend) markFoldDone(mark string) error {
-	if b.foldDone(mark) {
-		return nil
-	}
-	if err := writeJSONSynced(filepath.Join(b.foldMarks(), mark), true); err != nil {
-		return err
-	}
-	b.foldReached(strings.SplitN(mark, "/", 2)[0])
-	return nil
-}
 
 func (b *XwalBackend) foldReached(point string) {
 	if b.foldAt != nil {
@@ -323,12 +296,14 @@ func (b *XwalBackend) markLegacyDead(stump string) error {
 func (b *XwalBackend) retainLegacyWindows(stamps map[string]studyStampsRead) error {
 	var ids []string
 	for _, n := range b.store.Conversations() {
-		if !b.foldDone("retained/" + n.ID) {
-			ids = append(ids, n.ID)
-		}
+		ids = append(ids, n.ID)
 	}
 	_, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
-		return LibrettosOut{}, b.retainLegacyWindow(id, stamps)
+		if err := b.retainLegacyWindow(id, stamps); err != nil {
+			return LibrettosOut{}, err
+		}
+		b.foldReached("retained")
+		return LibrettosOut{}, nil
 	})
 	return err
 }
@@ -355,7 +330,7 @@ func (b *XwalBackend) retainLegacyWindow(id string, stamps map[string]studyStamp
 			}
 		}
 	}
-	return b.markFoldDone("retained/" + id)
+	return nil
 }
 
 func (b *XwalBackend) holdsLibrettos() bool {

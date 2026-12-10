@@ -19,17 +19,13 @@ import (
 func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 	var ids []string
 	for _, t := range b.store.trunks.ListLight() {
-		if t.Kind == string(kindConversation) && !b.foldDone("rows/"+t.ID) {
+		if t.Kind == string(kindConversation) {
 			ids = append(ids, t.ID)
 		}
 	}
 	rep, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
 		b.foldReached("materialize:" + id)
-		n, err := b.materializeLegacyAria(id)
-		if err != nil {
-			return n, err
-		}
-		return n, b.markFoldDone("rows/" + id)
+		return b.materializeLegacyAria(id)
 	})
 	b.closeLegacyReaders()
 	return rep, err
