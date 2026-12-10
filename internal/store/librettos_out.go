@@ -321,33 +321,41 @@ func (b *XwalBackend) markLegacyDead(stump string) error {
 }
 
 func (b *XwalBackend) retainLegacyWindows(stamps map[string]studyStampsRead) error {
+	var ids []string
 	for _, n := range b.store.Conversations() {
-		mark := "retained/" + n.ID
-		if b.foldDone(mark) {
-			continue
-		}
-		if err := b.refuseUnreadableChannel(n.ID, chanIR); err != nil {
-			return err
-		}
-		declared, err := b.studiesOfBoundForm(n.ID)
-		if err != nil {
-			return err
-		}
-		for _, s := range b.studyStampsIn(stamps, n.ID).seen {
-			if _, err := b.retainStudy(s.source, n.ID, s.at); err != nil {
-				return err
-			}
-			if !slices.Contains(declared, s.source) {
-				if err := b.dropStudy(s.source, n.ID); err != nil {
-					return err
-				}
-			}
-		}
-		if err := b.markFoldDone(mark); err != nil {
-			return err
+		if !b.foldDone("retained/" + n.ID) {
+			ids = append(ids, n.ID)
 		}
 	}
-	return nil
+	_, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
+		return LibrettosOut{}, b.retainLegacyWindow(id, stamps)
+	})
+	return err
+}
+
+func (b *XwalBackend) retainLegacyWindow(id string, stamps map[string]studyStampsRead) error {
+	if err := b.refuseUnreadableChannel(id, chanIR); err != nil {
+		return err
+	}
+	declared, err := b.studiesOfBoundForm(id)
+	if err != nil {
+		return err
+	}
+	read, ok := stamps[id]
+	if !ok {
+		read = b.readStudyStamps(id)
+	}
+	for _, s := range read.seen {
+		if _, err := b.retainStudy(s.source, id, s.at); err != nil {
+			return err
+		}
+		if !slices.Contains(declared, s.source) {
+			if err := b.dropStudy(s.source, id); err != nil {
+				return err
+			}
+		}
+	}
+	return b.markFoldDone("retained/" + id)
 }
 
 func (b *XwalBackend) holdsLibrettos() bool {
