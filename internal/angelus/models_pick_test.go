@@ -69,37 +69,30 @@ func TestTheOwnerPicksAListedModel(t *testing.T) {
 	}
 }
 
-// Picking sets owner-held keys, so a box cannot pick for its own aria, by the
-// view's action or by the method itself.
-func TestABoxCannotPickAModel(t *testing.T) {
-	d := boxDoorRig(t, "true")
-	withModels(t, d)
-	inBox, err := d.create(asOwner(), "judged")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.dial(t).Call(context.Background(), rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: inBox.FigaroID, Provider: "mock", Model: "m-2.5"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "owner-held") {
-		t.Errorf("a box picked a model: %v", err)
-	}
-	if v, _ := keyOn(t, d.grantRig, inBox.FigaroID, models.ModelKey); string(v) == `"m-2.5"` {
-		t.Error("the box's pick landed")
-	}
+var boxPickFixture = []struct {
+	name     string
+	boxExtra string
+}{
+	{name: "box lists no providers", boxExtra: judgeListsAnyOutfit},
+	{name: "box lists the provider", boxExtra: judgeAllowsMock},
+	{name: "box lists every provider", boxExtra: "providers = [\"*\"]\n" + judgeListsAnyOutfit},
 }
 
-func TestABoxCannotPickEvenAProviderItsBoxAllows(t *testing.T) {
-	d := boxDoorRigConfigured(t, defaultPolicy, "true", judgeAllowsMock)
-	withModels(t, d)
-	inBox, err := d.create(asOwner(), "judged")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = d.dial(t).Call(context.Background(), rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: inBox.FigaroID, Provider: "mock", Model: "m-2.5"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "owner-held") {
-		t.Errorf("a box picked a provider its box allows: %v", err)
-	}
-	if v, _ := keyOn(t, d.grantRig, inBox.FigaroID, models.ModelKey); string(v) == `"m-2.5"` {
-		t.Error("the box's pick landed")
+func TestABoxCannotPickAModelWhateverItsProviders(t *testing.T) {
+	for _, row := range boxPickFixture {
+		d := boxDoorRigConfigured(t, defaultPolicy, "true", row.boxExtra)
+		withModels(t, d)
+		inBox, err := d.create(asOwner(), "judged")
+		if err != nil {
+			t.Fatal(row.name, err)
+		}
+		err = d.dial(t).Call(context.Background(), rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: inBox.FigaroID, Provider: "mock", Model: "m-2.5"}, nil)
+		if err == nil || !strings.Contains(err.Error(), "owner-held") {
+			t.Errorf("%s: a box picked a model: %v", row.name, err)
+		}
+		if v, _ := keyOn(t, d.grantRig, inBox.FigaroID, models.ModelKey); string(v) == `"m-2.5"` {
+			t.Errorf("%s: the box's pick landed", row.name)
+		}
 	}
 }
 
