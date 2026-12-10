@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/progress"
 
 	"github.com/jack-work/figaro/api/form"
@@ -130,6 +131,7 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	if err != nil {
 		return rep, err
 	}
+	var rows []arialog.Entry[[]json.RawMessage]
 	last := map[string]uint64{}
 	for _, r := range records {
 		progress.Bump(1)
@@ -180,11 +182,15 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := b.PutStudyRow(id, r.lt, raw); err != nil {
-			return rep, err
-		}
-		b.foldReached("row")
+		rows = append(rows, arialog.Entry[[]json.RawMessage]{FigaroLT: r.lt, Payload: []json.RawMessage{raw}})
 	}
+	if len(rows) == 0 {
+		return rep, nil
+	}
+	if _, err := arialog.AppendBatch(ui, rows); err != nil {
+		return rep, fmt.Errorf("legacy UI %s: %d study rows: %w", id, len(rows), err)
+	}
+	b.foldReached("row")
 	return rep, nil
 }
 
