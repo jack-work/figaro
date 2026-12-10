@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jack-work/figaro/figwal/xwal"
-	"github.com/jack-work/figaro/internal/progress"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +14,8 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/xwal"
+	"github.com/jack-work/figaro/internal/progress"
 )
 
 type legacyCursor struct {
