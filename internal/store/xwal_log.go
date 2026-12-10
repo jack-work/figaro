@@ -549,7 +549,11 @@ func (l *xwalLog[T]) AppendBatch(rows []arialog.Entry[T]) ([]arialog.Entry[T], e
 		}
 		batch[i] = xwal.ChannelRow{MainLT: e.FigaroLT, Payload: payload, Meta: encodeMeta(e.Fingerprint, e.FigaroHash)}
 	}
-	first, err := l.store.trunks.AppendBatch(l.ariaID, l.channel, batch)
+	appendTo := l.store.trunks.AppendBatch
+	if l.strict {
+		appendTo = l.store.trunks.AppendBatchNew
+	}
+	first, err := appendTo(l.ariaID, l.channel, batch)
 	if err != nil {
 		return nil, err
 	}

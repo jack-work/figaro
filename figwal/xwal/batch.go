@@ -14,12 +14,16 @@ type ChannelRow struct {
 }
 
 func (t *Trunks) AppendChannelBatch(trunk, channel string, rows []ChannelRow) (uint64, error) {
+	return t.appendChannelBatch(trunk, channel, rows, false)
+}
+
+func (t *Trunks) appendChannelBatch(trunk, channel string, rows []ChannelRow, strict bool) (uint64, error) {
 	if len(rows) == 0 {
 		return 0, nil
 	}
 	unlockLineage := t.lockLineage(trunk)
 	defer unlockLineage()
-	first, onDisk, err := t.appendChannelBatchLocked(trunk, channel, rows)
+	first, onDisk, err := t.appendChannelBatchLocked(trunk, channel, rows, strict)
 	if err == nil {
 		return first, nil
 	}
@@ -32,7 +36,7 @@ func (t *Trunks) AppendChannelBatch(trunk, channel string, rows []ChannelRow) (u
 	return 0, err
 }
 
-func (t *Trunks) appendChannelBatchLocked(trunk, channel string, rows []ChannelRow) (first uint64, onDisk bool, err error) {
+func (t *Trunks) appendChannelBatchLocked(trunk, channel string, rows []ChannelRow, strict bool) (first uint64, onDisk bool, err error) {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
 		return 0, false, err
@@ -50,7 +54,7 @@ func (t *Trunks) appendChannelBatchLocked(trunk, channel string, rows []ChannelR
 
 	var last uint64
 	for _, r := range rows {
-		last, err = x.Append(channel, r.MainLT, r.Payload, r.Meta)
+		last, err = x.appendKeyed(channel, r.MainLT, r.Payload, r.Meta, strict)
 		if err != nil {
 			break
 		}
@@ -84,12 +88,20 @@ func (t *Trunks) BatchSyncForTest(wrap func(sync func() error) error) {
 }
 
 func (s *Store) AppendBatch(trunk, channel string, rows []ChannelRow) (uint64, error) {
-	first, err := s.Trunks.AppendChannelBatch(trunk, channel, rows)
+	return s.appendBatch(trunk, channel, rows, false)
+}
+
+func (s *Store) AppendBatchNew(trunk, channel string, rows []ChannelRow) (uint64, error) {
+	return s.appendBatch(trunk, channel, rows, true)
+}
+
+func (s *Store) appendBatch(trunk, channel string, rows []ChannelRow, strict bool) (uint64, error) {
+	first, err := s.Trunks.appendChannelBatch(trunk, channel, rows, strict)
 	if errors.Is(err, ErrNoChannel) {
 		if cerr := s.autoCreateChannel(channel); cerr != nil {
 			return 0, cerr
 		}
-		first, err = s.Trunks.AppendChannelBatch(trunk, channel, rows)
+		first, err = s.Trunks.appendChannelBatch(trunk, channel, rows, strict)
 	}
 	if err != nil {
 		return 0, err

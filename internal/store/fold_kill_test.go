@@ -19,6 +19,8 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/xwal"
+	"github.com/jack-work/figaro/internal/arialog"
 )
 
 // A fold runs on the migration's copy. A kill anywhere in it leaves the live
@@ -350,4 +352,33 @@ func dumpDiff(want, got string) string {
 		d = append(d[:12], fmt.Sprintf("... %d more", len(d)-12))
 	}
 	return strings.Join(d, "\n")
+}
+
+// The study rows channel takes a row only past its tail, in a batch as one by
+// one: a fold that wrote a record's row again would be refused, not doubled.
+func TestABatchOfStudyRowsAtOrBeforeTheTailIsRefused(t *testing.T) {
+	b := NewTestBackend(t)
+	aria := newWatchers(t, b, 1)[0]
+	if err := b.PutStudyRow(aria, 2, json.RawMessage(`["seed"]`)); err != nil {
+		t.Fatal(err)
+	}
+	log, err := b.OpenStudyDeltas(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(lt uint64) arialog.Entry[[]json.RawMessage] {
+		return arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: []json.RawMessage{json.RawMessage(`"r"`)}}
+	}
+	for _, rows := range [][]arialog.Entry[[]json.RawMessage]{
+		{row(2), row(3)},
+		{row(3), row(3)},
+		{row(1)},
+	} {
+		if _, err := arialog.AppendBatch(log, rows); !errors.Is(err, xwal.ErrNotNew) {
+			t.Fatalf("batch %v: err = %v, want refused as not new", rows, err)
+		}
+		if n := len(log.Read()); n != 1 {
+			t.Fatalf("a refused batch left %d rows, want the seed alone", n)
+		}
+	}
 }

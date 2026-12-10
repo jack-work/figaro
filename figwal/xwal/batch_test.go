@@ -344,3 +344,43 @@ func TestABatchCreatesItsChannel(t *testing.T) {
 		t.Fatalf("row 2 of the new channel is %d %s", r.MainLT, r.Payload)
 	}
 }
+
+// A strict batch takes only rows past the channel's tail, as AppendNew does
+// for one row; a refused batch leaves the channel as it was.
+func TestAStrictBatchTakesOnlyRowsPastTheTail(t *testing.T) {
+	cases := []struct {
+		name   string
+		rows   []ChannelRow
+		strict bool
+		refuse bool
+	}{
+		{"past the tail", batchRows(3, 6), true, false},
+		{"at the tail", batchRows(2, 4), true, true},
+		{"twice in the batch", append(batchRows(3, 4), batchRows(4, 5)...), true, true},
+		{"at the tail, not strict", batchRows(2, 4), false, false},
+		{"twice in the batch, not strict", append(batchRows(3, 4), batchRows(4, 5)...), false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openBatchStore(t, t.TempDir())
+			defer s.Close()
+			tr := seedBatchTrunk(t, s, 12)
+			before := readBatchChannel(t, s, tr)
+			appendBatch := s.AppendBatch
+			if tc.strict {
+				appendBatch = s.AppendBatchNew
+			}
+			_, err := appendBatch(tr, batchChannel, tc.rows)
+			if tc.refuse != errors.Is(err, ErrNotNew) {
+				t.Fatalf("batch err = %v, want refused %v", err, tc.refuse)
+			}
+			got := readBatchChannel(t, s, tr)
+			if tc.refuse && fmt.Sprint(got) != fmt.Sprint(before) {
+				t.Fatalf("a refused batch changed the channel:\n got %v\nwant %v", got, before)
+			}
+			if !tc.refuse && len(got) != len(before)+len(tc.rows) {
+				t.Fatalf("the channel holds %d rows, want %d", len(got), len(before)+len(tc.rows))
+			}
+		})
+	}
+}
