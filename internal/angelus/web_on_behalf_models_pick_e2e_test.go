@@ -48,30 +48,67 @@ const pickBoxes = "\n[sandbox.boxes.allows-mock]\nexec = \"/nonexistent/a.sock\"
 	"[sandbox.boxes.allows-any]\nexec = \"/nonexistent/c.sock\"\nproviders = [\"*\"]\n" +
 	"[sandbox.boxes.unlisted]\nexec = \"/nonexistent/d.sock\"\n"
 
-const notTheOwnersPick = "who is not the owner, so it may pick only a provider the aria's box lists"
+const (
+	notTheOwnersPick = "who is not the owner, so it may pick only a provider the aria's box lists"
+	notAnAria        = "is not an aria, and a model is picked only for an aria"
+	notDelegable     = "pick a listed model for an aria"
+)
 
 var delegatedPickFixture = []struct {
 	name    string
 	owner   bool
+	target  string
 	box     string
 	refused string
 }{
-	{name: "owner, no box", owner: true},
-	{name: "owner, box lists another provider", owner: true, box: "allows-other"},
-	{name: "non-owner, box lists the provider", box: "allows-mock"},
-	{name: "non-owner, box lists every provider", box: "allows-any"},
-	{name: "non-owner, no box", refused: notTheOwnersPick},
-	{name: "non-owner, box lists another provider", box: "allows-other", refused: notTheOwnersPick},
-	{name: "non-owner, box lists no providers", box: "unlisted", refused: notTheOwnersPick},
+	{name: "owner, aria in no box", owner: true},
+	{name: "owner, aria in a box listing another provider", owner: true, box: "allows-other"},
+	{name: "non-owner, aria in a box listing the provider", box: "allows-mock"},
+	{name: "non-owner, aria in a box listing every provider", box: "allows-any"},
+	{name: "non-owner, aria in no box", refused: notTheOwnersPick},
+	{name: "non-owner, aria in a box listing another provider", box: "allows-other", refused: notTheOwnersPick},
+	{name: "non-owner, aria in a box listing no providers", box: "unlisted", refused: notTheOwnersPick},
+	{name: "non-owner, aria in a box the config does not declare", box: "undeclared", refused: notTheOwnersPick},
+	{name: "owner, role form", owner: true, target: "role", refused: notAnAria},
+	{name: "owner, plain form", owner: true, target: "plain", refused: notAnAria},
+	{name: "owner, @arias", owner: true, target: rpc.AriasFormID, refused: notDelegable},
+	{name: "owner, @topology", owner: true, target: rpc.TopologyFormID, refused: notDelegable},
+	{name: "owner, @troupe", owner: true, target: rpc.TroupeFormID, refused: notDelegable},
 }
 
-func TestADelegatedPickIsTheOwnersOrWithinTheAriasBoxProviders(t *testing.T) {
+func pickTarget(t *testing.T, r onBehalfRig, target, box string) string {
+	t.Helper()
+	switch target {
+	case "":
+		return ariaInBox(t, r, box)
+	case "role", "plain":
+		patch := map[string]json.RawMessage{"note": json.RawMessage(`"x"`)}
+		if target == "role" {
+			patch = map[string]json.RawMessage{"target-aria": json.RawMessage(`"` + r.aria + `"`)}
+		}
+		p := form.FromMap(patch).AsPatch()
+		made, err := r.owner.FormCreate(r.ctx, "", nil, &p)
+		require.NoError(t, err)
+		return made.FormID
+	}
+	return target
+}
+
+func modelOn(r onBehalfRig, id string) string {
+	snap, err := r.daemon.Backend.FormState(id)
+	if err != nil {
+		return "unreadable"
+	}
+	return deref(snap.Lookup(models.ModelKey))
+}
+
+func TestADelegatedPickIsTheOwnersOrWithinItsBoxAndOnlyForAnAria(t *testing.T) {
 	r := nonOwnerPickRig(t, pickBoxes)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
-	arias := make([]string, len(delegatedPickFixture))
+	ids := make([]string, len(delegatedPickFixture))
 	for i, row := range delegatedPickFixture {
-		arias[i] = ariaInBox(t, r, row.box)
+		ids[i] = pickTarget(t, r, row.target, row.box)
 	}
 	for _, owner := range []bool{false, true} {
 		if owner {
@@ -81,38 +118,17 @@ func TestADelegatedPickIsTheOwnersOrWithinTheAriasBoxProviders(t *testing.T) {
 			if row.owner != owner {
 				continue
 			}
-			reply := c.call(rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: arias[i], Provider: "mock", Model: "m-2.5"})
-			got := deref(delegatedFormOf(t, c, arias[i]).Snapshot.Lookup(models.ModelKey))
+			was := modelOn(r, ids[i])
+			reply := c.call(rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: ids[i], Provider: "mock", Model: "m-2.5"})
 			if row.refused == "" {
 				require.Nil(t, reply.Error, row.name)
-				require.Equal(t, "m-2.5", got, row.name)
+				require.Equal(t, "m-2.5", modelOn(r, ids[i]), row.name)
 				continue
 			}
 			require.NotNil(t, reply.Error, row.name)
 			require.Contains(t, reply.Error.Message, row.refused, row.name)
-			require.Equal(t, "mock-model", got, row.name)
+			require.Equal(t, was, modelOn(r, ids[i]), row.name)
 		}
-	}
-}
-
-func TestAPickOnARoleOrOtherFormIsRefused(t *testing.T) {
-	r := nonOwnerPickRig(t, "")
-	c, _, err := r.as(t, "figchat-gateway", "gluck")
-	require.NoError(t, err)
-	target, _ := json.Marshal(r.aria)
-	role := form.FromMap(map[string]json.RawMessage{"target-aria": target}).AsPatch()
-	seat, err := r.owner.FormCreate(r.ctx, "", nil, &role)
-	require.NoError(t, err)
-	plain := form.FromMap(map[string]json.RawMessage{"note": json.RawMessage(`"x"`)}).AsPatch()
-	board, err := r.owner.FormCreate(r.ctx, "", nil, &plain)
-	require.NoError(t, err)
-	r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
-
-	for _, id := range []string{seat.FormID, board.FormID} {
-		reply := c.call(rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: id, Provider: "mock", Model: "m-2.5"})
-		require.NotNil(t, reply.Error, id)
-		require.Contains(t, reply.Error.Message, "is not an aria, and a model is picked only for an aria", id)
-		require.Nil(t, delegatedFormOf(t, c, id).Snapshot.Lookup(models.ModelKey), id)
 	}
 }
 
@@ -156,16 +172,4 @@ func TestADelegatedPickOpensNoOtherSystemWrite(t *testing.T) {
 		require.Contains(t, reply.Error.Message, "acts for user:gluck@issuer.test.figaro", "%v", kv)
 	}
 	require.Nil(t, delegatedFormOf(t, c, r.aria).Snapshot.Lookup("system.ttl"))
-}
-
-func TestADelegatedPickOnAReservedFormIsRefused(t *testing.T) {
-	r := pickableRig(t)
-	c, _, err := r.as(t, "figchat-gateway", "gluck")
-	require.NoError(t, err)
-
-	for _, id := range []string{rpc.AriasFormID, rpc.TopologyFormID, rpc.TroupeFormID} {
-		reply := c.call(rpc.MethodModelsPick, rpc.ModelsPickRequest{FigaroID: id, Provider: "mock", Model: "m-2.5"})
-		require.NotNil(t, reply.Error, id)
-		require.Contains(t, reply.Error.Message, "acts for user:gluck@issuer.test.figaro", id)
-	}
 }
