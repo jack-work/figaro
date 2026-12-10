@@ -86,7 +86,7 @@ func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, id, p
 		return err
 	}
 	via, delegated := authz.DelegatedVia(sub)
-	if !delegated || sub.Principal == h.angelus.owner() {
+	if !delegated || authz.ActsForOwner(h.angelus.owner(), sub) {
 		return nil
 	}
 	snap, err := h.angelus.Backend.FormState(id)
