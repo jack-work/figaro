@@ -161,7 +161,7 @@ func fastDecodeStampedFrame(f []byte, verified bool) (mainLT uint64, payload, me
 			return 0, nil, nil, 0, nil, false
 		}
 		value := f[at:end]
-		if (key == "p" || key == "x") && paddedJSON(value) {
+		if len(value) == 0 || jsonSpace(value[0]) || jsonSpace(value[len(value)-1]) {
 			return 0, nil, nil, 0, nil, false
 		}
 		switch key {
@@ -231,6 +231,8 @@ func frameKey(f []byte, at int) (key string, valueAt int, ok bool) {
 	return "", 0, false
 }
 
+func jsonSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
 func frameUint(v []byte) (uint64, bool) {
 	if len(v) == 0 || len(v) > 1 && v[0] == '0' {
 		return 0, false
@@ -247,11 +249,6 @@ func frameUint(v []byte) (uint64, bool) {
 		n = n*10 + d
 	}
 	return n, true
-}
-
-func paddedJSON(v []byte) bool {
-	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
-	return len(v) == 0 || isSpace(v[0]) || isSpace(v[len(v)-1])
 }
 
 func JSONValueEnd(b []byte, start int) (int, bool) { return jsonValueEnd(b, start) }
