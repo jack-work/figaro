@@ -72,9 +72,14 @@ func TestADelegatedRootScalarForkMayNotWriteSystemKeys(t *testing.T) {
 }
 
 func TestADelegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T) {
+	for _, listed := range []bool{false, true} {
+		t.Run(listedName(listed), func(t *testing.T) { delegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t, listed) })
+	}
+}
+
+func delegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T, listed bool) {
 	r := onBehalfDoor(t)
-	c, _, err := r.as(t, "figchat-gateway", "gluck")
-	require.NoError(t, err)
+	c := r.asGluck(t, listed)
 	r.ownerSets(t, r.aria, map[string]json.RawMessage{form.LifecycleStatusKey: json.RawMessage(`"routing-alias"`)})
 	require.NotNil(t, delegatedFormOf(t, c, r.aria).Snapshot.Lookup(form.LifecycleStatusKey))
 

@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/rpc"
@@ -18,14 +19,14 @@ var ownerPrincipalsConfigFixture = []struct {
 }{
 	{name: "none listed", owner: "user:1000"},
 	{name: "a user of an issuer", owner: "user:1000", listed: []string{gluckText}},
-	{name: "two users", owner: "user:1000", listed: []string{gluckText, "user:ana@auth.kelliher.info"}},
+	{name: "two users", owner: "user:1000", listed: []string{gluckText, "user:ana@auth.example.org"}},
 	{name: "empty string", owner: "user:1000", listed: []string{""}, refused: "is empty"},
 	{name: "not a principal", owner: "user:1000", listed: []string{"gluck"}, refused: "want [node/]kind:id"},
 	{name: "the owner itself", owner: "user:1000", listed: []string{"user:1000"}, refused: "is the owner itself"},
 	{name: "the owner itself, when the owner is a web user", owner: gluckText, listed: []string{gluckText}, refused: "is the owner itself"},
 	{name: "listed twice", owner: "user:1000", listed: []string{gluckText, gluckText}, refused: "listed twice"},
-	{name: "another node's user", owner: "user:1000", listed: []string{"spain/" + gluckText}, refused: "another node"},
-	{name: "a glob", owner: "user:1000", listed: []string{"user:*@auth.kelliher.info"}, refused: "not globs"},
+	{name: "another node's user", owner: "user:1000", listed: []string{"peer/" + gluckText}, refused: "another node"},
+	{name: "a glob", owner: "user:1000", listed: []string{"user:*@auth.example.org"}, refused: "not globs"},
 	{name: "a service", owner: "user:1000", listed: []string{gatewayText}, refused: "only a user"},
 	{name: "a box", owner: "user:1000", listed: []string{"sandbox:dev"}, refused: "only a user"},
 }
@@ -50,18 +51,18 @@ permissions = ["read:owner:self"]
 
 [[bind]]
 role = "guest"
-principals = ["user:1000", "user:gluck@auth.kelliher.info", "sandbox:dev"]
+principals = ["user:1000", "GLUCK", "sandbox:dev"]
 
 [roles.gateway]
 permissions = ["read:*"]
 
 [[bind]]
 role = "gateway"
-principals = ["service:figchat-gateway@auth.kelliher.info"]
+principals = ["GATEWAY"]
 `
 
 type ownerCheck struct {
-	isOwner, unpoliced, topology, ownerSelf, defaultRole bool
+	isOwner, ownerCall, unpoliced, topology, picks, ownerSelf, defaultRole bool
 }
 
 var ownerCallerFixture = []struct {
@@ -72,11 +73,11 @@ var ownerCallerFixture = []struct {
 	want   ownerCheck
 }{
 	{name: "local owner", owner: me, caller: "direct owner",
-		want: ownerCheck{isOwner: true, unpoliced: true, topology: true, ownerSelf: true, defaultRole: true}},
+		want: ownerCheck{isOwner: true, ownerCall: true, unpoliced: true, topology: true, picks: true, ownerSelf: true, defaultRole: true}},
 	{name: "delegated listed alias", owner: me, listed: []jkauthz.Principal{gluckP}, caller: "delegated",
-		want: ownerCheck{isOwner: true, unpoliced: true, topology: true, ownerSelf: true, defaultRole: true}},
+		want: ownerCheck{picks: true, ownerSelf: true, defaultRole: true}},
 	{name: "delegated unlisted user", owner: me, caller: "delegated"},
-	{name: "delegated user, another user listed", owner: me, listed: []jkauthz.Principal{{Kind: jkauthz.KindUser, ID: "ana@auth.kelliher.info"}}, caller: "delegated"},
+	{name: "delegated user, another user listed", owner: me, listed: []jkauthz.Principal{{Kind: jkauthz.KindUser, ID: "ana@auth.example.org"}}, caller: "delegated"},
 	{name: "listed principal, not delegated", owner: me, listed: []jkauthz.Principal{gluckP}, caller: "direct gluck"},
 	{name: "box principal", owner: me, listed: []jkauthz.Principal{gluckP}, caller: "box"},
 	{name: "listed alias through a peer node's delegation", owner: me, listed: []jkauthz.Principal{gluckP}, caller: "peer delegated"},
@@ -110,7 +111,7 @@ func ownerFixtureCaller(t *testing.T, d *Delegations, caller string) jkauthz.Sub
 	return s
 }
 
-func TestAListedUserIsTheOwnerOnlyThroughThisDaemonsDelegation(t *testing.T) {
+func TestAListedUserPicksAndHoldsOwnerGrantsOnlyThroughThisDaemonsDelegation(t *testing.T) {
 	for _, row := range ownerCallerFixture {
 		d := delegationsFor(t, gluckText)
 		d.ActForOwnerAs(row.owner, row.listed)
@@ -118,13 +119,15 @@ func TestAListedUserIsTheOwnerOnlyThroughThisDaemonsDelegation(t *testing.T) {
 
 		facts := fakeFacts{owners: map[string]jkauthz.Principal{"aaaa0001": row.owner}}
 		guestPolicies := NewPolicies(row.owner, facts)
-		require.NoError(t, guestPolicies.Reload(writePolicy(t, ownerSelfPolicy)))
+		require.NoError(t, guestPolicies.Reload(writePolicy(t, strings.NewReplacer("GLUCK", gluckText, "GATEWAY", gatewayText).Replace(ownerSelfPolicy))))
 		defaults := NewPolicies(row.owner, facts)
 		require.NoError(t, defaults.Reload(""))
 		guard := TopologyGuard{Owner: func() jkauthz.Principal { return row.owner }}
 
 		got := ownerCheck{
 			isOwner:     IsOwner(row.owner, s),
+			ownerCall:   OwnerCall(context.Background(), row.owner, s),
+			picks:       PicksAsOwner(row.owner, s),
 			unpoliced:   PassesUnpoliced(DoorWeb, row.owner, s),
 			topology:    guard.isOwner(TopologyCaller{Door: DoorWeb, Subject: s}),
 			ownerSelf:   guestPolicies.Allow(s, rpc.VerbRead, Aria("aaaa0001")).Allowed,

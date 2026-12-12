@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkauthz"
 	"github.com/stretchr/testify/require"
 )
@@ -74,5 +77,75 @@ func TestAListedWebUserIsTheOwnerThroughTheGatewayWithinItsCeiling(t *testing.T)
 		}
 		require.NotNil(t, reply.Error, name)
 		require.Contains(t, reply.Error.Message, row.refused, name)
+	}
+}
+
+func listedName(listed bool) string {
+	if listed {
+		return "gluck listed in authz.owner_principals"
+	}
+	return "gluck unlisted"
+}
+
+func (r onBehalfRig) asGluck(t *testing.T, listed bool) *edgeClient {
+	t.Helper()
+	var aliases []jkauthz.Principal
+	if listed {
+		aliases = []jkauthz.Principal{gluckWeb}
+	}
+	r.daemon.Delegations.ActForOwnerAs(rigOwner(r.daemon), aliases)
+	c, _, err := r.as(t, "figchat-gateway", "gluck")
+	require.NoError(t, err)
+	return c
+}
+
+var interiorForkThroughTheGatewayFixture = []struct {
+	listed bool
+	scopes string
+	ttl    string
+}{
+	{listed: false, scopes: `[]`, ttl: `"1h"`},
+	{listed: true, scopes: `[]`, ttl: `"1h"`},
+}
+
+func TestAnInteriorForkThroughTheGatewayIsBoundByTheLiveParent(t *testing.T) {
+	for _, row := range interiorForkThroughTheGatewayFixture {
+		t.Run(listedName(row.listed), func(t *testing.T) {
+			r := onBehalfDoorWith(t, plainMockOutfit, "", "scoped")
+			xb, ok := r.daemon.Backend.(*store.XwalBackend)
+			require.True(t, ok)
+			talkOn := func(n int) uint64 {
+				log, err := xb.OpenFigIR(r.aria)
+				require.NoError(t, err)
+				var last uint64
+				for i := 0; i < n; i++ {
+					e, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleInput, Content: []message.Content{message.TextContent("hello")}}})
+					require.NoError(t, err)
+					last = e.LT
+				}
+				return last
+			}
+			cut := talkOn(3)
+			xb.Store().FlushSyncs()
+			_, err := r.daemon.Backend.ApplyFormPrivileged(r.aria, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+				"system.scopes": json.RawMessage(row.scopes), "system.ttl": json.RawMessage(row.ttl),
+			}, nil))
+			require.NoError(t, err)
+			talkOn(3)
+
+			c := r.asGluck(t, row.listed)
+			reply := c.call(rpc.MethodFork, onAria(r.aria, map[string]any{"at_lt": cut}))
+			if reply.Error != nil {
+				return
+			}
+			var fork rpc.ForkResponse
+			require.NoError(t, json.Unmarshal(reply.Result, &fork))
+			snap, err := r.daemon.Backend.FormState(fork.Alternative)
+			require.NoError(t, err)
+			scopes, _ := snap.Get("system.scopes")
+			require.JSONEq(t, row.scopes, string(scopes), "the fork holds the live parent's scopes")
+			ttl, _ := snap.Get("system.ttl")
+			require.JSONEq(t, row.ttl, string(ttl), "the fork holds the live parent's ttl")
+		})
 	}
 }

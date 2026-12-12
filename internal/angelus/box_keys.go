@@ -705,7 +705,7 @@ func retentionGranted(ctx context.Context, before form.Snapshot, path string) bo
 		return true
 	}
 	sub, err := authz.SubjectOf(ctx)
-	return err == nil && slices.Contains(writers, sub.Principal.String())
+	return err == nil && slices.Contains(writers, authz.ActedFor(sub).String())
 }
 
 func (h *handlers) formAccess(ctx context.Context, id string, params json.RawMessage) *rpc.FormAccess {
@@ -935,7 +935,7 @@ func (h *handlers) creatorSetsLifetime(ctx context.Context, c callerKeys, line l
 	if err != nil || line.of == "" {
 		return false
 	}
-	if owner, ok := StoreFacts(h.angelus.Backend).Owner(line.of); !ok || owner != sub.Principal {
+	if owner, ok := StoreFacts(h.angelus.Backend).Owner(line.of); !ok || owner != authz.ActedFor(sub) {
 		return false
 	}
 	if m, err := h.angelus.Backend.Meta(line.of); err == nil && m != nil && m.MintedAtRoot {

@@ -76,12 +76,15 @@ func PassesUnpoliced(d Door, owner jkauthz.Principal, s jkauthz.Subject) bool {
 }
 
 func IsOwner(owner jkauthz.Principal, s jkauthz.Subject) bool {
-	if owner.IsZero() || s.Principal != owner {
+	if _, delegated := DelegatedVia(s); delegated {
 		return false
 	}
-	if _, delegated := DelegatedVia(s); !delegated {
-		return true
+	return !owner.IsZero() && s.Principal == owner
+}
+
+func PicksAsOwner(owner jkauthz.Principal, s jkauthz.Subject) bool {
+	if _, aliased := OwnerAliasOf(s); aliased {
+		return !owner.IsZero() && s.Principal == owner
 	}
-	_, aliased := OwnerAliasOf(s)
-	return aliased
+	return IsOwner(owner, s)
 }

@@ -86,7 +86,7 @@ func (h *handlers) refuseDelegatedPickBeyondAllowance(ctx context.Context, befor
 		return err
 	}
 	via, delegated := authz.DelegatedVia(sub)
-	if !delegated || authz.IsOwner(h.angelus.owner(), sub) {
+	if !delegated || authz.PicksAsOwner(h.angelus.owner(), sub) {
 		return nil
 	}
 	prov := before.Apply(*patch).Lookup(models.ProviderKey)

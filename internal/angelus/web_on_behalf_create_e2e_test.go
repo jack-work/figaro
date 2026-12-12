@@ -77,9 +77,14 @@ func TestADelegatedCreateAnswersItsFirstPrompt(t *testing.T) {
 }
 
 func TestADelegatedCreateIsHeldToTheDelegatedRules(t *testing.T) {
+	for _, listed := range []bool{false, true} {
+		t.Run(listedName(listed), func(t *testing.T) { delegatedCreateIsHeldToTheDelegatedRules(t, listed) })
+	}
+}
+
+func delegatedCreateIsHeldToTheDelegatedRules(t *testing.T, listed bool) {
 	r := onBehalfDoor(t)
-	c, _, err := r.as(t, "figchat-gateway", "gluck")
-	require.NoError(t, err)
+	c := r.asGluck(t, listed)
 	before, err := r.owner.List(r.ctx)
 	require.NoError(t, err)
 
