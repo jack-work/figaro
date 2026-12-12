@@ -738,7 +738,10 @@ func TestTheDeadlineCancelsTheProviderCall(t *testing.T) {
 		{name: "none", deadlineMs: 0, provider: "slow", wantCalled: true},
 		{name: "generous", deadlineMs: 5000, provider: "slow", wantCalled: true},
 		{name: "tight", deadlineMs: 100, provider: "blocks", wantErr: "decide: deadline of 100 ms", wantCalled: true},
-		{name: "negative", deadlineMs: -1, provider: "blocks", wantErr: "decide: deadline_ms is -1"},
+		{name: "negative", deadlineMs: -1, provider: "blocks", wantErr: "decide: refused deadline_ms -1"},
+		{name: "an hour", deadlineMs: 3_600_000, provider: "slow", wantCalled: true},
+		{name: "over an hour", deadlineMs: 3_600_001, provider: "blocks", wantErr: "decide: refused deadline_ms 3600001"},
+		{name: "past time.Duration", deadlineMs: 9_300_000_000_000, provider: "blocks", wantErr: "decide: refused deadline_ms 9300000000000"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -769,6 +772,9 @@ func TestTheDeadlineCancelsTheProviderCall(t *testing.T) {
 				}
 			} else if err == nil || !strings.HasPrefix(err.Error(), c.wantErr) {
 				t.Fatalf("err = %v, want it to start %q", err, c.wantErr)
+			}
+			if got := err != nil && strings.HasPrefix(err.Error(), "decide: deadline"); got != (c.wantErr != "" && c.wantCalled) {
+				t.Fatalf("err = %v: a hedging caller matches the prefix \"decide: deadline\" for a passed deadline and only for one", err)
 			}
 			if got := len(called) == 1; got != c.wantCalled {
 				t.Fatalf("provider called = %v, want %v", got, c.wantCalled)

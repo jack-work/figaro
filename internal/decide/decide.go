@@ -186,15 +186,20 @@ func (e *Engine) Ask(ctx context.Context, src Source, q Question) (rpc.DecideRes
 	return e.run(ctx, src, rpc.DecideRequest{}, p)
 }
 
+const (
+	DeadlinePrefix = "decide: deadline"
+	MaxDeadlineMs  = 3_600_000
+)
+
 type DeadlineError struct{ Ms int }
 
 func (e DeadlineError) Error() string {
-	return fmt.Sprintf("decide: deadline of %d ms passed before the decision model answered", e.Ms)
+	return fmt.Sprintf("%s of %d ms passed before the decision model answered", DeadlinePrefix, e.Ms)
 }
 
 func (e *Engine) Decide(ctx context.Context, src Source, req rpc.DecideRequest) (rpc.DecideResponse, error) {
-	if req.DeadlineMs < 0 {
-		return rpc.DecideResponse{}, fmt.Errorf("decide: deadline_ms is %d: give a positive number of milliseconds, or 0 for none", req.DeadlineMs)
+	if req.DeadlineMs < 0 || req.DeadlineMs > MaxDeadlineMs {
+		return rpc.DecideResponse{}, fmt.Errorf("decide: refused deadline_ms %d: give 1 to %d milliseconds, or 0 for none", req.DeadlineMs, MaxDeadlineMs)
 	}
 	p, err := parse(req, src.BoundForm)
 	if err != nil {
