@@ -2,6 +2,7 @@ package angelus_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -145,5 +146,13 @@ func TestAnInteriorForkThroughTheGatewayIsBoundByTheLiveParent(t *testing.T) {
 			ttl, _ := snap.Get("system.ttl")
 			require.JSONEq(t, row.ttl, string(ttl), "the fork holds the live parent's ttl")
 		})
+	}
+}
+
+func requireNamesTheWebUser(t *testing.T, r onBehalfRig, msg, name string) {
+	t.Helper()
+	require.NotContains(t, msg, rigOwner(r.daemon).String(), "%s: a refusal shows the web client the owner's principal", name)
+	if strings.Contains(msg, "acts for") {
+		require.Contains(t, msg, "acts for "+gluckWeb.String(), name)
 	}
 }

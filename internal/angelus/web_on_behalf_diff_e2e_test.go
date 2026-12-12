@@ -87,6 +87,9 @@ func delegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T, listed bool
 	reply := c.call(rpc.MethodSet, onAria(r.aria, map[string]any{"patch": unset}))
 	t.Logf("reply error: %+v result: %s", reply.Error, reply.Result)
 	require.NotNil(t, delegatedFormOf(t, c, r.aria).Snapshot.Lookup(form.LifecycleStatusKey), "a delegated unset of lifecycle removed the owner-held lifecycle.status (reply error: %v)", reply.Error)
+	require.NotNil(t, reply.Error)
+	require.Contains(t, reply.Error.Message, "lifecycle.status is owner-held")
+	requireNamesTheWebUser(t, r, reply.Error.Message, "unset of lifecycle")
 }
 
 func TestADelegatedSetMayNotRepointARole(t *testing.T) {

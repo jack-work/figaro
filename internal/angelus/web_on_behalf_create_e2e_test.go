@@ -104,6 +104,7 @@ func delegatedCreateIsHeldToTheDelegatedRules(t *testing.T, listed bool) {
 		reply := c.call(rpc.MethodCreate, call.params)
 		require.NotNil(t, reply.Error, name)
 		require.Contains(t, reply.Error.Message, call.want, name)
+		requireNamesTheWebUser(t, r, reply.Error.Message, name)
 	}
 
 	after, err := r.owner.List(r.ctx)
