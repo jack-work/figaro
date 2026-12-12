@@ -305,7 +305,7 @@ func serveNodeDoorOn(ctx context.Context, a *angelus.Angelus, door config.TLSDoo
 	slog.Info("node door listening", "addr", ln.Addr().String(), "peers", a.Peers.Nodes(), "troupe_version", a.Peers.Version(), "forwarded_callers", verify != nil)
 	nd := &peer.Door{Members: a.Peers, Versions: a.PeerVersions, Verify: verify}
 	if verify != nil {
-		nd.Delegate = a.Delegations.Apply
+		nd.Delegate = a.Delegations.ApplyForPeer
 	}
 	if m, ok := a.Peers.(*peer.Ledger); ok {
 		m.OnEvict(nd.Evict)

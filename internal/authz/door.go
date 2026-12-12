@@ -75,14 +75,13 @@ func PassesUnpoliced(d Door, owner jkauthz.Principal, s jkauthz.Subject) bool {
 	return d.Trusted() || IsOwner(owner, s)
 }
 
-func ActsForOwner(owner jkauthz.Principal, s jkauthz.Subject) bool {
-	_, delegated := DelegatedVia(s)
-	return delegated && !owner.IsZero() && s.Principal == owner
-}
-
 func IsOwner(owner jkauthz.Principal, s jkauthz.Subject) bool {
-	if _, delegated := DelegatedVia(s); delegated {
+	if owner.IsZero() || s.Principal != owner {
 		return false
 	}
-	return !owner.IsZero() && s.Principal == owner
+	if _, delegated := DelegatedVia(s); !delegated {
+		return true
+	}
+	_, aliased := OwnerAliasOf(s)
+	return aliased
 }

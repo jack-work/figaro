@@ -9,17 +9,18 @@ import (
 )
 
 type AuthzConfig struct {
-	Owner         string             `toml:"owner"`
-	Policy        string             `toml:"policy"`
-	TroupeIssuers *bool              `toml:"troupe_issuers"`
-	Peercred      PeercredConfig     `toml:"peercred"`
-	Upstream      UpstreamConfig     `toml:"upstream"`
-	Issuers       []IssuerConfig     `toml:"issuers"`
-	Delegation    []DelegationConfig `toml:"delegation"`
-	APIKeys       []APIKeyConfig     `toml:"api_keys"`
-	ProtectedKeys string             `toml:"protected_keys"`
-	IssuerStale   string             `toml:"issuer_stale"`
-	PeerCheck     *bool              `toml:"peer_check"`
+	Owner           string             `toml:"owner"`
+	OwnerPrincipals []string           `toml:"owner_principals"`
+	Policy          string             `toml:"policy"`
+	TroupeIssuers   *bool              `toml:"troupe_issuers"`
+	Peercred        PeercredConfig     `toml:"peercred"`
+	Upstream        UpstreamConfig     `toml:"upstream"`
+	Issuers         []IssuerConfig     `toml:"issuers"`
+	Delegation      []DelegationConfig `toml:"delegation"`
+	APIKeys         []APIKeyConfig     `toml:"api_keys"`
+	ProtectedKeys   string             `toml:"protected_keys"`
+	IssuerStale     string             `toml:"issuer_stale"`
+	PeerCheck       *bool              `toml:"peer_check"`
 
 	EnforceKeyGrants    bool `toml:"enforce_key_grants"`
 	EnforceChildPolicy  bool `toml:"enforce_child_policy"`

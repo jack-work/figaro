@@ -552,10 +552,10 @@ func (m selectors) holderSentThrough(verb rpc.Verb, r Resource) string {
 
 func (p *Policies) allowOn(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 	if via, ok := DelegatedVia(s); ok && !delegable(verb, r) {
-		return Verdict{computed: delegateRefusal(via, s.Principal, verb, r)}
+		return Verdict{computed: delegateRefusal(via, ActedFor(s), verb, r)}
 	} else if ok {
 		if d := p.Allow(jkauthz.Subject{Principal: via}, verb, r); !d.Allowed {
-			return Verdict{computed: fmt.Sprintf("%s acts for %s, and %s itself may not %s on %s: a delegated call holds the user's grants only where the service holds them too", via, s.Principal, via, verb, r)}
+			return Verdict{computed: fmt.Sprintf("%s acts for %s, and %s itself may not %s on %s: a delegated call holds the user's grants only where the service holds them too", via, ActedFor(s), via, verb, r)}
 		}
 	}
 	if IsProvisioner(s.Principal) {

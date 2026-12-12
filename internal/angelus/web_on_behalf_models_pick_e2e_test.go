@@ -15,9 +15,7 @@ import (
 
 func pickableRig(t *testing.T) onBehalfRig {
 	t.Helper()
-	r := nonOwnerPickRig(t, "")
-	r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
-	return r
+	return nonOwnerPickRig(t, gluckIsTheOwner)
 }
 
 func nonOwnerPickRig(t *testing.T, boxes string) onBehalfRig {
@@ -42,6 +40,10 @@ func ariaInBox(t *testing.T, r onBehalfRig, box string) string {
 	require.NoError(t, err)
 	return made.FigaroID
 }
+
+const gluckIsTheOwner = "owner_principals = [\"user:gluck@issuer.test.figaro\"]\n"
+
+var gluckWeb = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
 
 const pickBoxes = "\n[sandbox.boxes.allows-mock]\nexec = \"/nonexistent/a.sock\"\nproviders = [\"mock\"]\n" +
 	"[sandbox.boxes.allows-other]\nexec = \"/nonexistent/b.sock\"\nproviders = [\"other\"]\n" +
@@ -104,16 +106,16 @@ func modelOn(r onBehalfRig, id string) string {
 
 func TestADelegatedPickIsTheOwnersOrWithinItsBoxAndOnlyForAnAria(t *testing.T) {
 	r := nonOwnerPickRig(t, pickBoxes)
-	c, _, err := r.as(t, "figchat-gateway", "gluck")
-	require.NoError(t, err)
 	ids := make([]string, len(delegatedPickFixture))
 	for i, row := range delegatedPickFixture {
 		ids[i] = pickTarget(t, r, row.target, row.box)
 	}
 	for _, owner := range []bool{false, true} {
 		if owner {
-			r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
+			r.daemon.Delegations.ActForOwnerAs(rigOwner(r.daemon), []jkauthz.Principal{gluckWeb})
 		}
+		c, _, err := r.as(t, "figchat-gateway", "gluck")
+		require.NoError(t, err)
 		for i, row := range delegatedPickFixture {
 			if row.owner != owner {
 				continue

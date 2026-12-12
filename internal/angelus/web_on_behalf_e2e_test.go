@@ -24,6 +24,7 @@ import (
 	"github.com/jack-work/figaro/internal/peer/peertest"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk"
+	"github.com/jack-work/jkauthz"
 )
 
 const onBehalfPolicy = `
@@ -90,7 +91,7 @@ policy = "`+policy+`"
 [[authz.issuers]]
 issuer = "`+peertest.IssuerURL+`"
 jwks = "`+is.JWKS.URL+`"
-clients = { figchat-gateway = "service", other-service = "service" }
+clients = { figchat-gateway = "service", other-service = "service", gluck = "user" }
 
 [[authz.delegation]]
 principal = "service:figchat-gateway@issuer.test.figaro"
@@ -114,6 +115,9 @@ users = ["user:gluck@issuer.test.figaro"]
 	require.NoError(t, err)
 	delegations, err := authz.NewDelegations(loaded.Config.Authz.Delegation)
 	require.NoError(t, err)
+	aliases, err := authz.OwnerPrincipalsOf(loaded.Config.Authz, rigOwner(a))
+	require.NoError(t, err)
+	delegations.ActForOwnerAs(rigOwner(a), aliases)
 	a.Issuers, a.Delegations = issuers, delegations
 
 	path := filepath.Join(filepath.Dir(a.SocketPath), "web.sock")
@@ -121,6 +125,13 @@ users = ["user:gluck@issuer.test.figaro"]
 	require.NoError(t, err)
 	go a.ServeWeb(ctx, ln, angelus.Web{Admit: authz.Bearers{Issuers: issuers, Delegations: delegations}.AdmitRequest})
 	return onBehalfRig{path: path, dir: dir, aria: created.FigaroID, daemon: a, owner: acli, ctx: ctx, mint: func(client string) string { return is.Mint(client, time.Hour) }}
+}
+
+func rigOwner(a *angelus.Angelus) jkauthz.Principal {
+	if !a.Owner.IsZero() || a.Peercred == nil {
+		return a.Owner
+	}
+	return a.Peercred.Self()
 }
 
 func (r onBehalfRig) as(t *testing.T, client, user string) (*edgeClient, *http.Response, error) {

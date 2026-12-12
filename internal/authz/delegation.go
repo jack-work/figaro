@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode"
@@ -20,6 +22,8 @@ const maxDelegateName = 128
 
 const delegatedMark = "\x00delegated by "
 
+const ownerAliasMark = "\x00the owner, as "
+
 type DelegationError struct{ reason string }
 
 func (e *DelegationError) Error() string { return "on-behalf-of refused: " + e.reason }
@@ -31,7 +35,25 @@ func refuseDelegation(format string, args ...any) error {
 type delegationTable map[jkauthz.Principal]map[jkauthz.Principal]bool
 
 type Delegations struct {
-	table atomic.Pointer[delegationTable]
+	table  atomic.Pointer[delegationTable]
+	owners atomic.Pointer[ownerAliases]
+}
+
+type ownerAliases struct {
+	owner   jkauthz.Principal
+	aliases []jkauthz.Principal
+}
+
+func (d *Delegations) ActForOwnerAs(owner jkauthz.Principal, aliases []jkauthz.Principal) {
+	d.owners.Store(&ownerAliases{owner: owner, aliases: aliases})
+}
+
+func (d *Delegations) ownerListing(user jkauthz.Principal) (jkauthz.Principal, bool) {
+	o := d.owners.Load()
+	if o == nil || o.owner.IsZero() || !slices.Contains(o.aliases, user) {
+		return jkauthz.Principal{}, false
+	}
+	return o.owner, true
 }
 
 func NewDelegations(cfgs []config.DelegationConfig) (*Delegations, error) {
@@ -124,9 +146,18 @@ type delegated struct {
 	user    jkauthz.Principal
 	name    string
 	from    *Delegations
+	asOwner jkauthz.Principal
 }
 
 func (d *Delegations) Apply(ctx context.Context, name string) (context.Context, error) {
+	return d.apply(ctx, name, true)
+}
+
+func (d *Delegations) ApplyForPeer(ctx context.Context, name string) (context.Context, error) {
+	return d.apply(ctx, name, false)
+}
+
+func (d *Delegations) apply(ctx context.Context, name string, ownerAliased bool) (context.Context, error) {
 	c, _ := ctx.Value(callerKey{}).(caller)
 	if c.session == nil && c.key == nil {
 		return nil, refuseDelegation("only a caller admitted by a bearer may name the user it acts for")
@@ -154,6 +185,10 @@ func (d *Delegations) Apply(ctx context.Context, name string) (context.Context, 
 		return nil, refuseDelegation("%s is not listed to act for %s", svc.Principal, user)
 	}
 	c.onBehalf = &delegated{service: svc.Principal, user: user, name: name, from: d}
+	if owner, listed := d.ownerListing(user); listed && ownerAliased {
+		c.onBehalf.asOwner = owner
+		slog.Info("authz: a delegated user acts as the owner (authz.owner_principals)", "user", user.String(), "owner", owner.String(), "service", svc.Principal.String())
+	}
 	return context.WithValue(ctx, callerKey{}, c), nil
 }
 
@@ -170,7 +205,27 @@ func checkDelegateName(name string) error {
 }
 
 func (d delegated) subject() jkauthz.Subject {
+	if !d.asOwner.IsZero() {
+		return jkauthz.Subject{Principal: d.asOwner, Groups: []string{delegatedMark + d.service.String(), ownerAliasMark + d.user.String()}}
+	}
 	return jkauthz.Subject{Principal: d.user, Groups: []string{delegatedMark + d.service.String()}}
+}
+
+func ActedFor(s jkauthz.Subject) jkauthz.Principal {
+	if alias, ok := OwnerAliasOf(s); ok {
+		return alias
+	}
+	return s.Principal
+}
+
+func OwnerAliasOf(s jkauthz.Subject) (jkauthz.Principal, bool) {
+	for _, g := range s.Groups {
+		if text, ok := strings.CutPrefix(g, ownerAliasMark); ok {
+			p, _ := jkauthz.ParsePrincipal(text)
+			return p, true
+		}
+	}
+	return jkauthz.Principal{}, false
 }
 
 func DelegatedVia(s jkauthz.Subject) (jkauthz.Principal, bool) {

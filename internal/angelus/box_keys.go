@@ -430,7 +430,7 @@ func refuseDelegatedChanges(ctx context.Context, before form.Snapshot, patch *fo
 	after := before.Apply(*patch)
 	paths := changedPaths(before, after)
 	if len(paths) > authz.MaxDelegatedChangedKeys() {
-		return fmt.Errorf("%s acts for %s and may change at most %d keys in one write, this one changes %d", via, sub.Principal, authz.MaxDelegatedChangedKeys(), len(paths))
+		return fmt.Errorf("%s acts for %s and may change at most %d keys in one write, this one changes %d", via, authz.ActedFor(sub), authz.MaxDelegatedChangedKeys(), len(paths))
 	}
 	for _, p := range paths {
 		if delegatedModelPick(ctx, p) {
@@ -438,7 +438,7 @@ func refuseDelegatedChanges(ctx context.Context, before form.Snapshot, patch *fo
 		}
 		raw, _ := after.Get(p)
 		if why := authz.DelegatedKeyRefusal(p, raw); why != "" {
-			return fmt.Errorf("%s (%s acts for %s)", why, via, sub.Principal)
+			return fmt.Errorf("%s (%s acts for %s)", why, via, authz.ActedFor(sub))
 		}
 	}
 	return nil

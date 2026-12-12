@@ -101,6 +101,33 @@ func OwnerOf(cfg config.AuthzConfig, self jkauthz.Principal) (jkauthz.Principal,
 	return p, nil
 }
 
+func OwnerPrincipalsOf(cfg config.AuthzConfig, owner jkauthz.Principal) ([]jkauthz.Principal, error) {
+	var out []jkauthz.Principal
+	for i, text := range cfg.OwnerPrincipals {
+		if text == "" {
+			return nil, fmt.Errorf("authz.owner_principals[%d] is empty", i)
+		}
+		p, err := jkauthz.ParsePrincipal(text)
+		if err != nil {
+			return nil, fmt.Errorf("authz.owner_principals[%d]: %w", i, err)
+		}
+		switch {
+		case p == owner:
+			return nil, fmt.Errorf("authz.owner_principals[%d] = %q is the owner itself", i, text)
+		case p.Node != "":
+			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: a principal of another node never acts as this node's owner", i, text)
+		case strings.Contains(p.ID, "*"):
+			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: list exact principals, not globs", i, text)
+		case p.Kind != jkauthz.KindUser:
+			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: only a user is acted for through [[authz.delegation]], so only a user may be listed", i, text)
+		case slices.Contains(out, p):
+			return nil, fmt.Errorf("authz.owner_principals[%d]: %q is listed twice", i, text)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 func (p *Peercred) Subject(uid uint32) (jkauthz.Subject, error) {
 	if uid == p.selfUID {
 		return jkauthz.Subject{Principal: p.self}, nil

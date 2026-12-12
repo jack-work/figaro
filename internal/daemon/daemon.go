@@ -492,6 +492,11 @@ func Run() {
 	if a.Delegations, err = authz.NewDelegations(loaded.Config.Authz.Delegation); err != nil {
 		failStart(sockets, 1, err)
 	}
+	aliases, err := authz.OwnerPrincipalsOf(loaded.Config.Authz, a.Owner)
+	if err != nil {
+		failStart(sockets, 1, err)
+	}
+	a.Delegations.ActForOwnerAs(a.Owner, aliases)
 	if err := a.Policies.Reload(loaded.PolicyPath()); err != nil {
 		if loaded.PoolDaemon() {
 			failStart(sockets, 1, fmt.Errorf("%w; a daemon that leases workers does not start without its policy", err))

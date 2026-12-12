@@ -10,10 +10,11 @@ func TestStartOnlyChangesNamesEveryChangedStartKey(t *testing.T) {
 	fresh := &Loaded{}
 	fresh.Config.Store.RetentionMode = "full"
 	fresh.Config.Authz.Peercred.UIDs = map[string]string{"1001": "alice"}
+	fresh.Config.Authz.OwnerPrincipals = []string{"user:alice@auth.example.org"}
 	fresh.Config.DefaultOutfit = "other"
 	got := StartOnlyChanges(running, fresh)
-	if len(got) != 2 || got[0] != "store" || got[1] != "authz.peercred" {
-		t.Fatalf("changes = %v, want [store authz.peercred]", got)
+	if len(got) != 3 || got[0] != "store" || got[1] != "authz.owner_principals" || got[2] != "authz.peercred" {
+		t.Fatalf("changes = %v, want [store authz.owner_principals authz.peercred]", got)
 	}
 }
 
