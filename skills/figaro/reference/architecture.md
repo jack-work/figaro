@@ -320,19 +320,20 @@ and so is a send or fork that carries a form patch, outfits, a seat, an
 abdication or non-harness context keys, so no write to `system.*` rides
 in on a send.
 
-**The owner on the web.** `[authz] owner_principals` lists users who are
-the owner when a service of this daemon acts for them (`owner_principals =
-["user:alice@auth.example.org"]`). Exact principals only: each must parse,
-be a user of no other node, and not be the owner itself; an empty, glob or
-repeated entry fails the start. It is read at start, like `owner`. A call
-on behalf of a listed user carries the owner's principal, so every owner
-check holds for it (owner-held keys, picks on un-boxed figaros, `owner:self`,
-the topology, the owner's policy bindings), with the user kept beside it
-for logs, refusals and the message sender. The delegation ceiling above
-still applies: through the gateway the owner reads, sends, forks, mints and
-picks, but sets no `system.*` key and kills nothing. The same user calling
-without a delegation is only itself, and a peer node acting for a listed
-user is not the owner here.
+**The owner on the web.** `[authz] owner_principals` lists users who
+count as the owner in two ways, and only when a service of this daemon
+acts for them (`owner_principals = ["user:alice@auth.example.org"]`):
+they pick models for any figaro, boxed or not, and they hold the owner's
+policy grants (the owner role's bindings and `owner:self`), which the
+delegation ceiling above still caps. Nothing else: every other owner
+check (owner-held keys, outfits that carry authority, fork bounds and
+lifetime clamps, fan-out caps, the topology, `form.apply`, reroute)
+treats them as any delegated user. Exact principals only: each must
+parse, be a user scoped to an issuer, of no other node, and not be the
+owner itself; an empty, glob or repeated entry fails the start. It is
+read at start, like `owner`. Logs, refusals and the message sender name
+the user. The same user calling without a delegation is only itself, and
+a peer node acting for a listed user gains nothing here.
 
 **Every call is decided.** `authz.Guard` wraps the whole handler map with
 `authz.Enforce`: each method maps to one verb (`api/rpc/verbs.go`; an
