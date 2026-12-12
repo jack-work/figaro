@@ -135,9 +135,7 @@ func TestAnInteriorForkThroughTheGatewayIsBoundByTheLiveParent(t *testing.T) {
 
 			c := r.asGluck(t, row.listed)
 			reply := c.call(rpc.MethodFork, onAria(r.aria, map[string]any{"at_lt": cut}))
-			if reply.Error != nil {
-				return
-			}
+			require.Nil(t, reply.Error, "the interior fork lands, bound by the live parent")
 			var fork rpc.ForkResponse
 			require.NoError(t, json.Unmarshal(reply.Result, &fork))
 			snap, err := r.daemon.Backend.FormState(fork.Alternative)
