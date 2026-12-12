@@ -1,16 +1,17 @@
 package rpc
 
 type DecideRequest struct {
-	FigaroID string   `json:"figaro_id,omitempty"`
-	Outfit   string   `json:"outfit,omitempty"`
-	Question string   `json:"question"`
-	Choices  []string `json:"choices,omitempty"`
-	Provider string   `json:"provider,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	API      string   `json:"api,omitempty"`
-	Context  string   `json:"context,omitempty"`
-	Budget   int      `json:"budget,omitempty"`
-	Score    bool     `json:"score,omitempty"`
+	FigaroID   string   `json:"figaro_id,omitempty"`
+	Outfit     string   `json:"outfit,omitempty"`
+	Question   string   `json:"question"`
+	Choices    []string `json:"choices,omitempty"`
+	Provider   string   `json:"provider,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	API        string   `json:"api,omitempty"`
+	Context    string   `json:"context,omitempty"`
+	Budget     int      `json:"budget,omitempty"`
+	Score      bool     `json:"score,omitempty"`
+	DeadlineMs int      `json:"deadline_ms,omitempty"`
 }
 
 type DecideKind string

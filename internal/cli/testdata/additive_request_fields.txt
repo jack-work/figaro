@@ -21,6 +21,7 @@ DecideRequest.API
 DecideRequest.Budget
 DecideRequest.Choices
 DecideRequest.Context
+DecideRequest.DeadlineMs
 DecideRequest.FigaroID
 DecideRequest.Model
 DecideRequest.Provider

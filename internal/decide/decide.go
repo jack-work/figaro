@@ -186,12 +186,31 @@ func (e *Engine) Ask(ctx context.Context, src Source, q Question) (rpc.DecideRes
 	return e.run(ctx, src, rpc.DecideRequest{}, p)
 }
 
+type DeadlineError struct{ Ms int }
+
+func (e DeadlineError) Error() string {
+	return fmt.Sprintf("decide: deadline of %d ms passed before the decision model answered", e.Ms)
+}
+
 func (e *Engine) Decide(ctx context.Context, src Source, req rpc.DecideRequest) (rpc.DecideResponse, error) {
+	if req.DeadlineMs < 0 {
+		return rpc.DecideResponse{}, fmt.Errorf("decide: deadline_ms is %d: give a positive number of milliseconds, or 0 for none", req.DeadlineMs)
+	}
 	p, err := parse(req, src.BoundForm)
 	if err != nil {
 		return rpc.DecideResponse{}, err
 	}
-	return e.run(ctx, src, req, p)
+	if req.DeadlineMs == 0 {
+		return e.run(ctx, src, req, p)
+	}
+	var due error = DeadlineError{Ms: req.DeadlineMs}
+	ctx, cancel := context.WithTimeoutCause(ctx, time.Duration(req.DeadlineMs)*time.Millisecond, due)
+	defer cancel()
+	out, err := e.run(ctx, src, req, p)
+	if err != nil && context.Cause(ctx) == due {
+		return rpc.DecideResponse{}, due
+	}
+	return out, err
 }
 
 func (e *Engine) run(ctx context.Context, src Source, req rpc.DecideRequest, p plan) (out rpc.DecideResponse, err error) {

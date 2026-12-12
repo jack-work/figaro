@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
@@ -718,6 +719,78 @@ func TestDecisionsStampFigaroIdAndNodeWhenOptedIn(t *testing.T) {
 			}
 			if fmt.Sprint(gotID) != fmt.Sprint(wantID) || fmt.Sprint(gotNode) != fmt.Sprint(wantNode) {
 				t.Fatalf("Ask headers id=%q node=%q, want id=%q node=%q", gotID, gotNode, wantID, wantNode)
+			}
+		})
+	}
+}
+
+// A caller that has given up on a decision must not leave it running at the
+// provider: the deadline cancels the provider's request, not only the reply.
+func TestTheDeadlineCancelsTheProviderCall(t *testing.T) {
+	const slack = 500 * time.Millisecond
+	cases := []struct {
+		name       string
+		deadlineMs int
+		provider   string
+		wantErr    string
+		wantCalled bool
+	}{
+		{name: "none", deadlineMs: 0, provider: "slow", wantCalled: true},
+		{name: "generous", deadlineMs: 5000, provider: "slow", wantCalled: true},
+		{name: "tight", deadlineMs: 100, provider: "blocks", wantErr: "decide: deadline of 100 ms", wantCalled: true},
+		{name: "negative", deadlineMs: -1, provider: "blocks", wantErr: "decide: deadline_ms is -1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			called := make(chan struct{}, 1)
+			cancelled := make(chan time.Time, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called <- struct{}{}
+				io.ReadAll(r.Body)
+				wait := 300 * time.Millisecond
+				if c.provider == "blocks" {
+					wait = 5 * time.Second
+				}
+				select {
+				case <-r.Context().Done():
+					cancelled <- time.Now()
+					return
+				case <-time.After(wait):
+				}
+				io.WriteString(w, liveNoul)
+			}))
+			defer srv.Close()
+			start := time.Now()
+			_, err := at(srv.URL).Decide(context.Background(), Source{Defaults: jevDefaults}, rpc.DecideRequest{Question: "q?", DeadlineMs: c.deadlineMs})
+			took := time.Since(start)
+			if c.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Decide: %v", err)
+				}
+			} else if err == nil || !strings.HasPrefix(err.Error(), c.wantErr) {
+				t.Fatalf("err = %v, want it to start %q", err, c.wantErr)
+			}
+			if got := len(called) == 1; got != c.wantCalled {
+				t.Fatalf("provider called = %v, want %v", got, c.wantCalled)
+			}
+			if c.provider != "blocks" || !c.wantCalled {
+				return
+			}
+			var de DeadlineError
+			if !errors.As(err, &de) || de.Ms != c.deadlineMs {
+				t.Fatalf("err = %#v, want a DeadlineError of %d ms", err, c.deadlineMs)
+			}
+			budget := time.Duration(c.deadlineMs)*time.Millisecond + slack
+			if took > budget {
+				t.Fatalf("Decide returned after %v, deadline %d ms", took, c.deadlineMs)
+			}
+			select {
+			case at := <-cancelled:
+				if at.Sub(start) > budget {
+					t.Fatalf("the provider's request ended %v after the call, deadline %d ms", at.Sub(start), c.deadlineMs)
+				}
+			case <-time.After(budget - time.Since(start)):
+				t.Fatalf("the provider's request was not cancelled within %v", budget)
 			}
 		})
 	}
