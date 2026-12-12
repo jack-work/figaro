@@ -1,5 +1,5 @@
 {
-  "version": "0.103.6",
+  "version": "0.103.7",
   "protocol": 1,
   "types": {
     "AdmissionResponse": {
@@ -91,6 +91,7 @@
       "budget": "int|omitempty",
       "choices": "[]string|omitempty",
       "context": "string|omitempty",
+      "deadline_ms": "int|omitempty",
       "figaro_id": "string|omitempty",
       "model": "string|omitempty",
       "outfit": "string|omitempty",
