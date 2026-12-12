@@ -120,6 +120,8 @@ func OwnerPrincipalsOf(cfg config.AuthzConfig, owner jkauthz.Principal) ([]jkaut
 			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: list exact principals, not globs", i, text)
 		case p.Kind != jkauthz.KindUser:
 			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: only a user is acted for through [[authz.delegation]], so only a user may be listed", i, text)
+		case !strings.Contains(p.ID, "@"):
+			return nil, fmt.Errorf("authz.owner_principals[%d] = %q: a delegation acts only for users of an issuer (user:<name>@<issuer scope>)", i, text)
 		case slices.Contains(out, p):
 			return nil, fmt.Errorf("authz.owner_principals[%d]: %q is listed twice", i, text)
 		}

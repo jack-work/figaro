@@ -27,6 +27,7 @@ var ownerPrincipalsConfigFixture = []struct {
 	{name: "listed twice", owner: "user:1000", listed: []string{gluckText, gluckText}, refused: "listed twice"},
 	{name: "another node's user", owner: "user:1000", listed: []string{"peer/" + gluckText}, refused: "another node"},
 	{name: "a glob", owner: "user:1000", listed: []string{"user:*@auth.example.org"}, refused: "not globs"},
+	{name: "a user of no issuer", owner: "user:1000", listed: []string{"user:alice"}, refused: "users of an issuer"},
 	{name: "a service", owner: "user:1000", listed: []string{gatewayText}, refused: "only a user"},
 	{name: "a box", owner: "user:1000", listed: []string{"sandbox:dev"}, refused: "only a user"},
 }
