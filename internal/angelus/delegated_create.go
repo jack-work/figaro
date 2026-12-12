@@ -20,7 +20,7 @@ func delegatedVia(ctx context.Context) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return fmt.Sprintf("%s acts for %s", via, sub.Principal), true
+	return fmt.Sprintf("%s acts for %s", via, authz.ActedFor(sub)), true
 }
 
 func (h *handlers) shadowKeyGrants(ctx context.Context, err error) error {
