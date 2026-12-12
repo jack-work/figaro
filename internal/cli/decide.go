@@ -190,6 +190,9 @@ func decideTarget(ctx context.Context, acli *sdk.Angelus, p decidePlan) (string,
 	if p.id != "" || p.outfit != "" {
 		return p.id, nil
 	}
+	if (noBindFlag || noBindEnv) && !forceBind {
+		return "", nil
+	}
 	r, err := resolveBinding(ctx, acli, shellPID)
 	if err != nil || !r.Found {
 		return "", nil
