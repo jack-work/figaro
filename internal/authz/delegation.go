@@ -61,6 +61,19 @@ func NewDelegations(cfgs []config.DelegationConfig) (*Delegations, error) {
 	return d, d.Reload(cfgs)
 }
 
+func DelegationsFor(cfg config.AuthzConfig, owner jkauthz.Principal) (*Delegations, error) {
+	aliases, err := OwnerPrincipalsOf(cfg, owner)
+	if err != nil {
+		return nil, err
+	}
+	d, err := NewDelegations(cfg.Delegation)
+	if err != nil {
+		return nil, err
+	}
+	d.ActForOwnerAs(owner, aliases)
+	return d, nil
+}
+
 func (d *Delegations) users() delegationTable {
 	if d == nil {
 		return nil

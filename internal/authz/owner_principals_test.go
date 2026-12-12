@@ -154,3 +154,36 @@ func TestAnOwnerAliasKeepsTheWebUserBesideTheOwnerIdentity(t *testing.T) {
 	require.Equal(t, gatewayP, via)
 	require.Equal(t, rpc.Principal{Kind: rpc.PrincipalUser, ID: gluckP.ID}, PrincipalOf(ctx))
 }
+
+var delegationsForFixture = []struct {
+	name    string
+	listed  []string
+	refused string
+	alias   bool
+}{
+	{name: "the web user listed", listed: []string{gluckText}, alias: true},
+	{name: "none listed"},
+	{name: "a bad entry fails the start", listed: []string{"user:alice"}, refused: "users of an issuer"},
+}
+
+func TestTheDaemonsDelegationsCarryItsOwnerPrincipals(t *testing.T) {
+	for _, row := range delegationsForFixture {
+		d, err := DelegationsFor(config.AuthzConfig{
+			OwnerPrincipals: row.listed,
+			Delegation:      []config.DelegationConfig{{Principal: gatewayText, Users: []string{gluckText}}},
+		}, me)
+		if row.refused != "" {
+			require.ErrorContains(t, err, row.refused, row.name)
+			require.Nil(t, d, row.name)
+			continue
+		}
+		require.NoError(t, err, row.name)
+		ctx, err := d.Apply(gatewaySession(t), "gluck")
+		require.NoError(t, err, row.name)
+		s, err := SubjectOf(ctx)
+		require.NoError(t, err, row.name)
+		_, aliased := OwnerAliasOf(s)
+		require.Equal(t, row.alias, aliased, row.name)
+		require.Equal(t, row.alias, PicksAsOwner(me, s), row.name)
+	}
+}
