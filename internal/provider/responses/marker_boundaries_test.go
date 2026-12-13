@@ -16,6 +16,22 @@ func TestLosslessMarkerBoundaries(t *testing.T) {
 		boundary []int
 		invalid  bool
 	}{
+		{name: "ordered opaque tool history", input: []string{
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"check"}]}`,
+			`{ "type":"reasoning", "id":"rs_1", "encrypted_content":"opaque+/==", "summary":[], "future":{"version":17} }`,
+			`{ "type":"message", "id":"msg_1", "role":"assistant", "status":"completed", "future":"keep", "content":[{"type":"output_text","text":"checking","annotations":[{"type":"future","value":3}],"future":true}] }`,
+			`{ "type":"function_call", "id":"fc_1", "call_id":"call_1", "name":"lookup", "arguments":"{}", "future":[1,2] }`,
+			`{"type":"function_call_output","call_id":"call_1","output":"found"}`,
+		}, boundary: []int{2}},
+		{name: "duplicate exact content with stale typed leaf", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"old"}],"content":[{}]}`}},
+		{name: "duplicate exact content with null leaf", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"old"}],"content":[null]}`}},
+		{name: "sole folded content", input: []string{`{"type":"message","role":"assistant","Content":[{"type":"output_text","text":"ok"}]}`}, boundary: []int{0}},
+		{name: "folded content replaces empty object", input: []string{`{"type":"message","role":"assistant","content":[{}],"CONTENT":[{"type":"output_text","text":"ok"}]}`}, boundary: []int{0}},
+		{name: "folded content replaces null", input: []string{`{"type":"message","role":"assistant","content":[null],"Content":[{"type":"output_text","text":"ok"}]}`}, boundary: []int{0}},
+		{name: "exact content replaces folded", input: []string{`{"type":"message","role":"assistant","CONTENT":[{}],"content":[{"type":"output_text","text":"ok"}]}`}, boundary: []int{0}},
+		{name: "folded null replaces content", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}],"Content":null}`}},
+		{name: "folded empty object replaces content", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}],"Content":[{}]}`}},
+		{name: "folded marker", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok","Prompt_Cache_Breakpoint":null}]}`}},
 		{name: "empty content object", input: []string{`{"type":"message","role":"assistant","content":[{}]}`}},
 		{name: "null marker", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok","prompt_cache_breakpoint":null}]}`}},
 		{name: "malformed JSON", input: []string{`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"broken"}`}, invalid: true},
@@ -35,7 +51,8 @@ func TestLosslessMarkerBoundaries(t *testing.T) {
 			for i, raw := range tc.input {
 				input[i] = json.RawMessage(raw)
 			}
-			marked, _ := markPromptCacheBreakpoint(input)
+			marked, count := markPromptCacheBreakpoint(input)
+			assert.Equal(t, len(tc.boundary), count)
 			assert.Equal(t, tc.boundary, breakpointsIn(t, marked))
 			for i := range input {
 				require.Equal(t, !tc.invalid, json.Valid(marked[i]))

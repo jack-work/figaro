@@ -1302,15 +1302,12 @@ func markPromptCacheBreakpoint(input []json.RawMessage) ([]json.RawMessage, int)
 		if leaf < 0 {
 			return input, 0
 		}
-		if item.Content[leaf].PromptCacheBreakpoint != nil {
-			return input, 1
-		}
 		content, offset := rawObjectField(input[i], "content")
 		if content == nil {
 			return input, 0
 		}
 		decoder := json.NewDecoder(bytes.NewReader(content))
-		if _, err := decoder.Token(); err != nil {
+		if token, err := decoder.Token(); err != nil || token != json.Delim('[') {
 			return input, 0
 		}
 		var block json.RawMessage
@@ -1318,6 +1315,16 @@ func markPromptCacheBreakpoint(input []json.RawMessage) ([]json.RawMessage, int)
 			if err := decoder.Decode(&block); err != nil {
 				return input, 0
 			}
+		}
+		var selected responseContent
+		if err := json.Unmarshal(block, &selected); err != nil {
+			return input, 0
+		}
+		if selected.Type != "output_text" && selected.Type != "input_text" && selected.Text == "" {
+			return input, 0
+		}
+		if selected.PromptCacheBreakpoint != nil {
+			return input, 1
 		}
 		if marker, _ := rawObjectField(block, "prompt_cache_breakpoint"); marker != nil {
 			return input, 0
@@ -1337,7 +1344,7 @@ func markPromptCacheBreakpoint(input []json.RawMessage) ([]json.RawMessage, int)
 
 func rawObjectField(raw []byte, key string) (json.RawMessage, int) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	if _, err := decoder.Token(); err != nil {
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return nil, 0
 	}
 	var found json.RawMessage
@@ -1351,7 +1358,7 @@ func rawObjectField(raw []byte, key string) (json.RawMessage, int) {
 		if err := decoder.Decode(&value); err != nil {
 			return nil, 0
 		}
-		if name == key {
+		if name, ok := name.(string); ok && strings.EqualFold(name, key) {
 			found = value
 			offset = int(decoder.InputOffset()) - len(value)
 		}
