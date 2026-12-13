@@ -1302,17 +1302,61 @@ func markPromptCacheBreakpoint(input []json.RawMessage) ([]json.RawMessage, int)
 		if leaf < 0 {
 			return input, 0
 		}
-		item.Content[leaf].PromptCacheBreakpoint = &promptCacheBreakpoint{Type: "explicit"}
-		raw, err := marshalResponseItem(item)
-		if err != nil {
+		if item.Content[leaf].PromptCacheBreakpoint != nil {
+			return input, 1
+		}
+		content, offset := rawObjectField(input[i], "content")
+		if content == nil {
 			return input, 0
 		}
-		out := make([]json.RawMessage, len(input))
-		copy(out, input)
+		decoder := json.NewDecoder(bytes.NewReader(content))
+		if _, err := decoder.Token(); err != nil {
+			return input, 0
+		}
+		var block json.RawMessage
+		for j := 0; j <= leaf; j++ {
+			if err := decoder.Decode(&block); err != nil {
+				return input, 0
+			}
+		}
+		if marker, _ := rawObjectField(block, "prompt_cache_breakpoint"); marker != nil {
+			return input, 0
+		}
+		end := offset + int(decoder.InputOffset()) - 1
+		marker := []byte(`,"prompt_cache_breakpoint":{"type":"explicit"}`)
+		raw := make(json.RawMessage, 0, len(input[i])+len(marker))
+		raw = append(raw, input[i][:end]...)
+		raw = append(raw, marker...)
+		raw = append(raw, input[i][end:]...)
+		out := append([]json.RawMessage(nil), input...)
 		out[i] = raw
 		return out, 1
 	}
 	return input, 0
+}
+
+func rawObjectField(raw []byte, key string) (json.RawMessage, int) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := decoder.Token(); err != nil {
+		return nil, 0
+	}
+	var found json.RawMessage
+	var offset int
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return nil, 0
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, 0
+		}
+		if name == key {
+			found = value
+			offset = int(decoder.InputOffset()) - len(value)
+		}
+	}
+	return found, offset
 }
 
 func logPromptCacheEconomics(usage responseUsage, breakpoints int) {

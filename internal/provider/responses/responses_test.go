@@ -471,6 +471,11 @@ func runResponsesToolRoundTrip(t *testing.T, malformed bool) {
 	if malformed {
 		arguments = `{"value":"unfinished`
 	}
+	firstOutput := []json.RawMessage{
+		json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque-reasoning","summary":[{"type":"summary_text","text":"checking tool"}],"future":{"version":17}}`),
+		json.RawMessage(`{"type":"message","id":"msg_opaque","role":"assistant","status":"completed","future":true,"content":[{"type":"output_text","text":"checking","annotations":[{"type":"future","value":3}],"future":"keep"}]}`),
+		json.RawMessage(fmt.Sprintf(`{"type":"function_call","call_id":"call-1","name":"echo","arguments":%q,"future":[1,2]}`, arguments)),
+	}
 	var requestCount atomic.Int32
 	firstRequest := make(chan responseCreateRequest, 1)
 	secondRequest := make(chan responseCreateRequest, 1)
@@ -509,21 +514,7 @@ func runResponsesToolRoundTrip(t *testing.T, malformed bool) {
 				"type": "response.completed",
 				"response": map[string]any{
 					"status": "completed",
-					"output": []any{
-						map[string]any{
-							"type":              "reasoning",
-							"encrypted_content": "opaque-reasoning",
-							"summary": []any{
-								map[string]any{"type": "summary_text", "text": "checking tool"},
-							},
-						},
-						map[string]any{
-							"type":      "function_call",
-							"call_id":   "call-1",
-							"name":      "echo",
-							"arguments": arguments,
-						},
-					},
+					"output": firstOutput,
 				},
 			}))
 		case 2:
@@ -600,6 +591,23 @@ func runResponsesToolRoundTrip(t *testing.T, malformed bool) {
 	}
 	joined := strings.Join(replayed, "\n")
 	assert.Contains(t, joined, `"encrypted_content":"opaque-reasoning"`)
+	var replayedOutput []json.RawMessage
+	for _, raw := range second.Input {
+		var item struct {
+			Type string `json:"type"`
+			Role string `json:"role"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &item))
+		if item.Type == "reasoning" || item.Type == "function_call" || item.Role == "assistant" {
+			replayedOutput = append(replayedOutput, bytes.Replace(raw, []byte(`,"prompt_cache_breakpoint":{"type":"explicit"}`), nil, 1))
+		}
+	}
+	require.Len(t, replayedOutput, len(firstOutput))
+	if malformed {
+		assert.Equal(t, firstOutput[:2], replayedOutput[:2], "quarantine may repair the malformed call but must not rewrite other output")
+	} else {
+		assert.Equal(t, firstOutput, replayedOutput, "only the intended marker insertion may differ from ordered opaque output")
+	}
 	assert.Contains(t, joined, `"type":"function_call_output"`)
 	if malformed {
 		assert.Contains(t, joined, "INVALID_JSON")
@@ -618,8 +626,11 @@ func runResponsesToolRoundTrip(t *testing.T, malformed bool) {
 	assert.Equal(t, message.StopToolInvoke, context[1].StopReason)
 	assert.Equal(t, message.ContentThinking, context[1].Content[0].Type)
 	assert.Equal(t, "checking tool", context[1].Content[0].Text)
-	assert.Equal(t, message.ContentToolInvoke, context[1].Content[1].Type)
-	assert.Equal(t, "call-1", context[1].Content[1].ToolCallID)
+	require.Len(t, context[1].Content, 3)
+	assert.Equal(t, message.ContentProse, context[1].Content[1].Type)
+	assert.Equal(t, "checking", context[1].Content[1].Text)
+	assert.Equal(t, message.ContentToolInvoke, context[1].Content[2].Type)
+	assert.Equal(t, "call-1", context[1].Content[2].ToolCallID)
 	assert.Equal(t, message.RoleInput, context[2].Role)
 	assert.Equal(t, message.ContentToolResult, context[2].Content[0].Type)
 	if malformed {
@@ -980,8 +991,6 @@ func breakpointsIn(t *testing.T, input []json.RawMessage) []int {
 	return out
 }
 
-// The mark goes behind the newest turn: GPT-5.6 does not fall back to the
-// longest matching unmarked prefix.
 func TestPromptCacheBreakpointLandsOnTheLastAssistantItem(t *testing.T) {
 	input := []json.RawMessage{
 		userItem(t, "first"),
