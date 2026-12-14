@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"github.com/jack-work/figaro/sdk"
 
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/rpc"
@@ -11,6 +10,8 @@ import (
 
 const showPageBytes = 512 << 10
 
+type pageReader func(context.Context, rpc.ReadRequest) (aria.Page, error)
+
 type showTurns struct {
 	turns  []aria.Turn
 	atHead bool
@@ -18,17 +19,17 @@ type showTurns struct {
 	pages  int
 }
 
-func gatherShowTurns(ctx context.Context, acli *sdk.Angelus, figaroID string, opts showOpts) (showTurns, error) {
+func gatherShowTurns(ctx context.Context, read pageReader, figaroID string, opts showOpts) (showTurns, error) {
 	var w showTurns
 	if opts.from >= 0 {
-		return gatherForward(ctx, acli, figaroID, opts)
+		return gatherForward(ctx, read, figaroID, opts)
 	}
 	var at aria.Anchor
 	if opts.before >= 0 {
 		at = aria.Anchor{Turn: uint64(opts.before)}
 	}
 	for {
-		page, err := acli.Read(ctx, rpc.ReadRequest{
+		page, err := read(ctx, rpc.ReadRequest{
 			FigaroID: figaroID, At: at, Backward: true, Limit: showPageBytes,
 		})
 		if err != nil {
@@ -68,7 +69,7 @@ func prepend(older, newer []aria.Turn) []aria.Turn {
 	return append(older, newer...)
 }
 
-func gatherForward(ctx context.Context, acli *sdk.Angelus, figaroID string, opts showOpts) (showTurns, error) {
+func gatherForward(ctx context.Context, read pageReader, figaroID string, opts showOpts) (showTurns, error) {
 	var w showTurns
 	at := aria.Anchor{Turn: uint64(max(opts.from, 0))}
 	var until aria.Anchor
@@ -76,7 +77,7 @@ func gatherForward(ctx context.Context, acli *sdk.Angelus, figaroID string, opts
 		until = aria.Anchor{Turn: uint64(opts.to) + 1}
 	}
 	for {
-		page, err := acli.Read(ctx, rpc.ReadRequest{
+		page, err := read(ctx, rpc.ReadRequest{
 			FigaroID: figaroID, At: at, Until: until, Limit: showPageBytes,
 		})
 		if err != nil {

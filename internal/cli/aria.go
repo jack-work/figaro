@@ -81,7 +81,7 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 		return
 	}
 
-	w, err := gatherShowTurns(ctx, acli, figaroID, opts)
+	w, err := gatherShowTurns(ctx, acli.Read, figaroID, opts)
 	if err != nil {
 		die("read %s: %s", figaroID, err)
 	}
