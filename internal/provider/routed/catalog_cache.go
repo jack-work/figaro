@@ -316,3 +316,12 @@ func (c *catalogCache) isUnstable() bool {
 	defer c.mu.Unlock()
 	return c.unstable
 }
+
+func (c *catalogCache) publishUnstable() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.unstable {
+		c.rejected = false
+	}
+	return c.unstable
+}

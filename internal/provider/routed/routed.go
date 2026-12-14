@@ -945,7 +945,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if err := ctx.Err(); err != nil {
 		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 	}
-	if p.cat.isUnstable() {
+	if p.cat.publishUnstable() {
 		return listed, nil
 	}
 	current, err := p.validateCatalogOwner()

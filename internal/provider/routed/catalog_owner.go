@@ -116,13 +116,15 @@ func (o *catalogOwner) Resolve() (string, error) {
 				code = "authentication_required"
 			}
 			if err == nil {
-				now := time.Now()
+				now := catalogClock()
 				if !c.changedAt.IsZero() && now.Sub(c.changedAt) < catalogChurn {
 					c.unstable = true
 				}
 				c.changedAt = now
 			}
 			notify, sources, generation = c.rotateLocked(code)
+		} else if c.unstable && err == nil && c.hasCredential && token == c.credential && catalogClock().Sub(c.changedAt) >= catalogChurn {
+			c.unstable = false
 		}
 		if err == nil {
 			c.credential, c.hasCredential = token, true
@@ -180,8 +182,8 @@ func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogS
 	c.listed, c.etag = nil, ""
 	c.fetched, c.validated, c.tried = time.Time{}, time.Time{}, time.Time{}
 	c.lastErr = &catalogScopeError{Code: code}
-	c.rejected = c.native
-	if !c.native || c.unstable {
+	c.rejected = c.native && (!c.unstable || code == "authentication_required")
+	if !c.native || (c.unstable && code != "authentication_required") {
 		return nil, sources, c.generation
 	}
 	return c.invalidate, sources, c.generation
