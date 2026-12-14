@@ -50,6 +50,9 @@ func nativeCatalogFixture(t *testing.T, respond func(*http.Request) (int, string
 		require.Equal(t, "Bearer synthetic-bearer", req.Header.Get("Authorization"))
 		require.Equal(t, "synthetic-seat", req.Header.Get("ChatGPT-Account-Id"))
 		require.Equal(t, "application/json", req.Header.Get("Accept"))
+		require.Empty(t, req.Header.Get("OpenAI-Beta"), "inference-only header on the metadata GET")
+		require.Empty(t, req.Header.Get("Content-Type"))
+		require.Equal(t, "experiential", req.Header.Get("originator"))
 		status, body, headers := respond(req)
 		return &http.Response{StatusCode: status, Header: headers, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}

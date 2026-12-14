@@ -85,3 +85,16 @@ func (p *Provider) nativeFailure(err error, generation, attempt uint64) {
 	}
 	c.sources = sources
 }
+
+func (p *Provider) catalogHeaders() map[string]string {
+	if !p.nativeCatalog() {
+		return p.spec.Headers
+	}
+	headers := p.spec.headersFor(Responses)
+	for name := range headers {
+		if http.CanonicalHeaderKey(name) == "Openai-Beta" || http.CanonicalHeaderKey(name) == "Content-Type" {
+			delete(headers, name)
+		}
+	}
+	return headers
+}

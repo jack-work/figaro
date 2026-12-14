@@ -982,7 +982,7 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 		if err != nil {
 			return nil, err
 		}
-		for k, v := range p.spec.Headers {
+		for k, v := range p.catalogHeaders() {
 			req.Header.Set(k, v)
 		}
 		if token != "" {
