@@ -29,7 +29,18 @@ Wait for the selected turn to finish: this recipe refuses an unsealed turn.
 ```sh
 turn=7
 figaro show "$aria" --from "$turn" --to "$turn" -j > "$work/turn.json"
+figaro show "$aria" --before "$((turn + 1))" --last 1 -j > "$work/turn.full.json"
 ```
+
+**The independent backward read is required.** Bounded forward reads can stop
+inside a byte-paged turn yet still report `from=0`, `sealed=true` and no clipping
+flags. Those fields alone are not a completeness proof. The backward selector
+walks from just after the target until an older turn or the history head,
+reassembling all target nodes. Validate that it selected the same turn, then
+compare the complete turn parts, including every node in order, before writing
+anything. If the reads disagree, stop: do not export the short result, pick its
+first prose, or bypass the comparison. This recipe refuses such a turn rather
+than claiming a partial reply is complete.
 
 Save the following block as `$work/extract.py`. It requires exactly one whole
 selected turn with the requested id. By default it requires exactly one
@@ -46,20 +57,27 @@ import json
 from pathlib import Path
 import sys
 
-source, requested, destination, *selection = sys.argv[1:]
+source, confirmation, requested, destination, *selection = sys.argv[1:]
 if len(selection) > 1:
     raise SystemExit("at most one explicit node ordinal")
-page = json.loads(Path(source).read_bytes())
-parts = page.get("parts", [])
-if not isinstance(parts, list) or len(parts) != 1:
-    raise SystemExit("expected exactly one selected turn")
-part = parts[0]
-if type(part.get("turn")) is not int or part["turn"] != int(requested):
-    raise SystemExit("wrong selected turn")
-if (part.get("from") != 0 or part.get("clipped_head")
-        or part.get("clipped_tail") or part.get("sealed") is not True
-        or part.get("live") is not None):
-    raise SystemExit("expected a whole, sealed turn")
+
+def selected_turn(path):
+    page = json.loads(Path(path).read_bytes())
+    parts = page.get("parts", [])
+    if not isinstance(parts, list) or len(parts) != 1:
+        raise SystemExit("expected exactly one selected turn in each read")
+    part = parts[0]
+    if type(part.get("turn")) is not int or part["turn"] != int(requested):
+        raise SystemExit("wrong selected turn")
+    if (part.get("from") != 0 or part.get("clipped_head")
+            or part.get("clipped_tail") or part.get("sealed") is not True
+            or part.get("live") is not None):
+        raise SystemExit("expected a whole, sealed turn")
+    return part
+
+part = selected_turn(source)
+if part != selected_turn(confirmation):
+    raise SystemExit("reads disagree: incomplete or changed turn; no export")
 prose = [(ordinal, node) for ordinal, node in enumerate(part.get("nodes", []))
          if node.get("type") == "prose" and node.get("role") == "output"]
 if selection:
@@ -76,7 +94,7 @@ with Path(destination).open("xb") as output:
 ```
 
 ```sh
-python3 "$work/extract.py" "$work/turn.json" "$turn" "$work/reply.exact.md"
+python3 "$work/extract.py" "$work/turn.json" "$work/turn.full.json" "$turn" "$work/reply.exact.md"
 ```
 
 For an explicitly reviewed `nodes[4]`, instead run the same command with `4`

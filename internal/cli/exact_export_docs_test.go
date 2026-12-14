@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	figaro "github.com/jack-work/figaro"
+	"github.com/jack-work/figaro/api/aria"
+	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/store"
@@ -18,16 +20,33 @@ import (
 )
 
 type exactExportCase struct {
-	Name     string          `json:"name"`
-	Turn     int             `json:"turn"`
-	Node     *int            `json:"node"`
-	Page     json.RawMessage `json:"page"`
-	Source   string          `json:"source"`
-	Want     string          `json:"want"`
-	Counts   string          `json:"counts"`
-	Error    bool            `json:"error"`
-	Existing *string         `json:"existing"`
-	SamePath bool            `json:"same_path"`
+	Name         string          `json:"name"`
+	Turn         int             `json:"turn"`
+	Node         *int            `json:"node"`
+	Page         json.RawMessage `json:"page"`
+	Source       string          `json:"source"`
+	Want         string          `json:"want"`
+	Counts       string          `json:"counts"`
+	Error        bool            `json:"error"`
+	ErrorText    string          `json:"error_text"`
+	Existing     *string         `json:"existing"`
+	SamePath     bool            `json:"same_path"`
+	Confirmation json.RawMessage `json:"confirmation"`
+}
+
+type exactExportPagingCase struct {
+	Name   string `json:"name"`
+	Blocks []struct {
+		Type   string `json:"type"`
+		Text   string `json:"text"`
+		Repeat int    `json:"repeat"`
+	} `json:"blocks"`
+	Args      []string `json:"args"`
+	WantError bool     `json:"error"`
+	ErrorText string   `json:"error_text"`
+	Node      *int     `json:"node"`
+	WantNode  int      `json:"want_node"`
+	Notice    string   `json:"notice"`
 }
 
 func TestExactExportRecipe(t *testing.T) {
@@ -44,8 +63,9 @@ func TestExactExportRecipe(t *testing.T) {
 			Staged    string `json:"staged"`
 			Branch    string `json:"branch"`
 		} `json:"publication"`
-		Extract []exactExportCase `json:"extract"`
-		Render  []exactExportCase `json:"render"`
+		Extract []exactExportCase       `json:"extract"`
+		Render  []exactExportCase       `json:"render"`
+		Paging  []exactExportPagingCase `json:"paging"`
 	}
 	raw, err := os.ReadFile("testdata/exact_export_docs.json")
 	require.NoError(t, err)
@@ -73,6 +93,54 @@ func TestExactExportRecipe(t *testing.T) {
 	for _, tc := range fixture.Render {
 		t.Run("render/"+tc.Name, func(t *testing.T) {
 			runExactExportCase(t, scripts[1], tc)
+		})
+	}
+	for _, tc := range fixture.Paging {
+		t.Run("paging/"+tc.Name, func(t *testing.T) {
+			backend, id := store.NewTestAria(t, "exact-pages", message.Patch{})
+			ir, err := backend.OpenFigIR(id)
+			require.NoError(t, err)
+			var content []message.Content
+			for _, block := range tc.Blocks {
+				content = append(content, message.Content{Type: message.ContentType(block.Type), Text: strings.Repeat(block.Text, block.Repeat)})
+			}
+			messages := []message.Message{
+				{Role: message.RoleInput, TurnID: 7, Content: []message.Content{message.TextContent("Synthetic question")}},
+				{Role: message.RoleOutput, TurnID: 7, Content: content},
+				{Role: message.RoleInput, TurnID: 8, Content: []message.Content{message.TextContent("Next synthetic question")}},
+			}
+			for _, msg := range messages {
+				_, err := ir.Append(arialog.Entry[message.Message]{Payload: msg})
+				require.NoError(t, err)
+			}
+			_, runtime := serveBackend(t, backend)
+			loaded := isolateColdStart(t, runtime)
+			canonical := stdoutOf(t, func() {
+				runShow(loaded, id, []string{"--before", "8", "--last", "1", "-j"})
+			})
+			var full aria.Page
+			require.NoError(t, json.Unmarshal([]byte(canonical), &full))
+			require.Len(t, full.Parts, 1)
+			require.Equal(t, uint64(7), full.Parts[0].ID)
+			require.Len(t, full.Parts[0].Nodes, len(content))
+			ids := make(map[string]bool)
+			for i, node := range full.Parts[0].Nodes {
+				require.Equal(t, livedoc.NodeType(content[i].Type), node.Type)
+				require.Equal(t, content[i].Text, node.Markdown)
+				require.NotEmpty(t, node.ID)
+				require.NotContains(t, ids, node.ID)
+				ids[node.ID] = true
+			}
+			notice := stderrOf(t)
+			wire := stdoutOf(t, func() { runShow(loaded, id, tc.Args) })
+			if tc.Notice != "" {
+				require.Contains(t, notice.String(), tc.Notice)
+			}
+			target := content[tc.WantNode].Text
+			runExactExportCase(t, scripts[0], exactExportCase{
+				Turn: 7, Page: json.RawMessage(wire), Confirmation: json.RawMessage(canonical),
+				Error: tc.WantError, ErrorText: tc.ErrorText, Node: tc.Node, Want: target,
+			})
 		})
 	}
 	t.Run("publication-excludes-unrelated-stage", func(t *testing.T) {
@@ -137,8 +205,11 @@ func TestExactExportRecipe(t *testing.T) {
 			runShow(loaded, id, []string{"--from", turn, "--to", turn, "-j"})
 		})
 		require.True(t, json.Valid([]byte(wire)), wire)
+		canonical := stdoutOf(t, func() {
+			runShow(loaded, id, []string{"--before", strconv.Itoa(fixture.Show.Turn + 1), "--last", "1", "-j"})
+		})
 		runExactExportCase(t, scripts[0], exactExportCase{
-			Turn: fixture.Show.Turn, Page: json.RawMessage(wire), Want: fixture.Show.Want,
+			Turn: fixture.Show.Turn, Page: json.RawMessage(wire), Confirmation: json.RawMessage(canonical), Want: fixture.Show.Want,
 		})
 	})
 }
@@ -152,7 +223,13 @@ func runExactExportCase(t *testing.T, script string, tc exactExportCase) {
 	args := []string{script, source}
 	if tc.Page != nil {
 		payload = tc.Page
-		args = append(args, strconv.Itoa(tc.Turn))
+		confirmation := tc.Confirmation
+		if confirmation == nil {
+			confirmation = tc.Page
+		}
+		confirmed := filepath.Join(dir, "confirmation.json")
+		require.NoError(t, os.WriteFile(confirmed, confirmation, 0600))
+		args = append(args, confirmed, strconv.Itoa(tc.Turn))
 	}
 	require.NoError(t, os.WriteFile(source, payload, 0600))
 	if tc.SamePath {
@@ -167,6 +244,9 @@ func runExactExportCase(t *testing.T, script string, tc exactExportCase) {
 	printed, err := exec.Command("python3", args...).CombinedOutput()
 	if tc.Error {
 		require.Error(t, err, string(printed))
+		if tc.ErrorText != "" {
+			require.Contains(t, string(printed), tc.ErrorText)
+		}
 		if !tc.SamePath && tc.Existing == nil {
 			_, err := os.Stat(output)
 			require.ErrorIs(t, err, os.ErrNotExist, "refusal must precede output creation")
