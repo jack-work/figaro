@@ -134,3 +134,22 @@ func TestASendUnderANewerCredentialIsRefusedBeforeAnyRequest(t *testing.T) {
 	require.False(t, found)
 	var _ = models.Entry{}
 }
+
+func TestATransientResolveErrorKeepsNativeRows(t *testing.T) {
+	var calls atomic.Int32
+	resolver := ownerResolver{resolve: func() (string, error) {
+		if calls.Add(1) == 4 {
+			return "", fmt.Errorf("credential store briefly unreachable")
+		}
+		return "same", nil
+	}}
+	p := nativeOwnerFixture(t, resolver, func(int32) (int, string) { return 200, `{"models":[{"slug":"future"}]}` })
+	_, err := p.Models(context.Background())
+	require.NoError(t, err)
+	_, err = p.owner.Resolve()
+	require.Error(t, err)
+	_, found := p.lookup("future")
+	require.True(t, found, "a transient Resolve error that is not a sign-in refusal dropped the catalog")
+	_, current := p.CatalogAuthority()
+	require.True(t, current)
+}
