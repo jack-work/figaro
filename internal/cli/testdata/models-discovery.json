@@ -464,6 +464,28 @@
      "want_refreshed_step": 0
     }
    ]
+  },
+  {
+   "name": "quarantine_after_restart_reaches_models",
+   "steps": [
+    {
+     "body": "aggregate",
+     "want_ids": [
+      "api-cedar/healthy",
+      "seat-amber/future"
+     ],
+     "want_refreshed_step": 0
+    },
+    {
+     "body": "amber_quarantine",
+     "restart": true,
+     "want_ids": [
+      "api-cedar/healthy"
+     ],
+     "want_error": "subscription_catalog_unavailable",
+     "want_refreshed_step": -1
+    }
+   ]
   }
  ],
  "not_driven": {

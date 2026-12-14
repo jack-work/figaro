@@ -3,6 +3,7 @@ package modelcat
 import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/provider"
+	"sort"
 	"strings"
 )
 
@@ -104,4 +105,41 @@ func withdrawFailedSources(flat map[string]models.Entry, published, failed []mod
 		}
 	}
 	return flat
+}
+
+func (c *Catalog) markHistorical() {
+	snap, _ := c.form.Snapshot()
+	provs, _ := models.Providers(snap)
+	names := make([]string, 0, len(provs))
+	for name := range provs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		p := provs[name]
+		memory := map[string]bool{}
+		for i, s := range p.Catalogs {
+			if s.Persistence == "memory" {
+				memory[s.Upstream] = true
+				p.Catalogs[i].Stale = true
+			}
+		}
+		if len(memory) == 0 {
+			continue
+		}
+		flat := p.Flat()
+		for id, e := range flat {
+			upstream, _, _ := strings.Cut(id, models.RouteSep)
+			if e.Discovery == nil || (len(p.Catalogs) > 1 && !memory[upstream]) {
+				continue
+			}
+			discovery := *e.Discovery
+			discovery.Stale = true
+			e.Discovery = &discovery
+			flat[id] = e
+		}
+		p.Node = models.NewNode(flat)
+		p.RefreshedAt = 0
+		c.publish(name, p)
+	}
 }

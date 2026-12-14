@@ -41,6 +41,7 @@ type discoveryFixture struct {
 		Name  string `json:"name"`
 		Steps []struct {
 			Body                string                       `json:"body"`
+			Restart             bool                         `json:"restart"`
 			WantIDs             []string                     `json:"want_ids"`
 			WantError           string                       `json:"want_error"`
 			WantSources         []string                     `json:"want_sources"`
@@ -184,6 +185,11 @@ func TestModelsJSONKeepsDiscoveryStatusThroughTheDaemonSeam(t *testing.T) {
 				step = i
 				status, body = discoveryBody(t, f, shared, s.Body)
 				mu.Unlock()
+				if s.Restart {
+					current.Lock()
+					c = modelcat.New(modelcat.Config{Form: c.Form(), Build: build, Now: now})
+					current.Unlock()
+				}
 				require.NoError(t, c.Refresh(context.Background(), name))
 
 				var out bytes.Buffer

@@ -97,6 +97,7 @@ func New(cfg Config) *Catalog {
 		ctx:   context.Background(),
 	}
 	c.prune()
+	c.markHistorical()
 	return c
 }
 
