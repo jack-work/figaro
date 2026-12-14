@@ -7,7 +7,7 @@
     "refresh_deadline_seconds": 10,
     "max_decoded_bytes": 2097152,
     "max_rows": 10000,
-    "max_pages": 100,
+    "max_pages": 1,
     "max_parallel_refreshes": 4,
     "scope": {
       "connector": "chatgpt_native_models",
@@ -1031,7 +1031,7 @@
     },
     {
       "name": "anthropic_pagination_advertised_not_entitled",
-      "defends": "OAuth native pages belong to this one seat; complete only after final page; no account-scoped entitlement claim.",
+      "defends": "OAuth native catalog belongs to this one seat; one first-party-shaped page (beta=true, limit=1000), has_more=true is incomplete; no account-scoped entitlement claim. Name kept from the frozen baseline; single-page shape per Lead fingerprint ruling.",
       "setup": {
         "upstream": "seat-violet",
         "connector": "anthropic_oauth_models",
@@ -1043,16 +1043,7 @@
                 {
                   "id": "fixture-message-g",
                   "display_name": "Synthetic messages model"
-                }
-              ],
-              "has_more": true,
-              "last_id": "fixture-message-g"
-            }
-          },
-          {
-            "status": 200,
-            "body": {
-              "data": [
+                },
                 {
                   "id": "fixture-message-h",
                   "display_name": "Synthetic other messages model"
@@ -1137,7 +1128,7 @@
             }
           ]
         },
-        "native_gets": 2,
+        "native_gets": 1,
         "inference_requests": 0
       }
     },
