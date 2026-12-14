@@ -3,6 +3,7 @@ package modelcat
 import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/provider"
+	"strings"
 )
 
 type catalogWithdrawal struct {
@@ -83,4 +84,24 @@ func (c *Catalog) withdrawCatalog(name string, withdrawal *catalogWithdrawal) {
 	cur.RefreshedAt = 0
 	c.publish(name, cur)
 	c.publishPlanUsage(name, nil)
+}
+
+func withdrawFailedSources(flat map[string]models.Entry, published, failed []models.CatalogSource) map[string]models.Entry {
+	before := map[string]models.CatalogSource{}
+	for _, s := range published {
+		before[s.Upstream] = s
+	}
+	for _, s := range failed {
+		prev, accepted := before[s.Upstream]
+		reset := !s.Complete && s.FetchedAt == nil && s.ValidatedAt == nil
+		if !accepted || prev.FetchedAt == nil || (!s.Quarantined() && !reset) {
+			continue
+		}
+		for id := range flat {
+			if len(published) == 1 || strings.HasPrefix(id, s.Upstream+models.RouteSep) {
+				delete(flat, id)
+			}
+		}
+	}
+	return flat
 }

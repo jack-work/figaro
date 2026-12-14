@@ -20,7 +20,6 @@ type catalogCache struct {
 	authorized    []apimodels.CatalogSource
 	upstream      string
 	native        bool
-	withdrawals   []string
 	unstable      bool
 	changedAt     time.Time
 	issued        uint64
@@ -102,7 +101,6 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 	}
 	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
 	c.listed, c.sources, c.etag = listed, sources, etag
-	c.withdrawals = nil
 	c.authorized = append([]apimodels.CatalogSource(nil), sources...)
 	c.rejected = false
 	return true

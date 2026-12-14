@@ -60,9 +60,6 @@ func (p *Provider) failedSourceEvidence(sources []models.CatalogSource, generati
 			}
 		}
 		c.entries, c.listed = entries, listed
-		for id := range withdrawn {
-			c.withdrawals = append(c.withdrawals, id)
-		}
 	}
 	merged := append([]models.CatalogSource(nil), c.sources...)
 	for _, source := range sources {
@@ -79,10 +76,4 @@ func (p *Provider) failedSourceEvidence(sources []models.CatalogSource, generati
 		}
 	}
 	c.sources = merged
-}
-
-func (p *Provider) CatalogWithdrawals() []string {
-	p.cat.mu.Lock()
-	defer p.cat.mu.Unlock()
-	return append([]string(nil), p.cat.withdrawals...)
 }

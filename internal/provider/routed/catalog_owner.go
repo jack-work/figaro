@@ -156,7 +156,7 @@ func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogS
 	}
 	c.sources = sources
 	c.entries = map[string]models.Entry{}
-	c.authorized, c.withdrawals = nil, nil
+	c.authorized = nil
 	c.listed, c.etag = nil, ""
 	c.fetched, c.validated, c.tried = time.Time{}, time.Time{}, time.Time{}
 	c.lastErr = &catalogScopeError{Code: code}

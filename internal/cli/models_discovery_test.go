@@ -158,18 +158,20 @@ func TestModelsJSONKeepsDiscoveryStatusThroughTheDaemonSeam(t *testing.T) {
 			}))
 			defer srv.Close()
 			name := "fixture"
-			p, err := routed.New(routed.Spec{Name: name, BaseURL: func() string { return srv.URL }, Catalog: "/models",
-				Default: routed.Chat, Mapping: catalogmaps.Builtin("generic")}, provider.Knobs{}, discoveryResolver{}, nil)
-			require.NoError(t, err)
-			c := modelcat.New(modelcat.Config{
-				Build: func(string) (provider.Provider, error) { return p, nil },
-				Now: func() time.Time {
-					mu.Lock()
-					defer mu.Unlock()
-					return f.Now.Add(time.Duration(step) * time.Minute)
-				},
-			})
+			build := func(string) (provider.Provider, error) {
+				return routed.New(routed.Spec{Name: name, BaseURL: func() string { return srv.URL }, Catalog: "/models",
+					Default: routed.Chat, Mapping: catalogmaps.Builtin("generic")}, provider.Knobs{}, discoveryResolver{}, nil)
+			}
+			now := func() time.Time {
+				mu.Lock()
+				defer mu.Unlock()
+				return f.Now.Add(time.Duration(step) * time.Minute)
+			}
+			c := modelcat.New(modelcat.Config{Build: build, Now: now})
+			var current sync.Mutex
 			serveModelsForm(t, func() json.RawMessage {
+				current.Lock()
+				defer current.Unlock()
 				out, err := json.Marshal(c.Snapshot())
 				require.NoError(t, err)
 				return out
