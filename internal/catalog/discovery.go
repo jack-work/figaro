@@ -4,9 +4,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/jack-work/figaro/api/models"
 )
+
+func nativeID(id string) bool {
+	if id == "" || len(id) > 256 || strings.TrimSpace(id) != id || strings.ContainsAny(id, "/\\?#") {
+		return false
+	}
+	for _, r := range id {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
 
 func oneOf(s string, values ...string) bool {
 	for _, v := range values {

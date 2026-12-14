@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"sort"
 	"sync"
@@ -450,6 +451,17 @@ func (c *Catalog) recordSources(providerName string, seeder provider.ModelSeeder
 			slog.Warn("models: refresh failed", "provider", providerName, "err", err)
 		}
 		cur.Error = err.Error()
+		if sources != nil {
+			cur.Catalogs = sources
+		}
+		for id, e := range cur.Flat() {
+			if e.Discovery != nil {
+				discovery := *e.Discovery
+				discovery.Stale = true
+				e.Discovery = &discovery
+				cur.Place(id, e)
+			}
+		}
 		c.publish(providerName, cur)
 		return
 	}
@@ -526,6 +538,7 @@ func (c *Catalog) publishPlanUsage(providerName string, usage map[string]models.
 func withoutEchoedName(id string, e models.Entry) models.Entry {
 	if e.Name == id {
 		e.Name = ""
+		e.Src = maps.Clone(e.Src)
 		delete(e.Src, "name")
 	}
 	return e

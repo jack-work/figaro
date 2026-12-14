@@ -91,6 +91,17 @@ window; routing uses `endpoints`. `max_prompt` is the prompt cap a provider
 states (Copilot's `max_prompt_tokens`, below the window): `figaro models`
 lists it, nothing enforces it, because Copilot accepts prompts over it.
 
+The routed consumer and direct ChatGPT discovery retain inert `provider_metadata`,
+reported availability in `rou2_discovery`, unknown first-cut `rou2_entitlement`,
+and independent `rou2_adapter` compatibility. Unknown and unsupported rows stay in the inventory;
+missing limits or booleans stay unknown. `rou2_catalogs` on the provider envelope
+records authorized source status, including successful empty sources and
+quarantine with no rows. A healthy source survives another source's failure.
+HTTP 503 data is never parsed as a successful catalog. Failed refreshes retain
+same-owner last-good content with its original fetch time, marked stale; auth
+quarantine removes current rows rather than restoring seeds. Provider prompts,
+tools, policy and unfamiliar fields inside raw metadata never configure requests.
+
 Each provider reads its list through a mapping: per field, paths into a
 list entry, and the first that holds a value of the field's type wins.
 copilot, meta, anthropic and openrouter ship their own; anthropic's carries
@@ -419,8 +430,26 @@ still start the next ordinary generation. Subscription configurations should
 set this policy even when the gateway itself never retries.
 
 A credential-free ChatGPT subscription example is in
-`examples/providers/chatgpt.toml`. `oauth.claim_headers` maps public request
-headers to arrays of claim keys in the ID token returned by this login's
+`examples/providers/chatgpt.toml`. Its catalog is the fixed metadata GET
+`https://chatgpt.com/backend-api/codex/models?client_version=0.177.4`, using the
+existing provider credential owner and declarative `[catalog]` mapping. The
+version comes from Codex tag `rust-v0.177.4`, peeled source
+`50c90d2e9294930c2a5ee77eb106498f1e2a096e`. Source evidence and mocked tests do
+not prove account-native availability, entitlement, inference or cache support.
+The raw inventory ignores picker visibility, minimum-client and API-visibility
+hints. Only explicitly mapped native facts become capabilities; other model
+fields stay inert metadata. Unknown models use the configured Responses default
+only for an explicit authorized user request, never a discovery trial.
+
+Native ChatGPT discovery is memory-only, rejects redirects, and applies a
+2 MiB decoded whole-refresh budget, 10,000 rows, 100 pages and a 10-second
+cancellation context. A contextless credential resolve can exceed that deadline;
+late canceled results cannot publish. A matching ETag revalidates only existing
+same-owner, same-generation complete content. Direct Anthropic already uses
+OAuth-capable `/v1/models`, but its owner isolation, whole-refresh budgets and
+error sanitization are a separate follow-up: do not assume equivalent guarantees.
+
+`oauth.claim_headers` maps public request headers to arrays of claim keys in the ID token returned by this login's
 HTTPS token exchange. Login checks issuer, audience, expiry and bounded header
 values, then saves only the configured public header in the provider file.
 The ID token is not written to that file. This metadata is routing attribution,
@@ -565,5 +594,5 @@ time, once the model's transport is known. A gateway is static only with
 ## Checking a route
 
 `figaro doctor provider --id <id> -j` files Responses streams as `WS` or `SSE`
-and HTTP round-trips by path. `figaro models` lists catalog models that have a
-route.
+and HTTP round-trips by path. `figaro models` preserves unknown and unsupported
+inventory rows; being listed does not establish an executable route or entitlement.

@@ -13,6 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPublicationDoesNotMutateCachedProvenance(t *testing.T) {
+	entry := models.Entry{Name: "future", Src: map[string]string{"name": models.SourceAPI, "provider_metadata": models.SourceAPI}}
+	normalized := withoutEchoedName("future", entry)
+	require.Empty(t, normalized.Name)
+	require.Empty(t, normalized.Source("name"))
+	require.Equal(t, models.SourceAPI, entry.Source("name"))
+	require.Equal(t, models.SourceAPI, normalized.Source("provider_metadata"))
+}
+
 func TestNativeMetadataSurvivesPublicationAndReload(t *testing.T) {
 	reader, err := catalog.New(catalog.Mapping{List: "data"}, nil)
 	require.NoError(t, err)

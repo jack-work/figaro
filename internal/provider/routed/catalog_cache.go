@@ -16,6 +16,7 @@ var routeWait = 3 * time.Second
 
 type catalogCache struct {
 	upstream      string
+	native        bool
 	issued        uint64
 	accepted      uint64
 	generation    uint64
@@ -118,6 +119,16 @@ func (c *catalogCache) revalidated(etag string, at time.Time, generation ...uint
 		return nil, false
 	}
 	c.validated, c.lastErr = at, nil
+	if c.native {
+		at = at.UTC().Truncate(time.Second)
+		sources := append([]apimodels.CatalogSource(nil), c.sources...)
+		for i := range sources {
+			sources[i].ValidatedAt, sources[i].AttemptedAt = &at, &at
+			sources[i].ErrorCode = nil
+			sources[i].Stale = false
+		}
+		c.sources = sources
+	}
 	return c.listed, true
 }
 

@@ -115,6 +115,61 @@ func TestOwnerReplacementHasNoNameBaseOrIRAuthority(t *testing.T) {
 	require.Same(t, p.cat, reused.cat)
 }
 
+func TestChangedCatalogConfigurationIsolatesInflightPublication(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Catalog-Dialect") == "old" {
+			close(entered)
+			<-release
+			fmt.Fprint(w, `{"data":[{"id":"old"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":[{"id":"new"}]}`)
+	}))
+	defer srv.Close()
+	spec := Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Headers: map[string]string{"X-Catalog-Dialect": "old"}, Mapping: catalog.Mapping{List: "data"}}
+	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { _, err := p.Models(context.Background()); done <- err }()
+	<-entered
+	changed := spec
+	changed.Headers = map[string]string{"X-Catalog-Dialect": "new"}
+	q, err := New(changed, provider.Knobs{}, p.resolver, nil)
+	require.NoError(t, err)
+	require.NotSame(t, p.cat, q.cat)
+	require.NotEqual(t, p.owner.scope, q.owner.scope)
+	_, err = q.Models(context.Background())
+	require.NoError(t, err)
+	close(release)
+	require.NoError(t, <-done)
+	_, old := q.cat.lookup("old")
+	require.False(t, old)
+	_, fresh := q.cat.lookup("new")
+	require.True(t, fresh)
+}
+
+func TestOwnerConfigurationComparisonKeepsAnImmutableCopy(t *testing.T) {
+	spec := Spec{Name: t.Name(), BaseURL: func() string { return "http://invalid.example" }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}, Headers: map[string]string{"X-Dialect": "one"}}
+	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+	require.NoError(t, err)
+	spec.Headers["X-Dialect"] = "two"
+	q, err := New(spec, provider.Knobs{}, p.resolver, nil)
+	require.NoError(t, err)
+	require.NotSame(t, p.cat, q.cat)
+	for _, change := range []func(*Spec){
+		func(s *Spec) { s.Catalog = "/models?version=two" },
+		func(s *Spec) { s.Mapping.ID = []string{"slug"} },
+		func(s *Spec) { s.Overrides = map[string]catalog.Override{"future": {Context: 123}} },
+	} {
+		next := q.spec
+		change(&next)
+		changed, err := New(next, provider.Knobs{}, q.resolver, nil)
+		require.NoError(t, err)
+		require.NotSame(t, q.cat, changed.cat)
+	}
+}
+
 func TestCatalogInvalidationDuringFetchCannotPublishOldRows(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -24,8 +24,25 @@ OpenAI-Beta = "responses=experimental"
 originator = "experiential"
 
 [routing]
-catalog = "off"
+catalog = "/models?client_version=0.177.4"
 default = "responses"
+
+[catalog]
+list = "models"
+id = ["slug"]
+name = ["display_name"]
+context = ["context_window"]
+long = []
+max_output = []
+max_prompt = []
+images = ["input_modalities has:image"]
+max_prompt_image_size = []
+max_prompt_images = []
+tools = []
+reasoning = []
+efforts = []
+visible = []
+endpoints = []
 
 [responses]
 omit_fields = ["max_output_tokens"]

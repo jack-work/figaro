@@ -253,7 +253,16 @@ func (r *Reader) Page(body io.Reader) ([]Model, string, error) {
 	return listed, cursor, err
 }
 
-func (r *Reader) Envelope(body io.Reader) (listed []Model, cursor string, sources []models.CatalogSource, err error) {
+func (r *Reader) Envelope(body io.Reader) ([]Model, string, []models.CatalogSource, error) {
+	return r.envelope(body, false)
+}
+
+func (r *Reader) NativePage(body io.Reader) ([]Model, string, error) {
+	listed, cursor, _, err := r.envelope(body, true)
+	return listed, cursor, err
+}
+
+func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor string, sources []models.CatalogSource, err error) {
 	data, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("catalog: %w", err)
@@ -263,17 +272,19 @@ func (r *Reader) Envelope(body io.Reader) (listed []Model, cursor string, source
 	}
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.UseNumber()
-	var root any
-	if err := dec.Decode(&root); err != nil {
+	root, err := catalogJSON(dec, 0)
+	if err != nil {
 		return nil, "", nil, fmt.Errorf("catalog: %w", err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return nil, "", nil, fmt.Errorf("catalog: trailing or oversized response")
 	}
-	sources, err = readSources(at(root, []string{"rou2_catalogs"}))
-	if err != nil {
-		return nil, "", nil, err
+	if !native {
+		sources, err = readSources(at(root, []string{"rou2_catalogs"}))
+		if err != nil {
+			return nil, "", nil, err
+		}
 	}
 	list, ok := at(root, r.list).([]any)
 	if !ok {
@@ -291,15 +302,31 @@ func (r *Reader) Envelope(body io.Reader) (listed []Model, cursor string, source
 	for _, item := range list {
 		id, ok := firstString(item, r.id)
 		if !ok {
+			if native {
+				return nil, "", nil, fmt.Errorf("catalog: native model has no id")
+			}
 			continue
+		}
+		if native && !nativeID(id) {
+			return nil, "", nil, fmt.Errorf("catalog: invalid native model id")
 		}
 		if seen[id] {
 			return nil, "", nil, fmt.Errorf("catalog: duplicate model id")
 		}
 		seen[id] = true
-		e := r.entry(id, item)
-		if err := readDiscovery(item, &e); err != nil {
-			return nil, "", nil, err
+		var e models.Entry
+		if native {
+			e = r.mappedEntry(id, item)
+			e.ProviderMetadata, err = json.Marshal(item)
+			if err != nil {
+				return nil, "", nil, fmt.Errorf("catalog: invalid native model object")
+			}
+			e.Mark("provider_metadata", models.SourceAPI)
+		} else {
+			e = r.entry(id, item)
+			if err := readDiscovery(item, &e); err != nil {
+				return nil, "", nil, err
+			}
 		}
 		if !quarantined(id, sources) {
 			listed = append(listed, Model{ID: id, Entry: e})
@@ -316,7 +343,7 @@ func (r *Reader) Seed(id string) (models.Entry, bool) {
 	return e, len(e.Src) > 0
 }
 
-func (r *Reader) entry(id string, item any) models.Entry {
+func (r *Reader) mappedEntry(id string, item any) models.Entry {
 	var e models.Entry
 	if v, ok := firstString(item, r.name); ok {
 		e.Name = v
@@ -352,6 +379,11 @@ func (r *Reader) entry(id string, item any) models.Entry {
 	if o, ok := r.overrides[id]; ok {
 		applyOverride(&e, o)
 	}
+	return e
+}
+
+func (r *Reader) entry(id string, item any) models.Entry {
+	e := r.mappedEntry(id, item)
 	if raw := at(item, []string{"rou2_auto"}); raw != nil {
 		var auto models.AutoRoute
 		data, err := json.Marshal(raw)

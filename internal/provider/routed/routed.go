@@ -1,10 +1,12 @@
 package routed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -65,6 +67,9 @@ func New(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translato
 	if resolver == nil {
 		return nil, fmt.Errorf("%s: nil token resolver", spec.Name)
 	}
+	if strings.TrimRight(spec.BaseURL(), "/") == chatgptNativeBase && spec.Catalog != "" && spec.Catalog != chatgptNativeCatalog {
+		return nil, fmt.Errorf("%s: native ChatGPT catalog requires %s", spec.Name, chatgptNativeCatalog)
+	}
 	reader, err := catalog.New(spec.Mapping, spec.Overrides)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", spec.Name, err)
@@ -72,10 +77,7 @@ func New(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translato
 	if spec.MessagesPath == "" {
 		spec.MessagesPath = "/messages"
 	}
-	if _, owned := resolver.(*catalogOwner); spec.AuthOptional && !owned {
-		resolver = auth.Optional(resolver)
-	}
-	owner := newCatalogOwner(resolver, spec.Name+"\x00"+strings.TrimRight(spec.BaseURL(), "/"))
+	owner := catalogOwnerFor(resolver, spec)
 	return &Provider{
 		spec:        spec,
 		knobs:       knobs,
@@ -827,11 +829,21 @@ func (p *Provider) EncodeMessage(msg message.Message, prev form.Snapshot) ([]jso
 }
 
 func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, err error) {
+	if p.nativeCatalog() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, catalogTimeout)
+		defer cancel()
+	}
 	if p.spec.RetryGateway {
 		ctx = upstream.WithGatewayRetry(ctx)
 	}
 	start := time.Now()
+	var generation uint64
+	observed := false
 	defer func() {
+		if err != nil && observed {
+			p.nativeFailure(err, generation)
+		}
 		attrs := []attribute.KeyValue{
 			attribute.Int("models", len(listed)),
 			attribute.Int64("elapsed_ms", time.Since(start).Milliseconds()),
@@ -841,23 +853,29 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 		}
 		figOtel.Event(ctx, "provider.catalog", attrs...)
 	}()
-	generation, err := p.validateCatalogOwner()
+	generation, err = p.validateCatalogOwner()
 	if err != nil {
 		return nil, err
 	}
+	observed = true
+	p.nativeAttempt(generation)
 	first := p.base() + p.spec.Catalog
 	held := p.cat.validator()
 	next, etag := first, ""
 	seen := map[string]bool{}
 	var sources []apimodels.CatalogSource
-	for next != "" && !seen[next] {
+	remaining := int64(2 << 20)
+	for next != "" {
+		if seen[next] || len(seen) >= 100 {
+			return nil, &catalogScopeError{Code: "invalid_response"}
+		}
 		seen[next] = true
 		ifNoneMatch := ""
 		if next == first {
 			ifNoneMatch = held
 		}
 		before := generation
-		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch, &generation)
+		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch, &generation, &remaining)
 		if before != generation && len(listed) > 0 {
 			return nil, &catalogScopeError{Code: "discovery_unavailable"}
 		}
@@ -865,12 +883,18 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			sources = statuses
 		}
 		if errors.Is(err, errNotModified) {
+			if err := ctx.Err(); err != nil {
+				return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
+			}
 			current, authErr := p.validateCatalogOwner()
 			if authErr != nil {
 				return nil, authErr
 			}
 			if current != generation {
 				return nil, &catalogScopeError{Code: "discovery_unavailable"}
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 			}
 			if kept, ok := p.cat.revalidated(held, p.now(), generation); ok {
 				return kept, nil
@@ -884,6 +908,9 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			etag = tag
 		}
 		listed = append(listed, page...)
+		if len(listed) > 10000 {
+			return nil, &catalogScopeError{Code: "invalid_response"}
+		}
 		next = ""
 		if cursor != "" {
 			if next, err = p.reader.NextURL(p.base()+p.spec.Catalog, cursor); err != nil {
@@ -891,18 +918,32 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			}
 		}
 	}
+	fetchedAt := p.now()
+	if p.nativeCatalog() {
+		fetchedAt = fetchedAt.UTC().Truncate(time.Second)
+		sources = p.nativeSnapshot(listed, fetchedAt)
+	}
 	byID := make(map[string]apimodels.Entry, len(listed))
 	for _, m := range listed {
+		if _, duplicate := byID[m.ID]; duplicate {
+			return nil, &catalogScopeError{Code: "invalid_response"}
+		}
 		byID[m.ID] = m.Entry
 	}
 	if len(seen) > 1 {
 		etag = ""
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
+	}
 	current, err := p.validateCatalogOwner()
 	if err != nil {
 		return nil, err
 	}
-	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, p.now(), generation) {
+	if err := ctx.Err(); err != nil {
+		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
+	}
+	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, fetchedAt, generation) {
 		return nil, &catalogScopeError{Code: "discovery_unavailable"}
 	}
 	return listed, nil
@@ -910,7 +951,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 
 var errNotModified = errors.New("catalog not modified")
 
-func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, generation *uint64) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
+func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, generation *uint64, remaining *int64) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
 	sent := false
 	resp, err := auth.SendRenewing(p.resolver, func(token string) (*http.Response, error) {
 		current, err := p.owner.credentialGeneration(token)
@@ -939,7 +980,7 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 		if ifNoneMatch != "" {
 			req.Header.Set("If-None-Match", ifNoneMatch)
 		}
-		return catalogClient.Do(req)
+		return p.catalogHTTPClient().Do(req)
 	})
 	if err != nil {
 		return nil, "", "", nil, fmt.Errorf("%s models: %w", p.spec.Name, err)
@@ -951,9 +992,24 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", "", nil, p.catalogOwnerError(resp.StatusCode, *generation)
 	}
-	listed, cursor, sources, err := p.reader.Envelope(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, *remaining+1))
 	if err != nil {
-		return nil, "", "", nil, fmt.Errorf("%s models: %w", p.spec.Name, err)
+		return nil, "", "", nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
+	}
+	if int64(len(data)) > *remaining {
+		return nil, "", "", nil, &catalogScopeError{Code: "invalid_response"}
+	}
+	*remaining -= int64(len(data))
+	var listed []catalog.Model
+	var cursor string
+	var sources []apimodels.CatalogSource
+	if p.nativeCatalog() {
+		listed, cursor, err = p.reader.NativePage(bytes.NewReader(data))
+	} else {
+		listed, cursor, sources, err = p.reader.Envelope(bytes.NewReader(data))
+	}
+	if err != nil {
+		return nil, "", "", nil, &catalogScopeError{Code: "invalid_response", Cause: err}
 	}
 	return listed, cursor, resp.Header.Get("ETag"), sources, nil
 }

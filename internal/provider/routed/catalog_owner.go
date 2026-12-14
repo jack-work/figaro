@@ -1,37 +1,73 @@
 package routed
 
 import (
+	"bytes"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/auth"
+	"github.com/jack-work/figaro/internal/catalog"
 )
 
-type catalogScopeError struct{ Code string }
+type catalogScopeError struct {
+	Code  string
+	HTTP  int
+	Cause error
+}
 
-func (e *catalogScopeError) Error() string { return "catalog: " + e.Code }
+func (e *catalogScopeError) Error() string {
+	if e.HTTP != 0 {
+		return fmt.Sprintf("catalog: %s (HTTP %d)", e.Code, e.HTTP)
+	}
+	return "catalog: " + e.Code
+}
+
+func (e *catalogScopeError) Unwrap() error { return e.Cause }
 
 type catalogOwner struct {
-	inner auth.TokenResolver
-	cache *catalogCache
-	scope string
-	route string
+	inner         auth.TokenResolver
+	original      auth.TokenResolver
+	cache         *catalogCache
+	scope         string
+	route         string
+	configuration []byte
+}
+
+func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
+	route := spec.Name + "\x00" + strings.TrimRight(spec.BaseURL(), "/")
+	configuration, _ := json.Marshal(struct {
+		Catalog      string
+		Mapping      catalog.Mapping
+		Overrides    map[string]catalog.Override
+		Headers      map[string]string
+		AuthOptional bool
+	}{spec.Catalog, spec.Mapping, spec.Overrides, spec.Headers, spec.AuthOptional})
+	if held, ok := resolver.(*catalogOwner); ok {
+		if held.route == route && bytes.Equal(held.configuration, configuration) {
+			return held
+		}
+		resolver = held.original
+	}
+	original := resolver
+	if spec.AuthOptional {
+		resolver = auth.Optional(resolver)
+	}
+	owner := newCatalogOwner(resolver, route)
+	owner.original = original
+	owner.configuration = configuration
+	return owner
 }
 
 func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
-	if held, ok := inner.(*catalogOwner); ok {
-		if held.route == route {
-			return held
-		}
-		inner = held.inner
-	}
 	cache := newCatalogCache(nil)
 	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
+	cache.native = strings.HasSuffix(route, "\x00"+chatgptNativeBase)
 	cache.rejected = true
-	return &catalogOwner{inner: inner, cache: cache, scope: rand.Text(), route: route}
+	return &catalogOwner{inner: inner, original: inner, cache: cache, scope: rand.Text(), route: route}
 }
 
 func (o *catalogOwner) Resolve() (string, error) {
@@ -89,7 +125,11 @@ func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogS
 	c.generation++
 	sources := append([]models.CatalogSource(nil), c.sources...)
 	if len(sources) == 0 {
-		sources = []models.CatalogSource{{Upstream: c.upstream, Source: "provider_models", Scope: "unproven", Persistence: "memory"}}
+		source, scope := "provider_models", "unproven"
+		if c.native {
+			source, scope = "chatgpt_native_models", "account_reported"
+		}
+		sources = []models.CatalogSource{{Upstream: c.upstream, Source: source, Scope: scope, Persistence: "memory"}}
 	}
 	for i := range sources {
 		value := code
@@ -139,12 +179,21 @@ func (p *Provider) validateCatalogOwner() (uint64, error) {
 }
 
 func (p *Provider) nativeCatalog() bool {
-	return p.base() == "https://chatgpt.com/backend-api/codex"
+	return p.base() == chatgptNativeBase
 }
 
 func (p *Provider) catalogOwnerError(status int, generation uint64) error {
 	if status != 401 && status != 403 {
-		return fmt.Errorf("%s models: HTTP %d", p.spec.Name, status)
+		code := "invalid_response"
+		switch {
+		case status == 429:
+			code = "rate_limited"
+		case status == 404 || status == 405:
+			code = "discovery_unavailable"
+		case status >= 500:
+			code = "upstream_unavailable"
+		}
+		return &catalogScopeError{Code: code, HTTP: status}
 	}
 	c := p.cat
 	c.mu.Lock()
