@@ -120,5 +120,9 @@ func readDiscovery(item any, e *models.Entry) error {
 	if e.ProviderMetadata != nil {
 		e.Mark("provider_metadata", models.SourceAPI)
 	}
+	if e.Discovery != nil || e.Adapter != nil {
+		e.Hidden = false
+		delete(e.Src, "hidden")
+	}
 	return nil
 }

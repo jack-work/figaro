@@ -317,6 +317,8 @@ func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor s
 		var e models.Entry
 		if native {
 			e = r.mappedEntry(id, item)
+			e.Hidden = false
+			delete(e.Src, "hidden")
 			e.ProviderMetadata, err = json.Marshal(item)
 			if err != nil {
 				return nil, "", nil, fmt.Errorf("catalog: invalid native model object")
