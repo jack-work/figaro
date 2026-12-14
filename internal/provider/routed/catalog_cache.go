@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -22,6 +23,7 @@ type catalogCache struct {
 	native        bool
 	unstable      bool
 	changedAt     time.Time
+	used          atomic.Int64
 	issued        uint64
 	accepted      uint64
 	generation    uint64

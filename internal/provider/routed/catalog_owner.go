@@ -1,7 +1,8 @@
 package routed
 
 import (
-	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -33,12 +34,18 @@ type catalogOwner struct {
 	original      auth.TokenResolver
 	cache         *catalogCache
 	route         string
-	configuration []byte
+	configuration [sha256.Size]byte
 	generation    uint64
 	valid         bool
 }
 
 var catalogOwners sync.Map
+
+var catalogSalt = rand.Text()
+
+var catalogClock = time.Now
+
+const catalogIdle = 24 * time.Hour
 
 func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	route := spec.Name + "\x00" + strings.TrimRight(spec.BaseURL(), "/")
@@ -50,8 +57,10 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 		Transport    map[string]string
 		AuthOptional bool
 	}{spec.Catalog, spec.Mapping, spec.Overrides, spec.Headers, spec.TransportHeaders[Responses], spec.AuthOptional})
+	digest := sha256.Sum256([]byte(catalogSalt + "\x00" + route + "\x00" + string(configuration)))
 	if held, ok := resolver.(*catalogOwner); ok {
-		if held.route == route && bytes.Equal(held.configuration, configuration) {
+		if held.route == route && held.configuration == digest {
+			held.cache.used.Store(catalogClock().UnixNano())
 			return held
 		}
 		resolver = held.original
@@ -60,8 +69,19 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	if spec.AuthOptional {
 		resolver = auth.Optional(resolver)
 	}
-	shared, _ := catalogOwners.LoadOrStore(route+"\x00"+string(configuration), newOwnerCache(route, spec.accountScoped))
-	return &catalogOwner{inner: resolver, original: original, cache: shared.(*catalogCache), route: route, configuration: configuration}
+	shared, loaded := catalogOwners.LoadOrStore(digest, newOwnerCache(route, spec.accountScoped))
+	cache := shared.(*catalogCache)
+	now := catalogClock().UnixNano()
+	cache.used.Store(now)
+	if !loaded {
+		catalogOwners.Range(func(key, value any) bool {
+			if key != digest && now-value.(*catalogCache).used.Load() > int64(catalogIdle) {
+				catalogOwners.CompareAndDelete(key, value)
+			}
+			return true
+		})
+	}
+	return &catalogOwner{inner: resolver, original: original, cache: cache, route: route, configuration: digest}
 }
 
 func newOwnerCache(route string, accountScoped bool) *catalogCache {
