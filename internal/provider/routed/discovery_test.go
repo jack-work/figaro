@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/catalog"
 	"github.com/stretchr/testify/require"
 )
@@ -23,6 +25,20 @@ func TestDiscoveryKeepsUnroutableAndUnsupportedRows(t *testing.T) {
 	require.Empty(t, p.cachedRoute("unknown"))
 	_, err = p.route(context.Background(), "unsupported")
 	require.ErrorContains(t, err, "subscription_adapter_unsupported")
+}
+
+func TestCatalog304PreservesContentFetchTime(t *testing.T) {
+	c := newCatalogCache(nil)
+	at := time.Unix(100, 0)
+	c.store(map[string]models.Entry{"x": {}}, []catalog.Model{{ID: "x"}}, "v1", at)
+	_, ok := c.revalidated("v1", at.Add(time.Hour))
+	require.True(t, ok)
+	require.Equal(t, at, c.fetched)
+	require.Equal(t, at.Add(time.Hour), c.validated)
+	_, ok = c.revalidated("wrong", at.Add(2*time.Hour))
+	require.False(t, ok)
+	_, ok = newCatalogCache(nil).revalidated("v1", at)
+	require.False(t, ok)
 }
 
 func TestFailedCatalogDoesNotReplaceLastGood(t *testing.T) {

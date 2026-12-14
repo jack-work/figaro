@@ -57,7 +57,11 @@ func (c *catalogCache) empty() bool {
 func (c *catalogCache) stale(now time.Time, ttl time.Duration) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return now.Sub(c.fetched) >= ttl
+	at := c.validated
+	if at.IsZero() {
+		at = c.fetched
+	}
+	return now.Sub(at) >= ttl
 }
 
 func (c *catalogCache) seed(entries map[string]apimodels.Entry, at time.Time) {
@@ -101,9 +105,10 @@ func (c *catalogCache) revalidated(etag string, at time.Time) ([]catalog.Model, 
 	if c.listed == nil {
 		return nil, false
 	}
-	if c.etag == etag {
-		c.fetched, c.lastErr = at, nil
+	if etag == "" || c.etag != etag {
+		return nil, false
 	}
+	c.validated, c.lastErr = at, nil
 	return c.listed, true
 }
 
