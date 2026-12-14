@@ -427,7 +427,13 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 			err = fmt.Errorf("catalog: discovery_unavailable")
 		}
 	}
-	c.recordSources(providerName, seeder, listed, sources, catalogOff, now, err)
+	var withdrawals []string
+	if err != nil {
+		if reporter, ok := prov.(interface{ CatalogWithdrawals() []string }); ok {
+			withdrawals = reporter.CatalogWithdrawals()
+		}
+	}
+	c.recordSources(providerName, seeder, listed, sources, catalogOff, now, err, withdrawals)
 }
 
 func (c *Catalog) merge(providerName string, seeded map[string]models.Entry) {
@@ -442,7 +448,7 @@ func (c *Catalog) record(providerName string, seeder provider.ModelSeeder, liste
 	c.recordSources(providerName, seeder, listed, nil, catalogOff, now, err)
 }
 
-func (c *Catalog) recordSources(providerName string, seeder provider.ModelSeeder, listed []provider.ModelInfo, sources []models.CatalogSource, catalogOff bool, now time.Time, err error) {
+func (c *Catalog) recordSources(providerName string, seeder provider.ModelSeeder, listed []provider.ModelInfo, sources []models.CatalogSource, catalogOff bool, now time.Time, err error, withdrawals ...[]string) {
 	cur := c.current(providerName)
 	cur.CatalogOff = catalogOff
 	cur.AttemptedAt = now.UnixMilli()
@@ -454,14 +460,21 @@ func (c *Catalog) recordSources(providerName string, seeder provider.ModelSeeder
 		if sources != nil {
 			cur.Catalogs = sources
 		}
-		for id, e := range cur.Flat() {
+		flat := cur.Flat()
+		for _, ids := range withdrawals {
+			for _, id := range ids {
+				delete(flat, id)
+			}
+		}
+		for id, e := range flat {
 			if e.Discovery != nil {
 				discovery := *e.Discovery
 				discovery.Stale = true
 				e.Discovery = &discovery
-				cur.Place(id, e)
+				flat[id] = e
 			}
 		}
+		cur.Node = models.NewNode(flat)
 		c.publish(providerName, cur)
 		return
 	}

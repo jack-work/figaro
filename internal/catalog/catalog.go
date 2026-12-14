@@ -263,22 +263,9 @@ func (r *Reader) NativePage(body io.Reader) ([]Model, string, error) {
 }
 
 func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor string, sources []models.CatalogSource, err error) {
-	data, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
+	root, err := catalogDocument(body)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("catalog: %w", err)
-	}
-	if len(data) > 2<<20 {
-		return nil, "", nil, fmt.Errorf("catalog: response exceeds byte budget")
-	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.UseNumber()
-	root, err := catalogJSON(dec, 0)
-	if err != nil {
-		return nil, "", nil, fmt.Errorf("catalog: %w", err)
-	}
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		return nil, "", nil, fmt.Errorf("catalog: trailing or oversized response")
+		return nil, "", nil, err
 	}
 	if !native {
 		sources, err = readSources(at(root, []string{"rou2_catalogs"}))

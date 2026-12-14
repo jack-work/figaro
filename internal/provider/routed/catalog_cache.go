@@ -15,6 +15,10 @@ import (
 var routeWait = 3 * time.Second
 
 type catalogCache struct {
+	attempts      uint64
+	completed     uint64
+	authorized    []apimodels.CatalogSource
+	withdrawals   []string
 	upstream      string
 	native        bool
 	issued        uint64
@@ -85,8 +89,16 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 	if len(generation) > 0 && c.generation != generation[0] {
 		return false
 	}
+	if len(generation) > 1 {
+		if generation[1] < c.completed {
+			return false
+		}
+		c.completed = generation[1]
+	}
 	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
 	c.listed, c.sources, c.etag = listed, sources, etag
+	c.authorized = append([]apimodels.CatalogSource(nil), sources...)
+	c.withdrawals = nil
 	c.rejected = false
 	return true
 }
@@ -112,11 +124,17 @@ func (c *catalogCache) revalidated(etag string, at time.Time, generation ...uint
 	if len(generation) > 0 && c.generation != generation[0] {
 		return nil, false
 	}
+	if len(generation) > 1 && generation[1] < c.completed {
+		return nil, false
+	}
 	if c.listed == nil {
 		return nil, false
 	}
 	if etag == "" || c.etag != etag {
 		return nil, false
+	}
+	if len(generation) > 1 {
+		c.completed = generation[1]
 	}
 	c.validated, c.lastErr = at, nil
 	if c.native {

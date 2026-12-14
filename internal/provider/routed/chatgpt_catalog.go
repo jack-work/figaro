@@ -35,14 +35,14 @@ func (p *Provider) nativeSnapshot(listed []catalog.Model, at time.Time) []models
 	return []models.CatalogSource{{Upstream: p.Name(), Source: "chatgpt_native_models", Scope: "account_reported", FetchedAt: &at, ValidatedAt: &at, AttemptedAt: &at, Complete: true, Persistence: "memory"}}
 }
 
-func (p *Provider) nativeAttempt(generation uint64) {
+func (p *Provider) nativeAttempt(generation, attempt uint64) {
 	if !p.nativeCatalog() {
 		return
 	}
 	c := p.cat
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.generation != generation {
+	if c.generation != generation || attempt < c.completed {
 		return
 	}
 	sources := append([]models.CatalogSource(nil), c.sources...)
@@ -56,7 +56,7 @@ func (p *Provider) nativeAttempt(generation uint64) {
 	c.sources = sources
 }
 
-func (p *Provider) nativeFailure(err error, generation uint64) {
+func (p *Provider) nativeFailure(err error, generation, attempt uint64) {
 	if !p.nativeCatalog() {
 		return
 	}
@@ -68,9 +68,10 @@ func (p *Provider) nativeFailure(err error, generation uint64) {
 	c := p.cat
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.generation != generation {
+	if c.generation != generation || attempt < c.completed {
 		return
 	}
+	c.completed = attempt
 	sources := append([]models.CatalogSource(nil), c.sources...)
 	if len(sources) == 0 {
 		sources = []models.CatalogSource{{Upstream: p.Name(), Source: "chatgpt_native_models", Scope: "account_reported", Persistence: "memory"}}

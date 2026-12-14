@@ -1,9 +1,32 @@
 package catalog
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 )
+
+func catalogDocument(body io.Reader) (any, error) {
+	data, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("catalog: read failed")
+	}
+	if len(data) > 2<<20 {
+		return nil, fmt.Errorf("catalog: response exceeds byte budget")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	root, err := catalogJSON(dec, 0)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: invalid JSON")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("catalog: trailing or oversized response")
+	}
+	return root, nil
+}
 
 func catalogJSON(dec *json.Decoder, depth int) (any, error) {
 	if depth > 128 {

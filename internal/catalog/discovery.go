@@ -3,11 +3,27 @@ package catalog
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 
 	"github.com/jack-work/figaro/api/models"
 )
+
+func (r *Reader) FailedSources(body io.Reader) ([]models.CatalogSource, error) {
+	root, err := catalogDocument(body)
+	if err != nil {
+		return nil, err
+	}
+	if at(root, []string{"object"}) != "list" || at(root, []string{"error", "type"}) != "rou2_error" || at(root, []string{"error", "code"}) != "subscription_catalog_unavailable" {
+		return nil, fmt.Errorf("catalog: not a typed subscription failure")
+	}
+	raw := at(root, []string{"rou2_catalogs"})
+	if raw == nil {
+		return nil, fmt.Errorf("catalog: missing source statuses")
+	}
+	return readSources(raw)
+}
 
 func nativeID(id string) bool {
 	if id == "" || len(id) > 256 || strings.TrimSpace(id) != id || strings.ContainsAny(id, "/\\?#") {
@@ -45,13 +61,34 @@ func readSources(raw any) ([]models.CatalogSource, error) {
 	if raw == nil {
 		return nil, nil
 	}
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("catalog: invalid source list")
+	}
+	for _, item := range items {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("catalog: invalid source status")
+		}
+		for _, key := range []string{"upstream", "source", "scope", "fetched_at", "validated_at", "attempted_at", "stale", "complete", "error_code", "persistence"} {
+			if _, present := obj[key]; !present {
+				return nil, fmt.Errorf("catalog: incomplete source status")
+			}
+		}
+		if _, ok := obj["stale"].(bool); !ok {
+			return nil, fmt.Errorf("catalog: invalid source freshness")
+		}
+		if _, ok := obj["complete"].(bool); !ok {
+			return nil, fmt.Errorf("catalog: invalid source completeness")
+		}
+	}
 	var sources []models.CatalogSource
 	if err := project(raw, &sources); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
 	for _, s := range sources {
-		if s.Upstream == "" || seen[s.Upstream] || !oneOf(s.Source, "chatgpt_native_models", "anthropic_oauth_models", "provider_models", "configured") || !oneOf(s.Scope, "account_reported", "provider_advertised", "unproven") || !oneOf(s.Persistence, "disk", "memory") {
+		if !nativeID(s.Upstream) || seen[s.Upstream] || !oneOf(s.Source, "chatgpt_native_models", "anthropic_oauth_models", "provider_models", "configured") || !oneOf(s.Scope, "account_reported", "provider_advertised", "unproven") || !oneOf(s.Persistence, "disk", "memory") {
 			return nil, fmt.Errorf("catalog: invalid source status")
 		}
 		if s.ErrorCode != nil && !oneOf(*s.ErrorCode, "authentication_required", "permission_denied", "upstream_unavailable", "rate_limited", "invalid_response", "discovery_unavailable") {
@@ -64,7 +101,7 @@ func readSources(raw any) ([]models.CatalogSource, error) {
 
 func quarantined(id string, sources []models.CatalogSource) bool {
 	for _, s := range sources {
-		if s.Quarantined() && (strings.HasPrefix(id, s.Upstream+"/") || (len(sources) == 1 && !strings.Contains(id, "/"))) {
+		if s.Quarantined() && (strings.HasPrefix(id, s.Upstream+"/") || len(sources) == 1) {
 			return true
 		}
 	}

@@ -58,7 +58,7 @@ func TestNativeMetadataSurvivesPublicationAndReload(t *testing.T) {
 func TestMixedServerQuarantineKeepsHealthyRowsAfterPublication(t *testing.T) {
 	reader, err := catalog.New(catalog.Mapping{List: "data"}, nil)
 	require.NoError(t, err)
-	rows, _, sources, err := reader.Envelope(strings.NewReader(`{"data":[{"id":"seat/old"},{"id":"healthy/new"}],"rou2_catalogs":[{"upstream":"seat","source":"chatgpt_native_models","scope":"account_reported","persistence":"memory","complete":true,"stale":true,"error_code":"authentication_required"},{"upstream":"healthy","source":"provider_models","scope":"provider_advertised","persistence":"memory","complete":true,"stale":false,"error_code":null}]}`))
+	rows, _, sources, err := reader.Envelope(strings.NewReader(`{"data":[{"id":"seat/old"},{"id":"healthy/new"}],"rou2_catalogs":[{"upstream":"seat","source":"chatgpt_native_models","scope":"account_reported","persistence":"memory","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:00:00Z","complete":true,"stale":true,"error_code":"authentication_required"},{"upstream":"healthy","source":"provider_models","scope":"provider_advertised","persistence":"memory","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:00:00Z","complete":true,"stale":false,"error_code":null}]}`))
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "healthy/new", rows[0].ID)

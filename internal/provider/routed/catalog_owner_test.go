@@ -227,3 +227,41 @@ func TestLateOldGenerationAuthErrorCannotQuarantineNewSuccess(t *testing.T) {
 	require.True(t, current)
 	require.Empty(t, p.CatalogSources())
 }
+
+func TestLateTypedFailureCannotWithdrawANewerSuccess(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	status := `{"upstream":"seat","source":"chatgpt_native_models","scope":"account_reported","fetched_at":null,"validated_at":null,"attempted_at":"2031-05-02T12:00:00Z","stale":true,"complete":false,"error_code":"authentication_required","persistence":"memory"}`
+	healthy := `{"upstream":"seat","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:00:00Z","stale":false,"complete":true,"error_code":null,"persistence":"memory"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, `{"object":"list","data":[{"id":"seat/old"}],"rou2_catalogs":[`+healthy+`]}`)
+		case 2:
+			close(entered)
+			<-release
+			w.WriteHeader(http.StatusServiceUnavailable)
+			fmt.Fprint(w, `{"object":"list","data":[],"rou2_catalogs":[`+status+`],"error":{"type":"rou2_error","code":"subscription_catalog_unavailable","message":"synthetic","param":null}}`)
+		default:
+			fmt.Fprint(w, `{"object":"list","data":[{"id":"seat/new"}],"rou2_catalogs":[`+healthy+`]}`)
+		}
+	}))
+	defer srv.Close()
+	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
+	require.NoError(t, err)
+	_, err = p.Models(context.Background())
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { _, err := p.Models(context.Background()); done <- err }()
+	<-entered
+	_, err = p.Models(context.Background())
+	require.NoError(t, err)
+	close(release)
+	require.ErrorContains(t, <-done, "subscription_catalog_unavailable")
+	_, found := p.cat.lookup("seat/new")
+	require.True(t, found, "an older attempt's 503 withdrew a newer success")
+	require.Empty(t, p.CatalogWithdrawals())
+	sources := p.CatalogSources()
+	require.Len(t, sources, 1)
+	require.Nil(t, sources[0].ErrorCode)
+}

@@ -839,10 +839,11 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	}
 	start := time.Now()
 	var generation uint64
+	var attempt uint64
 	observed := false
 	defer func() {
 		if err != nil && observed {
-			p.nativeFailure(err, generation)
+			p.nativeFailure(err, generation, attempt)
 		}
 		attrs := []attribute.KeyValue{
 			attribute.Int("models", len(listed)),
@@ -857,8 +858,12 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if err != nil {
 		return nil, err
 	}
+	attempt, err = p.cat.attempt(generation)
+	if err != nil {
+		return nil, err
+	}
 	observed = true
-	p.nativeAttempt(generation)
+	p.nativeAttempt(generation, attempt)
 	first := p.base() + p.spec.Catalog
 	held := p.cat.validator()
 	next, etag := first, ""
@@ -875,7 +880,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			ifNoneMatch = held
 		}
 		before := generation
-		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch, &generation, &remaining)
+		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch, &generation, &remaining, attempt)
 		if before != generation && len(listed) > 0 {
 			return nil, &catalogScopeError{Code: "discovery_unavailable"}
 		}
@@ -896,7 +901,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			if err := ctx.Err(); err != nil {
 				return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 			}
-			if kept, ok := p.cat.revalidated(held, p.now(), generation); ok {
+			if kept, ok := p.cat.revalidated(held, p.now(), generation, attempt); ok {
 				return kept, nil
 			}
 			err = fmt.Errorf("%s models: 304 for a catalog figaro no longer holds", p.spec.Name)
@@ -943,7 +948,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if err := ctx.Err(); err != nil {
 		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 	}
-	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, fetchedAt, generation) {
+	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, fetchedAt, generation, attempt) {
 		return nil, &catalogScopeError{Code: "discovery_unavailable"}
 	}
 	return listed, nil
@@ -951,7 +956,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 
 var errNotModified = errors.New("catalog not modified")
 
-func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, generation *uint64, remaining *int64) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
+func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, generation *uint64, remaining *int64, attempt uint64) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
 	sent := false
 	resp, err := auth.SendRenewing(p.resolver, func(token string) (*http.Response, error) {
 		current, err := p.owner.credentialGeneration(token)
@@ -988,6 +993,16 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified && ifNoneMatch != "" {
 		return nil, "", "", nil, errNotModified
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable && !p.nativeCatalog() {
+		sources, parseErr := p.reader.FailedSources(io.LimitReader(resp.Body, *remaining+1))
+		if parseErr == nil {
+			current, authErr := p.validateCatalogOwner()
+			if authErr == nil && current == *generation && ctx.Err() == nil {
+				p.failedSourceEvidence(sources, *generation, attempt)
+			}
+			return nil, "", "", nil, &catalogScopeError{Code: "subscription_catalog_unavailable", HTTP: 503}
+		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", "", nil, p.catalogOwnerError(resp.StatusCode, *generation)
