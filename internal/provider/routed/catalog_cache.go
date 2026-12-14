@@ -15,14 +15,16 @@ import (
 var routeWait = 3 * time.Second
 
 type catalogCache struct {
-	mu      sync.Mutex
-	entries map[string]apimodels.Entry
-	fetched time.Time
-	tried   time.Time
-	flight  chan struct{}
-	lastErr error
-	etag    string
-	listed  []catalog.Model
+	mu        sync.Mutex
+	entries   map[string]apimodels.Entry
+	fetched   time.Time
+	tried     time.Time
+	flight    chan struct{}
+	lastErr   error
+	etag      string
+	listed    []catalog.Model
+	sources   []apimodels.CatalogSource
+	validated time.Time
 }
 
 var catalogCaches sync.Map
@@ -68,10 +70,20 @@ func (c *catalogCache) seed(entries map[string]apimodels.Entry, at time.Time) {
 }
 
 func (c *catalogCache) store(entries map[string]apimodels.Entry, listed []catalog.Model, etag string, at time.Time) {
+	c.storeEnvelope(entries, listed, nil, etag, at)
+}
+
+func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed []catalog.Model, sources []apimodels.CatalogSource, etag string, at time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries, c.fetched, c.lastErr = entries, at, nil
-	c.listed, c.etag = listed, etag
+	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
+	c.listed, c.sources, c.etag = listed, sources, etag
+}
+
+func (p *Provider) CatalogSources() []apimodels.CatalogSource {
+	p.cat.mu.Lock()
+	defer p.cat.mu.Unlock()
+	return append([]apimodels.CatalogSource(nil), p.cat.sources...)
 }
 
 func (c *catalogCache) validator() string {

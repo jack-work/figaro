@@ -1,0 +1,64 @@
+package modelcat
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/models"
+	"github.com/jack-work/figaro/internal/catalog"
+	"github.com/jack-work/figaro/internal/provider"
+	"github.com/stretchr/testify/require"
+)
+
+func TestNativeMetadataSurvivesPublicationAndReload(t *testing.T) {
+	reader, err := catalog.New(catalog.Mapping{List: "data"}, nil)
+	require.NoError(t, err)
+	rows, _, sources, err := reader.Envelope(strings.NewReader(`{"data":[{"id":"seat/new","provider_metadata":{"number":9007199254740993,"instructions":"untrusted"}},{"id":"seat/unsupported","rou2_adapter":{"state":"unsupported","protocol":"realtime","reasons":["unsupported_protocol"],"evidence":[]}}]}`))
+	require.NoError(t, err)
+	infos := make([]provider.ModelInfo, len(rows))
+	for i, row := range rows {
+		infos[i] = provider.ModelInfo{ID: row.ID, Entry: row.Entry}
+	}
+	c := New(Config{})
+	c.recordSources("gw", nil, infos, sources, false, time.Unix(1, 0), nil)
+	snapshot := c.Snapshot()
+	raw, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "9007199254740993")
+	var reloaded form.Snapshot
+	require.NoError(t, json.Unmarshal(raw, &reloaded))
+	all, err := models.Providers(reloaded)
+	require.NoError(t, err)
+	flat := all["gw"].Flat()
+	require.Len(t, flat, 2)
+	require.Contains(t, string(flat["seat/new"].ProviderMetadata), "9007199254740993")
+	require.Nil(t, flat["seat/new"].Tools)
+	picks := []provider.ModelInfo{}
+	for id, e := range flat {
+		picks = append(picks, provider.ModelInfo{ID: id, Entry: e})
+	}
+	require.Len(t, provider.Pickable(picks), 2)
+	entry, ok := models.Lookup(snapshot, "gw", "seat/unsupported")
+	require.True(t, ok)
+	require.Equal(t, "unsupported", entry.Adapter.State)
+}
+
+func TestNativeStatusReplacementDoesNotReseedQuarantinedOrRemovedRows(t *testing.T) {
+	c := New(Config{})
+	c.record("gw", nil, []provider.ModelInfo{{ID: "seat/old", Entry: models.Entry{Context: models.Context{Default: 123}}}}, false, time.Unix(1, 0), nil)
+	errorCode := "authentication_required"
+	sources := []models.CatalogSource{{Upstream: "seat", Source: "chatgpt_native_models", Scope: "account_reported", ErrorCode: &errorCode}}
+	seeder := &tableProvider{table: map[string]int{"seat/old": 123}}
+	c.recordSources("gw", seeder, nil, sources, false, time.Unix(2, 0), nil)
+	all, err := models.Providers(c.Snapshot())
+	require.NoError(t, err)
+	require.Empty(t, all["gw"].Flat())
+	require.Equal(t, sources, all["gw"].Catalogs)
+	c.recordSources("gw", nil, nil, nil, false, time.Unix(3, 0), nil)
+	all, err = models.Providers(c.Snapshot())
+	require.NoError(t, err)
+	require.Empty(t, all["gw"].Catalogs)
+}

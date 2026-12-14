@@ -29,14 +29,6 @@ type catalogGolden struct {
 	TextOnly []string          `json:"text_only"`
 }
 
-// testdata/copilot-models.json is ten models trimmed from Copilot's live
-// catalog on 2026-11-08 plus one billing-shaped entry; the golden file is
-// what main e00be639 (0.57.4) made of it, plus each model's prompt cap.
-// Copilot's built-in mapping must give the same windows, outputs, picker
-// flags, routes and image decisions. 0.58.0 measured the context against the
-// prompt cap instead (claude-haiku-4.5: 136k, not 200k); a gen6 take sent
-// ~150k-token requests to Copilot that all succeeded, so the cap is listed
-// and the window is the context again.
 func TestCopilotsMappingMatchesTheGolden(t *testing.T) {
 	body, err := os.ReadFile("testdata/copilot-models.json")
 	require.NoError(t, err)

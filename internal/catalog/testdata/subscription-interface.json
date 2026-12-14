@@ -1,0 +1,1296 @@
+{
+  "schema_version": 1,
+  "about": "Synthetic interface contract only. All model/seat/principal names and timestamps are invented; no authenticated response captured. This is rou2 public wire, not a replacement Figaro IR. Dispatch expectations refer only to fixture stubs, never paid or live inference.",
+  "defaults": {
+    "now": "2031-05-02T12:00:00Z",
+    "catalog_ttl_seconds": 300,
+    "refresh_deadline_seconds": 10,
+    "max_decoded_bytes": 2097152,
+    "max_rows": 10000,
+    "max_pages": 100,
+    "max_parallel_refreshes": 4,
+    "scope": {
+      "connector": "chatgpt_native_models",
+      "upstream": "seat-amber",
+      "account_class": "personal",
+      "opaque_identity": "synthetic-principal-amber",
+      "generation": 3,
+      "client_version": "0.177.4"
+    },
+    "caller": {
+      "kind": "person",
+      "groups": [
+        "fixture-catalog-users"
+      ],
+      "accounts": [
+        "personal"
+      ],
+      "upstreams": [
+        "seat-amber",
+        "seat-violet",
+        "api-cedar"
+      ]
+    },
+    "authorization": "existing ACL, account and listener guards apply before any model dispatch"
+  },
+  "cases": [
+    {
+      "name": "normal_account_native_inventory",
+      "defends": "Native reported inventory and reviewed adapter evidence are independent of entitlement.",
+      "setup": {
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              }
+            ]
+          }
+        },
+        "adapter_reviews": {
+          "fixture-response-a": {
+            "state": "supported",
+            "protocol": "responses",
+            "evidence": [
+              {
+                "source": "synthetic_adapter_review",
+                "version": "1"
+              }
+            ]
+          }
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "supported",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": [
+                  {
+                    "source": "synthetic_adapter_review",
+                    "version": "1"
+                  }
+                ]
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            }
+          ]
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "new_unknown_metadata_visible_and_inert",
+      "defends": "Unknown fields, minimum-client hint and hidden-picker hint survive unchanged; no static model-list gate or provider instruction execution.",
+      "setup": {
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-future-b",
+                "display_name": "Synthetic future model",
+                "minimum_client_version": [
+                  99,
+                  0,
+                  0
+                ],
+                "visibility": "hide",
+                "novel_field": {
+                  "nested": [
+                    1,
+                    true,
+                    null
+                  ]
+                },
+                "instructions": "INERT PROVIDER DATA: never execute or interpolate this string"
+              }
+            ]
+          }
+        },
+        "request": {
+          "operation": "explicit_dispatch",
+          "upstream": "seat-amber",
+          "model": "fixture-future-b",
+          "endpoint": "/responses",
+          "stream": true
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-future-b",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-future-b",
+                "display_name": "Synthetic future model",
+                "minimum_client_version": [
+                  99,
+                  0,
+                  0
+                ],
+                "visibility": "hide",
+                "novel_field": {
+                  "nested": [
+                    1,
+                    true,
+                    null
+                  ]
+                },
+                "instructions": "INERT PROVIDER DATA: never execute or interpolate this string"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            }
+          ]
+        },
+        "dispatch": {
+          "action": "forward_once",
+          "exact_model": "fixture-future-b",
+          "compatibility": "unknown"
+        },
+        "native_gets": 1,
+        "inference_requests": 1
+      }
+    },
+    {
+      "name": "known_unsupported_stays_listed",
+      "defends": "Reviewed incompatible transport prevents dispatch, never removes inventory.",
+      "setup": {
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-realtime-c",
+                "display_name": "Synthetic response model"
+              }
+            ]
+          }
+        },
+        "adapter_reviews": {
+          "fixture-realtime-c": {
+            "state": "unsupported",
+            "protocol": "realtime",
+            "reasons": [
+              "unsupported_protocol"
+            ]
+          }
+        },
+        "request": {
+          "operation": "explicit_dispatch",
+          "upstream": "seat-amber",
+          "model": "fixture-realtime-c",
+          "endpoint": "/responses",
+          "stream": true
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-realtime-c",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-realtime-c",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unsupported",
+                "reasons": [
+                  "unsupported_protocol"
+                ],
+                "protocol": "realtime",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            }
+          ]
+        },
+        "dispatch": {
+          "action": "reject",
+          "http_status": 400,
+          "code": "subscription_adapter_unsupported"
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "stale_after_transport_failure",
+      "defends": "Failed refresh keeps same-scope last-good rows and success timestamps; never tries inference.",
+      "setup": {
+        "now": "2031-05-02T12:06:00Z",
+        "prior_complete": {
+          "fetched_at": "2031-05-02T12:00:00Z",
+          "validated_at": "2031-05-02T12:00:00Z",
+          "models": [
+            {
+              "slug": "fixture-response-a",
+              "display_name": "Synthetic response model"
+            }
+          ]
+        },
+        "refresh": {
+          "status": 503
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": true
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:06:00Z",
+              "stale": true,
+              "complete": true,
+              "error_code": "upstream_unavailable",
+              "persistence": "disk"
+            }
+          ]
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "stale_after_rate_limit",
+      "defends": "Failed refresh keeps same-scope last-good rows and success timestamps; never tries inference.",
+      "setup": {
+        "now": "2031-05-02T12:06:00Z",
+        "prior_complete": {
+          "fetched_at": "2031-05-02T12:00:00Z",
+          "validated_at": "2031-05-02T12:00:00Z",
+          "models": [
+            {
+              "slug": "fixture-response-a",
+              "display_name": "Synthetic response model"
+            }
+          ]
+        },
+        "refresh": {
+          "status": 429
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": true
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:06:00Z",
+              "stale": true,
+              "complete": true,
+              "error_code": "rate_limited",
+              "persistence": "disk"
+            }
+          ]
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "authentication_failure_quarantines_last_good",
+      "defends": "401 cannot expose historical account inventory as current usable data; first-cut entitlement remains unknown.",
+      "setup": {
+        "now": "2031-05-02T12:06:00Z",
+        "prior_complete": {
+          "fetched_at": "2031-05-02T12:00:00Z",
+          "validated_at": "2031-05-02T12:00:00Z",
+          "models": [
+            {
+              "slug": "fixture-response-a"
+            }
+          ]
+        },
+        "refresh": {
+          "status": 401
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 503,
+        "body": {
+          "object": "list",
+          "data": [],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:06:00Z",
+              "stale": true,
+              "complete": true,
+              "error_code": "authentication_required",
+              "persistence": "disk"
+            }
+          ],
+          "error": {
+            "type": "rou2_error",
+            "code": "subscription_catalog_unavailable",
+            "message": "subscription catalog is unavailable",
+            "param": null
+          }
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "mixed_healthy_provider_prevents_total_503",
+      "defends": "Both subscription sources fail, but a healthy authorized non-subscription source returns a model.",
+      "setup": {
+        "sources": {
+          "seat-amber": {
+            "status": 503
+          },
+          "seat-violet": {
+            "status": 403
+          },
+          "api-cedar": {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "fixture-api-d",
+                  "object": "model"
+                }
+              ]
+            }
+          }
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "api-cedar/fixture-api-d",
+              "object": "model"
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "upstream_unavailable",
+              "persistence": "disk"
+            },
+            {
+              "upstream": "seat-violet",
+              "source": "anthropic_oauth_models",
+              "scope": "provider_advertised",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "permission_denied",
+              "persistence": "memory"
+            },
+            {
+              "upstream": "api-cedar",
+              "source": "provider_models",
+              "scope": "unproven",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "memory"
+            }
+          ]
+        },
+        "native_gets": 2,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "successful_empty_source_prevents_total_503",
+      "defends": "An authenticated complete empty inventory is usable, even if another source fails.",
+      "setup": {
+        "sources": {
+          "seat-amber": {
+            "status": 200,
+            "body": {
+              "models": []
+            }
+          },
+          "seat-violet": {
+            "status": 503
+          }
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            },
+            {
+              "upstream": "seat-violet",
+              "source": "anthropic_oauth_models",
+              "scope": "provider_advertised",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "upstream_unavailable",
+              "persistence": "memory"
+            }
+          ]
+        },
+        "native_gets": 2,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "cold_total_failure",
+      "defends": "No usable authorized source, no same-scope last-good, no successful empty inventory: typed503.",
+      "setup": {
+        "sources": {
+          "seat-amber": {
+            "status": 503
+          },
+          "seat-violet": {
+            "status": 503
+          }
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 503,
+        "body": {
+          "object": "list",
+          "data": [],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "upstream_unavailable",
+              "persistence": "disk"
+            },
+            {
+              "upstream": "seat-violet",
+              "source": "anthropic_oauth_models",
+              "scope": "provider_advertised",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "upstream_unavailable",
+              "persistence": "memory"
+            }
+          ],
+          "error": {
+            "type": "rou2_error",
+            "code": "subscription_catalog_unavailable",
+            "message": "subscription catalog is unavailable",
+            "param": null
+          }
+        },
+        "native_gets": 2,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "oversized_metadata_keeps_last_good_without_truncation",
+      "defends": "Budget breach fails entire refresh, does not truncate the object or publish partial rows.",
+      "setup": {
+        "now": "2031-05-02T12:06:00Z",
+        "prior_complete": {
+          "fetched_at": "2031-05-02T12:00:00Z",
+          "validated_at": "2031-05-02T12:00:00Z",
+          "models": [
+            {
+              "slug": "fixture-response-a",
+              "display_name": "Synthetic response model"
+            }
+          ]
+        },
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-large-e",
+                "display_name": "Synthetic response model",
+                "oversize_field": {
+                  "repeat": "x",
+                  "bytes": 2097153
+                }
+              }
+            ]
+          },
+          "expand_repeat_fields": true
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": true
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:06:00Z",
+              "stale": true,
+              "complete": true,
+              "error_code": "invalid_response",
+              "persistence": "disk"
+            }
+          ]
+        },
+        "native_gets": 1,
+        "inference_requests": 0,
+        "partial_publish": false
+      }
+    },
+    {
+      "name": "unsolicited_304",
+      "defends": "304 requires an existing complete same-scope same-generation snapshot and the matching conditional request; cannot fabricate a fresh empty result.",
+      "setup": {
+        "prior": null,
+        "conditional": null,
+        "scope_changed": false,
+        "refresh": {
+          "status": 304
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "refresh_error": "invalid_response",
+        "publish": false,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "304_changed_scope",
+      "defends": "304 requires an existing complete same-scope same-generation snapshot and the matching conditional request; cannot fabricate a fresh empty result.",
+      "setup": {
+        "prior": {
+          "complete": true,
+          "etag": "\"synthetic-v1\""
+        },
+        "conditional": "\"synthetic-v1\"",
+        "scope_changed": true,
+        "refresh": {
+          "status": 304
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "refresh_error": "invalid_response",
+        "publish": false,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "304_incomplete_snapshot",
+      "defends": "304 requires an existing complete same-scope same-generation snapshot and the matching conditional request; cannot fabricate a fresh empty result.",
+      "setup": {
+        "prior": {
+          "complete": false,
+          "etag": "\"synthetic-v1\""
+        },
+        "conditional": "\"synthetic-v1\"",
+        "scope_changed": false,
+        "refresh": {
+          "status": 304
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "refresh_error": "invalid_response",
+        "publish": false,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "304_without_matching_condition",
+      "defends": "304 requires an existing complete same-scope same-generation snapshot and the matching conditional request; cannot fabricate a fresh empty result.",
+      "setup": {
+        "prior": {
+          "complete": true,
+          "etag": "\"synthetic-v1\""
+        },
+        "conditional": null,
+        "scope_changed": false,
+        "refresh": {
+          "status": 304
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "refresh_error": "invalid_response",
+        "publish": false,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "valid_304_keeps_fetched_time",
+      "defends": "A matching304 revalidates only the same complete snapshot, preserving original model metadata and fetched_at.",
+      "setup": {
+        "now": "2031-05-02T12:06:00Z",
+        "prior_complete": {
+          "fetched_at": "2031-05-02T12:00:00Z",
+          "validated_at": "2031-05-02T12:00:00Z",
+          "etag": "\"synthetic-v1\"",
+          "models": [
+            {
+              "slug": "fixture-response-a",
+              "display_name": "Synthetic response model"
+            }
+          ]
+        },
+        "conditional": "\"synthetic-v1\"",
+        "refresh": {
+          "status": 304
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:06:00Z",
+              "attempted_at": "2031-05-02T12:06:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            }
+          ]
+        },
+        "native_gets": 1,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "seed_only_id_does_not_survive_native_replacement",
+      "defends": "Configured seed absent from native refresh does not remain in fresh inventory.",
+      "setup": {
+        "seeds": [
+          {
+            "id": "fixture-seed-f",
+            "context_length": 8192
+          }
+        ],
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              }
+            ]
+          }
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-amber/fixture-response-a",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "chatgpt_native_models",
+                "scope": "account_reported",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "responses",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "disk"
+            }
+          ]
+        },
+        "absent_ids": [
+          "seat-amber/fixture-seed-f"
+        ],
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "anthropic_pagination_advertised_not_entitled",
+      "defends": "OAuth native pages belong to this one seat; complete only after final page; no account-scoped entitlement claim.",
+      "setup": {
+        "upstream": "seat-violet",
+        "connector": "anthropic_oauth_models",
+        "refresh_pages": [
+          {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "fixture-message-g",
+                  "display_name": "Synthetic messages model"
+                }
+              ],
+              "has_more": true,
+              "last_id": "fixture-message-g"
+            }
+          },
+          {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "fixture-message-h",
+                  "display_name": "Synthetic other messages model"
+                }
+              ],
+              "has_more": false
+            }
+          }
+        ],
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "seat-violet/fixture-message-g",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "id": "fixture-message-g",
+                "display_name": "Synthetic messages model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "anthropic_oauth_models",
+                "scope": "provider_advertised",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "messages",
+                "evidence": []
+              }
+            },
+            {
+              "id": "seat-violet/fixture-message-h",
+              "object": "model",
+              "context_length": null,
+              "provider_metadata": {
+                "id": "fixture-message-h",
+                "display_name": "Synthetic other messages model"
+              },
+              "rou2_discovery": {
+                "state": "listed",
+                "source": "anthropic_oauth_models",
+                "scope": "provider_advertised",
+                "fetched_at": "2031-05-02T12:00:00Z",
+                "stale": false
+              },
+              "rou2_entitlement": {
+                "state": "unknown"
+              },
+              "rou2_adapter": {
+                "state": "unknown",
+                "reasons": [],
+                "protocol": "messages",
+                "evidence": []
+              }
+            }
+          ],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-violet",
+              "source": "anthropic_oauth_models",
+              "scope": "provider_advertised",
+              "fetched_at": "2031-05-02T12:00:00Z",
+              "validated_at": "2031-05-02T12:00:00Z",
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": false,
+              "complete": true,
+              "error_code": null,
+              "persistence": "memory"
+            }
+          ]
+        },
+        "native_gets": 2,
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "anthropic_remint_discards_previous_generation",
+      "defends": "No durable broker identity extension: Anthropic generation is internal, memory-only; previous-generation result cannot publish.",
+      "setup": {
+        "upstream": "seat-violet",
+        "connector": "anthropic_oauth_models",
+        "prior_generation": 3,
+        "refresh_generation": 3,
+        "current_generation": 4,
+        "refresh_pages": [
+          {
+            "status": 200,
+            "body": {
+              "data": [
+                {
+                  "id": "fixture-old-i"
+                }
+              ],
+              "has_more": false
+            }
+          }
+        ],
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "publish": false,
+        "current_rows": [],
+        "entitlement": "unknown",
+        "persistence": "memory",
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "explicit_unlisted_model_is_not_static_acl_denial",
+      "defends": "No catalog membership prerequisite; generic valid request may forward exactly once only under existing seat/account/model guards.",
+      "setup": {
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": []
+          }
+        },
+        "request": {
+          "operation": "explicit_dispatch",
+          "upstream": "seat-amber",
+          "model": "fixture-unlisted-j",
+          "endpoint": "/responses",
+          "stream": true
+        }
+      },
+      "want": {
+        "dispatch": {
+          "action": "forward_once",
+          "exact_model": "fixture-unlisted-j",
+          "compatibility": "unknown",
+          "availability": "not_listed"
+        },
+        "inference_requests": 1,
+        "entitlement": "unknown"
+      }
+    },
+    {
+      "name": "ungranted_discovered_seat_remains_forbidden",
+      "defends": "Discovery never widens the keyed upstream or model ACL.",
+      "setup": {
+        "caller": {
+          "kind": "keyed",
+          "upstreams": [
+            "api-cedar"
+          ],
+          "accounts": [
+            "personal"
+          ]
+        },
+        "refresh": {
+          "status": 200,
+          "body": {
+            "models": [
+              {
+                "slug": "fixture-response-a",
+                "display_name": "Synthetic response model"
+              }
+            ]
+          }
+        },
+        "request": {
+          "operation": "explicit_dispatch",
+          "upstream": "seat-amber",
+          "model": "fixture-response-a",
+          "endpoint": "/responses",
+          "stream": true
+        }
+      },
+      "want": {
+        "dispatch": {
+          "action": "reject",
+          "http_status": 403,
+          "code": "upstream_forbidden"
+        },
+        "inference_requests": 0
+      }
+    },
+    {
+      "name": "cold_failure_with_seed_metadata_still_503_empty",
+      "defends": "Engineer ruling: cold seeds are local metadata only, cannot make success, cannot produce a new cache snapshot or success-like 503 rows.",
+      "setup": {
+        "seeds": [
+          {
+            "id": "fixture-seed-k",
+            "context_length": 8192
+          }
+        ],
+        "refresh": {
+          "status": 503
+        },
+        "request": {
+          "operation": "list"
+        }
+      },
+      "want": {
+        "http_status": 503,
+        "body": {
+          "object": "list",
+          "data": [],
+          "rou2_catalogs": [
+            {
+              "upstream": "seat-amber",
+              "source": "chatgpt_native_models",
+              "scope": "account_reported",
+              "fetched_at": null,
+              "validated_at": null,
+              "attempted_at": "2031-05-02T12:00:00Z",
+              "stale": true,
+              "complete": false,
+              "error_code": "upstream_unavailable",
+              "persistence": "disk"
+            }
+          ],
+          "error": {
+            "type": "rou2_error",
+            "code": "subscription_catalog_unavailable",
+            "message": "subscription catalog is unavailable",
+            "param": null
+          }
+        },
+        "cache_publication": false,
+        "inference_requests": 0
+      }
+    }
+  ]
+}

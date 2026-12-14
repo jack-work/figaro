@@ -248,12 +248,32 @@ func (r *Reader) NextURL(base, cursor string) (string, error) {
 	return u.String(), nil
 }
 
-func (r *Reader) Page(body io.Reader) (listed []Model, cursor string, err error) {
-	dec := json.NewDecoder(body)
+func (r *Reader) Page(body io.Reader) ([]Model, string, error) {
+	listed, cursor, _, err := r.Envelope(body)
+	return listed, cursor, err
+}
+
+func (r *Reader) Envelope(body io.Reader) (listed []Model, cursor string, sources []models.CatalogSource, err error) {
+	data, err := io.ReadAll(io.LimitReader(body, (2<<20)+1))
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("catalog: %w", err)
+	}
+	if len(data) > 2<<20 {
+		return nil, "", nil, fmt.Errorf("catalog: response exceeds byte budget")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.UseNumber()
 	var root any
 	if err := dec.Decode(&root); err != nil {
-		return nil, "", fmt.Errorf("catalog: %w", err)
+		return nil, "", nil, fmt.Errorf("catalog: %w", err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return nil, "", nil, fmt.Errorf("catalog: trailing or oversized response")
+	}
+	sources, err = readSources(at(root, []string{"rou2_catalogs"}))
+	if err != nil {
+		return nil, "", nil, err
 	}
 	list, ok := at(root, r.list).([]any)
 	if !ok {
@@ -261,20 +281,34 @@ func (r *Reader) Page(body io.Reader) (listed []Model, cursor string, err error)
 		if where == "" {
 			where = "the top level"
 		}
-		return nil, "", fmt.Errorf("catalog: no list at %s", where)
+		return nil, "", nil, fmt.Errorf("catalog: no list at %s", where)
+	}
+	if len(list) > 10000 {
+		return nil, "", nil, fmt.Errorf("catalog: too many models")
 	}
 	listed = make([]Model, 0, len(list))
+	seen := map[string]bool{}
 	for _, item := range list {
 		id, ok := firstString(item, r.id)
 		if !ok {
 			continue
 		}
-		listed = append(listed, Model{ID: id, Entry: r.entry(id, item)})
+		if seen[id] {
+			return nil, "", nil, fmt.Errorf("catalog: duplicate model id")
+		}
+		seen[id] = true
+		e := r.entry(id, item)
+		if err := readDiscovery(item, &e); err != nil {
+			return nil, "", nil, err
+		}
+		if !quarantined(id, sources) {
+			listed = append(listed, Model{ID: id, Entry: e})
+		}
 	}
 	if more, _ := at(root, r.more).(bool); more && r.Paged() {
 		cursor, _ = at(root, r.cursor).(string)
 	}
-	return listed, cursor, nil
+	return listed, cursor, sources, nil
 }
 
 func (r *Reader) Seed(id string) (models.Entry, bool) {

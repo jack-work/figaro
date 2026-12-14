@@ -19,6 +19,15 @@
       "hidden": false
     },
     {
+      "id": "gpt-4o-mini",
+      "name": "GPT-4o mini",
+      "context": 128000,
+      "long": 128000,
+      "max_prompt": 12288,
+      "max_output": 4096,
+      "hidden": true
+    },
+    {
       "id": "gpt-5.4-nano",
       "name": "GPT-5.4 nano",
       "context": 400000,
@@ -37,6 +46,24 @@
       "hidden": false
     },
     {
+      "id": "gpt-6-luna-decisions",
+      "name": "GPT-6 Luna Decisions",
+      "context": 1000000,
+      "long": 1000000,
+      "max_prompt": 872000,
+      "max_output": 0,
+      "hidden": true
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "name": "GPT Image 2.5 Flare",
+      "context": 0,
+      "long": 0,
+      "max_prompt": 32000,
+      "max_output": 0,
+      "hidden": true
+    },
+    {
       "id": "grok-4.7",
       "name": "Grok 4.7",
       "context": 500000,
@@ -53,6 +80,15 @@
       "max_prompt": 922000,
       "max_output": 128000,
       "hidden": false
+    },
+    {
+      "id": "text-embedding-3-small",
+      "name": "Embedding V3 small",
+      "context": 0,
+      "long": 0,
+      "max_prompt": 0,
+      "max_output": 0,
+      "hidden": true
     }
   ],
   "routes": {

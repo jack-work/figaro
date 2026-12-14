@@ -400,7 +400,11 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 	fctx, cancel := context.WithTimeout(ctx, c.cfg.FetchTimeout)
 	listed, err := prov.Models(fctx)
 	cancel()
-	c.record(providerName, seeder, listed, catalogOff, now, err)
+	var sources []models.CatalogSource
+	if reporter, ok := prov.(interface{ CatalogSources() []models.CatalogSource }); ok {
+		sources = reporter.CatalogSources()
+	}
+	c.recordSources(providerName, seeder, listed, sources, catalogOff, now, err)
 }
 
 func (c *Catalog) merge(providerName string, seeded map[string]models.Entry) {
@@ -412,6 +416,10 @@ func (c *Catalog) merge(providerName string, seeded map[string]models.Entry) {
 }
 
 func (c *Catalog) record(providerName string, seeder provider.ModelSeeder, listed []provider.ModelInfo, catalogOff bool, now time.Time, err error) {
+	c.recordSources(providerName, seeder, listed, nil, catalogOff, now, err)
+}
+
+func (c *Catalog) recordSources(providerName string, seeder provider.ModelSeeder, listed []provider.ModelInfo, sources []models.CatalogSource, catalogOff bool, now time.Time, err error) {
 	cur := c.current(providerName)
 	cur.CatalogOff = catalogOff
 	cur.AttemptedAt = now.UnixMilli()
@@ -440,6 +448,9 @@ func (c *Catalog) record(providerName string, seeder provider.ModelSeeder, liste
 		if _, listed := next[id]; listed {
 			continue
 		}
+		if len(sources) > 0 {
+			continue
+		}
 		if seeder != nil {
 			if e, ok := seeder.SeedModel(id); ok {
 				next[id] = withoutEchoedName(id, e)
@@ -451,6 +462,7 @@ func (c *Catalog) record(providerName string, seeder provider.ModelSeeder, liste
 		}
 	}
 	cur.Node = models.NewNode(next)
+	cur.Catalogs = sources
 	cur.RefreshedAt = now.UnixMilli()
 	cur.Error = ""
 	c.publish(providerName, cur)

@@ -81,21 +81,25 @@ type PlanUsage struct {
 }
 
 type Entry struct {
-	Auto       *AutoRoute        `json:"rou2_auto,omitempty"`
-	PlanUsage  *PlanUsage        `json:"plan_usage,omitempty"`
-	Name       string            `json:"name,omitempty"`
-	Context    Context           `json:"context,omitzero"`
-	MaxOutput  int               `json:"max_output,omitempty"`
-	MaxPrompt  int               `json:"max_prompt,omitempty"`
-	Images     *bool             `json:"images,omitempty"`
-	ImageBytes int               `json:"max_prompt_image_size,omitempty"`
-	ImageCount int               `json:"max_prompt_images,omitempty"`
-	Tools      *bool             `json:"tools,omitempty"`
-	Reasoning  *bool             `json:"reasoning,omitempty"`
-	Efforts    []string          `json:"efforts,omitempty"`
-	Hidden     bool              `json:"hidden,omitempty"`
-	Endpoints  []string          `json:"endpoints,omitempty"`
-	Src        map[string]string `json:"src,omitempty"`
+	ProviderMetadata json.RawMessage   `json:"provider_metadata,omitempty"`
+	Discovery        *Discovery        `json:"rou2_discovery,omitempty"`
+	Entitlement      *Entitlement      `json:"rou2_entitlement,omitempty"`
+	Adapter          *Adapter          `json:"rou2_adapter,omitempty"`
+	Auto             *AutoRoute        `json:"rou2_auto,omitempty"`
+	PlanUsage        *PlanUsage        `json:"plan_usage,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Context          Context           `json:"context,omitzero"`
+	MaxOutput        int               `json:"max_output,omitempty"`
+	MaxPrompt        int               `json:"max_prompt,omitempty"`
+	Images           *bool             `json:"images,omitempty"`
+	ImageBytes       int               `json:"max_prompt_image_size,omitempty"`
+	ImageCount       int               `json:"max_prompt_images,omitempty"`
+	Tools            *bool             `json:"tools,omitempty"`
+	Reasoning        *bool             `json:"reasoning,omitempty"`
+	Efforts          []string          `json:"efforts,omitempty"`
+	Hidden           bool              `json:"hidden,omitempty"`
+	Endpoints        []string          `json:"endpoints,omitempty"`
+	Src              map[string]string `json:"src,omitempty"`
 }
 
 func (e Entry) Window(tier string) int {
@@ -137,11 +141,12 @@ func (e *Entry) Mark(field, src string) {
 
 type Provider struct {
 	Node
-	IR          int    `json:"ir,omitempty"`
-	CatalogOff  bool   `json:"catalog_off,omitempty"`
-	RefreshedAt int64  `json:"refreshed_at,omitempty"`
-	AttemptedAt int64  `json:"attempted_at,omitempty"`
-	Error       string `json:"error,omitempty"`
+	Catalogs    []CatalogSource `json:"rou2_catalogs,omitempty"`
+	IR          int             `json:"ir,omitempty"`
+	CatalogOff  bool            `json:"catalog_off,omitempty"`
+	RefreshedAt int64           `json:"refreshed_at,omitempty"`
+	AttemptedAt int64           `json:"attempted_at,omitempty"`
+	Error       string          `json:"error,omitempty"`
 }
 
 type Status struct {

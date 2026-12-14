@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -593,6 +592,9 @@ func (p *Provider) rerouteAfterFailure(ctx context.Context, model string, failed
 }
 
 func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
+	if e, ok := p.cat.lookup(model); ok && e.Adapter != nil && e.Adapter.State == "unsupported" {
+		return "", fmt.Errorf("%s: subscription_adapter_unsupported for model %q (%s)", p.Name(), model, strings.Join(e.Adapter.Reasons, ", "))
+	}
 	if t, ok := p.spec.ruleFor(model); ok {
 		return t, nil
 	}
@@ -611,6 +613,9 @@ func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
 			entry, known = p.cat.lookup(model)
 		}
 		if known {
+			if entry.Adapter != nil && entry.Adapter.State == "unsupported" {
+				return "", fmt.Errorf("%s: subscription_adapter_unsupported for model %q (%s)", p.Name(), model, strings.Join(entry.Adapter.Reasons, ", "))
+			}
 			if t := entryTransport(entry); t != "" {
 				return t, nil
 			}
@@ -766,9 +771,6 @@ func (p *Provider) Models(ctx context.Context) ([]provider.ModelInfo, error) {
 	}
 	out := make([]provider.ModelInfo, 0, len(listed))
 	for _, m := range listed {
-		if p.cachedRoute(m.ID) == "" {
-			continue
-		}
 		e, _ := p.withRefusals(m.ID, m.Entry, true)
 		out = append(out, provider.ModelInfo{ID: m.ID, Provider: p.spec.Name, Entry: e})
 	}
@@ -835,13 +837,17 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	held := p.cat.validator()
 	next, etag := first, ""
 	seen := map[string]bool{}
+	var sources []apimodels.CatalogSource
 	for next != "" && !seen[next] {
 		seen[next] = true
 		ifNoneMatch := ""
 		if next == first {
 			ifNoneMatch = held
 		}
-		page, cursor, tag, err := p.catalogPage(ctx, next, ifNoneMatch)
+		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch)
+		if len(seen) == 1 {
+			sources = statuses
+		}
 		if errors.Is(err, errNotModified) {
 			if kept, ok := p.cat.revalidated(held, p.now()); ok {
 				return kept, nil
@@ -869,13 +875,13 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if len(seen) > 1 {
 		etag = ""
 	}
-	p.cat.store(byID, listed, etag, p.now())
+	p.cat.storeEnvelope(byID, listed, sources, etag, p.now())
 	return listed, nil
 }
 
 var errNotModified = errors.New("catalog not modified")
 
-func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string) ([]catalog.Model, string, string, error) {
+func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
 	resp, err := auth.SendRenewing(p.resolver, func(token string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 		if err != nil {
@@ -894,21 +900,20 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string) ([]
 		return catalogClient.Do(req)
 	})
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%s models: %w", p.spec.Name, err)
+		return nil, "", "", nil, fmt.Errorf("%s models: %w", p.spec.Name, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified && ifNoneMatch != "" {
-		return nil, "", "", errNotModified
+		return nil, "", "", nil, errNotModified
 	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return nil, "", "", fmt.Errorf("%s models %d: %s", p.spec.Name, resp.StatusCode, body)
+		return nil, "", "", nil, fmt.Errorf("%s models: HTTP %d", p.spec.Name, resp.StatusCode)
 	}
-	listed, cursor, err := p.reader.Page(resp.Body)
+	listed, cursor, sources, err := p.reader.Envelope(resp.Body)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%s models: %w", p.spec.Name, err)
+		return nil, "", "", nil, fmt.Errorf("%s models: %w", p.spec.Name, err)
 	}
-	return listed, cursor, resp.Header.Get("ETag"), nil
+	return listed, cursor, resp.Header.Get("ETag"), sources, nil
 }
 
 func snapshotString(snapshot form.Snapshot, key string) string {
