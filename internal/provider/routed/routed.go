@@ -895,17 +895,13 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			if err := ctx.Err(); err != nil {
 				return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 			}
-			current, authErr := p.validateCatalogOwner()
-			if authErr != nil {
+			if _, authErr := p.validateCatalogOwner(); authErr != nil {
 				return nil, authErr
-			}
-			if current != generation {
-				return nil, &catalogScopeError{Code: "discovery_unavailable"}
 			}
 			if err := ctx.Err(); err != nil {
 				return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 			}
-			if kept, ok := p.cat.revalidated(held, p.now(), generation, attempt); ok {
+			if kept, ok := p.cat.revalidated(held, p.now(), attempt); ok {
 				return kept, nil
 			}
 			err = fmt.Errorf("%s models: 304 for a catalog figaro no longer holds", p.spec.Name)

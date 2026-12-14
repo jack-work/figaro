@@ -126,13 +126,10 @@ func (c *catalogCache) validator() string {
 	return c.etag
 }
 
-func (c *catalogCache) revalidated(etag string, at time.Time, generation ...uint64) ([]catalog.Model, bool) {
+func (c *catalogCache) revalidated(etag string, at time.Time, attempt ...uint64) ([]catalog.Model, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(generation) > 0 && c.generation != generation[0] {
-		return nil, false
-	}
-	if len(generation) > 1 && generation[1] < c.completed {
+	if len(attempt) > 0 && attempt[0] < c.completed {
 		return nil, false
 	}
 	if c.listed == nil {
@@ -141,8 +138,8 @@ func (c *catalogCache) revalidated(etag string, at time.Time, generation ...uint
 	if etag == "" || c.etag != etag {
 		return nil, false
 	}
-	if len(generation) > 1 {
-		c.completed = generation[1]
+	if len(attempt) > 0 {
+		c.completed = attempt[0]
 	}
 	c.validated, c.lastErr = at, nil
 	if c.native {

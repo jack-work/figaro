@@ -153,3 +153,29 @@ func TestATransientResolveErrorKeepsNativeRows(t *testing.T) {
 	_, current := p.CatalogAuthority()
 	require.True(t, current)
 }
+
+func TestAStaleTokenAtGenerationZeroIsRefusedBeforeAnyRequest(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	resolver := ownerResolver{resolve: func() (string, error) {
+		switch calls.Add(1) {
+		case 1:
+			return "account-a", nil
+		case 2:
+			close(entered)
+			<-release
+			return "account-a", nil
+		}
+		return "account-b", nil
+	}}
+	var gets atomic.Int32
+	p := nativeOwnerFixture(t, resolver, func(int32) (int, string) { gets.Add(1); return 200, `{"models":[{"slug":"future"}]}` })
+	done := make(chan error, 1)
+	go func() { _, err := p.Models(context.Background()); done <- err }()
+	<-entered
+	_, err := p.owner.Resolve()
+	require.NoError(t, err)
+	close(release)
+	require.Error(t, <-done)
+	require.Zero(t, gets.Load(), "a GET went out with a token the owner no longer accepts")
+}
