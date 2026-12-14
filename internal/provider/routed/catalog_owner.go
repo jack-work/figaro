@@ -66,7 +66,7 @@ func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
 	cache := newCatalogCache(nil)
 	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
 	cache.native = strings.HasSuffix(route, "\x00"+chatgptNativeBase)
-	cache.rejected = true
+	cache.rejected = cache.native
 	return &catalogOwner{inner: inner, original: inner, cache: cache, scope: rand.Text(), route: route}
 }
 
