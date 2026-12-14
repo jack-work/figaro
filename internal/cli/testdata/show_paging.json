@@ -1,0 +1,59 @@
+{
+  "show": [
+    {"name":"reviewer-probe-progress-thinking-final", "why":"a 600 KiB thought splits one turn over pages; --to on that turn must still return all three nodes",
+     "turns":[{"turn":7,"blocks":[{"type":"prose","text":"Synthetic progress"},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer"}]}],
+     "args":["--from","7","--to","7","-j"],
+     "want":[{"turn":7,"from":0,"nodes":3}]},
+    {"name":"single-node-larger-than-a-page",
+     "turns":[{"turn":7,"blocks":[{"type":"prose","text":"x","repeat":614400}]}],
+     "args":["--from","7","--to","7","-j"],
+     "want":[{"turn":7,"from":0,"nodes":1}]},
+    {"name":"one-turn-over-four-pages",
+     "turns":[{"turn":7,"blocks":[{"type":"prose","text":"Synthetic progress"},{"type":"thinking","text":"a","repeat":307200},{"type":"thinking","text":"b","repeat":307200},{"type":"thinking","text":"c","repeat":307200},{"type":"thinking","text":"d","repeat":307200},{"type":"prose","text":"Synthetic final answer"}]}],
+     "args":["--from","7","--to","7","-j"],
+     "want":[{"turn":7,"from":0,"nodes":6}]},
+    {"name":"from-to-spans-split-turns",
+     "turns":[
+       {"turn":7,"blocks":[{"type":"prose","text":"seven"},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"seven final"}]},
+       {"turn":8,"blocks":[{"type":"prose","text":"eight"},{"type":"thinking","text":"y","repeat":614400},{"type":"prose","text":"eight final"}]},
+       {"turn":9,"blocks":[{"type":"prose","text":"nine"},{"type":"thinking","text":"z","repeat":614400},{"type":"prose","text":"nine final"}]}],
+     "args":["--from","7","--to","9","-j"],
+     "want":[{"turn":7,"from":0,"nodes":3},{"turn":8,"from":0,"nodes":3},{"turn":9,"from":0,"nodes":3}]},
+    {"name":"max-bytes-drops-whole-oldest-turns-and-says-so",
+     "turns":[
+       {"turn":7,"blocks":[{"type":"prose","text":"seven"},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"seven final"}]},
+       {"turn":8,"blocks":[{"type":"prose","text":"eight"},{"type":"thinking","text":"y","repeat":614400},{"type":"prose","text":"eight final"}]}],
+     "args":["--from","7","--to","8","--max-bytes","1","-j"],
+     "want":[{"turn":8,"from":0,"nodes":3}], "more_before":true, "notice":"dropped the 1 oldest turn(s)"}
+  ],
+  "gather": [
+    {"name":"pages-of-one-turn-join-whole", "args":["--from","7","--to","7"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{"after":true},"next":{"turn":7,"node":1}}},
+       {"at":{"turn":7,"node":1},"page":{"parts":[{"turn":7,"from":1,"clipped_head":true,"clipped_tail":true,"nodes":[{"type":"thinking","markdown":"b"}]}],"more":{"before":true,"after":true},"next":{"turn":7,"node":2}}},
+       {"at":{"turn":7,"node":2},"page":{"parts":[{"turn":7,"from":2,"clipped_head":true,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true,"after":true},"next":{"turn":8,"node":0}}}],
+     "want":[{"turn":7,"from":0,"markdown":["a","b","c"]}]},
+    {"name":"next-that-does-not-advance-is-an-error", "args":["--from","7","--to","7"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{"after":true},"next":{"turn":7,"node":0}}}],
+     "error":"did not advance"},
+    {"name":"next-that-goes-back-is-an-error", "args":["--from","7","--to","7"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"},{"type":"prose","markdown":"b"}]}],"more":{"after":true},"next":{"turn":7,"node":2}}},
+       {"at":{"turn":7,"node":2},"page":{"parts":[{"turn":7,"from":2,"clipped_head":true,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true,"after":true},"next":{"turn":7,"node":1}}}],
+     "error":"did not advance"},
+    {"name":"a-skipped-node-is-an-error", "args":["--from","7","--to","7"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{"after":true},"next":{"turn":7,"node":2}}},
+       {"at":{"turn":7,"node":2},"page":{"parts":[{"turn":7,"from":2,"clipped_head":true,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true}}}],
+     "error":"gap"},
+    {"name":"a-tail-the-reader-never-got-stays-clipped", "args":["--from","7","--to","7"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{}}}],
+     "want":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}]},
+    {"name":"backward-keeps-the-oldest-turns-missing-head", "args":["--before","9","--last","1"],
+     "pages":[
+       {"backward":true,"at":{"turn":9,"node":0},"page":{"parts":[{"turn":7,"from":1,"clipped_head":true,"nodes":[{"type":"prose","markdown":"b"}]},{"turn":8,"from":0,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true,"after":true},"prev":{"turn":7,"node":1}}}],
+     "want":[{"turn":7,"from":1,"clipped_head":true,"markdown":["b"]},{"turn":8,"from":0,"markdown":["c"]}]}
+  ]
+}

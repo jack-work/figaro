@@ -32,11 +32,10 @@ figaro show "$aria" --from "$turn" --to "$turn" -j > "$work/turn.json"
 figaro show "$aria" --before "$((turn + 1))" --last 1 -j > "$work/turn.full.json"
 ```
 
-**The independent backward read is required.** Bounded forward reads can stop
-inside a byte-paged turn yet still report `from=0`, `sealed=true` and no clipping
-flags. Those fields alone are not a completeness proof. The backward selector
-walks from just after the target until an older turn or the history head,
-reassembling all target nodes. Validate that it selected the same turn, then
+**The independent backward read is required.** It is a second path to the same
+turn, so `from=0`, `sealed=true` and absent clipping flags are never the only
+completeness proof. The backward selector walks from just after the target
+until an older turn or the history head, reassembling all target nodes. Validate that it selected the same turn, then
 compare the complete turn parts, including every node in order, before writing
 anything. If the reads disagree, stop: do not export the short result, pick its
 first prose, or bypass the comparison. This recipe refuses such a turn rather

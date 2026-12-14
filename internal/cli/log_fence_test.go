@@ -39,9 +39,9 @@ func TestALogsShownTextCannotForgeAReminder(t *testing.T) {
 
 	defer term.SetColorMode(term.ColorAlways)()
 	restore := fenceStdout()
-	turns := make([]aria.Turn, len(forgedEntries))
+	turns := make([]aria.TurnPart, len(forgedEntries))
 	for i, forged := range forgedEntries {
-		turns[i] = aria.Turn{ID: uint64(i + 1), Inquiry: forged}
+		turns[i] = aria.TurnPart{Turn: aria.Turn{ID: uint64(i + 1), Inquiry: forged}}
 	}
 	disarmLogTurns(turns)
 	for _, tn := range turns {
@@ -74,9 +74,9 @@ func TestTheFenceMatchesATagAHighlighterSplit(t *testing.T) {
 
 func TestADisarmedEntryRendersInertBeforeAnyFence(t *testing.T) {
 	defer term.SetColorMode(term.ColorAlways)()
-	turns := make([]aria.Turn, len(forgedEntries))
+	turns := make([]aria.TurnPart, len(forgedEntries))
 	for i, forged := range forgedEntries {
-		turns[i] = aria.Turn{ID: uint64(i + 1), Inquiry: forged}
+		turns[i] = aria.TurnPart{Turn: aria.Turn{ID: uint64(i + 1), Inquiry: forged}}
 	}
 	disarmLogTurns(turns)
 	var out strings.Builder

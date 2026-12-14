@@ -68,11 +68,11 @@ func gatherShowWindow(ctx context.Context, acli *sdk.Angelus, figaroID string, o
 	}
 }
 
-func clipToBudget(ts []aria.Turn, maxBytes int) ([]aria.Turn, int) {
+func clipToBudget(ts []aria.TurnPart, maxBytes int) ([]aria.TurnPart, int) {
 	if maxBytes <= 0 || len(ts) == 0 {
 		return ts, 0
 	}
-	size := func(t aria.Turn) int {
+	size := func(t aria.TurnPart) int {
 		n := len(t.Inquiry)
 		for _, node := range t.Nodes {
 			n += len(node.Markdown) + len(node.Output) + len(node.Summary)
@@ -89,6 +89,14 @@ func clipToBudget(ts []aria.Turn, maxBytes int) ([]aria.Turn, int) {
 		drop++
 	}
 	return ts[drop:], drop
+}
+
+func notePartialTurns(ts []aria.TurnPart) {
+	for _, t := range ts {
+		if t.ClippedHead || t.ClippedTail {
+			showNote("turn %d is partial: read %d node(s) from node %d", t.ID, len(t.Nodes), t.From)
+		}
+	}
 }
 
 func showNote(format string, args ...any) {

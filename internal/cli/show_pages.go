@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/rpc"
@@ -13,7 +14,7 @@ const showPageBytes = 512 << 10
 type pageReader func(context.Context, rpc.ReadRequest) (aria.Page, error)
 
 type showTurns struct {
-	turns  []aria.Turn
+	turns  []aria.TurnPart
 	atHead bool
 	atTail bool
 	pages  int
@@ -36,7 +37,10 @@ func gatherShowTurns(ctx context.Context, read pageReader, figaroID string, opts
 			return w, err
 		}
 		w.pages++
-		got := joinParts(page)
+		got, err := joinParts(nil, page.Parts)
+		if err != nil {
+			return w, err
+		}
 		if len(got) == 0 {
 			w.atHead = true
 			return w, nil
@@ -44,7 +48,9 @@ func gatherShowTurns(ctx context.Context, read pageReader, figaroID string, opts
 		if w.pages == 1 {
 			w.atTail = !page.More.After && opts.before < 0
 		}
-		w.turns = prepend(got, w.turns)
+		if w.turns, err = joinParts(got, w.turns); err != nil {
+			return w, err
+		}
 		if !page.More.Before || page.Prev == nil {
 			w.atHead = true
 			return w, nil
@@ -54,19 +60,6 @@ func gatherShowTurns(ctx context.Context, read pageReader, figaroID string, opts
 			return w, nil
 		}
 	}
-}
-
-func prepend(older, newer []aria.Turn) []aria.Turn {
-	if len(older) == 0 {
-		return newer
-	}
-	if len(newer) > 0 && older[len(older)-1].ID == newer[0].ID {
-		seam := older[len(older)-1]
-		seam.Nodes = append(append([]livedoc.Node(nil), seam.Nodes...), newer[0].Nodes...)
-		older = append(older[:len(older)-1], seam)
-		newer = newer[1:]
-	}
-	return append(older, newer...)
 }
 
 func gatherForward(ctx context.Context, read pageReader, figaroID string, opts showOpts) (showTurns, error) {
@@ -84,42 +77,53 @@ func gatherForward(ctx context.Context, read pageReader, figaroID string, opts s
 			return w, err
 		}
 		w.pages++
-		got := joinParts(page)
-		if len(got) == 0 {
+		if len(page.Parts) == 0 {
 			w.atTail = true
 			return w, nil
 		}
 		if w.pages == 1 {
 			w.atHead = !page.More.Before
 		}
-		w.turns = prepend(w.turns, got)
-		last := w.turns[len(w.turns)-1]
+		if w.turns, err = joinParts(w.turns, page.Parts); err != nil {
+			return w, err
+		}
 		if !page.More.After || page.Next == nil {
 			w.atTail = true
 			return w, nil
 		}
-		if opts.to >= 0 && (last.ID >= uint64(opts.to) || page.Next.Turn > uint64(opts.to)) {
+		if opts.to >= 0 && page.Next.Turn > uint64(opts.to) {
 			return w, nil
 		}
-		if *page.Next == at {
-			return w, nil
+		if !anchorBefore(at, *page.Next) {
+			return w, fmt.Errorf("read at turn %d node %d did not advance: next is turn %d node %d", at.Turn, at.Node, page.Next.Turn, page.Next.Node)
 		}
 		at = *page.Next
 	}
 }
 
-func joinParts(p aria.Page) []aria.Turn {
-	var out []aria.Turn
-	for _, part := range p.Parts {
-		if n := len(out); n > 0 && out[n-1].ID == part.ID && part.From > 0 {
-			out[n-1].Nodes = append(out[n-1].Nodes, part.Nodes...)
+func anchorBefore(a, b aria.Anchor) bool {
+	return a.Turn < b.Turn || (a.Turn == b.Turn && a.Node < b.Node)
+}
+
+func joinParts(held, parts []aria.TurnPart) ([]aria.TurnPart, error) {
+	out := append([]aria.TurnPart(nil), held...)
+	for _, part := range parts {
+		n := len(out)
+		if n == 0 || out[n-1].ID != part.ID {
+			part.Nodes = append([]livedoc.Node(nil), part.Nodes...)
+			out = append(out, part)
 			continue
 		}
-		t := part.Turn
-		t.Nodes = append([]livedoc.Node(nil), part.Nodes...)
-		out = append(out, t)
+		prev := &out[n-1]
+		if end := prev.From + uint64(len(prev.Nodes)); part.From != end {
+			return nil, fmt.Errorf("turn %d read with a gap: one piece ends at node %d, the next starts at node %d", part.ID, end, part.From)
+		}
+		head, from := prev.ClippedHead, prev.From
+		nodes := append(append([]livedoc.Node(nil), prev.Nodes...), part.Nodes...)
+		*prev = part
+		prev.From, prev.ClippedHead, prev.Nodes = from, head, nodes
 	}
-	return out
+	return out, nil
 }
 
 func turnsSatisfy(w showTurns, opts showOpts) bool {
@@ -143,7 +147,7 @@ func turnsSatisfy(w showTurns, opts showOpts) bool {
 	}
 }
 
-func selectShowRange(ts []aria.Turn, opts showOpts) (lo, hi int) {
+func selectShowRange(ts []aria.TurnPart, opts showOpts) (lo, hi int) {
 	if len(ts) == 0 {
 		return 0, 0
 	}

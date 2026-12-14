@@ -17,7 +17,7 @@ func disarmLogText(s string) string {
 	return reservedOpening.ReplaceAllString(s, "‹$1")
 }
 
-func disarmLogTurns(turns []aria.Turn) {
+func disarmLogTurns(turns []aria.TurnPart) {
 	for i := range turns {
 		turns[i].Inquiry = disarmLogText(turns[i].Inquiry)
 		segs := make([]aria.InquirySegment, len(turns[i].InquirySegments))

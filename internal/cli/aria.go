@@ -102,10 +102,7 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 	}
 
 	if opts.jsonOut {
-		page := aria.Page{Parts: make([]aria.TurnPart, 0, hi-lo)}
-		for _, t := range turns[lo:hi] {
-			page.Parts = append(page.Parts, aria.TurnPart{Turn: t, From: 0})
-		}
+		page := aria.Page{Parts: turns[lo:hi]}
 		page.More = aria.More{Before: lo > 0 || !w.atHead, After: hi < len(turns) || !w.atTail}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -130,6 +127,7 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 	} else {
 		fmt.Fprintf(stdout, "# aria %s: turns %d..%d, walked back from the tail · [N] is the turn to fork/send at\n\n", ariaName(figaroID), turns[lo].ID, turns[hi-1].ID)
 	}
+	notePartialTurns(turns[lo:hi])
 	for i := lo; i < hi; i++ {
 		u := turns[i]
 		fmt.Fprintln(stdout, term.Dim(fmt.Sprintf("[%d]", u.ID)))

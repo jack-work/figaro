@@ -36,10 +36,10 @@ func turnEntries(firstID uint64, n int, firstLT uint64) []arialog.Entry[message.
 // The walk's decisions without a daemon: when it has read enough, how it rejoins a
 // cut turn, which slice the selector names.
 
-func turnsOf(firstID uint64, n int) []aria.Turn {
-	out := make([]aria.Turn, 0, n)
+func turnsOf(firstID uint64, n int) []aria.TurnPart {
+	out := make([]aria.TurnPart, 0, n)
 	for i := 0; i < n; i++ {
-		out = append(out, aria.Turn{ID: firstID + uint64(i), Sealed: true})
+		out = append(out, aria.TurnPart{Turn: aria.Turn{ID: firstID + uint64(i), Sealed: true}})
 	}
 	return out
 }
@@ -85,7 +85,10 @@ func TestJoinPartsRebuildsASplitTurn(t *testing.T) {
 		{Turn: aria.Turn{ID: 7, Nodes: []livedoc.Node{{Type: livedoc.NodeProse, Markdown: "b"}}}, From: 1},
 		{Turn: aria.Turn{ID: 8, Nodes: []livedoc.Node{{Type: livedoc.NodeProse, Markdown: "c"}}}, From: 0},
 	}}
-	got := joinParts(page)
+	got, err := joinParts(nil, page.Parts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(got) != 2 {
 		t.Fatalf("want 2 turns, got %d: %+v", len(got), got)
 	}
@@ -129,14 +132,14 @@ func TestSelectShowRangeNamesTheSelectorsSlice(t *testing.T) {
 
 // A budget clips the oldest end; the newest turn survives.
 func TestClipToBudgetDropsTheOldestEnd(t *testing.T) {
-	mk := func(id uint64, n int) aria.Turn {
+	mk := func(id uint64, n int) aria.TurnPart {
 		body := make([]byte, n)
 		for i := range body {
 			body[i] = 'x'
 		}
-		return aria.Turn{ID: id, Inquiry: string(body)}
+		return aria.TurnPart{Turn: aria.Turn{ID: id, Inquiry: string(body)}}
 	}
-	ts := []aria.Turn{mk(1, 100), mk(2, 100), mk(3, 100)}
+	ts := []aria.TurnPart{mk(1, 100), mk(2, 100), mk(3, 100)}
 
 	kept, dropped := clipToBudget(ts, 0)
 	if dropped != 0 || len(kept) != 3 {
@@ -144,7 +147,7 @@ func TestClipToBudgetDropsTheOldestEnd(t *testing.T) {
 	}
 	kept, dropped = clipToBudget(ts, 150)
 	if dropped != 2 || len(kept) != 1 || kept[0].ID != 3 {
-		t.Fatalf("the newest turn must survive, got %d dropped, kept %+v", dropped, idsOf(kept))
+		t.Fatalf("the newest turn must survive, got %d dropped, kept %d", dropped, len(kept))
 	}
 	// A single turn larger than the budget is still shown.
 	kept, _ = clipToBudget(ts[:1], 10)

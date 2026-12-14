@@ -16,8 +16,8 @@
     "branch":"main"
   },
   "paging": [
-    {"name":"over-page-progress-thinking-final-refuses", "error_text":"reads disagree", "blocks":[{"type":"prose","text":"Synthetic progress","repeat":1},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer","repeat":1}], "args":["--from","7","--to","7","-j"], "error":true},
-    {"name":"over-page-explicit-final-still-needs-agreement", "blocks":[{"type":"prose","text":"Synthetic progress","repeat":1},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer","repeat":1}], "args":["--from","7","--to","7","-j"], "node":2, "error":true},
+    {"name":"over-page-progress-thinking-final-is-ambiguous", "error_text":"expected exactly one selected output prose node", "blocks":[{"type":"prose","text":"Synthetic progress","repeat":1},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer","repeat":1}], "args":["--from","7","--to","7","-j"], "error":true},
+    {"name":"over-page-explicit-final", "blocks":[{"type":"prose","text":"Synthetic progress","repeat":1},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer","repeat":1}], "args":["--from","7","--to","7","-j"], "node":2, "want_node":2},
     {"name":"single-oversized-prose-is-not-clipped", "blocks":[{"type":"prose","text":"x","repeat":614400}], "args":["--from","7","--to","7","-j"], "want_node":0},
     {"name":"many-pages-preserve-ordered-canonical-nodes", "blocks":[{"type":"prose","text":"Synthetic progress","repeat":1},{"type":"thinking","text":"a","repeat":307200},{"type":"thinking","text":"b","repeat":307200},{"type":"thinking","text":"c","repeat":307200},{"type":"thinking","text":"d","repeat":307200},{"type":"prose","text":"Synthetic final answer","repeat":1}], "args":["--from","7","--to","7","-j"], "error":true},
     {"name":"max-bytes-dropped-selected-turn", "blocks":[{"type":"prose","text":"Synthetic answer","repeat":1}], "args":["--from","7","--to","8","--max-bytes","1","-j"], "error":true, "notice":"oldest turn(s)"},
