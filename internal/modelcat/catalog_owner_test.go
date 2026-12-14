@@ -47,9 +47,11 @@ func TestObservedOwnerRotationWithdrawsPublishedCatalogAndIgnoresOldCallbacks(t 
 	code := "authentication_required"
 	sources := []models.CatalogSource{{Upstream: "seat", Source: "provider_models", Scope: "unproven", Persistence: "memory", ErrorCode: &code, Stale: true}}
 	oldCallback(99, sources)
+	waitFor(t, func() bool { return !c.inflight("gw") })
 	_, found = models.Lookup(c.Snapshot(), "gw", "new")
-	require.True(t, found)
+	require.True(t, found, "a replaced publisher's callback withdrew the current publication")
 	freshCallback(3, sources)
+	waitFor(t, func() bool { return !c.inflight("gw") })
 	_, found = models.Lookup(c.Snapshot(), "gw", "new")
 	require.True(t, found, "delayed callback for a now-validated generation must not withdraw new publication")
 	fresh.current.Store(false)
