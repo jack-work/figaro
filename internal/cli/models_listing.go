@@ -17,13 +17,14 @@ type modelRow struct {
 }
 
 type providerListing struct {
-	Provider    string     `json:"provider"`
-	CatalogOff  bool       `json:"catalog_off,omitempty"`
-	RefreshedAt int64      `json:"refreshed_at,omitempty"`
-	AttemptedAt int64      `json:"attempted_at,omitempty"`
-	Error       string     `json:"error,omitempty"`
-	Stale       bool       `json:"stale"`
-	Models      []modelRow `json:"models"`
+	Catalogs    []models.CatalogSource `json:"rou2_catalogs,omitempty"`
+	Provider    string                 `json:"provider"`
+	CatalogOff  bool                   `json:"catalog_off,omitempty"`
+	RefreshedAt int64                  `json:"refreshed_at,omitempty"`
+	AttemptedAt int64                  `json:"attempted_at,omitempty"`
+	Error       string                 `json:"error,omitempty"`
+	Stale       bool                   `json:"stale"`
+	Models      []modelRow             `json:"models"`
 }
 
 func catalogListings(catalog form.Snapshot, now time.Time, interval func(string) time.Duration) []providerListing {
@@ -31,6 +32,7 @@ func catalogListings(catalog form.Snapshot, now time.Time, interval func(string)
 	out := make([]providerListing, 0, len(provs))
 	for name, p := range provs {
 		l := providerListing{
+			Catalogs:    p.Catalogs,
 			Provider:    name,
 			CatalogOff:  p.CatalogOff,
 			RefreshedAt: p.RefreshedAt,
@@ -82,6 +84,60 @@ func (l providerListing) status(now time.Time) string {
 			at = " " + since(l.AttemptedAt)
 		}
 		parts = append(parts, "failed"+at+": "+l.Error)
+	}
+	for _, source := range l.Catalogs {
+		parts = append(parts, l.sourceStatus(source))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func (l providerListing) sourceStatus(source models.CatalogSource) string {
+	state := "incomplete"
+	switch {
+	case source.ErrorCode != nil:
+		state = *source.ErrorCode
+		if source.Complete {
+			state += " (historical complete)"
+		}
+	case source.Complete:
+		state = "complete"
+		count := 0
+		for _, m := range l.Models {
+			if len(l.Catalogs) == 1 || strings.HasPrefix(m.ID, source.Upstream+"/") {
+				count++
+			}
+		}
+		if count == 0 {
+			state += " empty"
+		}
+	}
+	if source.Stale {
+		state += " stale"
+	}
+	if source.FetchedAt != nil {
+		state += " fetched " + source.FetchedAt.UTC().Format(time.RFC3339)
+	}
+	return source.Upstream + " " + source.Source + "/" + source.Scope + ": " + state
+}
+
+func (m modelRow) discoveryStatus() string {
+	var parts []string
+	if m.Discovery != nil {
+		state := "availability " + m.Discovery.State
+		if m.Discovery.Stale {
+			state += " (stale)"
+		}
+		parts = append(parts, state)
+	}
+	if m.Entitlement != nil {
+		parts = append(parts, "entitlement "+m.Entitlement.State)
+	}
+	if m.Adapter != nil {
+		state := "adapter " + m.Adapter.State
+		if len(m.Adapter.Reasons) > 0 {
+			state += " (" + strings.Join(m.Adapter.Reasons, ", ") + ")"
+		}
+		parts = append(parts, state)
 	}
 	return strings.Join(parts, "; ")
 }

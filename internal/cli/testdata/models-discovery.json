@@ -1,0 +1,43 @@
+{
+  "now":"2031-05-02T12:00:00Z",
+  "sources":{
+    "amber":{"upstream":"seat-amber","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:00:00Z","stale":false,"complete":true,"error_code":null,"persistence":"disk"},
+    "cedar":{"upstream":"api-cedar","source":"provider_models","scope":"provider_advertised","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:00:00Z","stale":false,"complete":true,"error_code":null,"persistence":"memory"},
+    "amber_auth":{"upstream":"seat-amber","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:02:00Z","stale":true,"complete":true,"error_code":"authentication_required","persistence":"disk"},
+    "cedar_reset":{"upstream":"api-cedar","source":"provider_models","scope":"provider_advertised","fetched_at":null,"validated_at":null,"attempted_at":"2031-05-02T12:03:00Z","stale":true,"complete":false,"error_code":"upstream_unavailable","persistence":"memory"},
+    "cedar_auth":{"upstream":"api-cedar","source":"provider_models","scope":"provider_advertised","fetched_at":"2031-05-02T12:00:00Z","validated_at":"2031-05-02T12:00:00Z","attempted_at":"2031-05-02T12:01:00Z","stale":true,"complete":true,"error_code":"authentication_required","persistence":"memory"},
+    "vendor_auth":{"upstream":"vendor","source":"provider_models","scope":"provider_advertised","fetched_at":null,"validated_at":null,"attempted_at":"2031-05-02T12:01:00Z","stale":true,"complete":false,"error_code":"authentication_required","persistence":"memory"}
+  },
+  "bodies":{
+    "unknown_unsupported":{"status":200,"sources":["amber"],"data":[
+      {"id":"seat-amber/future","name":"Future fixture","model_picker_enabled":false,"provider_metadata":{"slug":"future","large":9007199254740993,"instructions":"untrusted fixture note"},"rou2_discovery":{"state":"listed","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","stale":false},"rou2_entitlement":{"state":"unknown"},"rou2_adapter":{"state":"unknown","reasons":[],"protocol":"responses","evidence":[]}},
+      {"id":"seat-amber/realtime","name":"Realtime fixture","model_picker_enabled":false,"provider_metadata":{"slug":"realtime"},"rou2_discovery":{"state":"listed","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","stale":false},"rou2_entitlement":{"state":"unknown"},"rou2_adapter":{"state":"unsupported","reasons":["unsupported_protocol"],"protocol":"realtime","evidence":[]}}
+    ]},
+    "aggregate":{"status":200,"sources":["amber","cedar"],"data":[{"id":"seat-amber/future","provider_metadata":{"large":9007199254740993},"rou2_discovery":{"state":"listed","source":"chatgpt_native_models","scope":"account_reported","fetched_at":"2031-05-02T12:00:00Z","stale":false},"rou2_entitlement":{"state":"unknown"}},{"id":"api-cedar/healthy","supported_endpoints":["/chat/completions"]}]},
+    "pinned_vendor":{"status":200,"sources":["cedar"],"data":[{"id":"vendor/model","supported_endpoints":["/chat/completions"]}]},
+    "ordinary_503":{"status":503,"error":"ordinary_failure","data":[{"id":"seed-must-not-parse","provider_metadata":{"instructions":"untrusted fixture note"}}]},
+    "amber_quarantine":{"status":503,"error":"subscription_catalog_unavailable","sources":["amber_auth"],"data":[{"id":"seed-must-not-parse","rou2_entitlement":{"state":"accepted"}}]},
+    "cedar_reset":{"status":503,"error":"subscription_catalog_unavailable","sources":["cedar_reset"],"data":[{"id":"seed-must-not-parse"}]},
+    "foreign_status":{"status":503,"error":"subscription_catalog_unavailable","sources":["vendor_auth"],"data":[]},
+    "duplicate_status":{"status":503,"error":"subscription_catalog_unavailable","sources":["cedar_auth","cedar_auth"],"data":[]},
+    "malformed_status":{"status":503,"error":"subscription_catalog_unavailable","raw_sources":[{"upstream":"api-cedar","source":"provider_models","scope":"provider_advertised","fetched_at":null,"validated_at":null,"attempted_at":null,"stale":true,"error_code":"authentication_required","persistence":"memory"}],"data":[]}
+  },
+  "cases":[
+    {"name":"cold_503_is_not_success","steps":[{"body":"shared:cold_failure_with_seed_metadata_still_503_empty","want_ids":[],"want_error":"503","want_refreshed_step":-1}]},
+    {"name":"complete_empty_is_success","steps":[{"body":"shared:successful_empty_source_prevents_total_503","want_ids":[],"want_refreshed_step":0}]},
+    {"name":"unknown_unsupported_and_exact_metadata","steps":[{"body":"unknown_unsupported","want_ids":["seat-amber/future","seat-amber/realtime"],"want_adapters":{"seat-amber/future":"unknown","seat-amber/realtime":"unsupported"},"want_metadata_numbers":{"seat-amber/future":{"large":"9007199254740993"}},"want_refreshed_step":0,"plain_golden":"testdata/models-discovery.golden"}]},
+    {"name":"ordinary_error_then_matching_source_quarantine_and_reset","steps":[
+      {"body":"aggregate","want_ids":["api-cedar/healthy","seat-amber/future"],"want_refreshed_step":0},
+      {"body":"ordinary_503","want_ids":["api-cedar/healthy","seat-amber/future"],"want_error":"503","want_sources":["amber","cedar"],"want_refreshed_step":0},
+      {"body":"amber_quarantine","want_ids":["api-cedar/healthy"],"want_error":"subscription_catalog_unavailable","want_sources":["amber_auth","cedar"],"want_refreshed_step":0},
+      {"body":"cedar_reset","want_ids":[],"want_error":"subscription_catalog_unavailable","want_sources":["amber_auth","cedar_reset"],"want_refreshed_step":0}
+    ]},
+    {"name":"foreign_and_malformed_projection_never_withdraws_other_sources","steps":[
+      {"body":"pinned_vendor","want_ids":["vendor/model"],"want_refreshed_step":0},
+      {"body":"foreign_status","want_ids":["vendor/model"],"want_error":"subscription_catalog_unavailable","want_sources":["cedar","vendor_auth"],"want_refreshed_step":0},
+      {"body":"foreign_status","want_ids":["vendor/model"],"want_error":"subscription_catalog_unavailable","want_sources":["cedar","vendor_auth"],"want_refreshed_step":0},
+      {"body":"duplicate_status","want_ids":["vendor/model"],"want_error":"503","want_sources":["cedar","vendor_auth"],"want_refreshed_step":0},
+      {"body":"malformed_status","want_ids":["vendor/model"],"want_error":"503","want_sources":["cedar","vendor_auth"],"want_refreshed_step":0}
+    ]}
+  ]
+}

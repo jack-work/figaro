@@ -89,4 +89,16 @@ func printModels(listings []providerListing, now time.Time) {
 	for _, line := range tabulate(cells, modelCols, 0) {
 		fmt.Fprintln(stdout, line)
 	}
+	details := false
+	for _, l := range listings {
+		for _, m := range l.pickable() {
+			if state := m.discoveryStatus(); state != "" {
+				if !details {
+					fmt.Fprintln(stdout)
+					details = true
+				}
+				fmt.Fprintln(stdout, pitText(l.Provider+"/"+m.ID+": "+state))
+			}
+		}
+	}
 }
