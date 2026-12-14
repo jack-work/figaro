@@ -150,14 +150,14 @@
         base = {
           unit = goCheck {
             name = "unit";
-            inputs = [ pkgs.git pkgs.util-linux ];
+            inputs = [ pkgs.git pkgs.util-linux pkgs.python3 ];
             script = "go test -short -timeout 30m ./...";
           };
 
           race = goCheck {
             name = "race";
             cgo = "1";
-            inputs = [ pkgs.gcc pkgs.git pkgs.util-linux ];
+            inputs = [ pkgs.gcc pkgs.git pkgs.util-linux pkgs.python3 ];
             script = "go test -race -short -timeout 60m ./...";
           };
 
