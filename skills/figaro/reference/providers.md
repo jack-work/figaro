@@ -98,8 +98,11 @@ missing limits or booleans stay unknown. `rou2_catalogs` on the provider envelop
 records authorized source status, including successful empty sources and
 quarantine with no rows. A healthy source survives another source's failure.
 HTTP 503 data is never parsed as a successful catalog. Failed refreshes retain
-same-owner last-good content with its original fetch time, marked stale; auth
-quarantine removes current rows rather than restoring seeds. Provider prompts,
+last-good content with its original fetch time, marked stale. A typed
+`subscription_catalog_unavailable` 503 is read for source status only: an
+authentication or permission quarantine, or a reset with no accepted snapshot,
+removes the rows of that exact upstream if it once published a successful
+snapshot, and never restores seeds. Provider prompts,
 tools, policy and unfamiliar fields inside raw metadata never configure requests.
 
 Each provider reads its list through a mapping: per field, paths into a
@@ -159,12 +162,12 @@ aria's history keeps its images.
 1. The first `[[routing.rule]]` whose `model` glob matches.
 2. The catalog: `GET base_url + routing.catalog`, then the model's
    `supported_endpoints`. Preference: `responses-ws` > `responses` > `messages` >
-   `chat`. A `ws:` prefix marks a socket. The cache belongs to one in-process
-   credential owner, not a gateway name or URL. Reusing that owner keeps its
-   warm cache; replacing it requires a cold refresh. Native account catalogs
-   and rou2 source snapshots are never restored from persisted `@models` as
-   current account authority. A generic catalog can seed routing from that
-   historical form. A catalog older than 30 minutes is refreshed beside the
+   `chat`. A `ws:` prefix marks a socket. One in-process catalog serves every
+   figaro of a provider with the same base URL and catalog configuration; a
+   changed configuration starts a cold one. The native ChatGPT catalog and
+   rou2 source snapshots are never restored from persisted `@models` as current
+   account authority. A generic catalog can seed routing from that historical
+   form. A catalog older than 30 minutes is refreshed beside the
    turn, with `If-None-Match` when the last fetch was one page with an `ETag`.
    A matching 304 advances validation time, not content fetch time. A turn
    waits for the catalog only when it knows nothing yet and the model is not
@@ -179,15 +182,23 @@ order. Missing capability metadata does not prove incompatibility: an unknown
 model can use an explicitly configured generic transport under the existing
 permissions.
 
-Credential changes observed by the resolver invalidate that owner's catalog;
-refreshing a token conservatively loses its cache too. Auth rejection withdraws
-current rows, while same-owner transport failures retain last-good content.
+Only the native ChatGPT catalog is account-scoped. Every read of it is checked
+against the credential the reading figaro resolved; a changed credential,
+including a token refresh, rotates the shared catalog, drops it, and withdraws
+its `@models` rows on the existing catalog worker. Two figaros signed in to
+different accounts on one provider make the shared catalog flap; neither reads
+the other's rows. A resolver that mints a token per call stops the native catalog
+caching after a minute of churn: each listing then answers from its own fetch.
+Copilot, Gemini, rou2 and other generic catalogs get no account isolation:
+they keep last-good on 401 as before, and rou2 subscription sources are
+withdrawn only by their typed 503 status.
+
 Persisted `@models` is historical metadata, never verified current entitlement.
-Its withdrawal is queued on the existing catalog worker when a change is
-observed. There is no global sign-in notification or hard revocation-latency
-bound: the resolver has no cancellation context, so a stalled resolve can delay
-that worker even after its fetch context is canceled. A late result or callback
-cannot overwrite or withdraw a newer validated generation or replacement owner.
+After a restart, catalogs whose sources are memory-only are shown stale and
+refreshed at once. There is no global sign-in notification or hard
+revocation-latency bound: the resolver has no cancellation context, so a stalled
+resolve can delay the catalog worker even after its fetch context is canceled. A
+late result or callback cannot overwrite or withdraw a newer generation.
 
 ## How often a list is read
 
@@ -443,9 +454,11 @@ only for an explicit authorized user request, never a discovery trial.
 
 Native ChatGPT discovery is memory-only, rejects redirects, and applies a
 2 MiB decoded whole-refresh budget, 10,000 rows, 100 pages and a 10-second
-cancellation context. A contextless credential resolve can exceed that deadline;
+cancellation context; generic and rou2 catalogs keep their previous tolerance.
+Its GET sends the Responses identity headers except the inference-only
+`OpenAI-Beta` and `Content-Type`, as Codex does at that tag. A contextless credential resolve can exceed that deadline;
 late canceled results cannot publish. A matching ETag revalidates only existing
-same-owner, same-generation complete content. Direct Anthropic already uses
+same-generation complete content. Direct Anthropic already uses
 OAuth-capable `/v1/models`, but its owner isolation, whole-refresh budgets and
 error sanitization are a separate follow-up: do not assume equivalent guarantees.
 
