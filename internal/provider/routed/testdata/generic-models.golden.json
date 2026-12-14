@@ -1,0 +1,95 @@
+{
+ "after_401": {
+  "golden-generic": {
+   "attempted_at": 1900003600000,
+   "error": "present",
+   "ir": 3,
+   "models": {
+    "picker": {
+     "hidden": true,
+     "src": {
+      "hidden": "api",
+      "tools": "api"
+     },
+     "tools": true
+    },
+    "plain": {
+     "context": {
+      "default": 64000
+     },
+     "name": "Plain duplicate",
+     "src": {
+      "context": "api",
+      "name": "api"
+     }
+    }
+   },
+   "refreshed_at": 1900000000000,
+   "upstreams": {
+    "vendor": {
+     "models": {
+      "routed": {
+       "context": {
+        "default": 200000
+       },
+       "images": false,
+       "src": {
+        "context": "api",
+        "images": "api",
+        "tools": "api"
+       },
+       "tools": true
+      }
+     }
+    }
+   }
+  }
+ },
+ "gets": 2,
+ "listed": {
+  "golden-generic": {
+   "attempted_at": 1900000000000,
+   "ir": 3,
+   "models": {
+    "picker": {
+     "hidden": true,
+     "src": {
+      "hidden": "api",
+      "tools": "api"
+     },
+     "tools": true
+    },
+    "plain": {
+     "context": {
+      "default": 64000
+     },
+     "name": "Plain duplicate",
+     "src": {
+      "context": "api",
+      "name": "api"
+     }
+    }
+   },
+   "refreshed_at": 1900000000000,
+   "upstreams": {
+    "vendor": {
+     "models": {
+      "routed": {
+       "context": {
+        "default": 200000
+       },
+       "images": false,
+       "src": {
+        "context": "api",
+        "images": "api",
+        "tools": "api"
+       },
+       "tools": true
+      }
+     }
+    }
+   }
+  }
+ },
+ "other_figaro_route": "chat"
+}

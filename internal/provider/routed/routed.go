@@ -872,6 +872,9 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	var sources []apimodels.CatalogSource
 	remaining := int64(2 << 20)
 	for next != "" {
+		if !p.nativeCatalog() && seen[next] {
+			break
+		}
 		if seen[next] || len(seen) >= 100 {
 			return nil, &catalogScopeError{Code: "invalid_response"}
 		}
@@ -914,7 +917,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			etag = tag
 		}
 		listed = append(listed, page...)
-		if len(listed) > 10000 {
+		if p.nativeCatalog() && len(listed) > 10000 {
 			return nil, &catalogScopeError{Code: "invalid_response"}
 		}
 		next = ""
@@ -931,7 +934,7 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	}
 	byID := make(map[string]apimodels.Entry, len(listed))
 	for _, m := range listed {
-		if _, duplicate := byID[m.ID]; duplicate {
+		if _, duplicate := byID[m.ID]; duplicate && p.nativeCatalog() {
 			return nil, &catalogScopeError{Code: "invalid_response"}
 		}
 		byID[m.ID] = m.Entry
@@ -1011,6 +1014,13 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", "", nil, p.catalogOwnerError(resp.StatusCode, *generation)
 	}
+	if !p.nativeCatalog() {
+		listed, cursor, sources, err := p.reader.Envelope(resp.Body)
+		if err != nil {
+			return nil, "", "", nil, fmt.Errorf("%s models: %w", p.spec.Name, err)
+		}
+		return listed, cursor, resp.Header.Get("ETag"), sources, nil
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, *remaining+1))
 	if err != nil {
 		return nil, "", "", nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
@@ -1019,18 +1029,11 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 		return nil, "", "", nil, &catalogScopeError{Code: "invalid_response"}
 	}
 	*remaining -= int64(len(data))
-	var listed []catalog.Model
-	var cursor string
-	var sources []apimodels.CatalogSource
-	if p.nativeCatalog() {
-		listed, cursor, err = p.reader.NativePage(bytes.NewReader(data))
-	} else {
-		listed, cursor, sources, err = p.reader.Envelope(bytes.NewReader(data))
-	}
+	listed, cursor, err := p.reader.NativePage(bytes.NewReader(data))
 	if err != nil {
 		return nil, "", "", nil, &catalogScopeError{Code: "invalid_response", Cause: err}
 	}
-	return listed, cursor, resp.Header.Get("ETag"), sources, nil
+	return listed, cursor, resp.Header.Get("ETag"), nil, nil
 }
 
 func snapshotString(snapshot form.Snapshot, key string) string {

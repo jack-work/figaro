@@ -64,21 +64,66 @@ func TestSubscriptionInterfaceProjection(t *testing.T) {
 	require.Greater(t, checked, 8)
 }
 
-func TestDiscoveryRejectsMalformedOrOversizedMetadata(t *testing.T) {
-	r, err := New(Mapping{List: "data"}, nil)
+func TestReaderCases(t *testing.T) {
+	raw, err := os.ReadFile("testdata/reader-cases.json")
 	require.NoError(t, err)
-	cases := []string{
-		`{"data":[{"id":"future","provider_metadata":[]}]}`,
-		`{"data":[{"id":"future","rou2_entitlement":{"state":"accepted"}}]}`,
-		`{"data":[{"id":"future","rou2_adapter":{"state":"supported","protocol":"invented"}}]}`,
-		`{"data":[{"id":"future"},{"id":"future"}]}`,
-		`{"data":[]} {}`,
-		`{"data":[],"rou2_catalogs":[{"upstream":"x","fetched_at":123}]}`,
-		`{"data":[{"id":"future","provider_metadata":{"large":"` + strings.Repeat("x", 2<<20) + `"}}]}`,
+	var fixture struct {
+		Status json.RawMessage `json:"status"`
+		Cases  []struct {
+			Name      string   `json:"name"`
+			Reader    string   `json:"reader"`
+			Body      string   `json:"body"`
+			PadBytes  int      `json:"pad_bytes"`
+			Want      string   `json:"want"`
+			IDs       []string `json:"ids"`
+			Upstreams []string `json:"upstreams"`
+		} `json:"cases"`
 	}
-	for i, body := range cases {
-		_, _, _, err := r.Envelope(strings.NewReader(body))
-		require.Error(t, err, "case %d", i)
+	require.NoError(t, json.Unmarshal(raw, &fixture))
+	slash := strings.Replace(string(fixture.Status), `"upstream":"seat"`, `"upstream":"seat/other"`, 1)
+	envelope, err := New(Mapping{List: "data"}, nil)
+	require.NoError(t, err)
+	native, err := New(Mapping{List: "models", ID: []string{"slug"}}, nil)
+	require.NoError(t, err)
+	for _, c := range fixture.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			body := strings.NewReplacer("STATUS_SLASH", slash, "STATUS", string(fixture.Status), "PAD", strings.Repeat("x", c.PadBytes),
+				"DEEP", strings.Repeat("[", 130)+"0"+strings.Repeat("]", 130)).Replace(c.Body)
+			var ids, upstreams []string
+			switch c.Reader {
+			case "envelope":
+				var listed []Model
+				listed, _, _, err = envelope.Envelope(strings.NewReader(body))
+				for _, m := range listed {
+					ids = append(ids, m.ID)
+				}
+			case "native":
+				var listed []Model
+				listed, _, err = native.NativePage(strings.NewReader(body))
+				for _, m := range listed {
+					ids = append(ids, m.ID)
+				}
+			case "failed":
+				var sources []models.CatalogSource
+				sources, err = envelope.FailedSources(strings.NewReader(body))
+				for _, s := range sources {
+					upstreams = append(upstreams, s.Upstream)
+				}
+			default:
+				t.Fatalf("unknown reader %q", c.Reader)
+			}
+			if c.Want == "reject" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			if c.IDs != nil {
+				require.Equal(t, c.IDs, append([]string{}, ids...))
+			}
+			if c.Upstreams != nil {
+				require.Equal(t, c.Upstreams, upstreams)
+			}
+		})
 	}
 }
 

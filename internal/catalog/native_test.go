@@ -7,24 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNativeCatalogRejectsAmbiguousUnsafeOrOversizedRecords(t *testing.T) {
-	reader, err := New(Mapping{List: "models", ID: []string{"slug"}}, nil)
-	require.NoError(t, err)
-	for _, body := range []string{
-		`{"models":[{}]}`,
-		`{"models":[{"slug":"route/model"}]}`,
-		`{"models":[{"slug":" surrounding "}]}`,
-		`{"models":[{"slug":"control\u0000"}]}`,
-		`{"models":[{"slug":"duplicate"},{"slug":"duplicate"}]}`,
-		`{"models":[{"slug":"duplicate-key","future":1,"future":2}]}`,
-		`{"models":[{"slug":"deep","future":` + strings.Repeat("[", 130) + `0` + strings.Repeat("]", 130) + `}]}`,
-		`{"models":[{"slug":"long","future":"` + strings.Repeat("x", 2<<20) + `"}]}`,
-	} {
-		_, _, err := reader.NativePage(strings.NewReader(body))
-		require.Error(t, err)
-	}
-}
-
 func TestNativeCatalogNeverInterpretsGatewayMetadataOrProviderInstructions(t *testing.T) {
 	reader, err := New(Mapping{List: "models", ID: []string{"slug"}}, nil)
 	require.NoError(t, err)

@@ -263,9 +263,18 @@ func (r *Reader) NativePage(body io.Reader) ([]Model, string, error) {
 }
 
 func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor string, sources []models.CatalogSource, err error) {
-	root, err := catalogDocument(body)
-	if err != nil {
-		return nil, "", nil, err
+	var root any
+	if native {
+		root, err = catalogDocument(body)
+		if err != nil {
+			return nil, "", nil, err
+		}
+	} else {
+		dec := json.NewDecoder(body)
+		dec.UseNumber()
+		if err := dec.Decode(&root); err != nil {
+			return nil, "", nil, fmt.Errorf("catalog: %w", err)
+		}
 	}
 	if !native {
 		sources, err = readSources(at(root, []string{"rou2_catalogs"}))
@@ -281,7 +290,7 @@ func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor s
 		}
 		return nil, "", nil, fmt.Errorf("catalog: no list at %s", where)
 	}
-	if len(list) > 10000 {
+	if native && len(list) > 10000 {
 		return nil, "", nil, fmt.Errorf("catalog: too many models")
 	}
 	listed = make([]Model, 0, len(list))
@@ -297,7 +306,7 @@ func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor s
 		if native && !nativeID(id) {
 			return nil, "", nil, fmt.Errorf("catalog: invalid native model id")
 		}
-		if seen[id] {
+		if native && seen[id] {
 			return nil, "", nil, fmt.Errorf("catalog: duplicate model id")
 		}
 		seen[id] = true
