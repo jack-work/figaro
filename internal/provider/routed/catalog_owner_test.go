@@ -3,13 +3,16 @@ package routed
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jack-work/figaro/api/models"
+	"github.com/jack-work/figaro/internal/auth"
 	"github.com/jack-work/figaro/internal/catalog"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/stretchr/testify/require"
@@ -40,7 +43,7 @@ func TestCatalogOwnerRejectsSlowOldResolveCompletion(t *testing.T) {
 			return "synthetic-old", nil
 		}
 		return "synthetic-new", nil
-	}}, "fixture\x00https://invalid.example")
+	}}, "fixture\x00"+chatgptNativeBase)
 	done := make(chan struct{})
 	go func() { defer close(done); _, _ = o.Resolve() }()
 	<-entered
@@ -99,20 +102,70 @@ func TestCanceledStalledResolveCannotAffectReplacementPublication(t *testing.T) 
 	require.Equal(t, int32(1), gets.Load())
 }
 
-func TestOwnerReplacementHasNoNameBaseOrIRAuthority(t *testing.T) {
-	spec := Spec{Name: t.Name(), BaseURL: func() string { return "https://chatgpt.com/backend-api/codex" }, Catalog: "/models?client_version=0.177.4", Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
+func freshCatalogOwners(t *testing.T) {
+	t.Helper()
+	clear := func() {
+		catalogOwners.Range(func(k, _ any) bool { catalogOwners.Delete(k); return true })
+	}
+	clear()
+	t.Cleanup(clear)
+}
+
+func TestNativeBuildsShareAWarmCatalogButNeverAcrossCredentials(t *testing.T) {
+	freshCatalogOwners(t)
+	var gets atomic.Int32
+	held := catalogClient
+	catalogClient = &http.Client{Transport: nativeCatalogRoundTrip(func(req *http.Request) (*http.Response, error) {
+		gets.Add(1)
+		body := fmt.Sprintf(`{"models":[{"slug":"%s-only"}]}`, strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "))
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	t.Cleanup(func() { catalogClient = held })
+	spec := Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
+	build := func(token string) *Provider {
+		p, err := New(spec, provider.Knobs{}, staticToken(token), nil)
+		require.NoError(t, err)
+		return p
+	}
+	first, second := build("account-a"), build("account-a")
+	require.Same(t, first.cat, second.cat)
+	_, err := first.Models(context.Background())
+	require.NoError(t, err)
+	_, warm := second.lookup("account-a-only")
+	require.True(t, warm, "a second Build with the same credential must reuse the warm catalog")
+	require.Equal(t, int32(1), gets.Load())
+
+	a, b := build("account-a"), build("account-b")
+	for round := 0; round < 3; round++ {
+		for _, side := range []struct {
+			p      *Provider
+			mine   string
+			theirs string
+		}{{a, "account-a-only", "account-b-only"}, {b, "account-b-only", "account-a-only"}} {
+			listed, err := side.p.Models(context.Background())
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+			require.Equal(t, side.mine, listed[0].ID)
+			_, leaked := side.p.lookup(side.theirs)
+			require.False(t, leaked, "round %d: %s read another credential's row", round, side.mine)
+			for _, s := range side.p.CatalogSources() {
+				require.Nil(t, s.ErrorCode)
+			}
+		}
+		_, foreign := a.lookup("account-b-only")
+		require.False(t, foreign, "round %d: a figaro read rows another credential published", round)
+	}
+}
+
+func TestNativeOwnerNeverSeedsFromPersistedIR(t *testing.T) {
+	freshCatalogOwners(t)
+	spec := Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
 	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
-	p.cat.store(map[string]models.Entry{"old": {}}, []catalog.Model{{ID: "old"}}, "tag", nowForOwnerTest())
-	q, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
-	require.NoError(t, err)
-	require.NotSame(t, p.cat, q.cat)
-	require.NotEqual(t, p.owner.scope, q.owner.scope)
-	q.seedFromIR(persistedIR(t, spec.Name, nowForOwnerTest(), "old"))
-	require.True(t, q.cat.empty())
-	reused, err := New(spec, provider.Knobs{}, p.resolver, nil)
-	require.NoError(t, err)
-	require.Same(t, p.cat, reused.cat)
+	p.seedFromIR(persistedIR(t, spec.Name, nowForOwnerTest(), "old"))
+	require.True(t, p.cat.empty())
+	_, current := p.CatalogAuthority()
+	require.False(t, current, "a native owner starts without authority")
 }
 
 func TestChangedCatalogConfigurationIsolatesInflightPublication(t *testing.T) {
@@ -138,7 +191,6 @@ func TestChangedCatalogConfigurationIsolatesInflightPublication(t *testing.T) {
 	q, err := New(changed, provider.Knobs{}, p.resolver, nil)
 	require.NoError(t, err)
 	require.NotSame(t, p.cat, q.cat)
-	require.NotEqual(t, p.owner.scope, q.owner.scope)
 	_, err = q.Models(context.Background())
 	require.NoError(t, err)
 	close(release)
@@ -170,18 +222,30 @@ func TestOwnerConfigurationComparisonKeepsAnImmutableCopy(t *testing.T) {
 	}
 }
 
+func nativeOwnerFixture(t *testing.T, resolver auth.TokenResolver, respond func(n int32) (int, string)) *Provider {
+	t.Helper()
+	freshCatalogOwners(t)
+	var calls atomic.Int32
+	held := catalogClient
+	catalogClient = &http.Client{Transport: nativeCatalogRoundTrip(func(req *http.Request) (*http.Response, error) {
+		status, body := respond(calls.Add(1))
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	t.Cleanup(func() { catalogClient = held })
+	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}, provider.Knobs{}, resolver, nil)
+	require.NoError(t, err)
+	return p
+}
+
 func TestCatalogInvalidationDuringFetchCannotPublishOldRows(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(entered)
-		<-release
-		fmt.Fprint(w, `{"data":[{"id":"old"}]}`)
-	}))
-	defer srv.Close()
 	var token atomic.Value
 	token.Store("synthetic-a")
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, ownerResolver{resolve: func() (string, error) { return token.Load().(string), nil }}, nil)
-	require.NoError(t, err)
+	p := nativeOwnerFixture(t, ownerResolver{resolve: func() (string, error) { return token.Load().(string), nil }}, func(int32) (int, string) {
+		close(entered)
+		<-release
+		return 200, `{"models":[{"slug":"old"}]}`
+	})
 	done := make(chan error, 1)
 	go func() { _, err := p.Models(context.Background()); done <- err }()
 	<-entered
@@ -197,21 +261,16 @@ func TestCatalogInvalidationDuringFetchCannotPublishOldRows(t *testing.T) {
 
 func TestLateOldGenerationAuthErrorCannotQuarantineNewSuccess(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
-			close(entered)
-			<-release
-			w.WriteHeader(403)
-			return
-		}
-		fmt.Fprint(w, `{"data":[{"id":"new"}]}`)
-	}))
-	defer srv.Close()
 	var token atomic.Value
 	token.Store("synthetic-a")
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, ownerResolver{resolve: func() (string, error) { return token.Load().(string), nil }}, nil)
-	require.NoError(t, err)
+	p := nativeOwnerFixture(t, ownerResolver{resolve: func() (string, error) { return token.Load().(string), nil }}, func(n int32) (int, string) {
+		if n == 1 {
+			close(entered)
+			<-release
+			return 403, ""
+		}
+		return 200, `{"models":[{"slug":"new"}]}`
+	})
 	done := make(chan error, 1)
 	go func() { _, err := p.Models(context.Background()); done <- err }()
 	<-entered
@@ -221,11 +280,13 @@ func TestLateOldGenerationAuthErrorCannotQuarantineNewSuccess(t *testing.T) {
 	require.Len(t, listed, 1)
 	close(release)
 	require.Error(t, <-done)
-	_, found := p.cat.lookup("new")
+	_, found := p.lookup("new")
 	require.True(t, found)
 	_, current := p.CatalogAuthority()
 	require.True(t, current)
-	require.Empty(t, p.CatalogSources())
+	for _, s := range p.CatalogSources() {
+		require.Nil(t, s.ErrorCode)
+	}
 }
 
 func TestLateTypedFailureCannotWithdrawANewerSuccess(t *testing.T) {
@@ -260,7 +321,6 @@ func TestLateTypedFailureCannotWithdrawANewerSuccess(t *testing.T) {
 	require.ErrorContains(t, <-done, "subscription_catalog_unavailable")
 	_, found := p.cat.lookup("seat/new")
 	require.True(t, found, "an older attempt's 503 withdrew a newer success")
-	require.Empty(t, p.CatalogWithdrawals())
 	sources := p.CatalogSources()
 	require.Len(t, sources, 1)
 	require.Nil(t, sources[0].ErrorCode)

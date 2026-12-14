@@ -184,13 +184,9 @@ func (d *DeclaredProvider) Models(ctx context.Context) ([]provider.ModelInfo, er
 		out[idxByID[id]].Efforts = rs
 	}
 	d.shared.store(matched, suffixed, rungs)
-	d.cat.mu.Lock()
 	for _, m := range out {
-		if _, exists := d.cat.entries[m.ID]; !exists {
-			d.cat.entries[m.ID] = m.Entry
-		}
+		d.remember(m.ID, m.Entry)
 	}
-	d.cat.mu.Unlock()
 	return out, nil
 }
 
@@ -266,12 +262,8 @@ func (d *DeclaredProvider) Send(ctx context.Context, in provider.SendInput, bus 
 			applyOutbound := d.mapRe == nil || matched || (!d.shared.populated() && d.mapRe.MatchString(outbound))
 			if outbound != "" && applyOutbound {
 				if outbound != model {
-					if e, known := d.cat.lookup(model); known {
-						d.cat.mu.Lock()
-						if _, exists := d.cat.entries[outbound]; !exists {
-							d.cat.entries[outbound] = e
-						}
-						d.cat.mu.Unlock()
+					if e, known := d.lookup(model); known {
+						d.remember(outbound, e)
 					}
 				}
 				in.Snapshot = in.Snapshot.SetPath("system.model", mustJSONString(outbound))

@@ -104,10 +104,11 @@ type Rule struct {
 }
 
 type Spec struct {
-	Name         string
-	BaseURL      func() string
-	AuthOptional bool
-	AuthStyle    provider.AuthStyle
+	accountScoped bool
+	Name          string
+	BaseURL       func() string
+	AuthOptional  bool
+	AuthStyle     provider.AuthStyle
 
 	Headers          map[string]string
 	TransportHeaders map[Transport]map[string]string

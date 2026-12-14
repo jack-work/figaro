@@ -2,10 +2,10 @@ package routed
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jack-work/figaro/api/models"
@@ -32,10 +32,13 @@ type catalogOwner struct {
 	inner         auth.TokenResolver
 	original      auth.TokenResolver
 	cache         *catalogCache
-	scope         string
 	route         string
 	configuration []byte
+	generation    uint64
+	valid         bool
 }
+
+var catalogOwners sync.Map
 
 func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	route := spec.Name + "\x00" + strings.TrimRight(spec.BaseURL(), "/")
@@ -44,8 +47,9 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 		Mapping      catalog.Mapping
 		Overrides    map[string]catalog.Override
 		Headers      map[string]string
+		Transport    map[string]string
 		AuthOptional bool
-	}{spec.Catalog, spec.Mapping, spec.Overrides, spec.Headers, spec.AuthOptional})
+	}{spec.Catalog, spec.Mapping, spec.Overrides, spec.Headers, spec.TransportHeaders[Responses], spec.AuthOptional})
 	if held, ok := resolver.(*catalogOwner); ok {
 		if held.route == route && bytes.Equal(held.configuration, configuration) {
 			return held
@@ -56,18 +60,20 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	if spec.AuthOptional {
 		resolver = auth.Optional(resolver)
 	}
-	owner := newCatalogOwner(resolver, route)
-	owner.original = original
-	owner.configuration = configuration
-	return owner
+	shared, _ := catalogOwners.LoadOrStore(route+"\x00"+string(configuration), newOwnerCache(route, spec.accountScoped))
+	return &catalogOwner{inner: resolver, original: original, cache: shared.(*catalogCache), route: route, configuration: configuration}
+}
+
+func newOwnerCache(route string, accountScoped bool) *catalogCache {
+	cache := newCatalogCache(nil)
+	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
+	cache.native = accountScoped
+	cache.rejected = cache.native
+	return cache
 }
 
 func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
-	cache := newCatalogCache(nil)
-	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
-	cache.native = strings.HasSuffix(route, "\x00"+chatgptNativeBase)
-	cache.rejected = cache.native
-	return &catalogOwner{inner: inner, original: inner, cache: cache, scope: rand.Text(), route: route}
+	return &catalogOwner{inner: inner, original: inner, cache: newOwnerCache(route, strings.HasSuffix(route, "\x00"+chatgptNativeBase)), route: route}
 }
 
 func (o *catalogOwner) Resolve() (string, error) {
@@ -83,7 +89,7 @@ func (o *catalogOwner) Resolve() (string, error) {
 	c.mu.Lock()
 	if ticket > c.accepted {
 		c.accepted = ticket
-		if err != nil || (c.hasCredential && token != c.credential) {
+		if c.native && (err != nil || (c.hasCredential && token != c.credential)) {
 			code := "discovery_unavailable"
 			if _, needsSignIn := auth.SignInNeeded(err); needsSignIn {
 				code = "authentication_required"
@@ -94,6 +100,8 @@ func (o *catalogOwner) Resolve() (string, error) {
 			c.credential, c.hasCredential = token, true
 		}
 	}
+	o.valid = err == nil && c.hasCredential && token == c.credential
+	o.generation = c.generation
 	c.mu.Unlock()
 	if notify != nil {
 		notify(generation, sources)
@@ -107,12 +115,13 @@ func (o *catalogOwner) Invalidate(token string) error {
 	var notify func(uint64, []models.CatalogSource)
 	var sources []models.CatalogSource
 	var generation uint64
-	if !c.hasCredential || token == c.credential {
+	if c.native && (!c.hasCredential || token == c.credential) {
 		c.issued++
 		c.accepted = c.issued
 		notify, sources, generation = c.rotateLocked("authentication_required")
 		c.hasCredential = false
 		c.credential = ""
+		o.valid = false
 	}
 	c.mu.Unlock()
 	if notify != nil {
@@ -142,7 +151,10 @@ func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogS
 	c.listed, c.etag = nil, ""
 	c.fetched, c.validated, c.tried = time.Time{}, time.Time{}, time.Time{}
 	c.lastErr = &catalogScopeError{Code: code}
-	c.rejected = true
+	c.rejected = c.native
+	if !c.native {
+		return nil, sources, c.generation
+	}
 	return c.invalidate, sources, c.generation
 }
 
@@ -150,9 +162,15 @@ func (o *catalogOwner) credentialGeneration(token string) (uint64, error) {
 	c := o.cache
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !c.native {
+		o.valid, o.generation = true, c.generation
+		return c.generation, nil
+	}
 	if !c.hasCredential || token != c.credential {
+		o.valid = false
 		return 0, &catalogScopeError{Code: "discovery_unavailable"}
 	}
+	o.valid, o.generation = true, c.generation
 	return c.generation, nil
 }
 
@@ -180,7 +198,7 @@ func (p *Provider) validateCatalogOwner() (uint64, error) {
 }
 
 func (p *Provider) nativeCatalog() bool {
-	return p.base() == chatgptNativeBase
+	return p.spec.accountScoped
 }
 
 func (p *Provider) catalogOwnerError(status int, generation uint64) error {
@@ -205,7 +223,7 @@ func (p *Provider) catalogOwnerError(status int, generation uint64) error {
 	if status == 403 {
 		code = "permission_denied"
 	}
-	if c.generation == generation {
+	if c.native && c.generation == generation {
 		notify, sources, current = c.rotateLocked(code)
 	}
 	c.mu.Unlock()

@@ -67,6 +67,7 @@ func New(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translato
 	if resolver == nil {
 		return nil, fmt.Errorf("%s: nil token resolver", spec.Name)
 	}
+	spec.accountScoped = strings.TrimRight(spec.BaseURL(), "/") == chatgptNativeBase && spec.Catalog == chatgptNativeCatalog
 	if strings.TrimRight(spec.BaseURL(), "/") == chatgptNativeBase && spec.Catalog != "" && spec.Catalog != chatgptNativeCatalog {
 		return nil, fmt.Errorf("%s: native ChatGPT catalog requires %s", spec.Name, chatgptNativeCatalog)
 	}
@@ -345,7 +346,7 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 	if auto != nil {
 		autoRequest = true
 		p.knownAuto.Store(model, true)
-	} else if _, listed := p.cat.lookup(model); autoRequest && (rememberedAuto || !listed) {
+	} else if _, listed := p.lookup(model); autoRequest && (rememberedAuto || !listed) {
 		return fmt.Errorf("%s: auto route catalog entry is unavailable", p.Name())
 	}
 	if auto != nil && p.knobs.Lease != "" {
@@ -404,7 +405,7 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 }
 
 func (p *Provider) entry(model string) (apimodels.Entry, bool) {
-	e, known := p.cat.lookup(model)
+	e, known := p.lookup(model)
 	if !known {
 		e, known = p.reader.Seed(model)
 	}
@@ -470,7 +471,7 @@ func (p *Provider) refitAfterRefusal(ctx context.Context, model string, err erro
 	if !errors.As(err, &refused) {
 		return provider.ImageLimits{}, false
 	}
-	if _, listed := p.cat.lookup(model); !listed && p.spec.Catalog != "" {
+	if _, listed := p.lookup(model); !listed && p.spec.Catalog != "" {
 		cctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 		_, _ = p.fetchCatalog(cctx)
 		cancel()
@@ -597,12 +598,12 @@ func (p *Provider) rerouteAfterFailure(ctx context.Context, model string, failed
 }
 
 func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
-	if p.spec.Catalog != "" {
+	if p.nativeCatalog() {
 		if _, err := p.validateCatalogOwner(); err != nil {
 			return "", err
 		}
 	}
-	if e, ok := p.cat.lookup(model); ok && e.Adapter != nil && e.Adapter.State == "unsupported" {
+	if e, ok := p.lookup(model); ok && e.Adapter != nil && e.Adapter.State == "unsupported" {
 		return "", fmt.Errorf("%s: subscription_adapter_unsupported for model %q (%s)", p.Name(), model, strings.Join(e.Adapter.Reasons, ", "))
 	}
 	if t, ok := p.spec.ruleFor(model); ok {
@@ -610,7 +611,7 @@ func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
 	}
 	var waited error
 	if p.spec.Catalog != "" {
-		entry, known := p.cat.lookup(model)
+		entry, known := p.lookup(model)
 		switch {
 		case known:
 			if p.cat.stale(p.now(), catalogTTL) {
@@ -620,7 +621,7 @@ func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
 			p.refreshCatalog(catalogRetry)
 		default:
 			waited = p.awaitCatalog(ctx)
-			entry, known = p.cat.lookup(model)
+			entry, known = p.lookup(model)
 		}
 		if known {
 			if entry.Adapter != nil && entry.Adapter.State == "unsupported" {
@@ -675,7 +676,7 @@ func (p *Provider) cachedRoute(model string) Transport {
 	if t, ok := p.spec.ruleFor(model); ok {
 		return t
 	}
-	if entry, known := p.cat.lookup(model); known {
+	if entry, known := p.lookup(model); known {
 		if entry.Auto != nil {
 			return entryTransport(entry)
 		}

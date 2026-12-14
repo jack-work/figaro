@@ -18,9 +18,9 @@ type catalogCache struct {
 	attempts      uint64
 	completed     uint64
 	authorized    []apimodels.CatalogSource
-	withdrawals   []string
 	upstream      string
 	native        bool
+	withdrawals   []string
 	issued        uint64
 	accepted      uint64
 	generation    uint64
@@ -97,8 +97,8 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 	}
 	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
 	c.listed, c.sources, c.etag = listed, sources, etag
-	c.authorized = append([]apimodels.CatalogSource(nil), sources...)
 	c.withdrawals = nil
+	c.authorized = append([]apimodels.CatalogSource(nil), sources...)
 	c.rejected = false
 	return true
 }
@@ -106,6 +106,9 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 func (p *Provider) CatalogSources() []apimodels.CatalogSource {
 	p.cat.mu.Lock()
 	defer p.cat.mu.Unlock()
+	if !p.ownerCurrentLocked() {
+		return nil
+	}
 	return append([]apimodels.CatalogSource(nil), p.cat.sources...)
 }
 
@@ -257,5 +260,48 @@ func (p *Provider) awaitCatalog(ctx context.Context) error {
 		return fmt.Errorf("the model catalog did not answer within %s", routeWait)
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+func (p *Provider) ownerCurrentLocked() bool {
+	return !p.cat.native || (p.owner.valid && p.owner.generation == p.cat.generation)
+}
+
+func (p *Provider) ownerCurrent() bool {
+	p.cat.mu.Lock()
+	current := p.ownerCurrentLocked()
+	p.cat.mu.Unlock()
+	if current {
+		return true
+	}
+	_, _ = p.owner.Resolve()
+	p.cat.mu.Lock()
+	defer p.cat.mu.Unlock()
+	return p.ownerCurrentLocked()
+}
+
+func (p *Provider) lookup(model string) (apimodels.Entry, bool) {
+	if !p.ownerCurrent() {
+		return apimodels.Entry{}, false
+	}
+	c := p.cat
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !p.ownerCurrentLocked() {
+		return apimodels.Entry{}, false
+	}
+	e, ok := c.entries[model]
+	return e, ok
+}
+
+func (p *Provider) remember(model string, e apimodels.Entry) {
+	c := p.cat
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !p.ownerCurrentLocked() {
+		return
+	}
+	if _, exists := c.entries[model]; !exists {
+		c.entries[model] = e
 	}
 }
