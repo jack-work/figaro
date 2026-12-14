@@ -187,8 +187,10 @@ against the credential the reading figaro resolved; a changed credential,
 including a token refresh, rotates the shared catalog, drops it, and withdraws
 its `@models` rows on the existing catalog worker. Two figaros signed in to
 different accounts on one provider make the shared catalog flap; neither reads
-the other's rows. A resolver that mints a token per call stops the native catalog
-caching after a minute of churn: each listing then answers from its own fetch.
+the other's rows. Two credential changes within a minute stop the native catalog caching:
+each listing is then published from its own fetch, and caching resumes once
+one credential has held for a minute. A resolver that mints a token per call
+therefore never caches.
 Copilot, Gemini, rou2 and other generic catalogs get no account isolation:
 they keep last-good on 401 as before, and rou2 subscription sources are
 withdrawn only by their typed 503 status.
