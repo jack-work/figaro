@@ -599,7 +599,7 @@ func (p *Provider) rerouteAfterFailure(ctx context.Context, model string, failed
 
 func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
 	if p.nativeCatalog() {
-		if _, err := p.validateCatalogOwner(); err != nil {
+		if _, err := p.owner.Resolve(); err != nil {
 			return "", err
 		}
 	}
