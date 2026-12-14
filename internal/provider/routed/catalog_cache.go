@@ -21,6 +21,8 @@ type catalogCache struct {
 	upstream      string
 	native        bool
 	withdrawals   []string
+	unstable      bool
+	changedAt     time.Time
 	issued        uint64
 	accepted      uint64
 	generation    uint64
@@ -94,6 +96,9 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 			return false
 		}
 		c.completed = generation[1]
+	}
+	if c.unstable {
+		return true
 	}
 	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
 	c.listed, c.sources, c.etag = listed, sources, etag
@@ -264,7 +269,7 @@ func (p *Provider) awaitCatalog(ctx context.Context) error {
 }
 
 func (p *Provider) ownerCurrentLocked() bool {
-	return !p.cat.native || (p.owner.valid && p.owner.generation == p.cat.generation)
+	return !p.cat.native || (!p.cat.unstable && p.owner.valid && p.owner.generation == p.cat.generation)
 }
 
 func (p *Provider) ownerCurrent() bool {
@@ -304,4 +309,10 @@ func (p *Provider) remember(model string, e apimodels.Entry) {
 	if _, exists := c.entries[model]; !exists {
 		c.entries[model] = e
 	}
+}
+
+func (c *catalogCache) isUnstable() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.unstable
 }

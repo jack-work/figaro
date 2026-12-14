@@ -942,6 +942,9 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if err := ctx.Err(); err != nil {
 		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 	}
+	if p.cat.isUnstable() {
+		return listed, nil
+	}
 	current, err := p.validateCatalogOwner()
 	if err != nil {
 		return nil, err
@@ -964,7 +967,7 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, gen
 		if err != nil {
 			return nil, err
 		}
-		if current != *generation {
+		if current != *generation && !p.cat.isUnstable() {
 			if !sent {
 				return nil, &catalogScopeError{Code: "discovery_unavailable"}
 			}

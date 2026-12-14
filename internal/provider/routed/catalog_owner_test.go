@@ -325,3 +325,31 @@ func TestLateTypedFailureCannotWithdrawANewerSuccess(t *testing.T) {
 	require.Len(t, sources, 1)
 	require.Nil(t, sources[0].ErrorCode)
 }
+
+func TestANativeCatalogOnAMintingResolverStopsCachingInsteadOfThrashing(t *testing.T) {
+	var mints, gets atomic.Int32
+	minting := ownerResolver{resolve: func() (string, error) { return fmt.Sprintf("minted-%d", mints.Add(1)), nil }}
+	p := nativeOwnerFixture(t, minting, func(n int32) (int, string) {
+		gets.Add(1)
+		return 200, `{"models":[{"slug":"future"}]}`
+	})
+	var callbacks atomic.Int32
+	p.SetCatalogInvalidation(func(uint64, []models.CatalogSource) { callbacks.Add(1) })
+	for i := 0; i < 4; i++ {
+		listed, err := p.Models(context.Background())
+		if i < 2 {
+			continue
+		}
+		require.NoError(t, err, "listing %d after churn is detected", i)
+		require.Len(t, listed, 1, "each listing answers from its own fetch")
+	}
+	require.True(t, p.cat.unstable)
+	_, served := p.lookup("future")
+	require.False(t, served, "an unstable native catalog never serves warm rows")
+	require.True(t, p.cat.empty(), "an unstable native catalog keeps no cache")
+	before := callbacks.Load()
+	_, err := p.Models(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, before, callbacks.Load(), "an unstable native catalog stops re-firing withdrawals")
+	require.LessOrEqual(t, before, int32(1))
+}

@@ -94,6 +94,13 @@ func (o *catalogOwner) Resolve() (string, error) {
 			if _, needsSignIn := auth.SignInNeeded(err); needsSignIn {
 				code = "authentication_required"
 			}
+			if err == nil {
+				now := time.Now()
+				if !c.changedAt.IsZero() && now.Sub(c.changedAt) < catalogChurn {
+					c.unstable = true
+				}
+				c.changedAt = now
+			}
 			notify, sources, generation = c.rotateLocked(code)
 		}
 		if err == nil {
@@ -152,7 +159,7 @@ func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogS
 	c.fetched, c.validated, c.tried = time.Time{}, time.Time{}, time.Time{}
 	c.lastErr = &catalogScopeError{Code: code}
 	c.rejected = c.native
-	if !c.native {
+	if !c.native || c.unstable {
 		return nil, sources, c.generation
 	}
 	return c.invalidate, sources, c.generation
@@ -164,6 +171,10 @@ func (o *catalogOwner) credentialGeneration(token string) (uint64, error) {
 	defer c.mu.Unlock()
 	if !c.native {
 		o.valid, o.generation = true, c.generation
+		return c.generation, nil
+	}
+	if c.unstable {
+		o.valid = false
 		return c.generation, nil
 	}
 	if !c.hasCredential || token != c.credential {
@@ -200,6 +211,8 @@ func (p *Provider) validateCatalogOwner() (uint64, error) {
 func (p *Provider) nativeCatalog() bool {
 	return p.spec.accountScoped
 }
+
+const catalogChurn = time.Minute
 
 func (p *Provider) catalogOwnerError(status int, generation uint64) error {
 	if status != 401 && status != 403 {
