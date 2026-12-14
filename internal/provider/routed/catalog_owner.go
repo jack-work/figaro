@@ -89,9 +89,10 @@ func (o *catalogOwner) Resolve() (string, error) {
 	c.mu.Lock()
 	if ticket > c.accepted {
 		c.accepted = ticket
-		if c.native && (err != nil || (c.hasCredential && token != c.credential)) {
+		_, signIn := auth.SignInNeeded(err)
+		if c.native && (signIn || (err == nil && c.hasCredential && token != c.credential)) {
 			code := "discovery_unavailable"
-			if _, needsSignIn := auth.SignInNeeded(err); needsSignIn {
+			if signIn {
 				code = "authentication_required"
 			}
 			if err == nil {
@@ -117,6 +118,7 @@ func (o *catalogOwner) Resolve() (string, error) {
 }
 
 func (o *catalogOwner) Invalidate(token string) error {
+	err := o.inner.Invalidate(token)
 	c := o.cache
 	c.mu.Lock()
 	var notify func(uint64, []models.CatalogSource)
@@ -134,7 +136,7 @@ func (o *catalogOwner) Invalidate(token string) error {
 	if notify != nil {
 		notify(generation, sources)
 	}
-	return o.inner.Invalidate(token)
+	return err
 }
 
 func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogSource), []models.CatalogSource, uint64) {
