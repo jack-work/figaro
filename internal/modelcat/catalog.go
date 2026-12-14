@@ -53,14 +53,18 @@ type Catalog struct {
 }
 
 type provState struct {
-	inflight bool
-	listing  bool
-	listNext bool
-	listDone chan struct{}
-	again    bool
-	attempt  time.Time
-	wanted   map[string]bool
-	tried    map[string]time.Time
+	publisherEpoch      uint64
+	publisherGeneration uint64
+	publisherCurrent    bool
+	withdrawal          *catalogWithdrawal
+	inflight            bool
+	listing             bool
+	listNext            bool
+	listDone            chan struct{}
+	again               bool
+	attempt             time.Time
+	wanted              map[string]bool
+	tried               map[string]time.Time
 }
 
 func New(cfg Config) *Catalog {
@@ -335,16 +339,21 @@ func (c *Catalog) refresh(ctx context.Context, providerName string) {
 			st.listNext, st.listing = false, true
 			done, st.listDone = st.listDone, nil
 		}
+		withdrawal := st.withdrawal
+		st.withdrawal = nil
 		c.mu.Unlock()
 
-		c.fetch(ctx, providerName, wanted, list)
+		c.withdrawCatalog(providerName, withdrawal)
+		if withdrawal == nil || list {
+			c.fetch(ctx, providerName, wanted, list)
+		}
 		if done != nil {
 			close(done)
 		}
 
 		c.mu.Lock()
 		st.listing = false
-		if (!st.again && !st.listNext) || ctx.Err() != nil {
+		if (!st.again && !st.listNext && st.withdrawal == nil) || ctx.Err() != nil {
 			st.inflight = false
 			if st.listDone != nil {
 				close(st.listDone)
@@ -366,6 +375,12 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 			c.record(providerName, nil, nil, false, now, err)
 		}
 		return
+	}
+	publisher, epoch := c.bindCatalogPublisher(providerName, prov)
+	if publisher != nil {
+		if _, current := publisher.CatalogAuthority(); !current {
+			c.withdrawCatalog(providerName, &catalogWithdrawal{epoch: epoch})
+		}
 	}
 	catalogOff := false
 	if cs, ok := prov.(provider.CatalogStatus); ok && cs.CatalogOff() {
@@ -403,6 +418,13 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 	var sources []models.CatalogSource
 	if reporter, ok := prov.(interface{ CatalogSources() []models.CatalogSource }); ok {
 		sources = reporter.CatalogSources()
+	}
+	if !c.acceptCatalogPublisher(providerName, publisher, epoch) {
+		listed = nil
+		c.withdrawCatalog(providerName, &catalogWithdrawal{epoch: epoch, sources: sources})
+		if err == nil {
+			err = fmt.Errorf("catalog: discovery_unavailable")
+		}
 	}
 	c.recordSources(providerName, seeder, listed, sources, catalogOff, now, err)
 }

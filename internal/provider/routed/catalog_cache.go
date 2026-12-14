@@ -15,23 +15,24 @@ import (
 var routeWait = 3 * time.Second
 
 type catalogCache struct {
-	mu        sync.Mutex
-	entries   map[string]apimodels.Entry
-	fetched   time.Time
-	tried     time.Time
-	flight    chan struct{}
-	lastErr   error
-	etag      string
-	listed    []catalog.Model
-	sources   []apimodels.CatalogSource
-	validated time.Time
-}
-
-var catalogCaches sync.Map
-
-func sharedCatalog(name, base string) *catalogCache {
-	c, _ := catalogCaches.LoadOrStore(name+"\x00"+base, newCatalogCache(nil))
-	return c.(*catalogCache)
+	upstream      string
+	issued        uint64
+	accepted      uint64
+	generation    uint64
+	credential    string
+	hasCredential bool
+	rejected      bool
+	invalidate    func(uint64, []apimodels.CatalogSource)
+	mu            sync.Mutex
+	entries       map[string]apimodels.Entry
+	fetched       time.Time
+	tried         time.Time
+	flight        chan struct{}
+	lastErr       error
+	etag          string
+	listed        []catalog.Model
+	sources       []apimodels.CatalogSource
+	validated     time.Time
 }
 
 func newCatalogCache(entries map[string]apimodels.Entry) *catalogCache {
@@ -77,11 +78,16 @@ func (c *catalogCache) store(entries map[string]apimodels.Entry, listed []catalo
 	c.storeEnvelope(entries, listed, nil, etag, at)
 }
 
-func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed []catalog.Model, sources []apimodels.CatalogSource, etag string, at time.Time) {
+func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed []catalog.Model, sources []apimodels.CatalogSource, etag string, at time.Time, generation ...uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(generation) > 0 && c.generation != generation[0] {
+		return false
+	}
 	c.entries, c.fetched, c.validated, c.lastErr = entries, at, at, nil
 	c.listed, c.sources, c.etag = listed, sources, etag
+	c.rejected = false
+	return true
 }
 
 func (p *Provider) CatalogSources() []apimodels.CatalogSource {
@@ -99,9 +105,12 @@ func (c *catalogCache) validator() string {
 	return c.etag
 }
 
-func (c *catalogCache) revalidated(etag string, at time.Time) ([]catalog.Model, bool) {
+func (c *catalogCache) revalidated(etag string, at time.Time, generation ...uint64) ([]catalog.Model, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(generation) > 0 && c.generation != generation[0] {
+		return nil, false
+	}
 	if c.listed == nil {
 		return nil, false
 	}
@@ -149,7 +158,7 @@ func (c *catalogCache) failure() error {
 }
 
 func (p *Provider) seedFromIR(snap form.Snapshot) {
-	if p.spec.Catalog == "" {
+	if p.spec.Catalog == "" || p.nativeCatalog() {
 		return
 	}
 	provs, err := apimodels.Providers(snap)
@@ -157,6 +166,9 @@ func (p *Provider) seedFromIR(snap form.Snapshot) {
 		return
 	}
 	known := provs[p.spec.Name]
+	if known.Catalogs != nil {
+		return
+	}
 	flat := known.Flat()
 	if len(flat) == 0 {
 		return

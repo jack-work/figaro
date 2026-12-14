@@ -148,18 +148,35 @@ aria's history keeps its images.
 1. The first `[[routing.rule]]` whose `model` glob matches.
 2. The catalog: `GET base_url + routing.catalog`, then the model's
    `supported_endpoints`. Preference: `responses-ws` > `responses` > `messages` >
-   `chat`. A `ws:` prefix marks a socket. One catalog serves every figaro
-   on that gateway. A restarted daemon routes from the catalog it persisted
-   in `@models`, and refreshes it in the background at start; a catalog older
-   than 30 minutes is refreshed beside the turn, never inside it, with
-   `If-None-Match` when the last fetch was one page with an `ETag` (a 304
-   keeps it). A turn
+   `chat`. A `ws:` prefix marks a socket. The cache belongs to one in-process
+   credential owner, not a gateway name or URL. Reusing that owner keeps its
+   warm cache; replacing it requires a cold refresh. Native account catalogs
+   and rou2 source snapshots are never restored from persisted `@models` as
+   current account authority. A generic catalog can seed routing from that
+   historical form. A catalog older than 30 minutes is refreshed beside the
+   turn, with `If-None-Match` when the last fetch was one page with an `ETag`.
+   A matching 304 advances validation time, not content fetch time. A turn
    waits for the catalog only when it knows nothing yet and the model is not
    in it with no default to fall back on, and then for at most 3 s. With a
    default, a catalog that is missing or fails is logged and skipped, and
    asked again after five minutes.
 3. `routing.default`.
 4. Otherwise the send is refused, and the error names all three.
+
+Known unsupported adapter rows remain visible but refuse dispatch before this
+order. Missing capability metadata does not prove incompatibility: an unknown
+model can use an explicitly configured generic transport under the existing
+permissions.
+
+Credential changes observed by the resolver invalidate that owner's catalog;
+refreshing a token conservatively loses its cache too. Auth rejection withdraws
+current rows, while same-owner transport failures retain last-good content.
+Persisted `@models` is historical metadata, never verified current entitlement.
+Its withdrawal is queued on the existing catalog worker when a change is
+observed. There is no global sign-in notification or hard revocation-latency
+bound: the resolver has no cancellation context, so a stalled resolve can delay
+that worker even after its fetch context is canceled. A late result or callback
+cannot overwrite or withdraw a newer validated generation or replacement owner.
 
 ## How often a list is read
 

@@ -41,6 +41,7 @@ type Provider struct {
 	spec        Spec
 	knobs       provider.Knobs
 	resolver    auth.TokenResolver
+	owner       *catalogOwner
 	translators Translators
 
 	mu         sync.RWMutex
@@ -71,17 +72,19 @@ func New(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translato
 	if spec.MessagesPath == "" {
 		spec.MessagesPath = "/messages"
 	}
-	if spec.AuthOptional {
+	if _, owned := resolver.(*catalogOwner); spec.AuthOptional && !owned {
 		resolver = auth.Optional(resolver)
 	}
+	owner := newCatalogOwner(resolver, spec.Name+"\x00"+strings.TrimRight(spec.BaseURL(), "/"))
 	return &Provider{
 		spec:        spec,
 		knobs:       knobs,
-		resolver:    resolver,
+		resolver:    owner,
+		owner:       owner,
 		translators: translators,
 		model:       knobs.Model,
 		reader:      reader,
-		cat:         sharedCatalog(spec.Name, strings.TrimRight(spec.BaseURL(), "/")),
+		cat:         owner.cache,
 		now:         time.Now,
 	}, nil
 }
@@ -592,6 +595,11 @@ func (p *Provider) rerouteAfterFailure(ctx context.Context, model string, failed
 }
 
 func (p *Provider) route(ctx context.Context, model string) (Transport, error) {
+	if p.spec.Catalog != "" {
+		if _, err := p.validateCatalogOwner(); err != nil {
+			return "", err
+		}
+	}
 	if e, ok := p.cat.lookup(model); ok && e.Adapter != nil && e.Adapter.State == "unsupported" {
 		return "", fmt.Errorf("%s: subscription_adapter_unsupported for model %q (%s)", p.Name(), model, strings.Join(e.Adapter.Reasons, ", "))
 	}
@@ -833,6 +841,10 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 		}
 		figOtel.Event(ctx, "provider.catalog", attrs...)
 	}()
+	generation, err := p.validateCatalogOwner()
+	if err != nil {
+		return nil, err
+	}
 	first := p.base() + p.spec.Catalog
 	held := p.cat.validator()
 	next, etag := first, ""
@@ -844,12 +856,23 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 		if next == first {
 			ifNoneMatch = held
 		}
-		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch)
+		before := generation
+		page, cursor, tag, statuses, err := p.catalogPage(ctx, next, ifNoneMatch, &generation)
+		if before != generation && len(listed) > 0 {
+			return nil, &catalogScopeError{Code: "discovery_unavailable"}
+		}
 		if len(seen) == 1 {
 			sources = statuses
 		}
 		if errors.Is(err, errNotModified) {
-			if kept, ok := p.cat.revalidated(held, p.now()); ok {
+			current, authErr := p.validateCatalogOwner()
+			if authErr != nil {
+				return nil, authErr
+			}
+			if current != generation {
+				return nil, &catalogScopeError{Code: "discovery_unavailable"}
+			}
+			if kept, ok := p.cat.revalidated(held, p.now(), generation); ok {
 				return kept, nil
 			}
 			err = fmt.Errorf("%s models: 304 for a catalog figaro no longer holds", p.spec.Name)
@@ -875,14 +898,33 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 	if len(seen) > 1 {
 		etag = ""
 	}
-	p.cat.storeEnvelope(byID, listed, sources, etag, p.now())
+	current, err := p.validateCatalogOwner()
+	if err != nil {
+		return nil, err
+	}
+	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, p.now(), generation) {
+		return nil, &catalogScopeError{Code: "discovery_unavailable"}
+	}
 	return listed, nil
 }
 
 var errNotModified = errors.New("catalog not modified")
 
-func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
+func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string, generation *uint64) ([]catalog.Model, string, string, []apimodels.CatalogSource, error) {
+	sent := false
 	resp, err := auth.SendRenewing(p.resolver, func(token string) (*http.Response, error) {
+		current, err := p.owner.credentialGeneration(token)
+		if err != nil {
+			return nil, err
+		}
+		if current != *generation {
+			if !sent {
+				return nil, &catalogScopeError{Code: "discovery_unavailable"}
+			}
+			*generation = current
+			ifNoneMatch = ""
+		}
+		sent = true
 		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 		if err != nil {
 			return nil, err
@@ -907,7 +949,7 @@ func (p *Provider) catalogPage(ctx context.Context, url, ifNoneMatch string) ([]
 		return nil, "", "", nil, errNotModified
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", "", nil, fmt.Errorf("%s models: HTTP %d", p.spec.Name, resp.StatusCode)
+		return nil, "", "", nil, p.catalogOwnerError(resp.StatusCode, *generation)
 	}
 	listed, cursor, sources, err := p.reader.Envelope(resp.Body)
 	if err != nil {

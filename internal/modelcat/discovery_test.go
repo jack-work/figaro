@@ -46,6 +46,27 @@ func TestNativeMetadataSurvivesPublicationAndReload(t *testing.T) {
 	require.Equal(t, "unsupported", entry.Adapter.State)
 }
 
+func TestMixedServerQuarantineKeepsHealthyRowsAfterPublication(t *testing.T) {
+	reader, err := catalog.New(catalog.Mapping{List: "data"}, nil)
+	require.NoError(t, err)
+	rows, _, sources, err := reader.Envelope(strings.NewReader(`{"data":[{"id":"seat/old"},{"id":"healthy/new"}],"rou2_catalogs":[{"upstream":"seat","source":"chatgpt_native_models","scope":"account_reported","persistence":"memory","complete":true,"stale":true,"error_code":"authentication_required"},{"upstream":"healthy","source":"provider_models","scope":"provider_advertised","persistence":"memory","complete":true,"stale":false,"error_code":null}]}`))
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "healthy/new", rows[0].ID)
+	c := New(Config{})
+	c.record("gw", nil, []provider.ModelInfo{{ID: "seat/old"}}, false, time.Unix(1, 0), nil)
+	seeder := &tableProvider{table: map[string]int{"seat/old": 123}}
+	c.recordSources("gw", seeder, []provider.ModelInfo{{ID: rows[0].ID, Entry: rows[0].Entry}}, sources, false, time.Unix(2, 0), nil)
+	all, err := models.Providers(c.Snapshot())
+	require.NoError(t, err)
+	require.Len(t, all["gw"].Flat(), 1)
+	_, found := models.Lookup(c.Snapshot(), "gw", "healthy/new")
+	require.True(t, found)
+	_, found = models.Lookup(c.Snapshot(), "gw", "seat/old")
+	require.False(t, found)
+	require.Equal(t, sources, all["gw"].Catalogs)
+}
+
 func TestNativeStatusReplacementDoesNotReseedQuarantinedOrRemovedRows(t *testing.T) {
 	c := New(Config{})
 	c.record("gw", nil, []provider.ModelInfo{{ID: "seat/old", Entry: models.Entry{Context: models.Context{Default: 123}}}}, false, time.Unix(1, 0), nil)
