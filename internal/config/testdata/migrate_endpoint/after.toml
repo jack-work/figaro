@@ -1,0 +1,24 @@
+default_outfit = "default"
+endpoint.outbox_budget_mib = 64
+
+[troupe]
+name = "estate"
+
+[endpoint.tls]
+listen = "127.0.0.1:7443"
+advertise = "node-a.example:7443"
+
+[endpoint.web]
+path = "/run/figaro/web.sock"
+max_conn_age = "8h"
+
+[sandbox.boxes.judge]
+exec = "/run/sb/judge/exec.sock"
+endpoint = "/run/sb/judge/endpoint/endpoint.sock"
+host_endpoint = "/run/sb/host/judge.sock"
+outfits = ["*"]
+providers = ["*"]
+
+[sandbox]
+boxes.chat.exec = "/run/sb/chat/exec.sock"
+boxes.chat.endpoint = "/run/sb/chat/endpoint.sock"

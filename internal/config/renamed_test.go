@@ -19,6 +19,12 @@ func TestARenamedKeyIsRefusedByItsNewName(t *testing.T) {
 			body: strings.Replace(poolBody, "workers = ", "slots = ", 1),
 			want: "worker.pools.chat-groups.slots was renamed worker.pools.chat-groups.workers in figaro 0.69",
 		},
+		{name: "the old web endpoint table", body: "[door.web]\npath = \"/x.sock\"\n", want: "door.web was renamed endpoint.web in figaro 0.104; scripts/migrate-endpoint-config.pl renames it"},
+		{name: "the old node endpoint table", body: "[door.tls]\nlisten = \"127.0.0.1:7443\"\n", want: "door.tls was renamed endpoint.tls in figaro 0.104"},
+		{name: "the old outbox budget", body: "[door]\noutbox_budget_mib = 64\n", want: "door was renamed endpoint in figaro 0.104"},
+		{name: "the old edge follow age", body: "door.edge_follow_max_age = \"1h\"\n", want: "door.edge_follow_max_age was renamed endpoint.edge_follow_max_age in figaro 0.104"},
+		{name: "the old box endpoint", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\ndoor = \"/run/b/e.sock\"\n", want: "sandbox.boxes.judge.door was renamed sandbox.boxes.judge.endpoint in figaro 0.104"},
+		{name: "the old host endpoint", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\nendpoint = \"/run/b/e.sock\"\nhost_door = \"/run/h/e.sock\"\n", want: "sandbox.boxes.judge.host_door was renamed sandbox.boxes.judge.host_endpoint in figaro 0.104"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
