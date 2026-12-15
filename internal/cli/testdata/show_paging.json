@@ -52,6 +52,18 @@
        {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{}}}],
      "want":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}],
      "json":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}], "notice":"show: turn 7 is partial: read 1 node(s) from node 0"},
+    {"name":"a-tail-skipped-at-a-turn-boundary-stays-marked", "args":["--from","7","--to","8"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{"after":true},"next":{"turn":8,"node":0}}},
+       {"at":{"turn":8,"node":0},"page":{"parts":[{"turn":8,"from":0,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true}}}],
+     "want":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]},{"turn":8,"from":0,"markdown":["c"]}],
+     "json":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]},{"turn":8,"from":0,"markdown":["c"]}], "notice":"show: turn 7 is partial: read 1 node(s) from node 0"},
+    {"name":"a-head-skipped-at-a-turn-boundary-stays-marked", "args":["--from","7","--to","8"],
+     "pages":[
+       {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{"after":true},"next":{"turn":8,"node":1}}},
+       {"at":{"turn":8,"node":1},"page":{"parts":[{"turn":8,"from":1,"clipped_head":true,"nodes":[{"type":"prose","markdown":"d"}]}],"more":{"before":true}}}],
+     "want":[{"turn":7,"from":0,"markdown":["a"]},{"turn":8,"from":1,"clipped_head":true,"markdown":["d"]}],
+     "json":[{"turn":7,"from":0,"markdown":["a"]},{"turn":8,"from":1,"clipped_head":true,"markdown":["d"]}], "notice":"show: turn 8 is partial: read 1 node(s) from node 1"},
     {"name":"a-head-the-reader-never-got-stays-clipped", "args":["--before","9","--last","2"],
      "pages":[
        {"backward":true,"at":{"turn":9,"node":0},"page":{"parts":[{"turn":7,"from":1,"clipped_head":true,"nodes":[{"type":"prose","markdown":"b"}]},{"turn":8,"from":0,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"after":true}}}],

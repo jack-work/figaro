@@ -48,6 +48,7 @@
     {"name":"unsealed", "turn":7, "page":{"parts":[{"turn":7,"from":0,"sealed":false}]}, "error":true},
     {"name":"live", "turn":7, "page":{"parts":[{"turn":7,"from":0,"sealed":true,"live":{"from":0}}]}, "error":true},
     {"name":"clipped-head", "turn":7, "page":{"parts":[{"turn":7,"from":1,"sealed":true,"clipped_head":true}]}, "error":true},
+    {"name":"later-start-without-flags", "turn":7, "page":{"parts":[{"turn":7,"from":1,"sealed":true,"nodes":[{"type":"prose","role":"output","markdown":"Answer"}]}]}, "error":true},
     {"name":"clipped-tail", "turn":7, "page":{"parts":[{"turn":7,"from":0,"sealed":true,"clipped_tail":true}]}, "error":true},
     {"name":"existing-output", "turn":7, "page":{"parts":[{"turn":7,"from":0,"sealed":true,"nodes":[{"type":"prose","role":"output","markdown":"New"}]}]}, "existing":"Preserve me", "error":true},
     {"name":"invalid-markdown-type", "turn":7, "page":{"parts":[{"turn":7,"from":0,"sealed":true,"nodes":[{"type":"prose","role":"output","markdown":123}]}]}, "error":true}
