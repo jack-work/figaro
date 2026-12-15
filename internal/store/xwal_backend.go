@@ -380,9 +380,6 @@ func (b *XwalBackend) unreadableChannel(node, channel string) error {
 	return nil
 }
 
-// OpenNode reads one node's IR: an ancestor's frozen index node included,
-// which is not an aria and must not get an aria handle, a sidecar or the IR
-// door.
 func (b *XwalBackend) OpenNode(node string) arialog.Log[message.Message] {
 	return newXwalLog[message.Message](b.store, node, chanIR, true)
 }

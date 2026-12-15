@@ -335,7 +335,7 @@ snapshotting that does not block the write thread. The design:
 - Delete the five uncalled `Backend` methods; `Backend` (37 methods,
   `store.go:108`) shrinks to what the ~30 callers use.
 - Move out of `store`: translation-on-append, libretto fold goroutines,
-  outfits/stumps/TTL, `ir_door`, `meta_heal`, migrations. They are tenants.
+  outfits/stumps/TTL, `ir_guard`, `meta_heal`, migrations. They are tenants.
 - Fix `decode_duplication_test.go:122` or decide the meter is wrong.
 
 ## 5. Terraform order

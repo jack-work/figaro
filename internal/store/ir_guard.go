@@ -11,30 +11,14 @@ import (
 	"github.com/jack-work/figaro/internal/turns"
 )
 
-// figIRLog is the one write path into an aria's IR channel, where the
-// tool-call invariant is enforced: a message may not land while tool results
-// are outstanding. The door closes open invokes with error results first,
-// completing a partial result set in place or synthesizing a whole one.
-//
-// A result for a call no longer open does not fail the write: the block is
-// dropped (an unmatched tool_result is a hard error for every provider) and a
-// system note is appended in its place.
-//
-// Append-only: the door never edits a record already written.
 type figIRLog struct {
 	arialog.Log[message.Message]
 	backend *XwalBackend
 	ariaID  string
 
-	// mu serializes this door's own appends; it does not make the door the
-	// only writer. OpenFigIR mints one per call, so what is open is read from
-	// the log on every append, never remembered.
 	mu sync.Mutex
 }
 
-// roundLookback bounds the tail read that resolves outstanding invokes: every
-// append through the door closes what it opened, so the only open invokes
-// belong to the last round.
 const roundLookback = 64
 
 const (
@@ -106,8 +90,6 @@ func (l *figIRLog) Append(e arialog.Entry[message.Message]) (arialog.Entry[messa
 	return stamped, nil
 }
 
-// GuardIR wraps any IR log in the door so an ephemeral aria gets the same
-// invariant; a backendless door only skips the recency stamp.
 func GuardIR(inner arialog.Log[message.Message]) arialog.Log[message.Message] {
 	return &figIRLog{Log: inner}
 }
@@ -126,9 +108,6 @@ func (l *figIRLog) ScanRange(from, to uint64, yield func(arialog.Entry[message.M
 	arialog.Scan(l.Log, from, to, yield)
 }
 
-// CloseOpenToolCalls: the door does this on the next append anyway; the
-// interrupt path calls it so a fork or read taken before the next write never
-// sees a call without a result.
 func (l *figIRLog) CloseOpenToolCalls() (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -297,9 +276,6 @@ func unansweredInvokes(rows []arialog.Entry[message.Message]) []message.Content 
 	return open
 }
 
-// RepairToolCalls is the one place that reads the whole history for unanswered
-// invokes: the door keeps the invariant going forward, so this exists for
-// records that predate it. Never on a read path.
 func (b *XwalBackend) RepairToolCalls(ariaID string) (int, error) {
 	h, err := b.handle(ariaID)
 	if err != nil {

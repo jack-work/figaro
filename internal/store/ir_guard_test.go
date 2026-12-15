@@ -10,12 +10,12 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-func doorAria(t *testing.T) (arialog.Log[message.Message], *XwalBackend, string) {
+func guardAria(t *testing.T) (arialog.Log[message.Message], *XwalBackend, string) {
 	t.Helper()
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { be.Close() })
-	outfit, err := be.CreateOutfit("door", message.Patch{})
+	outfit, err := be.CreateOutfit("guard", message.Patch{})
 	require.NoError(t, err)
 	id, err := be.CreateConversation(outfit)
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func prose(text string) message.Message {
 }
 
 // openInvokes reports invoke ids with no later result: the property every
-// provider needs and the one the door exists to keep.
+// provider needs and the one the guard exists to keep.
 func openInvokes(rows []arialog.Entry[message.Message]) []string {
 	answered := map[string]bool{}
 	var order []string
@@ -70,8 +70,8 @@ func openInvokes(rows []arialog.Entry[message.Message]) []string {
 
 // A message arriving while a call is open closes the call first, so the
 // history never carries an invoke without its result.
-func TestDoorClosesAnOpenCallWhenAMessageArrives(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardClosesAnOpenCallWhenAMessageArrives(t *testing.T) {
+	log, _, _ := guardAria(t)
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
 	require.NoError(t, err)
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: prose("never mind, do something else")})
@@ -93,8 +93,8 @@ func TestDoorClosesAnOpenCallWhenAMessageArrives(t *testing.T) {
 
 // A partial result set is COMPLETED IN THE SAME MESSAGE: a provider wants the
 // results immediately after the call, so a second record would be too late.
-func TestDoorCompletesAPartialResultSetInPlace(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardCompletesAPartialResultSetInPlace(t *testing.T) {
+	log, _, _ := guardAria(t)
 	two := message.Message{Role: message.RoleOutput, Content: []message.Content{
 		{Type: message.ContentToolInvoke, ToolCallID: "a", ToolName: "read"},
 		{Type: message.ContentToolInvoke, ToolCallID: "b", ToolName: "write"},
@@ -118,14 +118,14 @@ func TestDoorCompletesAPartialResultSetInPlace(t *testing.T) {
 
 // A result for a call that is no longer open must not fail the write and must
 // not reach the wire unmatched: it becomes a system note the model can read.
-func TestDoorTurnsALateResultIntoASystemNote(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardTurnsALateResultIntoASystemNote(t *testing.T) {
+	log, _, _ := guardAria(t)
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
 	require.NoError(t, err)
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: prose("stop")})
 	require.NoError(t, err)
 
-	// The tool finally answers, long after the door closed it.
+	// The tool finally answers, long after the guard closed it.
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: result("t1", "bash", "the output nobody waited for")})
 	require.NoError(t, err, "a late result must not fail the write")
 
@@ -157,8 +157,8 @@ func TestDoorTurnsALateResultIntoASystemNote(t *testing.T) {
 
 // The ordinary path is untouched: a result that answers an open call is written
 // as it stands, with nothing added.
-func TestDoorLeavesAWellFormedExchangeAlone(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardLeavesAWellFormedExchangeAlone(t *testing.T) {
+	log, _, _ := guardAria(t)
 	base := len(log.Read()) // genesis and the birth record
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
 	require.NoError(t, err)
@@ -166,17 +166,17 @@ func TestDoorLeavesAWellFormedExchangeAlone(t *testing.T) {
 	require.NoError(t, err)
 
 	rows := log.Read()
-	require.Len(t, rows, base+2, "the door wrote a record of its own into a well-formed exchange")
+	require.Len(t, rows, base+2, "the guard wrote a record of its own into a well-formed exchange")
 	last := rows[len(rows)-1].Payload
 	require.Len(t, last.Content, 1)
 	require.False(t, last.Content[0].IsError)
 }
 
 // A FORK TAKEN MID-TOOL-CALL heals on its own next write. The child inherits an
-// invoke with no result; the door closes it before the child's first message,
+// invoke with no result; the guard closes it before the child's first message,
 // which is the case that reaches a provider as a hard error otherwise.
-func TestDoorHealsAForkTakenMidToolCall(t *testing.T) {
-	log, be, id := doorAria(t)
+func TestGuardHealsAForkTakenMidToolCall(t *testing.T) {
+	log, be, id := guardAria(t)
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: prose("hello")})
 	require.NoError(t, err)
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
@@ -196,8 +196,8 @@ func TestDoorHealsAForkTakenMidToolCall(t *testing.T) {
 
 // Ceremonial messages do not close a call: they are structure, not a turn, and
 // closing on one would end a live tool call because a fork marker was written.
-func TestDoorIgnoresCeremonialMessages(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardIgnoresCeremonialMessages(t *testing.T) {
+	log, _, _ := guardAria(t)
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
 	require.NoError(t, err)
 	_, err = log.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleGenesis}})
@@ -212,8 +212,8 @@ func TestDoorIgnoresCeremonialMessages(t *testing.T) {
 // The interrupt path closes in flight calls BEFORE the turn ends, so a fork or
 // a read taken between the interrupt and the next message sees a well-formed
 // history rather than one waiting to be healed.
-func TestDoorClosesOnDemandForTheInterruptPath(t *testing.T) {
-	log, _, _ := doorAria(t)
+func TestGuardClosesOnDemandForTheInterruptPath(t *testing.T) {
+	log, _, _ := guardAria(t)
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})
 	require.NoError(t, err)
 
@@ -233,7 +233,7 @@ func TestDoorClosesOnDemandForTheInterruptPath(t *testing.T) {
 	require.Len(t, log.Read(), before, "a second close wrote a record")
 }
 
-// An ephemeral aria has no backend and goes through the same door.
+// An ephemeral aria has no backend and goes through the same guard.
 func TestEphemeralLogGetsTheSameInvariant(t *testing.T) {
 	log := GuardIR(arialog.NewMemLog[message.Message]())
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: invoke("t1", "bash")})

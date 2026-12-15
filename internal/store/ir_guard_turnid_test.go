@@ -23,7 +23,7 @@ func reply(text string) message.Message {
 
 // No record reaches the log without a turn id, whichever of the five append
 // paths makes it.
-func TestDoorStampsEveryAppendWhoeverMakesIt(t *testing.T) {
+func TestGuardStampsEveryAppendWhoeverMakesIt(t *testing.T) {
 	log := GuardIR(arialog.NewMemLog[message.Message]())
 
 	// A caller that stamps nothing at all.
@@ -48,10 +48,10 @@ func TestDoorStampsEveryAppendWhoeverMakesIt(t *testing.T) {
 	}, "a reply belongs to the turn its prompt opened")
 }
 
-// The door's derivation must agree with turns.StampIDs, the rule every reader
+// The guard's derivation must agree with turns.StampIDs, the rule every reader
 // applies. If they disagree, a stored log and a derived one describe different
 // histories.
-func TestDoorDerivationAgreesWithStampIDs(t *testing.T) {
+func TestGuardDerivationAgreesWithStampIDs(t *testing.T) {
 	convo := []message.Message{
 		prompt("one"),
 		reply("a"),
@@ -83,13 +83,13 @@ func TestDoorDerivationAgreesWithStampIDs(t *testing.T) {
 	require.Len(t, stored, len(fresh))
 	for i := range fresh {
 		require.Equal(t, fresh[i].TurnID, stored[i].Payload.TurnID,
-			"record %d: door stored %d, StampIDs derives %d",
+			"record %d: guard stored %d, StampIDs derives %d",
 			i, stored[i].Payload.TurnID, fresh[i].TurnID)
 	}
 }
 
 // A caller that knows its turn keeps it.
-func TestDoorRespectsACallerSuppliedTurn(t *testing.T) {
+func TestGuardRespectsACallerSuppliedTurn(t *testing.T) {
 	log := GuardIR(arialog.NewMemLog[message.Message]())
 	_, err := log.Append(arialog.Entry[message.Message]{Payload: prompt("one")})
 	require.NoError(t, err)

@@ -30,10 +30,10 @@ func unmatchedInvokes(rows []arialog.Entry[message.Message]) []string {
 	return open
 }
 
-// The door is bounded: the IR is correct by construction, so only the last
-// round is inspected. A buried orphan from history written before the door
+// The guard is bounded: the IR is correct by construction, so only the last
+// round is inspected. A buried orphan from history written before the guard
 // survives it, and RepairToolCalls heals it once.
-func TestTheDoorDoesNotScanHistoryForOrphans(t *testing.T) {
+func TestTheGuardDoesNotScanHistoryForOrphans(t *testing.T) {
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	require.NoError(t, err)
 	t.Cleanup(func() { be.Close() })
@@ -42,7 +42,7 @@ func TestTheDoorDoesNotScanHistoryForOrphans(t *testing.T) {
 	aria, _, err := be.ForkWith(outfit, 0, setPatch(map[string]string{"system.cwd": "/tmp"}))
 	require.NoError(t, err)
 
-	// Written beneath the door, as a figaro that predates it left the history.
+	// Written beneath the guard, as a figaro that predates it left the history.
 	h, err := be.handle(aria)
 	require.NoError(t, err)
 	raw := h.ir
@@ -61,10 +61,10 @@ func TestTheDoorDoesNotScanHistoryForOrphans(t *testing.T) {
 	}
 	require.Equal(t, []string{"toolu_buried"}, unmatchedInvokes(raw.Read()), "fixture")
 
-	// The door sees the last round, which is well formed, and closes nothing.
+	// The guard sees the last round, which is well formed, and closes nothing.
 	n, err := be.CloseOpenToolCalls(aria)
 	require.NoError(t, err)
-	require.Zero(t, n, "the door scanned past the current round")
+	require.Zero(t, n, "the guard scanned past the current round")
 	require.Equal(t, []string{"toolu_buried"}, unmatchedInvokes(raw.Read()))
 
 	// The explicit repair is what heals damage, and it reports what it did.
