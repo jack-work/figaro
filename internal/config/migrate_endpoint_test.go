@@ -72,6 +72,8 @@ func TestTheEndpointMigrationNamesWhatItCannotRewrite(t *testing.T) {
 		report     string
 	}{
 		{"an inline box table", "[sandbox.boxes]\njudge = { exec = \"/run/b/x.sock\", door = \"/run/b/e.sock\" }\n", false, false, "judge = {"},
+		{"a dotted key under the boxes table", "[sandbox.boxes]\njudge.door = \"/run/b/e.sock\"\n", false, false, "judge.door"},
+		{"a quoted dotted box name", "sandbox.boxes.\"my box\".door = \"/run/b/e.sock\"\n", false, false, "\"my box\".door"},
 		{"a static peer on rollback", "[peers.spain]\nendpoint = \"tls://spain.lan:7443\"\n[endpoint.web]\npath = \"/x.sock\"\n", true, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

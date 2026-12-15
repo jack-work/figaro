@@ -57,7 +57,7 @@ for my $f (@files) {
             $n{"dotted box keys"} += s/^(\s*boxes\.[^.=\s]+\.)(host_)?$old(\s*=)/$1.($2 \/\/ '').$new.$3/e;
             push @left, $_ if /^\s*boxes\.[^.=\s]+\.(host_)?$old\s*=/;
         }
-        push @left, $_ if !$back && /[{,]\s*(host_)?$old\s*=/;
+        push @left, $_ if !$back && /(?:^|[\s.{,"])(?:host_)?$old"?\s*=/ && !(@left && $left[-1] eq $_);
     }
     my $total = 0;
     $total += $_ for values %n;
