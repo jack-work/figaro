@@ -22,17 +22,6 @@ import (
 	"github.com/jack-work/figaro/internal/troupe"
 )
 
-func (h *handlers) apiKeyLedger(name string) (*peer.Ledger, error) {
-	m, err := h.ledger()
-	if err != nil {
-		return nil, err
-	}
-	if name != m.Troupe() {
-		return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), name)
-	}
-	return m, nil
-}
-
 func recordedPrincipal(ctx context.Context) (string, error) {
 	by := authz.PrincipalText(authz.PrincipalOf(ctx))
 	if err := troupe.ValidOwner(by); err != nil {
@@ -46,11 +35,11 @@ func (h *handlers) troupeAPIKeyMint(ctx context.Context, params json.RawMessage)
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.apiKeyLedger(req.Troupe)
-	if err != nil {
+	if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(req.Troupe)); err != nil {
 		return nil, err
 	}
-	if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())); err != nil {
+	m, err := h.ledgerNamed(ctx, req.Troupe)
+	if err != nil {
 		return nil, err
 	}
 	if err := apikey.ValidID(req.ID); err != nil {
@@ -110,22 +99,25 @@ func (h *handlers) troupeAPIKeyRevoke(ctx context.Context, params json.RawMessag
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.apiKeyLedger(req.Troupe)
-	if err != nil {
-		return nil, err
-	}
 	by, err := recordedPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rec, ok := m.APIKeys()[req.ID]
-	if !ok {
-		return nil, fmt.Errorf("troupe %s holds no api key %q", m.Troupe(), req.ID)
+	admin := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(req.Troupe)) == nil
+	m, err := h.ledgerNamed(ctx, req.Troupe)
+	if err != nil && admin {
+		return nil, err
 	}
-	if by != rec.By && by != rec.Principal {
-		if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())); err != nil {
-			return nil, fmt.Errorf("revoking api key %s takes its minter, its own principal, or %w", req.ID, err)
-		}
+	var rec troupe.APIKeyRecord
+	ok := err == nil
+	if ok {
+		rec, ok = m.APIKeys()[req.ID]
+	}
+	if !ok && admin {
+		return nil, fmt.Errorf("troupe %s holds no api key %q", req.Troupe, req.ID)
+	}
+	if !ok || !admin && by != rec.By && by != rec.Principal {
+		return nil, fmt.Errorf("troupe %s holds no api key %q that %s minted or holds", req.Troupe, req.ID, by)
 	}
 	if rec.Revoked != nil {
 		return rpc.TroupeAPIKeyRevokeResponse{Key: apiKeyRow(rec), Already: true}, nil
@@ -162,18 +154,26 @@ func (h *handlers) troupeAPIKeyList(ctx context.Context, params json.RawMessage)
 		return nil, err
 	}
 	who := authz.PrincipalText(authz.PrincipalOf(ctx))
+	out := rpc.TroupeAPIKeyListResponse{Troupe: req.Troupe, Caller: who, Keys: []rpc.TroupeAPIKey{}}
 	m, err := h.ledger()
 	if errors.Is(err, errStaticTroupe) {
-		return rpc.TroupeAPIKeyListResponse{Caller: who, Keys: []rpc.TroupeAPIKey{}}, nil
+		return out, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if req.Troupe != "" && req.Troupe != m.Troupe() {
-		return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), req.Troupe)
-	}
 	all := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())) == nil
-	out := rpc.TroupeAPIKeyListResponse{Troupe: m.Troupe(), Caller: who, All: all, Keys: []rpc.TroupeAPIKey{}}
+	knows := all || h.allowed(ctx, rpc.VerbRead, authz.Troupe(m.Troupe())) == nil
+	if req.Troupe != "" && req.Troupe != m.Troupe() {
+		if knows {
+			return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), req.Troupe)
+		}
+		return out, nil
+	}
+	if knows {
+		out.Troupe = m.Troupe()
+	}
+	out.All = all
 	for _, rec := range m.APIKeys() {
 		if all || who != "" && (rec.By == who || rec.Principal == who) {
 			out.Keys = append(out.Keys, apiKeyRow(rec))

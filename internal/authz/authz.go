@@ -397,6 +397,9 @@ func Enforce(p *Policies) Policy {
 			if r.Method == rpc.MethodList && !p.NamesFigaros(r.Subject, rpc.VerbRead, rpc.VerbList) {
 				return Deny("%s: %s holds no grant that reads or lists a figaro", r.Method, r.Subject.Principal)
 			}
+			if r.Aria == rpc.TroupeFormID && !p.readsTroupe(r.Subject, verb) {
+				return Decision{Hidden: true}
+			}
 			return decided(Allow())
 		}
 		if writesOwnBoard(r, p.provenFigaro(r, figaro)) {

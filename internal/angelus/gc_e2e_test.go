@@ -3,6 +3,7 @@ package angelus_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -418,4 +419,92 @@ func TestGCRefusesTheReapWhenABranchIsBornAfterTheReplan(t *testing.T) {
 	require.Contains(t, res.Dropped[0].Why, "changed")
 	require.True(t, alive(t, r.a, id))
 	require.True(t, alive(t, r.a, child), "the branch born after the re-plan was reaped")
+}
+
+const gcUndoPolicy = `
+[roles.owner]
+permissions = ["*:*"]
+
+[[bind]]
+role = "owner"
+principals = ["user:SELF"]
+
+[roles.mine]
+permissions = ["read:aria:MINE", "set:aria:MINE"]
+
+[[bind]]
+role = "mine"
+principals = ["user:mine"]
+
+[roles.elsewhere]
+permissions = ["read:aria:@fedcba9876543210fedcba9876543210"]
+
+[[bind]]
+role = "elsewhere"
+principals = ["user:elsewhere"]
+`
+
+// gc undo restores only the groups of a run whose nodes the caller may read.
+// A run holding none of them answers as a run that reaped nothing, and the
+// groups it may not read are neither restored nor named.
+func TestGCUndoTouchesOnlyWhatTheCallerReads(t *testing.T) {
+	r := newRigWith(t, strings.ReplaceAll(gcUndoPolicy, "MINE", neverForm))
+	owner := asOwner()
+	var ids [2]string
+	for i := range ids {
+		made, err := r.create(owner, "mock")
+		require.NoError(t, err)
+		ids[i] = made.FigaroID
+		idleFor(t, r.a, ids[i], 40*24*time.Hour)
+	}
+	mine, other := ids[0], ids[1]
+	text, err := os.ReadFile(r.policy)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(r.policy, []byte(strings.ReplaceAll(string(text), neverForm, mine)), 0o600))
+	require.NoError(t, r.a.Policies.Reload(r.policy))
+
+	r.a.SeedRolesNow()
+	out, err := r.call(owner, rpc.MethodGCPlan, rpc.GCPlanRequest{Selector: rpc.GCSelector{IdleMS: month.Milliseconds()}})
+	require.NoError(t, err)
+	plan := out.(rpc.GCPlanResponse)
+	require.ElementsMatch(t, ids[:], chosen(&plan))
+	_, err = r.call(owner, rpc.MethodGCApply, rpc.GCApplyRequest{Run: plan.Run})
+	require.NoError(t, err)
+
+	_, unknown := r.call(as("user", "elsewhere"), rpc.MethodGCUndo, rpc.GCUndoRequest{Run: "20200101T000000-000000"})
+	_, none := r.call(as("user", "elsewhere"), rpc.MethodGCUndo, rpc.GCUndoRequest{Run: plan.Run})
+	require.Error(t, none)
+	require.Equal(t, strings.ReplaceAll(unknown.Error(), "20200101T000000-000000", plan.Run), none.Error())
+
+	out, err = r.call(as("user", "mine"), rpc.MethodGCUndo, rpc.GCUndoRequest{Run: plan.Run})
+	answer := fmt.Sprint(out, err)
+	require.NotContains(t, answer, other)
+	require.NotContains(t, answer, other[:8])
+	require.True(t, reaped(t, r.a, other), "undo restored a group the caller may not read")
+}
+
+// Restoring a reaped fork whose root the caller may not read names neither
+// the root nor why the caller may not restore it.
+func TestReapedRestoreNamesNoNodeTheCallerCannotRead(t *testing.T) {
+	r := newRigWith(t, gcUndoPolicy)
+	owner := asOwner()
+	made, err := r.create(owner, "mock")
+	require.NoError(t, err)
+	root := made.FigaroID
+	out, err := r.call(owner, rpc.MethodFork, rpc.ForkRequest{FigaroID: root})
+	require.NoError(t, err)
+	child := out.(rpc.ForkResponse).Alternative
+	text, err := os.ReadFile(r.policy)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(r.policy, []byte(strings.ReplaceAll(string(text), "MINE", child)), 0o600))
+	require.NoError(t, r.a.Policies.Reload(r.policy))
+	_, err = r.call(owner, rpc.MethodKill, rpc.KillRequest{FigaroID: root, Recursive: true})
+	require.NoError(t, err)
+	require.True(t, reaped(t, r.a, child), "the fork was not reaped with its root")
+
+	_, err = r.call(as("user", "mine"), rpc.MethodReapedRestore, rpc.ReapedRestoreRequest{FigaroID: child})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), root)
+	require.NotContains(t, err.Error(), root[:8])
+	require.True(t, reaped(t, r.a, root))
 }

@@ -350,6 +350,15 @@ func (h *handlers) gcApply(ctx context.Context, params json.RawMessage) (any, er
 	return resp, nil
 }
 
+func (h *handlers) readsEvery(ctx context.Context, ids []string) bool {
+	for _, id := range ids {
+		if h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *handlers) gcUndo(ctx context.Context, params json.RawMessage) (any, error) {
 	var req rpc.GCUndoRequest
 	if err := json.Unmarshal(params, &req); err != nil {
@@ -361,9 +370,13 @@ func (h *handlers) gcUndo(ctx context.Context, params json.RawMessage) (any, err
 	stamp := "gc:" + req.Run
 	var groups []reapedGroup
 	for _, g := range h.angelus.reapedGroups() {
-		if g.by == stamp {
-			groups = append(groups, g)
+		if g.by != stamp {
+			continue
 		}
+		if !h.readsEvery(ctx, g.nodes) {
+			continue
+		}
+		groups = append(groups, g)
 	}
 	if len(groups) == 0 {
 		return nil, fmt.Errorf("gc undo: nothing reaped by run %s is left to restore", req.Run)

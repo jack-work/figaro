@@ -3,6 +3,7 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,8 +34,12 @@ func (h *handlers) reapedRestore(ctx context.Context, params json.RawMessage) (a
 	if group == nil {
 		return nil, fmt.Errorf("reaped restore: %s is not reaped", req.FigaroID)
 	}
+	named := group.root
+	if h.allowed(ctx, rpc.VerbRead, authz.Aria(named)) != nil {
+		named = req.FigaroID
+	}
 	if err := h.mayRestore(ctx, *group); err != nil {
-		return nil, fmt.Errorf("reaped restore %s: %w", group.root, err)
+		return nil, fmt.Errorf("reaped restore %s: %w", named, err)
 	}
 	return h.restoreGroup(ctx, *group, req.Keep)
 }
@@ -45,6 +50,9 @@ func (h *handlers) mayRestore(ctx context.Context, group reapedGroup) error {
 	}
 	for _, id := range group.nodes {
 		if err := h.allowed(ctx, rpc.VerbSet, authz.Aria(id)); err != nil {
+			if h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) != nil {
+				return errors.New("the group holds an aria this caller may not restore")
+			}
 			return err
 		}
 	}

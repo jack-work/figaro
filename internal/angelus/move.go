@@ -147,6 +147,9 @@ func (h *handlers) move(ctx context.Context, params json.RawMessage) (any, error
 	ids := comp.TrunkIDs()
 	for _, id := range ids {
 		if err := h.allowed(ctx, rpc.VerbKill, authz.Aria(id)); err != nil {
+			if h.allowed(ctx, rpc.VerbRead, authz.Aria(id)) != nil {
+				return nil, fmt.Errorf("move %s: the fork tree holds an aria this caller may not kill", req.FigaroID)
+			}
 			return nil, fmt.Errorf("move %s: the fork tree holds an aria this caller may not kill: %w", req.FigaroID, err)
 		}
 	}

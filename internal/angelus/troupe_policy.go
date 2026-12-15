@@ -25,11 +25,8 @@ func (h *handlers) troupePolicySet(ctx context.Context, params json.RawMessage) 
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.troupeLedger(req.Troupe)
+	m, err := h.judgedLedger(ctx, rpc.VerbAdmin, req.Troupe)
 	if err != nil {
-		return nil, err
-	}
-	if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())); err != nil {
 		return nil, err
 	}
 	if len(req.Body) > troupe.MaxPolicyBody {

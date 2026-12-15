@@ -543,7 +543,7 @@ func (p *Policies) Allow(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 			return h
 		}
 	}
-	if IsAnonymous(s.Principal) {
+	if d.computed == "" && d.narrowed == "" && p.HoldsRole(s) && !p.allowOn(s, rpc.VerbRead, Daemon).Allowed {
 		return Verdict{computed: fmt.Sprintf("%s may not %s on %s", s.Principal, verb, r)}
 	}
 	return d
@@ -725,6 +725,14 @@ func (p *Policies) TroupeLoadError() error {
 		return t.err
 	}
 	return nil
+}
+
+func (p *Policies) readsTroupe(s jkauthz.Subject, verb rpc.Verb) bool {
+	if p.Allow(s, verb, Daemon).Allowed {
+		return true
+	}
+	name := p.TroupeName()
+	return name != "" && p.Allow(s, verb, Troupe(name)).Allowed
 }
 
 func (p *Policies) TroupeName() string {

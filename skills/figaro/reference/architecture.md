@@ -703,6 +703,25 @@ any id that is not hex (a computed form such as `@troupe`, `@arias` or
 and every `form.delta` carries before values, so a form lent to anonymous is
 public with its history.
 
+**What a caller is told.** Every answer is keyed on the resource and the
+caller's grant on it, whoever the caller is. An aria it may not read, a
+catalog (`@models`, `@reaped`, `@successions`) or a name included, answers
+"not found". The computed forms `@arias`, `@topology` and `@recent`, with
+`figaro.list` and `node.resolve`, answer with only the rows it may read, and
+name a parent only when that row is readable too. `@troupe` names this node
+and every peer, so it answers only a caller that may `read` (or `listen`, to
+follow) the daemon or `troupe:<name>`. The methods that judge in their
+handler (the troupe methods, `gc.undo`, `reaped restore`), and `move` over a
+fork tree, judge on the troupe the call names or the nodes they would touch
+before they say anything they looked up. A caller that may not read this
+node's troupe is told only "this node is not in troupe X", and
+`troupe.apikey.ls` echoes whatever troupe it named, ledger or static; an api
+key it neither minted nor holds is one the troupe does not hold; `gc.undo`
+restores only the groups whose nodes it may read; and no refusal names a
+node it may not read. A refusal names the caller's roles, or the troupe that
+would have lent the grant, only to a caller that may `read` the daemon;
+anyone else reads `<principal> may not <verb> on <resource>`.
+
 **Kind wildcards.** jkauthz matches `<kind>:*` on kind alone; the issuer
 scope is part of the id, so `user:*` admits users from every issuer, troupe
 issuer and api key. A troupe policy may not bind `user:*`, `service:*` or

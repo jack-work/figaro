@@ -3,8 +3,10 @@ package angelus_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -382,4 +384,27 @@ func TestAMovedAriaHidesItsHome(t *testing.T) {
 	require.Equal(t, strings.ReplaceAll(missing.Error(), never, id), warm.Error(), "forwarding to the new home changed what the stranger hears")
 	require.NotContains(t, warm.Error(), b.id)
 	require.Contains(t, mantraOf(t, b, id), "warm")
+}
+
+// A caller that may kill the root but not a fork it cannot read is refused
+// without the fork's id or the policy's reason for it, so the refusal does
+// not tell it the fork exists.
+func TestMoveNamesNoForkTheCallerCannotRead(t *testing.T) {
+	a, b := newFedPair(t)
+	parent := a.mint()
+	child := forkOf(t, a, parent)
+	policy := a.dir + "/policy.toml"
+	text, err := os.ReadFile(policy)
+	require.NoError(t, err)
+	mover := fmt.Sprintf("\n[roles.mover]\npermissions = [\"kill:aria:%s\", \"read:aria:%s\"]\n\n[[bind]]\nrole = \"mover\"\nprincipals = [\"user:stranger@issuer.test.figaro\"]\n", parent, parent)
+	require.NoError(t, os.WriteFile(policy, append(text, mover...), 0o600))
+	require.NoError(t, a.a.Policies.Reload(policy))
+
+	_, err = a.as("stranger").Move(callCtx(t), parent, b.id)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "may not kill")
+	require.NotContains(t, err.Error(), child)
+	require.NotContains(t, err.Error(), child[:8])
+	_, ok := a.a.Backend.Node(child)
+	require.True(t, ok, "the fork left")
 }

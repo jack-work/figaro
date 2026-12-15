@@ -61,6 +61,8 @@ func filteredReads() []filteredRead {
 // those reads like any other call, which refuses broker and still
 // serves the admin; hello is all broker keeps. figaro.list has no control
 // row: every daemon refuses it to a principal that reads no figaro (D7).
+// @troupe has none either: it names every peer, so every daemon hides it
+// from a principal that may not read the daemon or the troupe.
 func TestAPoolDaemonRefusesBrokerTheReadsOtherDaemonsFilter(t *testing.T) {
 	pool, plain := guardedDaemon(t, true), guardedDaemon(t, false)
 	broker, admin := throughTheWebEndpoint(brokerClient), throughTheWebEndpoint(poolAdmin)
@@ -74,7 +76,14 @@ func TestAPoolDaemonRefusesBrokerTheReadsOtherDaemonsFilter(t *testing.T) {
 		if c.method == rpc.MethodList {
 			continue
 		}
-		if err := call(t, plain, broker, c.method, c.form); err != nil {
+		err := call(t, plain, broker, c.method, c.form)
+		if c.form == rpc.TroupeFormID {
+			if err == nil {
+				t.Errorf("%s %s: @troupe names every peer, and was served to a role holder that may not read the daemon or the troupe", c.method, c.form)
+			}
+			continue
+		}
+		if err != nil {
 			t.Errorf("%s %s was refused to a role holder on a daemon that leases nothing, so the rows above do not show the pool refusing it: %v", c.method, c.form, err)
 		}
 	}

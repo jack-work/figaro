@@ -44,6 +44,18 @@ permissions = ["read:*"]
 [[bind]]
 role = "reader"
 principals = ["user:reader"]
+
+[roles.tree]
+permissions = ["read:aria:@4e0a1d5c8b7f2e3a9c6d0b1f2a3e4d5c", "listen:aria:@4e0a1d5c8b7f2e3a9c6d0b1f2a3e4d5c"]
+[[bind]]
+role = "tree"
+principals = ["user:public@kelliher.info"]
+
+[roles.elsewhere]
+permissions = ["join:troupe:x", "admin:troupe:x"]
+[[bind]]
+role = "elsewhere"
+principals = ["user:elsewhere"]
 `
 
 type signRig struct {

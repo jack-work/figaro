@@ -110,7 +110,8 @@ func TestALeafOnlyNodeCannotMintAKey(t *testing.T) {
 }
 
 // The key's own principal, its minter, or a troupe admin may revoke it; no
-// one else may, and a second revoke changes nothing.
+// one else may, nor tell the key from one that does not exist, and a second
+// revoke changes nothing.
 func TestWhoMayRevokeAKey(t *testing.T) {
 	r := newKeyRig(t, true)
 	_, k, err := r.mint(as("0"), "service:ci@troupe:estate", time.Hour)
@@ -123,7 +124,9 @@ func TestWhoMayRevokeAKey(t *testing.T) {
 		return out.(rpc.TroupeAPIKeyRevokeResponse), nil
 	}
 	_, err = revoke(as("reader"))
-	require.ErrorContains(t, err, "minter")
+	require.Error(t, err)
+	_, unknown := r.do(as("reader"), rpc.MethodTroupeAPIKeyRevoke, rpc.TroupeAPIKeyRevokeRequest{Troupe: "estate", ID: "aaaaaaaaaa"})
+	require.Equal(t, strings.ReplaceAll(unknown.Error(), "aaaaaaaaaa", k.ID), err.Error(), "someone else's key answers as one the troupe does not hold")
 	_, err = revoke(asKey("service:cd@troupe:estate"))
 	require.Error(t, err)
 

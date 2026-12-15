@@ -22,13 +22,10 @@ import (
 	"github.com/jack-work/figaro/internal/troupe"
 )
 
-func (h *handlers) troupeLedger(name string) (*peer.Ledger, error) {
-	m, err := h.ledger()
+func (h *handlers) troupeLedger(ctx context.Context, name string) (*peer.Ledger, error) {
+	m, err := h.ledgerNamed(ctx, name)
 	if err != nil {
 		return nil, err
-	}
-	if name != m.Troupe() {
-		return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), name)
 	}
 	if h.angelus.Troupe == nil {
 		return nil, errors.New("this node holds no troupe keys")
@@ -41,11 +38,8 @@ func (h *handlers) troupeIdentity(ctx context.Context, params json.RawMessage) (
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.troupeLedger(req.Troupe)
+	m, err := h.judgedLedger(ctx, rpc.VerbJoin, req.Troupe)
 	if err != nil {
-		return nil, err
-	}
-	if err := h.allowed(ctx, rpc.VerbJoin, authz.Troupe(m.Troupe())); err != nil {
 		return nil, err
 	}
 	root, err := h.angelus.Troupe.Dir.Root()
@@ -64,7 +58,14 @@ func (h *handlers) troupeSign(ctx context.Context, params json.RawMessage) (any,
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.troupeLedger(req.Troupe)
+	via, notPeer := asPeerNode(ctx, rpc.MethodTroupeSign)
+	renewal := notPeer == nil
+	if !renewal {
+		if err := h.allowed(ctx, rpc.VerbJoin, authz.Troupe(req.Troupe)); err != nil {
+			return nil, err
+		}
+	}
+	m, err := h.troupeLedger(ctx, req.Troupe)
 	if err != nil {
 		return nil, err
 	}
@@ -72,17 +73,11 @@ func (h *handlers) troupeSign(ctx context.Context, params json.RawMessage) (any,
 	if err != nil {
 		return nil, err
 	}
-	via, notPeer := asPeerNode(ctx, rpc.MethodTroupeSign)
-	renewal := notPeer == nil
 	switch {
 	case renewal && via != req.Node:
 		return nil, fmt.Errorf("node %s may ask only for its own certificate, not %s's", via, req.Node)
 	case renewal && !m.View().MayIssue(req.Node, m.Self()):
 		return nil, fmt.Errorf("node %s is not %s's renewer, so no member would take a certificate it issued; ask one of %v", m.Self(), req.Node, m.View().Renewers[req.Node])
-	case !renewal:
-		if err := h.allowed(ctx, rpc.VerbJoin, authz.Troupe(m.Troupe())); err != nil {
-			return nil, err
-		}
 	}
 	view := m.View()
 	if req.Node == m.Self() {

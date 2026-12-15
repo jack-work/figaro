@@ -28,23 +28,41 @@ func (h *handlers) ledger() (*peer.Ledger, error) {
 	return m, nil
 }
 
-func (h *handlers) troupeEntries(ctx context.Context, params json.RawMessage) (any, error) {
+func (h *handlers) ledgerNamed(ctx context.Context, name string) (*peer.Ledger, error) {
 	m, err := h.ledger()
 	if err != nil {
 		return nil, err
 	}
+	if name == m.Troupe() {
+		return m, nil
+	}
+	if h.allowed(ctx, rpc.VerbRead, authz.Troupe(m.Troupe())) == nil {
+		return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), name)
+	}
+	return nil, fmt.Errorf("this node is not in troupe %q", name)
+}
+
+func (h *handlers) judgedLedger(ctx context.Context, verb rpc.Verb, name string) (*peer.Ledger, error) {
+	if err := h.allowed(ctx, verb, authz.Troupe(name)); err != nil {
+		return nil, err
+	}
+	return h.troupeLedger(ctx, name)
+}
+
+func (h *handlers) troupeEntries(ctx context.Context, params json.RawMessage) (any, error) {
 	var req rpc.TroupeEntriesRequest
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	if req.Troupe != m.Troupe() {
-		return nil, fmt.Errorf("this node is in troupe %s, not %q", m.Troupe(), req.Troupe)
-	}
 	_, notPeer := asPeerNode(ctx, rpc.MethodTroupeEntries)
 	if notPeer != nil {
-		if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())); err != nil {
+		if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(req.Troupe)); err != nil {
 			return nil, err
 		}
+	}
+	m, err := h.ledgerNamed(ctx, req.Troupe)
+	if err != nil {
+		return nil, err
 	}
 	es, err := troupe.Decode(req.Entries)
 	if err != nil {
@@ -91,11 +109,8 @@ func (h *handlers) troupeLeave(ctx context.Context, params json.RawMessage) (any
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	m, err := h.troupeLedger(req.Troupe)
+	m, err := h.judgedLedger(ctx, rpc.VerbAdmin, req.Troupe)
 	if err != nil {
-		return nil, err
-	}
-	if err := h.allowed(ctx, rpc.VerbAdmin, authz.Troupe(m.Troupe())); err != nil {
 		return nil, err
 	}
 	cur, err := h.angelus.Troupe.Current()
