@@ -94,7 +94,7 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 	if err != nil {
 		return nil, &Unreachable{Node: node, Err: err}
 	}
-	p.Version, p.Policy = d.Members.Version(), d.Members.PolicyVersion()
+	p.Version, p.Policy, p.Protocol = d.Members.Version(), d.Members.PolicyVersion(), rpc.ProtocolVersion
 	theirs, err := passage(ctx, conn, p)
 	if err != nil {
 		conn.Close()
@@ -104,6 +104,10 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 			return nil, refused
 		}
 		return nil, &Unreachable{Node: node, Err: err}
+	}
+	if err := rpc.PassageProtocolError(node, theirs.Protocol); err != nil {
+		conn.Close()
+		return nil, &Refused{Node: node, Reason: err.Error()}
 	}
 	d.Versions.Saw(node, theirs.Version, p.Version, theirs.Policy)
 	if tc, ok := conn.(*tls.Conn); ok {

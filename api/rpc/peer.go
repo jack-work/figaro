@@ -1,6 +1,9 @@
 package rpc
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 type Passage struct {
 	Forwarded bool      `json:"forwarded,omitempty"`
@@ -8,6 +11,7 @@ type Passage struct {
 	OnBehalf  *OnBehalf `json:"on_behalf,omitempty"`
 	Version   uint64    `json:"version,omitempty"`
 	Policy    uint64    `json:"policy,omitempty"`
+	Protocol  int       `json:"protocol,omitempty"`
 }
 
 // OnBehalf carries a delegating service's bearer in place of Passage.Bearer,
@@ -19,10 +23,21 @@ type OnBehalf struct {
 }
 
 type PassageAnswer struct {
-	Error   string `json:"error,omitempty"`
-	Left    bool   `json:"left,omitempty"`
-	Version uint64 `json:"version,omitempty"`
-	Policy  uint64 `json:"policy,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Left     bool   `json:"left,omitempty"`
+	Version  uint64 `json:"version,omitempty"`
+	Policy   uint64 `json:"policy,omitempty"`
+	Protocol int    `json:"protocol,omitempty"`
+}
+
+func PassageProtocolError(node string, theirs int) error {
+	if theirs == ProtocolVersion {
+		return nil
+	}
+	if theirs == 0 {
+		return fmt.Errorf("node %s speaks a protocol before %d (figaro 0.103 or older); this node speaks %d: upgrade it", node, ProtocolVersion, ProtocolVersion)
+	}
+	return fmt.Errorf("node %s speaks protocol %d; this node speaks %d", node, theirs, ProtocolVersion)
 }
 
 const MaxPassage = 16 << 10

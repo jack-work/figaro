@@ -137,6 +137,9 @@ func (d *Endpoint) enter(ctx context.Context, tc *tls.Conn) (context.Context, er
 	if err := readLine(tc, &p); err != nil {
 		return nil, fmt.Errorf("node %s: passage: %w", node, err)
 	}
+	if err := rpc.PassageProtocolError(node, p.Protocol); err != nil {
+		return nil, err
+	}
 	d.Versions.Saw(node, p.Version, d.Members.Version(), p.Policy)
 	d.Versions.Presented(node, cert)
 	ctx = authz.WithPrincipal(ctx, rpc.Principal{Kind: rpc.PrincipalNode, ID: node})
@@ -175,7 +178,7 @@ func answer(w io.Writer, m Membership, refused error) error {
 	if left := (*leftAlready)(nil); errors.As(refused, &left) {
 		return writeLine(w, rpc.PassageAnswer{Error: left.Error(), Left: true})
 	}
-	a := rpc.PassageAnswer{Version: m.Version(), Policy: m.PolicyVersion()}
+	a := rpc.PassageAnswer{Version: m.Version(), Policy: m.PolicyVersion(), Protocol: rpc.ProtocolVersion}
 	if refused != nil {
 		a.Error = refused.Error()
 	}
