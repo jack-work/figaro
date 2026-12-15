@@ -16,6 +16,8 @@ import (
 
 var anonymous = AnonymousPrincipal()
 
+const webEndpoint = "/run/figaro/web.sock"
+
 func TestAnUpstreamRequestNamingNoCallerIsAnonymousOnlyWhenConfigured(t *testing.T) {
 	is := newTestIssuer(t)
 	token := is.mint("u-1", "figaro-cli", 3600e9, map[string]any{"sub": "u-1", "preferred_username": "gluck"})
@@ -51,7 +53,7 @@ func TestAnUpstreamRequestNamingNoCallerIsAnonymousOnlyWhenConfigured(t *testing
 			if row.reverify {
 				reverify = is.bearer(t)
 			}
-			u, err := NewUpstream(config.UpstreamConfig{Issuer: is.url, Reverify: row.reverify, Anonymous: row.anonymous}, webDoor, "", reverify)
+			u, err := NewUpstream(config.UpstreamConfig{Issuer: is.url, Reverify: row.reverify, Anonymous: row.anonymous}, webEndpoint, "", reverify)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +76,7 @@ func TestAnUpstreamRequestNamingNoCallerIsAnonymousOnlyWhenConfigured(t *testing
 }
 
 func TestAnAnonymousUpgradeTakesNoDelegation(t *testing.T) {
-	u, err := NewUpstream(config.UpstreamConfig{Issuer: kelliher, Anonymous: true}, webDoor, "", nil)
+	u, err := NewUpstream(config.UpstreamConfig{Issuer: kelliher, Anonymous: true}, webEndpoint, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +120,7 @@ func TestNoIssuerUidOwnerOrEdgeServiceMayBeAnonymous(t *testing.T) {
 			return err
 		},
 		"an edge service": func() error {
-			_, err := NewUpstream(config.UpstreamConfig{Issuer: kelliher, Services: map[string]string{"x": "anonymous"}}, webDoor, "", nil)
+			_, err := NewUpstream(config.UpstreamConfig{Issuer: kelliher, Services: map[string]string{"x": "anonymous"}}, webEndpoint, "", nil)
 			return err
 		},
 		"the owner": func() error {
