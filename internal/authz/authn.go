@@ -36,8 +36,8 @@ func kindOf(name string) (jkauthz.Kind, error) {
 	if err != nil || p.Node != "" || string(p.Kind) != name {
 		return "", fmt.Errorf("authz: %q is not a principal kind", name)
 	}
-	if p.Kind == KindTroupe {
-		return "", errTroupeKind
+	if err := refuseReservedKind(p); err != nil {
+		return "", err
 	}
 	return p.Kind, nil
 }
@@ -68,8 +68,8 @@ func NewPeercred(selfUID uint32, cfg config.PeercredConfig) (*Peercred, error) {
 		if pr.Node != "" {
 			return nil, fmt.Errorf("authz.peercred.uids.%s: a local uid cannot name another node", k)
 		}
-		if pr.Kind == KindTroupe {
-			return nil, fmt.Errorf("authz.peercred.uids.%s: %w", k, errTroupeKind)
+		if err := refuseReservedKind(pr); err != nil {
+			return nil, fmt.Errorf("authz.peercred.uids.%s: %w", k, err)
 		}
 		if uint32(uid) == selfUID {
 			p.self = pr
@@ -95,8 +95,8 @@ func OwnerOf(cfg config.AuthzConfig, self jkauthz.Principal) (jkauthz.Principal,
 	if p.Node != "" {
 		return jkauthz.Principal{}, fmt.Errorf("authz.owner = %q: this node's owner is not a principal of another node", cfg.Owner)
 	}
-	if p.Kind == KindTroupe {
-		return jkauthz.Principal{}, fmt.Errorf("authz.owner: %w", errTroupeKind)
+	if err := refuseReservedKind(p); err != nil {
+		return jkauthz.Principal{}, fmt.Errorf("authz.owner: %w", err)
 	}
 	return p, nil
 }
@@ -148,10 +148,11 @@ const (
 )
 
 type Upstream struct {
-	listen   string
-	scope    string
-	services map[string]jkauthz.Kind
-	reverify *Issuers
+	listen    string
+	scope     string
+	services  map[string]jkauthz.Kind
+	reverify  *Issuers
+	anonymous bool
 }
 
 func NewUpstream(cfg config.UpstreamConfig, listen, cliDoor string, reverify *Issuers) (*Upstream, error) {
@@ -172,7 +173,7 @@ func NewUpstream(cfg config.UpstreamConfig, listen, cliDoor string, reverify *Is
 	if cfg.Reverify && (reverify == nil || !reverify.Trusts(cfg.Issuer)) {
 		return nil, fmt.Errorf("authz.upstream.reverify needs %s among [[authz.issuers]]", cfg.Issuer)
 	}
-	u := &Upstream{listen: listen, scope: scope, services: map[string]jkauthz.Kind{}}
+	u := &Upstream{listen: listen, scope: scope, services: map[string]jkauthz.Kind{}, anonymous: cfg.Anonymous}
 	if cfg.Reverify {
 		u.reverify = reverify
 	}
@@ -194,6 +195,9 @@ func (u *Upstream) Subject(ctx context.Context, h http.Header) (jkauthz.Subject,
 }
 
 func (u *Upstream) subject(ctx context.Context, h http.Header) (jkauthz.Subject, string, error) {
+	if u.anonymous && namesNoCaller(h) {
+		return jkauthz.Subject{Principal: AnonymousPrincipal()}, "", nil
+	}
 	s, err := u.fromHeaders(h)
 	if err != nil {
 		return jkauthz.Subject{}, "", err
@@ -216,6 +220,15 @@ func (u *Upstream) subject(ctx context.Context, h http.Header) (jkauthz.Subject,
 		return jkauthz.Subject{}, "", fmt.Errorf("%w: the edge says %s, the forwarded token is %s", ErrUnadmitted, s.Principal, sess.Principal())
 	}
 	return s, token, nil
+}
+
+func namesNoCaller(h http.Header) bool {
+	for _, name := range []string{headerUser, headerGroups, headerPrincipal, headerClient, "Authorization"} {
+		if len(h.Values(name)) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (u *Upstream) fromHeaders(h http.Header) (jkauthz.Subject, error) {

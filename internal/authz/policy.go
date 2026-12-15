@@ -373,6 +373,9 @@ func (p *Policies) compile(data []byte) (*PreparedPolicy, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkAnonymousBinds(rest); err != nil {
+		return nil, err
+	}
 	if p.pool.Load() {
 		if err := refuseWhatAPoolPolicyCannotBind(data, p.scopes); err != nil {
 			return nil, err
@@ -540,6 +543,9 @@ func (p *Policies) Allow(s jkauthz.Subject, verb rpc.Verb, r Resource) Verdict {
 			return h
 		}
 	}
+	if IsAnonymous(s.Principal) {
+		return Verdict{computed: fmt.Sprintf("%s may not %s on %s", s.Principal, verb, r)}
+	}
 	return d
 }
 
@@ -598,9 +604,84 @@ func LocalOnly(verb rpc.Verb, r Resource) bool {
 }
 
 const (
-	KindTroupe  jkauthz.Kind = "troupe"
-	KindService jkauthz.Kind = "service"
+	KindTroupe    jkauthz.Kind = "troupe"
+	KindService   jkauthz.Kind = "service"
+	KindAnonymous jkauthz.Kind = "anonymous"
 )
+
+const AnonymousID = "public"
+
+func AnonymousPrincipal() jkauthz.Principal {
+	return jkauthz.Principal{Kind: KindAnonymous, ID: AnonymousID}
+}
+
+func IsAnonymous(p jkauthz.Principal) bool { return p.Kind == KindAnonymous }
+
+var errAnonymousKind = errors.New("authz: anonymous is the kind an upstream endpoint seats a caller with no Remote-User as; no issuer, key, uid or edge user may be one")
+
+func refuseReservedKind(p jkauthz.Principal) error {
+	switch p.Kind {
+	case KindTroupe:
+		return errTroupeKind
+	case KindAnonymous:
+		return errAnonymousKind
+	}
+	return nil
+}
+
+var anonymousVerbs = []string{string(rpc.VerbRead), string(rpc.VerbListen), string(rpc.VerbList)}
+
+func checkAnonymousBinds(policy []byte) error {
+	var doc struct {
+		Roles map[string]struct {
+			Permissions []string `toml:"permissions"`
+			Grants      []string `toml:"grants"`
+		} `toml:"roles"`
+		Bind []struct {
+			Role       string   `toml:"role"`
+			Principals []string `toml:"principals"`
+		} `toml:"bind"`
+	}
+	if _, err := toml.Decode(string(policy), &doc); err != nil {
+		return err
+	}
+	for _, b := range doc.Bind {
+		for _, name := range b.Principals {
+			pr, err := jkauthz.ParsePrincipal(name)
+			if err != nil || !IsAnonymous(pr) {
+				continue
+			}
+			if pr.Node != "" || (pr.ID != AnonymousID && pr.ID != jkauthz.Any) {
+				return fmt.Errorf("bind %s: the anonymous kind has one principal, %s", name, AnonymousPrincipal())
+			}
+			r := doc.Roles[b.Role]
+			for _, text := range append(r.Permissions, r.Grants...) {
+				if why := anonymousGrantRefusal(text); why != "" {
+					return fmt.Errorf("role %s is bound to %s and permits %s: %s", b.Role, name, text, why)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func anonymousGrantRefusal(text string) string {
+	g, err := jkauthz.ParseGrant(text)
+	if err != nil {
+		return err.Error()
+	}
+	if !slices.Contains(anonymousVerbs, g.Verb) {
+		return "an anonymous caller may hold only read, listen and list"
+	}
+	rest, ok := strings.CutPrefix(g.Object, selAria)
+	if !ok {
+		rest, ok = strings.CutPrefix(g.Object, selRole)
+	}
+	if !ok || rest == "" || strings.ContainsAny(rest, "#"+jkauthz.Any) {
+		return "an anonymous caller may hold grants only on aria:<id> or role:@<form id>"
+	}
+	return ""
+}
 
 func TroupePrincipal(name string) jkauthz.Principal {
 	return jkauthz.Principal{Kind: KindTroupe, ID: name}

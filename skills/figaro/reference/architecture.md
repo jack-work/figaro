@@ -686,6 +686,20 @@ own unless `[authz] troupe_issuers = false`: https only, `clients` resolve
 only to `user` or `service`, never one of the node's own URLs or scopes, and
 never trusted for the edge's reverify.
 
+**The anonymous caller.** With `[authz.upstream] anonymous = true` (default
+false), an upgrade on an upstream endpoint that carries none of
+`Remote-User`, `Remote-Groups`, `Remote-Principal`, `Remote-Client` or
+`Authorization` is seated as `anonymous:public` instead of refused; any of
+them and the request is judged as before. No other endpoint, token, api key,
+uid, edge service, owner or delegation produces kind `anonymous`, and no
+troupe policy may bind it. A node policy that binds `anonymous:public` (or
+`anonymous:*`) to a role may give that role only `read`, `listen` and `list`
+on `aria:<id>` or `role:@<form id>`; anything else fails the load, naming the
+grant. A refusal to the anonymous caller reads `anonymous:public may not
+<verb> on <resource>` and names no role. `read` includes `figaro.form.log`
+and every `form.delta` carries before values, so a form lent to anonymous is
+public with its history.
+
 **Kind wildcards.** jkauthz matches `<kind>:*` on kind alone; the issuer
 scope is part of the id, so `user:*` admits users from every issuer, troupe
 issuer and api key. A troupe policy may not bind `user:*`, `service:*` or

@@ -101,6 +101,9 @@ func checkTroupeRules(doc TroupeDocument, troupe string) error {
 			if pr.Kind == KindTroupe {
 				return fmt.Errorf("troupe policy: %s is the troupe itself, which a node's own policy names to delegate; the troupe cannot bind it", name)
 			}
+			if IsAnonymous(pr) {
+				return fmt.Errorf("troupe policy: %s is the anonymous caller, which only a node's own policy may bind", name)
+			}
 			if acrossIssuers(pr) {
 				return fmt.Errorf("troupe policy: %s matches that kind from every issuer, troupe issuer and api key on every member; bind the principals by name", name)
 			}
