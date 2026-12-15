@@ -21,6 +21,9 @@ let
   hostCredentials = lib.filterAttrs (_: src: src != "") cfg.credentials;
   credentialRelay = "/run/figaro-credentials";
   valetBox = u: "valet-${u}";
+  boxesWithRetiredKeys = lib.attrNames (
+    lib.filterAttrs (_: b: b ? door || b ? host_door) (cfg.settings.sandbox.boxes or { })
+  );
   valetEndpoint = u: "${cfg.runtimeDir}/boxes/${valetBox u}/endpoint.sock";
   valetGroup = u: "figaro-valet-${u}";
   importStore = pkgs.writeShellApplication {
@@ -323,6 +326,10 @@ in
       {
         assertion = !(cfg.settings ? door);
         message = "services.figaro.settings.door is now settings.endpoint (endpoint.web, endpoint.tls, endpoint.outbox_budget_mib, endpoint.edge_follow_max_age): figaro 0.104 refuses the old table.";
+      }
+      {
+        assertion = boxesWithRetiredKeys == [ ];
+        message = "services.figaro.settings.sandbox.boxes (${lib.concatStringsSep ", " boxesWithRetiredKeys}): door and host_door are now endpoint and host_endpoint; figaro 0.104 refuses the old keys.";
       }
       {
         assertion = endpointUsers == [ ] || cfg.socketActivation;
