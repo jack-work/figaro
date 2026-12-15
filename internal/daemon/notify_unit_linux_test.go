@@ -88,7 +88,7 @@ func TestAStartWhoseCounterFreezesTimesOut(t *testing.T) {
 	}
 }
 
-func TestADoorThatStopsAnsweringIsKilledByTheWatchdogWithAStackDump(t *testing.T) {
+func TestAEndpointThatStopsAnsweringIsKilledByTheWatchdogWithAStackDump(t *testing.T) {
 	u, took, err := transientUnit(t, "wedges", "WatchdogSec=2s", "WatchdogSignal=SIGQUIT")
 	if err != nil {
 		t.Fatalf("the fixture never got ready (%s): %v\n%s", took, err, u.status())
@@ -96,7 +96,7 @@ func TestADoorThatStopsAnsweringIsKilledByTheWatchdogWithAStackDump(t *testing.T
 	deadline := time.Now().Add(15 * time.Second)
 	for u.show("Result") != "watchdog" {
 		if time.Now().After(deadline) {
-			t.Fatalf("Result=%s 15 s after the door wedged\n%s", u.show("Result"), u.status())
+			t.Fatalf("Result=%s 15 s after the endpoint wedged\n%s", u.show("Result"), u.status())
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

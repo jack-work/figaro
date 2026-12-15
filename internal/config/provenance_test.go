@@ -7,19 +7,19 @@ import (
 
 func TestEveryKeyIsLabelledWithTheLayerThatSetsIt(t *testing.T) {
 	r := newLayerRig(t)
-	put(t, filepath.Join(r.b1, "config.toml"), "config_profile = \"work\"\n[door]\noutbox_budget_mib = 10\n")
+	put(t, filepath.Join(r.b1, "config.toml"), "config_profile = \"work\"\n[endpoint]\noutbox_budget_mib = 10\n")
 	put(t, filepath.Join(r.b1, "profiles", "work", "config.toml"), "default_outfit = \"work\"\n")
 	put(t, filepath.Join(r.overlay, "config.toml"), "[authz]\npolicy = \"p.toml\"\n")
 	got := map[string]KeyOrigin{}
 	for _, k := range r.load(t).KeyOrigins() {
 		got[k.Key] = k
 	}
-	for key, want := range map[string]string{"door.outbox_budget_mib": "base", "default_outfit": "profile", "authz.policy": "overlay"} {
+	for key, want := range map[string]string{"endpoint.outbox_budget_mib": "base", "default_outfit": "profile", "authz.policy": "overlay"} {
 		if got[key].Layer != want {
 			t.Errorf("%s: layer %q, want %q", key, got[key].Layer, want)
 		}
 	}
-	if !got["door.outbox_budget_mib"].StartOnly || got["authz.policy"].StartOnly {
+	if !got["endpoint.outbox_budget_mib"].StartOnly || got["authz.policy"].StartOnly {
 		t.Error("start-only flags are wrong")
 	}
 	if !got["default_outfit"].BaseOwned || got["authz.policy"].BaseOwned {
@@ -28,7 +28,7 @@ func TestEveryKeyIsLabelledWithTheLayerThatSetsIt(t *testing.T) {
 }
 
 func TestIsStartOnlyMatchesWholeSegments(t *testing.T) {
-	for key, want := range map[string]bool{"door.web": true, "authz.peercred.uids": true, "store": true, "authz.policy": false, "default_outfit": false, "doorman": false} {
+	for key, want := range map[string]bool{"endpoint.web": true, "authz.peercred.uids": true, "store": true, "authz.policy": false, "default_outfit": false, "endpointer": false} {
 		if IsStartOnly(key) != want {
 			t.Errorf("%s: %v", key, !want)
 		}
@@ -45,7 +45,7 @@ func TestAFlatConfigNamesOnlyTheKeysItSets(t *testing.T) {
 	if ks := l.KeyOrigins(); len(ks) != 1 || ks[0].Key != "default_outfit" {
 		t.Fatalf("got %+v", ks)
 	}
-	if l.Origin("door") != "" {
+	if l.Origin("endpoint") != "" {
 		t.Fatal("an unset key has an origin")
 	}
 }

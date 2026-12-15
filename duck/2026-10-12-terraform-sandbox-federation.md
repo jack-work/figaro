@@ -118,9 +118,9 @@ worktree (branch `figaro`, 15 commits, 2026-09-29, unmerged), and
 |---|---|---|---|
 | 1 | 08-09 | `plans/figaro-lab.md`: nspawn test fleet on a hosted node; isolation = the four `FIGARO_*_DIR` knobs | proposal |
 | 2 | 08-24 | CLI dials a remote origin behind Authelia | superseded same day |
-| 3 | 08-25 | **peer mesh, "CLI stays dumb"**: CLI → local angelus → peers; control plane fanned out, data plane direct to owner; doorkey peer links, Authelia for browsers | `gateway/plans/http-gateway.md` rev 3; steps 0-4c built on the branch; hosted deploy lost |
+| 3 | 08-25 | **peer mesh, "CLI stays dumb"**: CLI → local angelus → peers; control plane fanned out, data plane direct to owner; endpoint key peer links, Authelia for browsers | `gateway/plans/http-gateway.md` rev 3; steps 0-4c built on the branch; hosted deploy lost |
 | 4 | 08-26 | `figaro new --node <peer>`; forks stay on parent's node; no ambient origin; peers symmetric in role, asymmetric in reachability | decided, not built |
-| 5 | 09-10 | **"CLI speaks both doors"**: CLI can use a remote gateway natively like a browser, local angelus has the same contract, federation still behind the angelus | reverses rule 1 of #3; never reconciled into the plan |
+| 5 | 09-10 | **"CLI speaks both endpoints"**: CLI can use a remote gateway natively like a browser, local angelus has the same contract, federation still behind the angelus | reverses rule 1 of #3; never reconciled into the plan |
 | 6 | 09-10/16 | topology as a form; **store UUID at its root; ids never reused; `(store,id)` on the wire, bare locally**; presence out of the form; rev is an ETag not an anti-loop token | agreed in `duck/2026-09-16-one-model-two-faces.md` |
 | 7 | 09-16 | **Orleans-style**: static hash ownership, client-chosen activation, single-writer live leaf, frozen prefix in an s3-like cold tier, lease epochs, flush at turn boundary | last owner-authored design; ended "iterate on this thought" |
 | 8 | 09-16 | read-only federated mirror for a daemon-less TUI; session identity = pid + host | note |
@@ -132,10 +132,10 @@ vs partitioned topology (7). Known bug: `peers.federate`
 (`gateway/internal/angelus/peers.go:166`) forwards unmarked, so mutual
 peers recurse; the agreed `no-federate` field never landed.
 
-### 2.1 The resolution: one door
+### 2.1 The resolution: one endpoint
 
-Designs 3 and 5 are not in conflict once the door is a single contract.
-Define a **node door**: a jkrpc endpoint that carries
+Designs 3 and 5 are not in conflict once the endpoint is a single contract.
+Define a **node endpoint**: a jkrpc endpoint that carries
 
 - a protocol version and capability list (replaces build-hash equality at
   `internal/cli/angelus_client.go:284-330`, which a peer can never satisfy),
@@ -146,13 +146,13 @@ Define a **node door**: a jkrpc endpoint that carries
   connection was authenticated, never from params. This is the fix for §0.1.
 
 Three authenticators produce principals: `peercred` for the local unix
-socket (needed the moment the daemon runs as its own uid), `doorkey` for
+socket (needed the moment the daemon runs as its own uid), `endpoint key` for
 peer links, `oidc` (Authelia) for humans over the gateway. The broker
 socket inside a sandbox is a fourth, trivial one: the socket exists only in
 that sandbox, so the principal is that aria by construction (§3.3).
 
-Then: the CLI speaks the node door whether it is `unix://` or `wss://`
-(design 5), and the angelus speaks the same door to peers (design 3). "CLI
+Then: the CLI speaks the node endpoint whether it is `unix://` or `wss://`
+(design 5), and the angelus speaks the same endpoint to peers (design 3). "CLI
 dumb" was a statement about *routing*, and that survives: the CLI never
 federates, it talks to exactly one node and that node routes.
 
@@ -249,7 +249,7 @@ forks the universe. Two decisions:
 ```
 Ingress{Mode: broker}        the box gets ONE socket at $FIGARO_RUNTIME_DIR/angelus.sock,
                              served by figbox (or figarod for the uid provider), forwarding
-                             to the HOST figarod over the node door with principal = this aria.
+                             to the HOST figarod over the node endpoint with principal = this aria.
                              Default for local sandboxes.
 
 Ingress{Mode: daemon, Peer}  the box (or remote host) runs its OWN figarod with its own store
@@ -259,7 +259,7 @@ Ingress{Mode: daemon, Peer}  the box (or remote host) runs its OWN figarod with 
 ```
 
 The nested CLI cannot tell the modes apart, which is the point: it dials
-`angelus.sock` and speaks the node door. `FIGARO_ARIA` stays as the hint
+`angelus.sock` and speaks the node endpoint. `FIGARO_ARIA` stays as the hint
 for attendance; it is no longer what the server believes.
 
 What the box needs regardless of mode: a `figaro` binary on `PATH`, the
@@ -366,9 +366,9 @@ provider, then `figbox` + broker ingress. The server-stamped principal and
 `snap`, retire refcounted views, fix §4.4. Forward-only, bump the store
 generation (`schema.go`), no shims, per the dev-mode convention.
 
-**Phase 4, the node door and federation.** Protocol version and
+**Phase 4, the node endpoint and federation.** Protocol version and
 capabilities; node identity from the store UUID; rebase the `gateway`
-branch's tunnel, doorkey, `peer add/ls/rm`, `Node` field and nix module
+branch's tunnel, endpoint key, `peer add/ls/rm`, `Node` field and nix module
 onto the new boundary (do not merge it as-is); hop-limited `ls`;
 `--node` placement; Ingress `daemon` mode. Reverse routing and the cold
 tier stay out.
@@ -398,7 +398,7 @@ Nothing else is parallelizable safely.
 hygiene:
 
 - `api/sandbox` types (§3.2), `figwal` public API (§4.2 signatures, no
-  bodies), node-door types (protocol version, `Principal`), all as compiling
+  bodies), node-endpoint types (protocol version, `Principal`), all as compiling
   stubs with doc comments. Small files; every lane imports them.
 - `RESERVATIONS.md` at the root of the `terraform` branch: lane → globs.
 - The gate (§7.4) as `checks.*` in `flake.nix`, including the import
@@ -416,7 +416,7 @@ hygiene:
 | `sandbox` | `../sandbox` | `internal/tool/**`, `internal/sandbox/local/**`, the two angelus wiring lines | `api/sandbox` |
 | `figwal` | `../figwal` | `internal/store/{segment,disk,log,xwal,tree}/**` → `figwal/{wal,forest,tree}` | `figwal` API stubs |
 | `snap` | `../snap` | `figwal/snap/**` (greenfield) | `figwal` API stubs |
-| `door` | `../door` | `internal/authz/**`, `api/rpc/**`, `internal/angelus/{hub,protocol}.go` | node-door types |
+| `endpoint` | `../endpoint` | `internal/authz/**`, `api/rpc/**`, `internal/angelus/{hub,protocol}.go` | node-endpoint types |
 
 **Wave 2, after the named parent merges:**
 
@@ -424,9 +424,9 @@ hygiene:
 |---|---|---|
 | `cli-split` | boundary | `internal/cli/transcript*`, `stream.go`, `livelog_bridge.go` → `internal/pager`; `lineedit`, `keymap`, `command` → `internal/input` |
 | `sandbox-uid` | sandbox | `internal/sandbox/uid/**` |
-| `figbox` | sandbox + door | `cmd/figbox`, `internal/sandbox/box/**`, broker ingress, auto-spawn removal in `internal/cli/angelus_client.go` |
-| `tenants` | figwal + snap | `internal/store/*.go` (translations, libretto, outfit/TTL, meta, door) rebuilt as tenants; cold-open lock |
-| `federation` | door | rebase of the `gateway` branch's tunnel, `peers.go`, `peer add/ls/rm`, nix module; hop-limited `ls`; `--node` |
+| `figbox` | sandbox + endpoint | `cmd/figbox`, `internal/sandbox/box/**`, broker ingress, auto-spawn removal in `internal/cli/angelus_client.go` |
+| `tenants` | figwal + snap | `internal/store/*.go` (translations, libretto, outfit/TTL, meta, endpoint) rebuilt as tenants; cold-open lock |
+| `federation` | endpoint | rebase of the `gateway` branch's tunnel, `peers.go`, `peer add/ls/rm`, nix module; hop-limited `ls`; `--node` |
 
 **Wave 3:** one integrator pass for `ARCHITECTURE.md`, README, `agents.md`
 hot spots, and the release.
@@ -445,7 +445,7 @@ integrator. Not forty worktrees.
   itself; the lane agent does, in its own worktree, with the integrator's
   diff of what moved underneath it.
 - **Merge order within a wave:** smallest and most central first
-  (`door`, `sandbox`), big moves last (`boundary`, `figwal`). Every big move
+  (`endpoint`, `sandbox`), big moves last (`boundary`, `figwal`). Every big move
   is a `git mv` commit with **no edits in the same commit**, so rebases on
   top of it are rename-aware and the diff review is "did the content
   change" (it must not).
@@ -507,7 +507,7 @@ seam, run by every implementation:**
   tests for `snap`: `fold(wal[0..LT]) == StateAt(LT)` for random LT,
   a snapshot taken under concurrent appends never changes, checkpoint then
   replay equals no checkpoint, fork at LT sees exactly the parent's prefix.
-- node door: the principal is never read from params; every hub method is
+- node endpoint: the principal is never read from params; every hub method is
   guarded; a version mismatch is refused with the documented error.
 
 **Lane-specific proofs:**
@@ -548,8 +548,8 @@ tree: `go build`, `go vet`, `go test ./...`, `scripts/check-boundary.sh`
 copy of the real store: 1485 entries listed, every one opened (`show -n 1`),
 the only refusal being the ceremonial `null` root.
 
-Landed: seams (`api/sandbox`, door types), hygiene, gate, store fix (json v2
-interning broke a pointer-identity meter), door (peercred, hub guarded,
+Landed: seams (`api/sandbox`, endpoint types), hygiene, gate, store fix (json v2
+interning broke a pointer-identity meter), endpoint (peercred, hub guarded,
 asserted ids render bare), sandbox (tools behind the contract; `local` and
 `bwrap` providers, `system.sandbox`), shrink (anthropicsdk and 12 deps gone),
 boundary (`internal/daemon`, `sdk/aria`, `figarod` symlink), helpers

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Defends a box reporting to a seat through the real CLI and the box door: a
+// Defends a box reporting to a seat through the real CLI and the box endpoint: a
 // box holding send:role:@R and no read on R reaches R's holder with send -f
 // and with a blocking send by flag or by position, and learns nothing of it,
 // not even who holds it; an aria outside its grants stays unseen.
@@ -27,7 +27,7 @@ func TestABoxReportsToASeatItMayNotRead(t *testing.T) {
 	desk := r.roleFor(holder, "desk")
 	r.run("stop", "--force")
 
-	door := filepath.Join(r.root, "box.sock")
+	endpoint := filepath.Join(r.root, "box.sock")
 	policy := fmt.Sprintf(`
 [roles.owner]
 permissions = ["*:*"]
@@ -50,13 +50,13 @@ principals = ["sandbox:b@local:box"]
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, "[authz]\npolicy = \"policy.toml\"\n[sandbox.boxes.b]\nexec = %q\ndoor = %q\noutfits = [\"default\"]\nproviders = [\"anthropic\"]\n", filepath.Join(r.root, "box-exec.sock"), door)
+	fmt.Fprintf(f, "[authz]\npolicy = \"policy.toml\"\n[sandbox.boxes.b]\nexec = %q\nendpoint = %q\noutfits = [\"default\"]\nproviders = [\"anthropic\"]\n", filepath.Join(r.root, "box-exec.sock"), endpoint)
 	f.Close()
 	r.run("list")
 
 	box := func(args ...string) (string, error) {
 		c := r.cmd(args...)
-		c.Env = append(c.Env, "FIGARO_TROUPE=unix://"+door)
+		c.Env = append(c.Env, "FIGARO_TROUPE=unix://"+endpoint)
 		out, err := c.CombinedOutput()
 		return string(out), err
 	}

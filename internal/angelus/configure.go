@@ -171,7 +171,7 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 	if keys := config.StartOnlyChanges(running, fresh); len(keys) > 0 {
 		return refuse(&config.StartOnlyError{Keys: keys})
 	}
-	if err := h.angelus.CheckBoxDoors(fresh); err != nil {
+	if err := h.angelus.CheckBoxEndpoints(fresh); err != nil {
 		return refuse(err)
 	}
 	var delegations *authz.PreparedDelegations
@@ -183,7 +183,7 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 	policies := h.angelus.Policies
 	var policy *authz.PreparedPolicy
 	if policies != nil {
-		if policy, err = policies.Prepare(fresh.PolicyPath(), fresh.DooredBoxes()); err != nil {
+		if policy, err = policies.Prepare(fresh.PolicyPath(), fresh.BoxesWithEndpoints()); err != nil {
 			return refuse(err)
 		}
 	}
@@ -210,7 +210,7 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 		return refuse(fmt.Errorf("its outfits do not index: %w", err))
 	}
 
-	if err := h.angelus.ReloadBoxDoors(fresh); err != nil {
+	if err := h.angelus.ReloadBoxEndpoints(fresh); err != nil {
 		return refuse(err)
 	}
 	if delegations != nil {

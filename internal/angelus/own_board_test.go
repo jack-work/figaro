@@ -55,7 +55,7 @@ func TestABoxedFigaroWritesItsOwnBoardWithNoSetGrant(t *testing.T) {
 }
 
 func boxedFigaroWritesItsOwnBoard(t *testing.T, enforced bool) {
-	d := boxDoorRigWith(t, boxSetsNothingPolicy, "true")
+	d := boxEndpointRigWith(t, boxSetsNothingPolicy, "true")
 	d.a.Policies.SetEnforcement(enforcingAllBut(authz.KeyGrants, enforced))
 	self, err := d.create(asOwner(), "judged")
 	if err != nil {
@@ -129,10 +129,10 @@ func boxedFigaroWritesItsOwnBoard(t *testing.T, enforced bool) {
 	}
 }
 
-// A claim the box door cannot pin is no self: a box naming a figaro that
+// A claim the box endpoint cannot pin is no self: a box naming a figaro that
 // runs outside it writes nothing on that figaro's board.
 func TestABoxClaimingAFigaroOutsideItWritesNothingOnItsBoard(t *testing.T) {
-	d := boxDoorRigWith(t, boxSetsNothingPolicy, "true")
+	d := boxEndpointRigWith(t, boxSetsNothingPolicy, "true")
 	outside, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)

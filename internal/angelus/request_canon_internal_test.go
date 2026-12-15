@@ -16,7 +16,7 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 )
 
-func TestTheDoorKnowsEveryIDKeyTheResolverReads(t *testing.T) {
+func TestTheEndpointKnowsEveryIDKeyTheResolverReads(t *testing.T) {
 	var got []string
 	for name := range jsonFields(reflect.TypeFor[idKeys]()) {
 		got = append(got, name)
@@ -25,15 +25,15 @@ func TestTheDoorKnowsEveryIDKeyTheResolverReads(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Fatalf("the door checks the spelling of %v, the resolver reads %v", got, want)
+		t.Fatalf("the endpoint checks the spelling of %v, the resolver reads %v", got, want)
 	}
 }
 
-// Each layer is defended alone: the door hands on a request whose field
+// Each layer is defended alone: the endpoint hands on a request whose field
 // names are the handler's own, and the pin reads a version however it is
 // spelled. Either would do for a lone folded field; neither may rely on the
 // other.
-func TestTheDoorHandsOnCanonicalFieldNames(t *testing.T) {
+func TestTheEndpointHandsOnCanonicalFieldNames(t *testing.T) {
 	h := &handlers{angelus: &Angelus{}}
 	var got json.RawMessage
 	next := func(_ context.Context, params json.RawMessage) (any, error) {
@@ -50,12 +50,12 @@ func TestTheDoorHandsOnCanonicalFieldNames(t *testing.T) {
 	}
 	for _, k := range []string{"patch", "if_version", "outfits", rpc.AriaKey} {
 		if _, ok := fields[k]; !ok {
-			t.Errorf("the door handed on %s without %q", got, k)
+			t.Errorf("the endpoint handed on %s without %q", got, k)
 		}
 	}
 	for _, k := range []string{"PATCH", "if_verſion", "OUTFITS"} {
 		if _, ok := fields[k]; ok {
-			t.Errorf("the door handed on %q as the client spelled it: %s", k, got)
+			t.Errorf("the endpoint handed on %q as the client spelled it: %s", k, got)
 		}
 	}
 }

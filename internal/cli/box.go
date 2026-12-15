@@ -22,10 +22,10 @@ it in [sandbox.boxes.<name>] and an aria picks it with system.sandbox.
           It holds no figaro state and needs no daemon or config. The
           socket takes the process umask; a stale socket is replaced, a
           live one refused. SIGINT or SIGTERM kills every session it holds.
-          --door names the daemon's door for this box as seen inside it:
-          every command run here gets FIGARO_TROUPE=unix://<door> and
+          --endpoint names the daemon's endpoint for this box as seen inside it:
+          every command run here gets FIGARO_TROUPE=unix://<endpoint> and
           FIGARO_RUNTIME_DIR=<its dir>, so figaro in the box calls back
-          through the door and never starts a daemon of its own
+          through the endpoint and never starts a daemon of its own
   exec    run one shell command through a served box, stream its output
           and exit with its code (130 cancelled, 124 timed out). stdin
           is not forwarded`,
@@ -39,7 +39,7 @@ it in [sandbox.boxes.<name>] and an aria picks it with system.sandbox.
 			if len(ctx.Args) > 1 {
 				return fmt.Errorf("box serve takes no arguments")
 			}
-			return runBoxServe(sock, ctx.Flag("workspace"), ctx.Flag("door"))
+			return runBoxServe(sock, ctx.Flag("workspace"), ctx.Flag("endpoint"))
 		case "exec":
 			if len(ctx.Args) < 2 {
 				return fmt.Errorf("box exec: name a command after --")
@@ -61,7 +61,7 @@ func runBoxStandalone(progName string, args []string) int {
 	return r.Run(args)
 }
 
-func runBoxServe(sock, workspace, door string) error {
+func runBoxServe(sock, workspace, endpoint string) error {
 	if workspace == "" {
 		return fmt.Errorf("box serve: --workspace is required")
 	}
@@ -69,8 +69,8 @@ func runBoxServe(sock, workspace, door string) error {
 	if err != nil {
 		return err
 	}
-	if door != "" {
-		if err := srv.CallBackThrough(door); err != nil {
+	if endpoint != "" {
+		if err := srv.CallBackThrough(endpoint); err != nil {
 			return err
 		}
 	}

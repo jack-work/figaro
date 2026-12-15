@@ -137,7 +137,7 @@ func writeEntries(w io.Writer, entries []logEntry, asJSON bool) error {
 
 func resolveReadTarget(ctx context.Context, acli *sdk.Angelus, ref string) (string, error) {
 	if ref != "" {
-		return doorID(ctx, acli, ref)
+		return endpointID(ctx, acli, ref)
 	}
 	r, err := resolveBinding(ctx, acli, shellPID)
 	if err != nil {

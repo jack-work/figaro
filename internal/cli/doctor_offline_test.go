@@ -44,7 +44,7 @@ func offlineDoctorFixture(t *testing.T) (snapshot string) {
 	return filepath.Join(dir, "snap", "arias")
 }
 
-// Under socket activation every connect starts a daemon, so asking the door
+// Under socket activation every connect starts a daemon, so asking the endpoint
 // whether a daemon runs started one, and the check then refused itself.
 // Offline checks ask the store lock instead.
 func TestOfflineDoctorStartsNoDaemon(t *testing.T) {
@@ -80,7 +80,7 @@ func TestOfflineDoctorStartsNoDaemon(t *testing.T) {
 			t.Errorf("doctor %s on a free store: %v", d.name, err)
 		}
 		if n := dials.Load(); n != 0 {
-			t.Fatalf("doctor %s dialed the door %d time(s): under socket activation that starts a daemon", d.name, n)
+			t.Fatalf("doctor %s dialed the endpoint %d time(s): under socket activation that starts a daemon", d.name, n)
 		}
 	}
 }

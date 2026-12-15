@@ -57,8 +57,8 @@ func (f *ledgerForm) Load() ([]troupe.Entry, error) {
 	}
 	out := make([]troupe.Entry, 0, len(byID))
 	for id, s := range byID {
-		var e troupe.Entry
-		if err := json.Unmarshal([]byte(s), &e); err != nil {
+		e, err := troupe.DecodeStored([]byte(s))
+		if err != nil {
 			slog.Warn("troupe ledger form: unreadable entry dropped", "form", f.id, "entry", id, "err", err)
 			continue
 		}

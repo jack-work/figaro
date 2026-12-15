@@ -11,7 +11,7 @@ import (
 // El Zapador's gateway smoke: a set whose patch was a plain {key: value}
 // dict was accepted and changed nothing.
 func TestASetWhosePatchIsAPlainDictIsRefusedNamingTheShape(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodSet, onAria(r.aria, map[string]any{"patch": map[string]any{"mantra": "gateway check"}}))

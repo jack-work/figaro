@@ -110,8 +110,8 @@ func (f Fence) Lock() error {
 			}
 		}
 	}
-	if f.Door != "" {
-		if err := landlockAllow(int(rfd), f.Door, llRead|unix.LANDLOCK_ACCESS_FS_WRITE_FILE, true); err != nil {
+	if f.Endpoint != "" {
+		if err := landlockAllow(int(rfd), f.Endpoint, llRead|unix.LANDLOCK_ACCESS_FS_WRITE_FILE, true); err != nil {
 			return err
 		}
 	}

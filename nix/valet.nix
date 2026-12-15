@@ -13,7 +13,7 @@ let
     [ "valet" "serve" "--max-grant" cfg.maxGrant ]
     ++ lib.concatMap (p: [ "--peer" p ]) cfg.peers
     ++ lib.concatMap (p: [ "--hide" p ]) cfg.hide
-    ++ lib.optionals (cfg.door != null) [ "--door" cfg.door ];
+    ++ lib.optionals (cfg.endpoint != null) [ "--endpoint" cfg.endpoint ];
 in
 {
   options.services.figaro-valet = {
@@ -66,11 +66,11 @@ in
       '';
     };
 
-    door = mkOption {
+    endpoint = mkOption {
       type = types.nullOr types.str;
       default = null;
-      example = "/run/figaro/boxes/valet-%u/door.sock";
-      description = "The daemon's door for this valet's box, bound into the fence so figaro inside a tool calls back through it.";
+      example = "/run/figaro/boxes/valet-%u/endpoint.sock";
+      description = "The daemon's endpoint for this valet's box, bound into the fence so figaro inside a tool calls back through it.";
     };
 
     toolPackages = mkOption {

@@ -25,7 +25,7 @@ const oldShapeForm = `{"schema":1,"snapshot":{},"version":3,"view":{"rows":"*.mo
 // "json: cannot unmarshal". Every form read must say the daemon is another
 // build, name both builds, and say to run figaro stop.
 func TestAnOlderDaemonsFormNamesBothBuildsAndFigaroStop(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "door.sock")
+	sock := filepath.Join(t.TempDir(), "endpoint.sock")
 	var calls atomic.Int32
 	fakeRPCServer(t, sock, map[string]jkrpc.HandlerFunc{
 		rpc.MethodForm: func(context.Context, json.RawMessage) (interface{}, error) {
@@ -43,7 +43,7 @@ func TestAnOlderDaemonsFormNamesBothBuildsAndFigaroStop(t *testing.T) {
 	})
 	recordDaemon("the running angelus", daemonIdentity{build: "0ld0ld0ld0ld0ld0", release: "0.54.0"}, boot.BuildRevision())
 
-	fcli, err := sdk.DialAria(sdk.Addr{Door: transport.UnixEndpoint(sock), ID: "fake-aria"}, nil)
+	fcli, err := sdk.DialAria(sdk.Addr{Endpoint: transport.UnixEndpoint(sock), ID: "fake-aria"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

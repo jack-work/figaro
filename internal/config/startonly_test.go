@@ -29,7 +29,7 @@ func TestStartOnlyChangesIgnoresReloadableKeys(t *testing.T) {
 }
 
 func TestStartOnlyErrorNamesTheKeys(t *testing.T) {
-	var err error = &StartOnlyError{Keys: []string{"door", "store"}}
+	var err error = &StartOnlyError{Keys: []string{"endpoint", "store"}}
 	var so *StartOnlyError
 	if !errors.As(err, &so) || so.Error() == "" {
 		t.Fatal("not a StartOnlyError")

@@ -59,7 +59,7 @@ func pingsWithin(msgs <-chan string, d time.Duration) int {
 }
 
 // A ticker goroutine keeps ticking through a deadlocked registry, so the
-// watchdog's keep-alive is earned by a status call over the real door, which
+// watchdog's keep-alive is earned by a status call over the real endpoint, which
 // crosses accept, admission, the handler chain and the registry lock.
 func TestAWedgedRegistryStopsTheWatchdogWithinTwoProbes(t *testing.T) {
 	dir, err := os.MkdirTemp("", "wdr")
@@ -75,7 +75,7 @@ func TestAWedgedRegistryStopsTheWatchdogWithinTwoProbes(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for a.AnswersStatus(ctx) != nil {
 		if time.Now().After(deadline) {
-			t.Fatal("the door never answered status")
+			t.Fatal("the endpoint never answered status")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

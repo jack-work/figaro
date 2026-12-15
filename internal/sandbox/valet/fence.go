@@ -12,7 +12,7 @@ type Valet struct {
 	State    string
 	MaxGrant time.Duration
 	Home     string
-	Door     string
+	Endpoint string
 	Hide     []string
 	Self     string
 	Log      io.Writer
@@ -24,12 +24,12 @@ type Mount struct {
 }
 
 type Fence struct {
-	Root    string   `json:"root"`
-	Home    string   `json:"home"`
-	Scratch string   `json:"scratch"`
-	Door    string   `json:"door,omitempty"`
-	Grants  []Mount  `json:"grants,omitempty"`
-	Hide    []string `json:"hide,omitempty"`
+	Root     string   `json:"root"`
+	Home     string   `json:"home"`
+	Scratch  string   `json:"scratch"`
+	Endpoint string   `json:"endpoint,omitempty"`
+	Grants   []Mount  `json:"grants,omitempty"`
+	Hide     []string `json:"hide,omitempty"`
 }
 
 func (f Fence) ordered() []Mount {

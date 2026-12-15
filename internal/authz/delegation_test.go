@@ -244,7 +244,7 @@ func TestTheGuardRefusesWhatADelegateMayNotCallAndPinsItsSender(t *testing.T) {
 	}, AriaHeader{}, Enforce(p))
 	ctx, err := delegationsFor(t, gluckText).Apply(gatewaySession(t), "gluck")
 	require.NoError(t, err)
-	ctx = WithDoor(ctx, DoorWeb)
+	ctx = WithEndpoint(ctx, EndpointWeb)
 
 	aria := `"` + rpc.AriaKey + `":"aaaa0002"`
 	for _, m := range []string{rpc.MethodRead, rpc.MethodHello} {
@@ -271,7 +271,7 @@ func TestADelegatedSendAndForkCarryNoWrites(t *testing.T) {
 	guarded := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodQua: call, rpc.MethodFork: call}, AriaHeader{}, Enforce(p))
 	ctx, err := delegationsFor(t, gluckText).Apply(gatewaySession(t), "gluck")
 	require.NoError(t, err)
-	ctx = WithDoor(ctx, DoorWeb)
+	ctx = WithEndpoint(ctx, EndpointWeb)
 
 	model := form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.model": json.RawMessage(`"x"`)}, nil)
 	body := func(v any) json.RawMessage {
@@ -331,7 +331,7 @@ func delegatedWriterUnder(t *testing.T, p *Policies) (map[string]jkrpc.HandlerFu
 	guarded := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodSet: call, rpc.MethodFork: call, rpc.MethodKill: call, rpc.MethodFormCreate: call, rpc.MethodModelsPick: call}, AriaHeader{}, Enforce(p))
 	ctx, err := delegationsFor(t, gluckText).Apply(gatewaySession(t), "gluck")
 	require.NoError(t, err)
-	return guarded, WithDoor(ctx, DoorWeb), &calls
+	return guarded, WithEndpoint(ctx, EndpointWeb), &calls
 }
 
 func writeBody(t *testing.T, id string, fields map[string]any) json.RawMessage {

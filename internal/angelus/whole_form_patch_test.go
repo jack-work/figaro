@@ -14,7 +14,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-func (d doorRig) wholeFormWith(t *testing.T, id string, keys map[string]any) form.Patch {
+func (d endpointRig) wholeFormWith(t *testing.T, id string, keys map[string]any) form.Patch {
 	t.Helper()
 	before, err := d.backend.FormState(id)
 	if err != nil {
@@ -41,10 +41,10 @@ func refusedWhole(t *testing.T, what string, err error) {
 
 // The Inspector's probe: a tool in a box, claiming its own aria, sends its
 // outfit-born child a patch whose root is a scalar holding the whole form
-// with system.sandbox moved out. No key guard sees a root scalar, so the door
+// with system.sandbox moved out. No key guard sees a root scalar, so the endpoint
 // refuses the shape itself, through set and qua.
 func TestABoxMayNotReplaceAWholeFormToLeaveItsBox(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestABoxMayNotReplaceAWholeFormToLeaveItsBox(t *testing.T) {
 // Every guard that walks the patch's entries sees nothing of a root scalar;
 // each is shown a whole-form patch that breaks it, and the form is unchanged.
 func TestAWholeFormPatchIsRefusedBeforeAnyKeyGuard(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	aria, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestAWholeFormPatchIsRefusedBeforeAnyKeyGuard(t *testing.T) {
 // Every method that takes a patch from a client refuses one that replaces the
 // whole form, at every field a patch rides in.
 func TestEveryClientPatchFieldRefusesAWholeFormPatch(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	aria, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestEveryClientPatchFieldRefusesAWholeFormPatch(t *testing.T) {
 // form as edited, and are not refused, even where a key flips between a value
 // and an object.
 func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	aria, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestAnOwnersWholeFormEditIsAnObjectPatchAndLands(t *testing.T) {
 }
 
 func TestAnOwnersKeyEditOfAnAriaTheDaemonBoundLands(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	aria, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestAnOwnersKeyEditOfAnAriaTheDaemonBoundLands(t *testing.T) {
 // keys the patch would change, so replacing system with one value is judged
 // like setting the key itself.
 func TestAScalarAtAParentKeyIsJudgedByTheKeysItChanges(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestAScalarAtAParentKeyIsJudgedByTheKeysItChanges(t *testing.T) {
 // A client that sets a key, then a key below it, sends a scalar whose value
 // is an object: a value becoming a branch. That stays a plain edit.
 func TestALeafBecomingABranchIsStillAnEdit(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	inBox, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestALeafBecomingABranchIsStillAnEdit(t *testing.T) {
 // A birth patch that sets system as one value names only system; the fork's
 // sandbox check judges the system.sandbox it would give the child.
 func TestABirthPatchSettingSystemWholeIsJudgedByItsSandbox(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -311,11 +311,11 @@ func TestABirthPatchSettingSystemWholeIsJudgedByItsSandbox(t *testing.T) {
 	}
 }
 
-// The door reads a patch the way the handler does: encoding/json matches a
+// The endpoint reads a patch the way the handler does: encoding/json matches a
 // field name in any case, so PATCH, Patch and ROLE_PATCH carry a patch as
-// surely as patch does. A request the door cannot decode is refused.
+// surely as patch does. A request the endpoint cannot decode is refused.
 func TestAWholeFormPatchIsRefusedUnderAnySpellingOfItsField(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	aria, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestAWholeFormPatchIsRefusedUnderAnySpellingOfItsField(t *testing.T) {
 
 	undecodable := withAria(t, aria.FigaroID, map[string]any{"patch": form.Patch{}, "if_version": "soon"})
 	if _, err := d.h[rpc.MethodSet](asOwner(), undecodable); err == nil {
-		t.Fatal("a set the door cannot decode was passed on")
+		t.Fatal("a set the endpoint cannot decode was passed on")
 	}
 }
 
@@ -363,7 +363,7 @@ func TestAWholeFormPatchIsRefusedUnderAnySpellingOfItsField(t *testing.T) {
 // keep their name across a reload, and child_policy relies on them; deleting
 // a top-level one already there stays possible.
 func TestAClientMayNotNameATopLevelMemberWithADot(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +425,7 @@ func TestAClientMayNotNameATopLevelMemberWithADot(t *testing.T) {
 // drops it. The sandbox check judges the form the write makes, and a birth
 // patch the form the child inherits.
 func TestReplacingSystemWithLessIsJudgedByTheSandboxItDrops(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -483,7 +483,7 @@ func TestReplacingSystemWithLessIsJudgedByTheSandboxItDrops(t *testing.T) {
 // the version it was judged on, and is judged again if the form moved; an
 // if_version spelled in another case, or with ſ for s, does not lift the pin.
 func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	go func() {
 		for range d.p.turns {
 		}
@@ -569,9 +569,9 @@ func TestAWriteCommitsOnlyOnTheVersionItWasJudgedOn(t *testing.T) {
 
 // encoding/json fills a field from a member named in any case, the last one
 // winning, so two members that name one field let the guard read one value
-// and the commit another. The door refuses them.
+// and the commit another. The endpoint refuses them.
 func TestTwoMembersNamingOneFieldAreRefused(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -630,7 +630,7 @@ func TestTwoMembersNamingOneFieldAreRefused(t *testing.T) {
 // comes back as system.sandbox = {x}. Only the owner may write one; a child
 // policy is keyed by paths and is exempt, and survives an export and import.
 func TestOnlyTheOwnerNamesAMemberWithADotUnderSystem(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -712,7 +712,7 @@ func TestOnlyTheOwnerNamesAMemberWithADotUnderSystem(t *testing.T) {
 // A box's write that meets an owner write between its judging and its commit
 // is judged again on the moved form and lands; the box sees no refusal.
 func TestAPinnedWriteThatLosesARaceIsJudgedAgainAndLands(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	parent, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -749,11 +749,11 @@ func TestAPinnedWriteThatLosesARaceIsJudgedAgainAndLands(t *testing.T) {
 }
 
 // The id keys are read by exact name where the daemon resolves and places
-// them, and by any case where a handler decodes them. Every method's door
+// them, and by any case where a handler decodes them. Every method's endpoint
 // refuses two members that fold to one key and an id key not spelled exactly,
 // and a number its scan cannot read does not end the scan early.
-func TestEveryDoorRefusesTwinAndFoldedIDKeys(t *testing.T) {
-	d := boxDoorRig(t, "true")
+func TestEveryEndpointRefusesTwinAndFoldedIDKeys(t *testing.T) {
+	d := boxEndpointRig(t, "true")
 	inBox, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -791,7 +791,7 @@ func TestEveryDoorRefusesTwinAndFoldedIDKeys(t *testing.T) {
 }
 
 // A lone member spelled in another case, or with ſ for s, is the field to a
-// handler and nothing to a check that looks for the field by name. The door
+// handler and nothing to a check that looks for the field by name. The endpoint
 // rewrites it under the field's own name before any check, so a guest's
 // outfits are dressed and judged however it spells them.
 func TestAFieldSpelledAnotherWayIsJudgedAsTheField(t *testing.T) {

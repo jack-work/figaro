@@ -730,8 +730,8 @@ var table = []Command{
 	{
 		Name:  "troupe",
 		Group: "System",
-		Help:  "Sign in to a troupe's door, list troupes, and hold this node's troupe keys",
-		Usage: "troupe <login <name> | ls | join <name> | leave <name> | revoke <name> <node> | renewer <name> <node> <renewer> | keygen --out <dir> | leaf <name> --for <node-id> --public-key <hex> --door <host:port> --out <dir> [--ttl <days>] | policy show <name> | policy set <name> <file|-> | apikey mint|ls|revoke <name> ... | create <name> | intermediate <name> [--for <node-id> --out <dir>]> [-j]",
+		Help:  "Sign in to a troupe's endpoint, list troupes, and hold this node's troupe keys",
+		Usage: "troupe <login <name> | ls | join <name> | leave <name> | revoke <name> <node> | renewer <name> <node> <renewer> | keygen --out <dir> | leaf <name> --for <node-id> --public-key <hex> --endpoint <host:port> --out <dir> [--ttl <days>] | policy show <name> | policy set <name> <file|-> | apikey mint|ls|revoke <name> ... | create <name> | intermediate <name> [--for <node-id> --out <dir>]> [-j]",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Choices: troupeChoices},
 			{Name: "troupe", Kind: Word, Optional: true},
@@ -742,8 +742,8 @@ var table = []Command{
 		Flags: []Flag{
 			{Long: "json", Short: "j", Help: "JSON for ls and policy show"},
 			{Long: "delegate", Value: Word, Help: "join: all or none, what this node lends the troupe policy (required unless asked)"},
-			{Long: "door", Value: Word, Help: "join: host:port other nodes dial (default [door.tls] advertise)"},
-			{Long: "listen", Value: Word, Help: "join: host:port the node door listens on (default the door)"},
+			{Long: "endpoint", Value: Word, Help: "join: host:port other nodes dial (default [endpoint.tls] advertise)"},
+			{Long: "listen", Value: Word, Help: "join: host:port the node endpoint listens on (default the endpoint)"},
 			{Long: "root-sha256", Value: Word, Help: "join: trust the troupe root only if its sha256 is this"},
 			{Long: "yes", Short: "y", Help: "join: trust the root shown without asking; leave: do not ask"},
 			{Long: "for", Value: Word, Help: "intermediate: the node id to issue for, instead of this node"},
@@ -761,7 +761,7 @@ var table = []Command{
 		Name:  "box",
 		Group: "System",
 		Help:  "Serve a sandbox over a unix socket, or run one command through it",
-		Usage: "box serve --socket <path> --workspace <dir> [--door <path>] | box exec --socket <path> [--cwd <dir>] [--scope <s>] -- <command>",
+		Usage: "box serve --socket <path> --workspace <dir> [--endpoint <path>] | box exec --socket <path> [--cwd <dir>] [--scope <s>] -- <command>",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Choices: boxChoices},
 			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
@@ -769,7 +769,7 @@ var table = []Command{
 		Flags: []Flag{
 			{Long: "socket", Short: "s", Value: Word, Help: "the box's unix socket"},
 			{Long: "workspace", Short: "w", Value: Word, Help: "serve: the directory every relative path and cwd resolves against"},
-			{Long: "door", Value: Word, Help: "serve: the daemon's door socket for this box, as a path inside it"},
+			{Long: "endpoint", Value: Word, Help: "serve: the daemon's endpoint socket for this box, as a path inside it"},
 			{Long: "cwd", Value: Word, Help: "exec: working directory, relative to the workspace"},
 			{Long: "scope", Value: Word, Help: "exec: session scope (default: this pid)"},
 		},
@@ -778,7 +778,7 @@ var table = []Command{
 		Name:  "valet",
 		Group: "System",
 		Help:  "Grant figaros paths for the tools your valet runs as you",
-		Usage: "valet grant <figaro|*> <path> ro|rw [--for 8h] | valet grants [-j] | valet revoke <figaro|*> [<path>] | valet serve [--peer <user>] [--door <path>] [--hide <path>]",
+		Usage: "valet grant <figaro|*> <path> ro|rw [--for 8h] | valet grants [-j] | valet revoke <figaro|*> [<path>] | valet serve [--peer <user>] [--endpoint <path>] [--hide <path>]",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Choices: valetChoices},
 			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
@@ -789,7 +789,7 @@ var table = []Command{
 			{Long: "state", Value: Word, Help: "the valet's state directory (default ~/.local/state/figaro-valet)"},
 			{Long: "json", Short: "j", Help: "grants: machine-readable output"},
 			{Long: "peer", Value: Word, Repeats: true, Help: "serve: a user or uid that may call the valet; repeats"},
-			{Long: "door", Value: Word, Help: "serve: the daemon's door socket for this box, bound into the fence"},
+			{Long: "endpoint", Value: Word, Help: "serve: the daemon's endpoint socket for this box, bound into the fence"},
 			{Long: "hide", Value: Word, Repeats: true, Help: "serve: a path no tool sees; a grant overlapping it is dropped; repeats"},
 		},
 	},
@@ -1077,7 +1077,7 @@ var completionChoices = []Choice{
 }
 
 var troupeChoices = []Choice{
-	{Name: "login", Help: "sign in to a troupe's door", Keyboard: true},
+	{Name: "login", Help: "sign in to a troupe's endpoint", Keyboard: true},
 	{Name: "ls", Help: "the troupes this CLI knows"},
 	{Name: "join", Help: "sign this node into a troupe", Keyboard: true},
 	{Name: "leave", Help: "sign this node out of its troupe for good", Keyboard: true},

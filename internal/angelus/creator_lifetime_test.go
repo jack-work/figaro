@@ -31,7 +31,7 @@ principals = ["user:svc"]
 // any lifetime on a form it did not create.
 func TestAFormsCreatorSetsItsLifetime(t *testing.T) {
 	r := newRigWith(t, servicePolicy)
-	svc := authz.WithDoor(as("user", "svc"), authz.DoorLocal)
+	svc := authz.WithEndpoint(as("user", "svc"), authz.EndpointLocal)
 	created := func(ctx context.Context, kv map[string]any) (string, error) {
 		kv["name"] = "x"
 		raw, _ := json.Marshal(rpc.FormCreateRequest{Patch: heldPatch(t, kv)})

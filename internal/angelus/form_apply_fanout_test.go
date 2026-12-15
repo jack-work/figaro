@@ -102,16 +102,16 @@ principals = ["user:setter", "sandbox:judge@local:box"]
 
 func TestOnlyTheOwnerItselfGetsTheOperatorPaths(t *testing.T) {
 	managed := []string{form.FanoutMaxChildrenKey}
-	local := func(ctx context.Context) context.Context { return authz.WithDoor(ctx, authz.DoorLocal) }
+	local := func(ctx context.Context) context.Context { return authz.WithEndpoint(ctx, authz.EndpointLocal) }
 	for name, c := range map[string]struct {
 		ctx   context.Context
 		claim string
 	}{
-		"a claim the daemon does not hold, dropped at a door":      {local(asOwner()), "0123456789abcdef0123456789abcdef"},
-		"a principal granted everything on the trusted local door": {local(as("user", "setter")), ""},
+		"a claim the daemon does not hold, dropped at an endpoint":     {local(asOwner()), "0123456789abcdef0123456789abcdef"},
+		"a principal granted everything on the trusted local endpoint": {local(as("user", "setter")), ""},
 		"a box": {authz.WithPrincipal(context.Background(), rpc.Principal{Kind: "sandbox", ID: "judge@" + authz.BoxScope}), ""},
 	} {
-		r := newRigConfigured(t, doorPolicy+setterPolicy, "[sandbox.boxes.judge]\nexec = \"/judge.sock\"\n"+judgeListsAnyOutfit)
+		r := newRigConfigured(t, endpointPolicy+setterPolicy, "[sandbox.boxes.judge]\nexec = \"/judge.sock\"\n"+judgeListsAnyOutfit)
 		id := managedRoleBy(t, r, asOwner())
 		fanoutOutfits(t, r)
 		if err := applyFanoutAs(t, r, c.ctx, id, "fanout", managed, c.claim); err == nil || !strings.Contains(err.Error(), "owner-only") {
@@ -124,6 +124,6 @@ func TestOnlyTheOwnerItselfGetsTheOperatorPaths(t *testing.T) {
 	r, id := managedRole(t)
 	fanoutOutfits(t, r)
 	if err := applyFanoutAs(t, r, local(asOwner()), id, "fanout", managed, ""); err != nil {
-		t.Fatalf("control: the owner at the local door: %v", err)
+		t.Fatalf("control: the owner at the local endpoint: %v", err)
 	}
 }

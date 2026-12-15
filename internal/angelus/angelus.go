@@ -124,8 +124,8 @@ type Angelus struct {
 	cutOnce sync.Once
 	cut     chan struct{}
 
-	boxDoorsMu sync.Mutex
-	boxDoors   *boxDoors
+	boxEndpointsMu sync.Mutex
+	boxEndpoints   *boxEndpoints
 
 	outboxOnce sync.Once
 	outboxes   *outboxBudget
@@ -230,7 +230,7 @@ func (a *Angelus) Run(ctx context.Context) error {
 	a.seedRoles(ctx)
 	a.migrateLibrettoRefs()
 
-	err = a.Serve(ctx, ln, authz.DoorLocal, a.cliAdmit())
+	err = a.Serve(ctx, ln, authz.EndpointLocal, a.cliAdmit())
 	slog.Info("angelus shutting down")
 	if errors.Is(err, errStopping) {
 		return nil

@@ -78,7 +78,7 @@ func (h *handlers) sandboxDressedBy(ctx context.Context, outfits []string) strin
 
 func asFigaroInBox(box, id string) context.Context {
 	ctx := authz.WithSubject(context.Background(), jkauthz.Subject{Principal: authz.BoxPrincipal(box)})
-	return authz.WithToolOf(authz.WithDoor(ctx, authz.DoorBox), id)
+	return authz.WithToolOf(authz.WithEndpoint(ctx, authz.EndpointBox), id)
 }
 
 func (h *handlers) holdsUseOn(ctx context.Context, box string) error {

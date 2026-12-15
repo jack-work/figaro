@@ -15,7 +15,7 @@ import (
 // but not the writer sees the principal and no aria or role: the log must not
 // hand out ids the caller could not list.
 func TestFormLogShowsTheWriterOnlyToWhoMayReadIt(t *testing.T) {
-	r := svcDoor(t, "decide:outfit:narrow-decide")
+	r := svcEndpoint(t, "decide:outfit:narrow-decide")
 	writer := r.owned
 	role, _, err := r.a.Backend.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{
 		"name": json.RawMessage(`"Engineer"`), "target-aria": json.RawMessage(`"` + writer + `"`)}, nil))

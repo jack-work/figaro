@@ -103,7 +103,7 @@ func writeDelegation(out io.Writer, loaded *config.Loaded, name, lend, self stri
 	}
 	var add string
 	if len(existing) == 0 {
-		add = authz.DefaultPolicy(mustPrincipal(self), loaded.DooredBoxes())
+		add = authz.DefaultPolicy(mustPrincipal(self), loaded.BoxesWithEndpoints())
 	}
 	add += fmt.Sprintf("\n[roles.%s]\npermissions = [\"*:*\"]\n\n[[bind]]\nrole = %q\nprincipals = [%q]\n", lentRole, lentRole, troupeP)
 	if path == "" || loaded.IsBase(filepath.Dir(path)) {

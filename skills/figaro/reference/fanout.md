@@ -50,7 +50,7 @@ case of a human forking interactively, carries no default and starts absent
 (unlimited), exactly as before this key existed.
 
 **The owner's forks are never refused.** A fork the owner makes (no figaro
-claim, not through a box door) skips `max_children` and the quota, but it
+claim, not through a box endpoint) skips `max_children` and the quota, but it
 still counts: as a live child of its parent and in every ancestor's usage.
 It carries `runtime.owner_made = true`. A figaro over its cap because of
 them may retire them (they sit in its own lineage); its refusal names them.
@@ -239,4 +239,4 @@ tool shell is still refused. It is the same uid, so a tool working against
 it can still leave its cgroup on purpose; see [peer-check.md](peer-check.md).
 
 `figaro.create` needs the `mint` verb; `form.create`, `form.bind` and import
-stay on `create`. The production box-door policy grants both.
+stay on `create`. The production box-endpoint policy grants both.

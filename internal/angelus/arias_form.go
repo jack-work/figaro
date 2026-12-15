@@ -324,7 +324,7 @@ func (h *handlers) ariasIdentityOf(ctx context.Context) ariasIdentity {
 	} else if id.reader.known {
 		id.reader.passes = h.passesUnpoliced(ctx, sub)
 	}
-	id.key = strings.Join(append([]string{string(authz.DoorOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), strconv.FormatUint(id.generation, 10), id.fingerprint}, groups...), "\x00")
+	id.key = strings.Join(append([]string{string(authz.EndpointOf(ctx)), authz.IssuerOf(ctx), authz.PrincipalText(authz.PrincipalOf(ctx)), sub.Principal.String(), strconv.FormatUint(id.generation, 10), id.fingerprint}, groups...), "\x00")
 	return id
 }
 
@@ -374,7 +374,7 @@ func newAriasWatchAs(ctx context.Context, who ariasIdentity) *ariasWatch {
 	if who.tool {
 		idle = ariasToolIdle
 	}
-	return &ariasWatch{key: who.key, ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.DoorOf(ctx) != authz.DoorWeb}
+	return &ariasWatch{key: who.key, ctx: ctx, idle: idle, reader: who.reader, fingerprint: who.fingerprint, generation: who.generation, shareable: authz.EndpointOf(ctx) != authz.EndpointWeb}
 }
 
 func newCallerForm(id string, inc *incarnation) callerForm {
@@ -863,7 +863,7 @@ func (h *handlers) deriveArias(w *ariasView) {
 	rows := sortedRows(w.rows)
 	shownRows, moreRows := rows, 0
 	recentRows, moreRecent := rows, 0
-	if authz.DoorOf(w.ctx) == authz.DoorWeb {
+	if authz.EndpointOf(w.ctx) == authz.EndpointWeb {
 		shownRows, moreRows = newestWithAncestors(rows, webWindowRows)
 		recentRows, moreRecent = newestRows(rows, webWindowRows)
 	}

@@ -129,8 +129,8 @@ func TestAListedUserPicksAndHoldsOwnerGrantsOnlyThroughThisDaemonsDelegation(t *
 			isOwner:     IsOwner(row.owner, s),
 			ownerCall:   OwnerCall(context.Background(), row.owner, s),
 			picks:       PicksAsOwner(row.owner, s),
-			unpoliced:   PassesUnpoliced(DoorWeb, row.owner, s),
-			topology:    guard.isOwner(TopologyCaller{Door: DoorWeb, Subject: s}),
+			unpoliced:   PassesUnpoliced(EndpointWeb, row.owner, s),
+			topology:    guard.isOwner(TopologyCaller{Endpoint: EndpointWeb, Subject: s}),
 			ownerSelf:   guestPolicies.Allow(s, rpc.VerbRead, Aria("aaaa0001")).Allowed,
 			defaultRole: defaults.HoldsRole(s),
 		}

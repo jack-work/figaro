@@ -60,7 +60,7 @@ func requireEmptyBacklog(t *testing.T, name string, ln *net.UnixListener) {
 	}
 }
 
-// Every socket systemd passed (the CLI door, the web door, the node door,
+// Every socket systemd passed (the CLI endpoint, the web endpoint, the node endpoint,
 // and two unnamed ones) has its queue emptied and answered before a refused
 // start exits; one left behind would start the daemon again (carry 7, N2).
 func TestRefusalDrainsEveryInheritedFd(t *testing.T) {
@@ -114,7 +114,7 @@ func TestRefusalDrainsEveryInheritedFd(t *testing.T) {
 
 // Callers that never send are held for the first-request deadline each;
 // served one after another they would keep a talking caller and the other
-// doors waiting for all of them.
+// endpoints waiting for all of them.
 func TestRefusalAnswersQueuedCallersConcurrently(t *testing.T) {
 	dir := t.TempDir()
 	cli := inheritedSocket(t, dir, cliSocketName)

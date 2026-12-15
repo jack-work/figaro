@@ -49,7 +49,7 @@ in
       description = ''
         The container's private user range starts here (a multiple of 65536,
         above every host uid). figaro's pinned uid inside maps to
-        uidBase + uid on the host, which owns the state and door directories.
+        uidBase + uid on the host, which owns the state and endpoint directories.
       '';
     };
 
@@ -70,9 +70,9 @@ in
       description = "Host directory bind-mounted as the container's store.";
     };
 
-    doorDir = mkOption {
+    endpointDir = mkOption {
       type = types.str;
-      default = "/run/figaro-door";
+      default = "/run/figaro-endpoint";
       description = "Host directory bind-mounted as the angelus' runtime directory, where its sockets appear.";
     };
 
@@ -191,7 +191,7 @@ in
 
     systemd.tmpfiles.rules = [
       "d ${cfg.stateDir} 0700 ${toString hostUid} ${toString hostGid} -"
-      "d ${cfg.doorDir} 0750 ${toString hostUid} ${toString hostGid} -"
+      "d ${cfg.endpointDir} 0750 ${toString hostUid} ${toString hostGid} -"
     ];
 
     systemd.slices.figaro = {
@@ -285,7 +285,7 @@ in
       requires = [ "figaro-owner.socket" ];
       after = [ "figaro-owner.socket" "container@figaro.service" ];
       serviceConfig = {
-        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${cfg.doorDir}/angelus.sock";
+        ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${cfg.endpointDir}/angelus.sock";
         User = toString hostUid;
         Group = toString hostGid;
         PrivateNetwork = true;
@@ -318,7 +318,7 @@ in
           isReadOnly = false;
         };
         "/run/figaro" = {
-          hostPath = cfg.doorDir;
+          hostPath = cfg.endpointDir;
           isReadOnly = false;
         };
       };

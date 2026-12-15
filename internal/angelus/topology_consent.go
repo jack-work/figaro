@@ -40,7 +40,7 @@ func (h *handlers) consentsOn(ctx context.Context, parent string) bool {
 	if h.allowed(ctx, rpc.VerbAdopt, authz.Aria(parent)) == nil {
 		return true
 	}
-	if authz.FigaroOf(ctx) != "" || authz.Claimed(ctx) || authz.DoorOf(ctx) == authz.DoorBox {
+	if authz.FigaroOf(ctx) != "" || authz.Claimed(ctx) || authz.EndpointOf(ctx) == authz.EndpointBox {
 		return false
 	}
 	by, err := h.angelus.topologyPrincipal(ctx)

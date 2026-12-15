@@ -146,7 +146,7 @@ func (h *handlers) refuseProtected(ctx context.Context, c callerKeys, line linea
 		return nil
 	}
 	if !c.boxed {
-		return fmt.Errorf("%s is protected: only the owner or an ancestor figaro sets it, and a figaro is known only through its box door, its tool cgroup or its label on the local door", key)
+		return fmt.Errorf("%s is protected: only the owner or an ancestor figaro sets it, and a figaro is known only through its box endpoint, its tool cgroup or its label on the local endpoint", key)
 	}
 	f := authz.FigaroOf(ctx)
 	if f == "" {
@@ -211,7 +211,7 @@ func (h *handlers) refuseScopesBeyondWriter(ctx context.Context, c callerKeys, l
 }
 
 func claimsUnheld(ctx context.Context) bool {
-	return authz.FigaroOf(ctx) == "" && authz.Claimed(ctx) && authz.DoorOf(ctx).Trusted()
+	return authz.FigaroOf(ctx) == "" && authz.Claimed(ctx) && authz.EndpointOf(ctx).Trusted()
 }
 
 func (h *handlers) refuseKeysBeyondGrants(ctx context.Context, line lineage, before form.Snapshot, patch form.Patch, after form.Snapshot) error {
@@ -736,7 +736,7 @@ func (h *handlers) callerOwns(ctx context.Context) bool {
 	if h.angelus.Policies == nil {
 		return h.passesUnpoliced(ctx, sub)
 	}
-	return authz.DoorOf(ctx) == authz.DoorInProcess || authz.IsOwner(h.angelus.owner(), sub)
+	return authz.EndpointOf(ctx) == authz.EndpointInProcess || authz.IsOwner(h.angelus.owner(), sub)
 }
 
 func ownerKeyRulesSkip(params json.RawMessage) bool {

@@ -155,13 +155,13 @@ type Upstream struct {
 	anonymous bool
 }
 
-func NewUpstream(cfg config.UpstreamConfig, listen, cliDoor string, reverify *Issuers) (*Upstream, error) {
+func NewUpstream(cfg config.UpstreamConfig, listen, cliEndpoint string, reverify *Issuers) (*Upstream, error) {
 	if !filepath.IsAbs(listen) {
 		return nil, fmt.Errorf("authz.upstream: listener %q: want an absolute unix socket path; headers are trusted only from a socket the edge alone can reach", listen)
 	}
 	listen = filepath.Clean(listen)
-	if cliDoor != "" && listen == filepath.Clean(cliDoor) {
-		return nil, fmt.Errorf("authz.upstream: %s is the CLI door; trusted headers there would let any local caller name itself", listen)
+	if cliEndpoint != "" && listen == filepath.Clean(cliEndpoint) {
+		return nil, fmt.Errorf("authz.upstream: %s is the CLI endpoint; trusted headers there would let any local caller name itself", listen)
 	}
 	if cfg.Issuer == "" {
 		return nil, fmt.Errorf("authz.upstream.issuer: name the issuer the edge vouches for")
@@ -649,7 +649,7 @@ func (p *Peercred) toolOf(pid int32) (string, error) {
 
 func (u *Upstream) AdmitRequest(ctx context.Context, r *http.Request) (context.Context, error) {
 	if len(r.Header.Values(DelegateHeader)) > 0 {
-		return nil, refuseDelegation("an upstream door takes its caller from the edge's headers and no %s; that is for authn = \"bearer\"", DelegateHeader)
+		return nil, refuseDelegation("an upstream endpoint takes its caller from the edge's headers and no %s; that is for authn = \"bearer\"", DelegateHeader)
 	}
 	s, token, err := u.subject(ctx, r.Header)
 	if err != nil {

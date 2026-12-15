@@ -20,7 +20,7 @@ func pickableRig(t *testing.T) onBehalfRig {
 
 func nonOwnerPickRig(t *testing.T, boxes string) onBehalfRig {
 	t.Helper()
-	r := onBehalfDoorWith(t, plainMockOutfit, boxes)
+	r := onBehalfEndpointWith(t, plainMockOutfit, boxes)
 	listModels(t, r.daemon,
 		provider.ModelInfo{ID: "m-2.5", Entry: models.Entry{Context: models.Context{Default: 200_000}}},
 		provider.ModelInfo{ID: "kept-out", Entry: models.Entry{Context: models.Context{Default: 200_000}, Hidden: true}},

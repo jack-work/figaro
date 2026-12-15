@@ -39,16 +39,16 @@ type Config struct {
 	// CLI holds client-owned settings; everything else is the daemon's, which a client changes only through angelus.configure.
 	CLI CLIConfig `toml:"cli"`
 
-	Wire    WireConfig    `toml:"wire"`
-	Store   StoreConfig   `toml:"store"`
-	Memory  MemoryConfig  `toml:"memory"`
-	Door    DoorConfig    `toml:"door"`
-	Quote   QuoteConfig   `toml:"quote"`
-	Authz   AuthzConfig   `toml:"authz"`
-	Sandbox SandboxConfig `toml:"sandbox"`
-	Tools   ToolsConfig   `toml:"tools"`
-	Worker  WorkerConfig  `toml:"worker"`
-	Angelus AngelusConfig `toml:"angelus"`
+	Wire     WireConfig     `toml:"wire"`
+	Store    StoreConfig    `toml:"store"`
+	Memory   MemoryConfig   `toml:"memory"`
+	Endpoint EndpointConfig `toml:"endpoint"`
+	Quote    QuoteConfig    `toml:"quote"`
+	Authz    AuthzConfig    `toml:"authz"`
+	Sandbox  SandboxConfig  `toml:"sandbox"`
+	Tools    ToolsConfig    `toml:"tools"`
+	Worker   WorkerConfig   `toml:"worker"`
+	Angelus  AngelusConfig  `toml:"angelus"`
 
 	ServiceTokens map[string]ServiceToken `toml:"service_tokens"`
 
@@ -885,11 +885,11 @@ func detach(cfg *Config) {
 	cfg.Troupe = TroupeConfig{}
 	cfg.CLI.Troupe = ""
 	cfg.Peers = nil
-	cfg.Door.TLS = nil
-	cfg.Door.Web = nil
+	cfg.Endpoint.TLS = nil
+	cfg.Endpoint.Web = nil
 	for name, b := range cfg.Sandbox.Boxes {
-		b.Door = ""
-		b.HostDoor = ""
+		b.Endpoint = ""
+		b.HostEndpoint = ""
 		cfg.Sandbox.Boxes[name] = b
 	}
 }
@@ -1156,7 +1156,7 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 		return nil, fmt.Errorf("%s: %w", where, errRetiredBearer)
 	}
 	if md.IsDefined("authz", "figaro_claim") {
-		return nil, fmt.Errorf("%s: [authz] figaro_claim is now per box: set figaro_claim = \"required\" under [sandbox.boxes.<name>], which binds that box's in-box door and never its host door", where)
+		return nil, fmt.Errorf("%s: [authz] figaro_claim is now per box: set figaro_claim = \"required\" under [sandbox.boxes.<name>], which binds that box's in-box endpoint and never its host endpoint", where)
 	}
 	if err := refuseRenamedKeys(md); err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)

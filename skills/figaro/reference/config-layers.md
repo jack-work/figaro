@@ -50,9 +50,9 @@ Provider secrets (`api_key`, `service_token`, `access_token`, `refresh_token`, a
 
 ## Reload
 
-Reload is explicit: `figaro state outfit --refresh` reloads config. A change to a start-only setting is refused by name and needs a daemon restart. The store, memory, telemetry, daemon PATH, door listeners, peers, troupe identity and issuer configuration are among these settings.
+Reload is explicit: `figaro state outfit --refresh` reloads config. A change to a start-only setting is refused by name and needs a daemon restart. The store, memory, telemetry, daemon PATH, endpoint listeners, peers, troupe identity and issuer configuration are among these settings.
 
-An outfit write or default-outfit change applies only that change to the running config. It does not apply unrelated hand edits waiting on disk. A refresh prepares policy and delegation changes before committing them or changing box doors.
+An outfit write or default-outfit change applies only that change to the running config. It does not apply unrelated hand edits waiting on disk. A refresh prepares policy and delegation changes before committing them or changing box endpoints.
 
 ## Migration
 

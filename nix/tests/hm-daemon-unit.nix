@@ -60,7 +60,7 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("home-manager-alice.service")
 
-    with subtest("the user manager starts the unit and holds the door in its socket"):
+    with subtest("the user manager starts the unit and holds the endpoint in its socket"):
         active("figaro.socket")
         active("figaro.service")
         machine.succeed("test -S /run/user/1000/figaro/angelus.sock")
@@ -107,7 +107,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a restart returns once the daemon serves, and the watchdog keeps it"):
         alice("systemctl --user restart figaro.service")
         pid = main_pid()
-        assert alice("cat /run/user/1000/figaro/angelus.pid").strip() == str(pid), "restart returned before the daemon bound its door"
+        assert alice("cat /run/user/1000/figaro/angelus.pid").strip() == str(pid), "restart returned before the daemon bound its endpoint"
         assert alice("systemctl --user show -p StatusText --value figaro.service").strip() == "serving"
         serving()
         first = alice("systemctl --user show -p WatchdogTimestampMonotonic --value figaro.service").strip()

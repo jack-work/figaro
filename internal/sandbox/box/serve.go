@@ -81,8 +81,8 @@ func (s *Server) release(scope string) {
 	s.forget(scope)
 }
 
-func (s *Server) CallBackThrough(door string) error {
-	abs, err := filepath.Abs(door)
+func (s *Server) CallBackThrough(endpoint string) error {
+	abs, err := filepath.Abs(endpoint)
 	if err != nil {
 		return err
 	}

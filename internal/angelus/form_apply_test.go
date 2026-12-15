@@ -15,7 +15,7 @@ import (
 
 func managedRole(t *testing.T) (grantRig, string) {
 	t.Helper()
-	return managedRoleUnder(t, doorPolicy)
+	return managedRoleUnder(t, endpointPolicy)
 }
 
 func managedRoleUnder(t *testing.T, policy string) (grantRig, string) {
@@ -183,7 +183,7 @@ func TestManagedRoleRefusesDaemonHeldKeysAndTheRoleHandoffKey(t *testing.T) {
 }
 
 func TestManagedApplyWritesAFormNobodyHoldsAndSaysSo(t *testing.T) {
-	r := newRigWith(t, doorPolicy)
+	r := newRigWith(t, endpointPolicy)
 	if err := os.WriteFile(filepath.Join(r.a.Settings.ConfigDir, "outfits", "role.toml"), []byte("[charter]\npurpose = \"new\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

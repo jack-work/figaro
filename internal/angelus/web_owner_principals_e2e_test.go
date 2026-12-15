@@ -112,7 +112,7 @@ var interiorForkThroughTheGatewayFixture = []struct {
 func TestAnInteriorForkThroughTheGatewayIsBoundByTheLiveParent(t *testing.T) {
 	for _, row := range interiorForkThroughTheGatewayFixture {
 		t.Run(listedName(row.listed), func(t *testing.T) {
-			r := onBehalfDoorWith(t, plainMockOutfit, "", "scoped")
+			r := onBehalfEndpointWith(t, plainMockOutfit, "", "scoped")
 			xb, ok := r.daemon.Backend.(*store.XwalBackend)
 			require.True(t, ok)
 			talkOn := func(n int) uint64 {

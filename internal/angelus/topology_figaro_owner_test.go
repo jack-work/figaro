@@ -10,7 +10,7 @@ import (
 	"github.com/jack-work/figaro/internal/figaro/wire"
 )
 
-// Review of H1 (F2): a figaro on the local door carries the owner's
+// Review of H1 (F2): a figaro on the local endpoint carries the owner's
 // principal, and the topology guard took it for the owner. It could shed a
 // child under a figaro outside its lineage to get under its own
 // max_children, and draw itself under a role's holder to cast itself into
@@ -23,7 +23,7 @@ type ownerRig struct {
 
 func newOwnerRig(t *testing.T, scopes func(ownerRig) []string) ownerRig {
 	t.Helper()
-	r := ownerRig{grantRig: newRigWith(t, doorPolicy)}
+	r := ownerRig{grantRig: newRigWith(t, endpointPolicy)}
 	if err := wire.Install(r.backend.Store(), t.TempDir(), wire.Capabilities{Trunks: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestAFigaroWithNarrowScopesCannotShedAChildOrTakeAHeldRole(t *testing.T) {
 // Review of F2: an in-place swap moves a node up into a parent that already
 // holds it, so it waits on no one; demote and succeed must not park.
 func TestAScopedSeatDemotesItselfUnderItsForkWithoutConsent(t *testing.T) {
-	r := ownerRig{grantRig: newRigWith(t, doorPolicy)}
+	r := ownerRig{grantRig: newRigWith(t, endpointPolicy)}
 	if err := wire.Install(r.backend.Store(), t.TempDir(), wire.Capabilities{Trunks: true}); err != nil {
 		t.Fatal(err)
 	}

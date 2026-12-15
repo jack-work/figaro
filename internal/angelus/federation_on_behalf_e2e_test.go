@@ -20,7 +20,7 @@ func TestADelegationIsForwardedToTheNodeHoldingTheAria(t *testing.T) {
 	id := b.mint()
 	ctx := callCtx(t)
 
-	c, err := sdk.DialAria(sdk.Addr{Door: a.delegateDoor("gateway", "probe"), ID: id}, nil)
+	c, err := sdk.DialAria(sdk.Addr{Endpoint: a.delegateEndpoint("gateway", "probe"), ID: id}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { c.Close() })
 	_, err = c.Form(ctx)
@@ -39,7 +39,7 @@ func TestADelegationIsForwardedToTheNodeHoldingTheAria(t *testing.T) {
 	}
 	require.Equal(t, []string{"probe"}, senders)
 
-	root, err := sdk.DialAngelus(a.delegateDoor("gateway", "probe"))
+	root, err := sdk.DialAngelus(a.delegateEndpoint("gateway", "probe"))
 	require.NoError(t, err)
 	t.Cleanup(func() { root.Close() })
 	_, err = root.Kill(ctx, rpc.KillRequest{FigaroID: id})
@@ -47,7 +47,7 @@ func TestADelegationIsForwardedToTheNodeHoldingTheAria(t *testing.T) {
 }
 
 // The owner node does not take the entry node's word for any of it: its own
-// door refuses a delegation it does not list, a verb outside the ceiling,
+// endpoint refuses a delegation it does not list, a verb outside the ceiling,
 // and a passage shaped so that an older node would admit the service alone.
 func TestTheOwnerNodeRefusesWhatItDoesNotDelegate(t *testing.T) {
 	a, b := newFedPair(t)

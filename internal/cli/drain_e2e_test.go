@@ -165,11 +165,11 @@ func (r *stopRig) toolResult(t *testing.T, aria string) *message.Content {
 	return result
 }
 
-// r3 section 2: SIGTERM drains with the doors open. While a tool call runs,
+// r3 section 2: SIGTERM drains with the endpoints open. While a tool call runs,
 // status and set reach the daemon over its socket, for longer than any
 // stage of the stop is allowed alone; once the tool returns the daemon exits
 // 0 at once, with the tool's own result and the set in the store.
-func TestSIGTERMLeavesTheDoorsOpenUntilTheSeal(t *testing.T) {
+func TestSIGTERMLeavesTheEndpointsOpenUntilTheSeal(t *testing.T) {
 	r := newStopRig(t)
 	aria := r.runLongJob(t)
 

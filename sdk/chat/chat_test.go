@@ -273,7 +273,7 @@ func TestTheFirstDeltaTrailsTheRawFrameByLittle(t *testing.T) {
 
 	var once sync.Once
 	rawAt := make(chan time.Time, 1)
-	raw, err := sdk.DialAria(sdk.Addr{Door: d.endpoint(), ID: id}, func(method string, params json.RawMessage) {
+	raw, err := sdk.DialAria(sdk.Addr{Endpoint: d.endpoint(), ID: id}, func(method string, params json.RawMessage) {
 		if method == rpc.MethodAriaFrame && strings.Contains(string(params), `"w0`) {
 			once.Do(func() { rawAt <- time.Now() })
 		}

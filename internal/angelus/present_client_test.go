@@ -44,7 +44,7 @@ func TestAClientKeepsItsConnectionAlivePastTheTokenItDialedWith(t *testing.T) {
 	require.NoError(t, err)
 	path := shortSocketPath(t)
 	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Policies: seats(t, who.Principal().String())}}
-	h.angelus.Handlers = h.door(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
+	h.angelus.Handlers = h.endpoint(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
 	ln, err := ListenUnix(path, 0o660)
 	require.NoError(t, err)
 	ctx, stop := context.WithCancel(context.Background())
@@ -87,7 +87,7 @@ func TestAClientOnAConnectionWithNoSessionAsksOnceAndStopsPresenting(t *testing.
 	subject := jkauthz.Subject{Principal: jkauthz.Principal{Kind: jkauthz.KindUser, ID: "probe"}}
 	path := shortSocketPath(t)
 	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Policies: seats(t, "user:probe")}}
-	h.angelus.Handlers = h.door(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
+	h.angelus.Handlers = h.endpoint(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
 	ln, err := ListenUnix(path, 0o660)
 	require.NoError(t, err)
 	ctx, stop := context.WithCancel(context.Background())

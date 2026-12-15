@@ -438,13 +438,13 @@ func Run() {
 	armMemoryLimit(loaded)
 	applyCacheSettings(loaded, backend)
 
-	cliDoor, err := cliListener(sockets)
+	cliEndpoint, err := cliListener(sockets)
 	if err != nil {
 		failStart(sockets, 1, err)
 	}
 
 	a := angelus.New(angelus.Config{
-		Listener:        cliDoor,
+		Listener:        cliEndpoint,
 		RuntimeDir:      runtimeDir,
 		PprofDir:        boot.StateDir(),
 		SpoolDir:        filepath.Join(boot.StateDir(), "spool"),
@@ -479,7 +479,7 @@ func Run() {
 	}
 	a.Policies = authz.NewPolicies(a.Owner, angelus.StoreFacts(backend))
 	a.Policies.SetPoolDaemon(loaded.PoolDaemon())
-	a.Policies.SetBoxes(loaded.DooredBoxes())
+	a.Policies.SetBoxes(loaded.BoxesWithEndpoints())
 	a.Policies.SetBoxesRequiringClaim(loaded.BoxesRequiringClaim())
 	a.Policies.SetEnforcement(authz.EnforcementOf(loaded.Config.Authz))
 	a.Policies.SetIssuerScopes(authz.IssuerScopes(loaded.Config.Authz))
@@ -583,25 +583,25 @@ func Run() {
 		go handlers.KeepReleasingWorkers(ctx)
 	}
 
-	progress.Enter("opening the doors")
+	progress.Enter("opening the endpoints")
 	if !hushGate.Await() {
 		slog.Error("angelus exiting", "err", boot.ErrHushGateShut)
 		failStart(sockets, 1, fmt.Errorf("%w; exiting", boot.ErrHushGateShut))
 	}
-	if err := serveWebDoor(ctx, a, loaded, sockets); err != nil {
-		slog.Error("angelus web door", "err", err)
+	if err := serveWebEndpoint(ctx, a, loaded, sockets); err != nil {
+		slog.Error("angelus web endpoint", "err", err)
 		failStart(sockets, 1, err)
 	}
-	if err := a.OpenBoxDoors(ctx, loaded); err != nil {
-		slog.Error("angelus box door", "err", err)
+	if err := a.OpenBoxEndpoints(ctx, loaded); err != nil {
+		slog.Error("angelus box endpoint", "err", err)
 		failStart(sockets, 1, err)
 	}
-	if err := serveNodeDoor(ctx, a, loaded, sockets); err != nil {
-		slog.Error("angelus node door", "err", err)
+	if err := serveNodeEndpoint(ctx, a, loaded, sockets); err != nil {
+		slog.Error("angelus node endpoint", "err", err)
 		failStart(sockets, 1, err)
 	}
 	for _, name := range sockets.Names() {
-		slog.Warn("socket activation passed a socket no door here serves", "name", name)
+		slog.Warn("socket activation passed a socket no endpoint here serves", "name", name)
 	}
 	_ = sockets.Close()
 
@@ -649,7 +649,7 @@ func cliListener(sockets *activation.Sockets) (net.Listener, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("socket activation passed %q and no socket named %q: give the CLI door's socket FileDescriptorName=%s",
+		return nil, fmt.Errorf("socket activation passed %q and no socket named %q: give the CLI endpoint's socket FileDescriptorName=%s",
 			sockets.Names(), cliSocketName, cliSocketName)
 	}
 	return ln, nil
@@ -661,7 +661,7 @@ const (
 	nodeSocketName = "node"
 )
 
-func doorListener(sockets *activation.Sockets, name string, bind func() (net.Listener, error)) (ln net.Listener, inherited bool, err error) {
+func endpointListener(sockets *activation.Sockets, name string, bind func() (net.Listener, error)) (ln net.Listener, inherited bool, err error) {
 	if ln, ok, err := sockets.Listener(name); ok || err != nil {
 		return ln, ok, err
 	}
@@ -669,45 +669,45 @@ func doorListener(sockets *activation.Sockets, name string, bind func() (net.Lis
 	return ln, false, err
 }
 
-func serveWebDoor(ctx context.Context, a *angelus.Angelus, loaded *config.Loaded, sockets *activation.Sockets) error {
-	web, ok, err := loaded.WebDoor()
+func serveWebEndpoint(ctx context.Context, a *angelus.Angelus, loaded *config.Loaded, sockets *activation.Sockets) error {
+	web, ok, err := loaded.WebEndpoint()
 	if err != nil || !ok {
 		return err
 	}
-	ln, inherited, err := doorListener(sockets, webSocketName, func() (net.Listener, error) { return angelus.ListenUnix(web.Path, web.Mode) })
+	ln, inherited, err := endpointListener(sockets, webSocketName, func() (net.Listener, error) { return angelus.ListenUnix(web.Path, web.Mode) })
 	if err != nil {
-		return fmt.Errorf("door.web: %w", err)
+		return fmt.Errorf("endpoint.web: %w", err)
 	}
 	admit, err := webAuthenticator(web.Authn, web.Path, a.SocketPath, loaded.Config.Authz, authz.Bearers{Issuers: a.Issuers, Keys: a.APIKeys, Delegations: a.Delegations})
 	if err != nil {
 		ln.Close()
-		return fmt.Errorf("door.web: %w", err)
+		return fmt.Errorf("endpoint.web: %w", err)
 	}
-	door, err := webDoorLimits(loaded, web, admit)
+	endpoint, err := webEndpointLimits(loaded, web, admit)
 	if err != nil {
 		ln.Close()
 		return err
 	}
-	slog.Info("web door listening", "path", web.Path, "inherited", inherited, "authn", web.Authn, "max_conn_age", web.MaxConnAge.String(), "edge_follow_max_age", door.FollowMaxAge.String(), "admits", admit != nil)
-	a.Go("web door socket", func() {
+	slog.Info("web endpoint listening", "path", web.Path, "inherited", inherited, "authn", web.Authn, "max_conn_age", web.MaxConnAge.String(), "edge_follow_max_age", endpoint.FollowMaxAge.String(), "admits", admit != nil)
+	a.Go("web endpoint socket", func() {
 		if !inherited {
 			defer os.Remove(web.Path)
 		}
-		if err := a.ServeWeb(ctx, ln, door); err != nil {
-			slog.Error("web door", "err", err)
+		if err := a.ServeWeb(ctx, ln, endpoint); err != nil {
+			slog.Error("web endpoint", "err", err)
 		}
 	})
 	return nil
 }
 
-func webDoorLimits(loaded *config.Loaded, web config.WebDoor, admit angelus.WebAdmit) (angelus.Web, error) {
-	door := angelus.Web{Admit: admit, MaxConnAge: web.MaxConnAge}
+func webEndpointLimits(loaded *config.Loaded, web config.WebEndpoint, admit angelus.WebAdmit) (angelus.Web, error) {
+	endpoint := angelus.Web{Admit: admit, MaxConnAge: web.MaxConnAge}
 	if web.Authn != "upstream" {
-		return door, nil
+		return endpoint, nil
 	}
 	var err error
-	door.FollowMaxAge, err = loaded.EdgeFollowMaxAge()
-	return door, err
+	endpoint.FollowMaxAge, err = loaded.EdgeFollowMaxAge()
+	return endpoint, err
 }
 
 func admitLocal(a *angelus.Angelus, cfg config.AuthzConfig) error {
@@ -723,13 +723,13 @@ func admitLocal(a *angelus.Angelus, cfg config.AuthzConfig) error {
 	return nil
 }
 
-func webAuthenticator(name, listen, cliDoor string, cfg config.AuthzConfig, b authz.Bearers) (angelus.WebAdmit, error) {
+func webAuthenticator(name, listen, cliEndpoint string, cfg config.AuthzConfig, b authz.Bearers) (angelus.WebAdmit, error) {
 	if len(cfg.Issuers) == 0 {
 		b.Issuers = nil
 	}
 	switch name {
 	case "upstream":
-		u, err := authz.NewUpstream(cfg.Upstream, listen, cliDoor, b.Issuers)
+		u, err := authz.NewUpstream(cfg.Upstream, listen, cliEndpoint, b.Issuers)
 		if err != nil {
 			return nil, err
 		}

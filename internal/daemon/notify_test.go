@@ -70,14 +70,14 @@ func heard(msgs <-chan string, want string, within time.Duration) bool {
 	}
 }
 
-// From the signal the seal will close the door the probe dials; the stop is
+// From the signal the seal will close the endpoint the probe dials; the stop is
 // bounded by TimeoutStopSec, not by the watchdog.
-func TestAStoppingDaemonIsKeptAliveThoughItsDoorNoLongerAnswers(t *testing.T) {
+func TestAStoppingDaemonIsKeptAliveThoughItsEndpointNoLongerAnswers(t *testing.T) {
 	n, msgs := fakeManager(t, "200000")
 	m := tellManager(n, time.Hour, time.Minute)
 	m.serving(func(context.Context) error { return errors.New("sealed") })
 	if heard(msgs, "WATCHDOG=1", 300*time.Millisecond) {
-		t.Fatal("pinged for a door that does not answer")
+		t.Fatal("pinged for an endpoint that does not answer")
 	}
 	m.stopping()
 	if !heard(msgs, "WATCHDOG=1", time.Second) {
@@ -85,7 +85,7 @@ func TestAStoppingDaemonIsKeptAliveThoughItsDoorNoLongerAnswers(t *testing.T) {
 	}
 }
 
-// A signal can land before boot.ready: the drain starts first and the door
+// A signal can land before boot.ready: the drain starts first and the endpoint
 // still comes up behind it.
 func TestASignalBeforeReadyStillLeavesTheWatchdogBlind(t *testing.T) {
 	n, msgs := fakeManager(t, "200000")

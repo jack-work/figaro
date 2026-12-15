@@ -17,7 +17,7 @@ import (
 // the chat design, must not set any of them on its own aria, by set, by a
 // prompt's form patch, at birth or at a fork.
 func TestABoxCannotSetOwnerHeldKeys(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	inBox, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestABoxCannotSetOwnerHeldKeys(t *testing.T) {
 }
 
 func TestTheOwnerSetsOwnerHeldKeys(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	inBox, err := d.create(asOwner(), "judged")
 	if err != nil {
 		t.Fatal(err)
@@ -102,11 +102,13 @@ principals = ["user:guest"]
 // the same guest may still set an open key, so the refusal is the key's and
 // not a missing grant.
 func TestAnUnboxedGuestCannotRedirectDumpsOrADecisionCredential(t *testing.T) {
-	t.Run("unknown door", func(t *testing.T) { guestCannotRedirect(t, as("user", "guest")) })
-	t.Run("local door", func(t *testing.T) { guestCannotRedirect(t, authz.WithDoor(as("user", "guest"), authz.DoorLocal)) })
+	t.Run("unknown endpoint", func(t *testing.T) { guestCannotRedirect(t, as("user", "guest")) })
+	t.Run("local endpoint", func(t *testing.T) {
+		guestCannotRedirect(t, authz.WithEndpoint(as("user", "guest"), authz.EndpointLocal))
+	})
 }
 
-// The local door is trusted, and a peercred-mapped uid on it is still not
+// The local endpoint is trusted, and a peercred-mapped uid on it is still not
 // the owner once a policy is loaded (review of E1, F2).
 func guestCannotRedirect(t *testing.T, guest context.Context) {
 	r := newRigWith(t, lentPolicy)

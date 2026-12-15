@@ -32,7 +32,7 @@ that list), a protected key, or the key the role's `succession-policy.handoff-ke
 names. The exceptions are `system.fanout` and what is under it, and
 `system.grants.outfits`: the owner itself may manage them on a role, from an
 unboxed caller that names no figaro.
-Any other caller, including another principal on the local door, a box, or
+Any other caller, including another principal on the local endpoint, a box, or
 a call carrying a figaro claim (held or not), is refused: the path is reserved. Ordinary
 caller read/set authorization and outfit restrictions still apply;
 `--managed` is not an authorization grant. A key only the daemon writes

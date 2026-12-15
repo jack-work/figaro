@@ -335,7 +335,7 @@ func newEndpointRig(t *testing.T, transport string) *endpointRig {
 	endpointWrite(t, filepath.Join(node, "config", "config.toml"), fmt.Sprintf(`default_outfit = "default"
 [troupe]
 name = "estate"
-[door.web]
+[endpoint.web]
 path = %q
 authn = "bearer"
 [authz]

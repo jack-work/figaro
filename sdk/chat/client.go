@@ -203,7 +203,7 @@ func (c *Client) dialAria(ctx context.Context, id string, notify sdk.NotifyHandl
 	}); err != nil {
 		return nil, err
 	}
-	conn, err := sdk.DialAria(sdk.Addr{Door: c.ep, ID: canonical}, notify)
+	conn, err := sdk.DialAria(sdk.Addr{Endpoint: c.ep, ID: canonical}, notify)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", id, err)
 	}

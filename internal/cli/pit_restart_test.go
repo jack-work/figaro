@@ -84,7 +84,7 @@ func TestAnOpenFormPitFollowsTheNextDaemon(t *testing.T) {
 	require.NoError(t, seed.Close())
 
 	_, stop := serveStore(t, root, runDir)
-	ep := sdk.Addr{Door: transport.UnixEndpoint(filepath.Join(runDir, "angelus.sock")), ID: id}
+	ep := sdk.Addr{Endpoint: transport.UnixEndpoint(filepath.Join(runDir, "angelus.sock")), ID: id}
 	ctx, cancel := context.WithCancel(context.Background())
 	view, closeView, done, err := openFormViewOn(ctx, cancel, ep, id, "", func() {}, func() {})
 	require.NoError(t, err)

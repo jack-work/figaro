@@ -25,7 +25,7 @@ type tombstoneRow struct {
 	Error       string `json:"error,omitempty"`
 }
 
-type tombstoneDoor interface {
+type tombstoneEndpoint interface {
 	ListGlobal(ctx context.Context) (*rpc.ListResponse, error)
 	Form(ctx context.Context, figaroID string) (*rpc.FormResponse, error)
 	Kill(ctx context.Context, req rpc.KillRequest) (*rpc.KillResponse, error)
@@ -41,8 +41,8 @@ func runDoctorTombstones(loaded *config.Loaded, reap, dryRun, jsonOut bool) erro
 	return printTombstones(stdout, stderrw, rows, reap, dryRun, jsonOut)
 }
 
-func collectTombstones(ctx context.Context, door tombstoneDoor, reap bool) ([]tombstoneRow, error) {
-	resp, err := door.ListGlobal(ctx)
+func collectTombstones(ctx context.Context, endpoint tombstoneEndpoint, reap bool) ([]tombstoneRow, error) {
+	resp, err := endpoint.ListGlobal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func collectTombstones(ctx context.Context, door tombstoneDoor, reap bool) ([]to
 		if strings.HasPrefix(f.ID, "@") || f.State == "anchor" || f.State == "form" {
 			continue
 		}
-		formResp, err := door.Form(ctx, f.ID)
+		formResp, err := endpoint.Form(ctx, f.ID)
 		if err != nil || formResp == nil || !form.RuntimeHas(formResp.Snapshot, store.TombstoneKey) {
 			continue
 		}
@@ -66,7 +66,7 @@ func collectTombstones(ctx context.Context, door tombstoneDoor, reap bool) ([]to
 			ReapedAtMS:  f.ReapedAt,
 		}
 		if reap && f.ReapedAt == 0 {
-			kresp, kerr := door.Kill(ctx, rpc.KillRequest{FigaroID: f.ID})
+			kresp, kerr := endpoint.Kill(ctx, rpc.KillRequest{FigaroID: f.ID})
 			if kerr != nil {
 				row.Error = kerr.Error()
 			} else {

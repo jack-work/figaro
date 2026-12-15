@@ -15,7 +15,7 @@ import (
 // principal too, and a box's own writes are pinned to the version they were
 // judged on, which a seq may not carry, so the box's seq is not recorded.
 func TestABoxCannotSpendTheOwnersSeq(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	c := d.dial(t)
 	held := boxMintsForm(t, c, "shared")
 

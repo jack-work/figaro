@@ -8,20 +8,20 @@ let
   cfg = config.services.figaro;
   inherit (lib) mkOption types;
   toml = pkgs.formats.toml { };
-  doorUsers = lib.unique (lib.optional (cfg.owner != null) cfg.owner ++ cfg.users);
+  endpointUsers = lib.unique (lib.optional (cfg.owner != null) cfg.owner ++ cfg.users);
   uidOf = u: config.users.users.${u}.uid;
   principalOf = u: "user:${toString (uidOf u)}";
-  doorGroup = if doorUsers != [ ] then "figaro-door" else cfg.user;
-  runtimeMode = if doorUsers != [ ] then "0751" else "0750";
-  webDoor = cfg.settings.door.web or { };
-  webSocket = if cfg.socketActivation then webDoor.path or null else null;
+  endpointGroup = if endpointUsers != [ ] then "figaro-endpoint" else cfg.user;
+  runtimeMode = if endpointUsers != [ ] then "0751" else "0750";
+  webEndpoint = cfg.settings.endpoint.web or { };
+  webSocket = if cfg.socketActivation then webEndpoint.path or null else null;
   sockets = lib.optionals cfg.socketActivation (
     [ "figaro.socket" ] ++ lib.optional (webSocket != null) "figaro-web.socket"
   );
   hostCredentials = lib.filterAttrs (_: src: src != "") cfg.credentials;
   credentialRelay = "/run/figaro-credentials";
   valetBox = u: "valet-${u}";
-  valetDoor = u: "${cfg.runtimeDir}/boxes/${valetBox u}/door.sock";
+  valetEndpoint = u: "${cfg.runtimeDir}/boxes/${valetBox u}/endpoint.sock";
   valetGroup = u: "figaro-valet-${u}";
   importStore = pkgs.writeShellApplication {
     name = "figaro-import-store";
@@ -133,11 +133,11 @@ in
         "house"
         "estate"
       ];
-      default = if doorUsers != [ ] then "house" else "estate";
+      default = if endpointUsers != [ ] then "house" else "estate";
       defaultText = lib.literalExpression ''if owner or users name a person then "house" else "estate"'';
       description = ''
         house: a person's machine. The angelus runs as `user`, the person
-        named by `owner` owns it, the people in `users` reach its CLI door,
+        named by `owner` owns it, the people in `users` reach its CLI endpoint,
         and the CLI never starts a daemon of its own. estate: a server with
         no person's files in play. In both, tools run only in boxes unless
         `localTools` is set, since a tool run as the daemon's uid can rewrite
@@ -147,7 +147,7 @@ in
         (see `importFrom`), ~/.config/figaro is no longer read (config is
         rendered here), a figaro on `local` or naming no sandbox is refused
         when it opens until `system.sandbox` names a box, and the daemon's
-        own uid holds nothing at its doors.
+        own uid holds nothing at its endpoints.
       '';
     };
 
@@ -159,7 +159,7 @@ in
         The user who owns this daemon, rendered as `[authz] owner =
         "user:<uid>"`: the default policy gives him every verb, and the
         operator paths (managed fan-out, studying a figaro) are his. He
-        reaches the CLI door like every user in `users`. Required in house
+        reaches the CLI endpoint like every user in `users`. Required in house
         mode; null in estate mode keeps the daemon's own uid as the owner.
       '';
     };
@@ -169,8 +169,8 @@ in
       default = [ ];
       example = [ "alice" ];
       description = ''
-        Users, besides the owner, who may reach the CLI door: put in group
-        figaro-door and admitted by peer credentials as `user:<uid>`, holding
+        Users, besides the owner, who may reach the CLI endpoint: put in group
+        figaro-endpoint and admitted by peer credentials as `user:<uid>`, holding
         what the policy gives them (the default policy gives them nothing).
         Each needs a pinned `users.users.<name>.uid`.
       '';
@@ -201,7 +201,7 @@ in
       description = ''
         House mode: people whose figaros' tools run as them, fenced, in their
         own valet (services.figaro-valet). Each gets a box valet-<user> with
-        figaro_claim = "required" and a door under runtimeDir/boxes that only
+        figaro_claim = "required" and an endpoint under runtimeDir/boxes that only
         his valet can reach (group figaro-valet-<user>), and linger, so the
         valet answers while he is logged out. A figaro the owner mints naming
         no sandbox runs in his valet ([sandbox] default). Estate mode has no
@@ -224,8 +224,8 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Let systemd hold the CLI door, `''${runtimeDir}/angelus.sock`, in
-        figaro.socket, and the web door, `settings.door.web.path` when set,
+        Let systemd hold the CLI endpoint, `''${runtimeDir}/angelus.sock`, in
+        figaro.socket, and the web endpoint, `settings.endpoint.web.path` when set,
         in figaro-web.socket. The angelus still starts at boot. A call made
         while the service restarts or is stopped waits in the socket's queue
         and is answered by the daemon that comes up; stopping the service
@@ -240,16 +240,16 @@ in
         restarted; the next call starts it again and is refused at once.
         Any other failure is retried in the background with a backoff
         growing to five minutes, and fixing the cause is enough to bring the
-        door back.
+        endpoint back.
       '';
     };
 
     socketMode = mkOption {
       type = types.str;
-      default = if doorUsers != [ ] then "0660" else "0600";
+      default = if endpointUsers != [ ] then "0660" else "0600";
       defaultText = lib.literalExpression ''if owner or users name a person then "0660" else "0600"'';
       example = "0660";
-      description = "Mode of the CLI door when figaro.socket holds it; its group is figaro-door when owner or users name a person, else the service user's group.";
+      description = "Mode of the CLI endpoint when figaro.socket holds it; its group is figaro-endpoint when owner or users name a person, else the service user's group.";
     };
 
     settings = mkOption {
@@ -321,8 +321,12 @@ in
         message = "services.figaro.mode = \"house\" needs services.figaro.owner: the daemon runs as ${cfg.user}, which is not a person.";
       }
       {
-        assertion = doorUsers == [ ] || cfg.socketActivation;
-        message = "services.figaro.owner and users reach the CLI door through figaro.socket, which sets its group and mode: set services.figaro.socketActivation = true.";
+        assertion = !(cfg.settings ? door);
+        message = "services.figaro.settings.door is now settings.endpoint (endpoint.web, endpoint.tls, endpoint.outbox_budget_mib, endpoint.edge_follow_max_age): figaro 0.104 refuses the old table.";
+      }
+      {
+        assertion = endpointUsers == [ ] || cfg.socketActivation;
+        message = "services.figaro.owner and users reach the CLI endpoint through figaro.socket, which sets its group and mode: set services.figaro.socketActivation = true.";
       }
     ]
     ++ lib.optional (cfg.valet.users != [ ]) {
@@ -331,8 +335,8 @@ in
     }
     ++ map (u: {
       assertion = uidOf u != null;
-      message = "services.figaro: ${u} reaches the CLI door as user:<uid>, so users.users.${u}.uid must be pinned.";
-    }) doorUsers;
+      message = "services.figaro: ${u} reaches the CLI endpoint as user:<uid>, so users.users.${u}.uid must be pinned.";
+    }) endpointUsers;
 
     users.users = lib.mkMerge [
       {
@@ -343,8 +347,8 @@ in
           home = cfg.stateDir;
         };
       }
-      (lib.genAttrs doorUsers (_: {
-        extraGroups = [ "figaro-door" ];
+      (lib.genAttrs endpointUsers (_: {
+        extraGroups = [ "figaro-endpoint" ];
       }))
       (lib.genAttrs cfg.valet.users (_: {
         linger = lib.mkDefault true;
@@ -353,27 +357,27 @@ in
     users.groups = {
       ${cfg.user}.gid = cfg.gid;
     }
-    // lib.optionalAttrs (doorUsers != [ ]) { figaro-door = { }; }
+    // lib.optionalAttrs (endpointUsers != [ ]) { figaro-endpoint = { }; }
     // lib.listToAttrs (map (u: lib.nameValuePair (valetGroup u) { members = [ u ]; }) cfg.valet.users);
 
     services.figaro-valet = lib.mkMerge [
       { package = lib.mkDefault cfg.package; }
       (lib.mkIf (cfg.valet.users != [ ]) {
         inherit (cfg.valet) users;
-        door = lib.mkDefault "${cfg.runtimeDir}/boxes/valet-%u/door.sock";
+        endpoint = lib.mkDefault "${cfg.runtimeDir}/boxes/valet-%u/endpoint.sock";
       })
     ];
 
     services.figaro.settings = lib.mkMerge [
       { sandbox.local_tools = lib.mkDefault cfg.localTools; }
       (lib.mkIf (cfg.owner != null) { authz.owner = lib.mkDefault (principalOf cfg.owner); })
-      (lib.mkIf (doorUsers != [ ]) {
-        authz.peercred.uids = lib.listToAttrs (map (u: lib.nameValuePair (toString (uidOf u)) (principalOf u)) doorUsers);
+      (lib.mkIf (endpointUsers != [ ]) {
+        authz.peercred.uids = lib.listToAttrs (map (u: lib.nameValuePair (toString (uidOf u)) (principalOf u)) endpointUsers);
       })
       (lib.mkIf (cfg.valet.users != [ ]) {
         sandbox.boxes = lib.listToAttrs (map (u: lib.nameValuePair (valetBox u) {
           exec = "/run/figaro-valet/${u}/exec.sock";
-          door = valetDoor u;
+          endpoint = valetEndpoint u;
           outfits = lib.mkDefault [ "*" ];
           providers = lib.mkDefault [ "*" ];
           figaro_claim = "required";
@@ -387,19 +391,19 @@ in
     systemd.tmpfiles.rules = [ "d ${cfg.stateDir} 0700 ${cfg.user} ${cfg.user} -" ]
       ++ lib.optionals cfg.socketActivation [
         "d ${cfg.runtimeDir} ${runtimeMode} ${cfg.user} ${cfg.user} -"
-        "z ${cfg.runtimeDir}/angelus.sock ${cfg.socketMode} ${cfg.user} ${doorGroup} -"
+        "z ${cfg.runtimeDir}/angelus.sock ${cfg.socketMode} ${cfg.user} ${endpointGroup} -"
       ]
       ++ lib.optional (cfg.valet.users != [ ]) "d ${cfg.runtimeDir}/boxes 0751 ${cfg.user} ${cfg.user} -"
       ++ map (u: "d ${cfg.runtimeDir}/boxes/${valetBox u} 2750 ${cfg.user} ${valetGroup u} -") cfg.valet.users;
 
     systemd.sockets.figaro = lib.mkIf cfg.socketActivation {
-      description = "figaro angelus CLI door";
+      description = "figaro angelus CLI endpoint";
       wantedBy = [ "sockets.target" ];
       listenStreams = [ "${cfg.runtimeDir}/angelus.sock" ];
       socketConfig = {
         FileDescriptorName = "angelus";
         SocketUser = cfg.user;
-        SocketGroup = doorGroup;
+        SocketGroup = endpointGroup;
         SocketMode = cfg.socketMode;
         DirectoryMode = runtimeMode;
         RemoveOnStop = true;
@@ -410,7 +414,7 @@ in
     };
 
     systemd.sockets.figaro-web = lib.mkIf (webSocket != null) {
-      description = "figaro angelus web door";
+      description = "figaro angelus web endpoint";
       wantedBy = [ "sockets.target" ];
       listenStreams = [ webSocket ];
       socketConfig = {
@@ -418,7 +422,7 @@ in
         Service = "figaro.service";
         SocketUser = cfg.user;
         SocketGroup = cfg.user;
-        SocketMode = webDoor.mode or "0660";
+        SocketMode = webEndpoint.mode or "0660";
         DirectoryMode = runtimeMode;
         RemoveOnStop = true;
         TriggerLimitIntervalSec = 0;

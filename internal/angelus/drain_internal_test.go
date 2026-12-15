@@ -39,7 +39,7 @@ func (p *oneToolProvider) Models(context.Context) ([]provider.ModelInfo, error) 
 func (p *oneToolProvider) Send(_ context.Context, _ provider.SendInput, bus provider.Bus) error {
 	msg := message.Message{Role: message.RoleOutput, Content: []message.Content{message.TextContent("finished")}, StopReason: message.StopEnd}
 	if p.calls.Add(1) == 1 {
-		call := message.Content{Type: message.ContentToolInvoke, ToolCallID: "tc_door", ToolName: p.tool, Arguments: map[string]any{}}
+		call := message.Content{Type: message.ContentToolInvoke, ToolCallID: "tc_endpoint", ToolName: p.tool, Arguments: map[string]any{}}
 		bus.PushToolReady(call)
 		msg = message.Message{Role: message.RoleOutput, Content: []message.Content{call}, StopReason: message.StopToolInvoke}
 	}
@@ -121,23 +121,23 @@ func newDrainRig(t *testing.T, run func(r *drainRig) string) *drainRig {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the door never opened: %v", err)
+			t.Fatalf("the endpoint never opened: %v", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	r.gate = &gatedTool{name: "door", started: make(chan struct{}), release: make(chan struct{}), run: func() string { return run(r) }}
+	r.gate = &gatedTool{name: "endpoint", started: make(chan struct{}), release: make(chan struct{}), run: func() string { return run(r) }}
 	reg := tool.NewRegistry()
 	if err := reg.Register(r.gate); err != nil {
 		t.Fatal(err)
 	}
-	agent := figaro.NewAgent(figaro.Config{ID: r.live, Provider: &oneToolProvider{tool: "door"}, Backend: backend, Tools: reg, Spool: r.a.Spool})
+	agent := figaro.NewAgent(figaro.Config{ID: r.live, Provider: &oneToolProvider{tool: "endpoint"}, Backend: backend, Tools: reg, Spool: r.a.Spool})
 	if err := r.a.Registry.Register(agent); err != nil {
 		t.Fatal(err)
 	}
 	agent.OnTeardown(r.hs.h.bindAgentToHub(r.live, agent))
 	agent.Redeliver()
-	agent.SubmitPrompt(rpc.QuaRequest{Text: "use the door"})
+	agent.SubmitPrompt(rpc.QuaRequest{Text: "use the endpoint"})
 	select {
 	case <-r.gate.started:
 	case <-time.After(5 * time.Second):
@@ -223,7 +223,7 @@ func toolResult(t *testing.T, b *store.XwalBackend, aria, id string) message.Con
 // r3 section 2: a tool call running when the stop arrives finishes, and it can
 // still reach the daemon while it runs: set on its own aria, show its form,
 // and a forgotten send to a dormant aria, which waits in that aria's spool.
-// The door closes only once the drain is over.
+// The endpoint closes only once the drain is over.
 func TestADrainServesSetShowAndSendFromARunningTool(t *testing.T) {
 	var setErr, showErr, quaErr error
 	var shown *rpc.FormResponse
@@ -231,20 +231,20 @@ func TestADrainServesSetShowAndSendFromARunningTool(t *testing.T) {
 	r.gate.run = func() string {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		door := transport.UnixEndpoint(r.a.SocketPath)
-		self, err := sdk.DialAria(sdk.Addr{Door: door, ID: r.live}, func(string, json.RawMessage) {})
+		endpoint := transport.UnixEndpoint(r.a.SocketPath)
+		self, err := sdk.DialAria(sdk.Addr{Endpoint: endpoint, ID: r.live}, func(string, json.RawMessage) {})
 		if err != nil {
 			setErr = err
-			return "no door"
+			return "no endpoint"
 		}
 		defer self.Close()
 		mantra, _ := json.Marshal("drained, not dropped")
 		_, setErr = self.Set(ctx, form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": mantra}, nil), 0)
 		shown, showErr = self.Form(ctx)
-		other, err := sdk.DialAria(sdk.Addr{Door: door, ID: r.dormant}, func(string, json.RawMessage) {})
+		other, err := sdk.DialAria(sdk.Addr{Endpoint: endpoint, ID: r.dormant}, func(string, json.RawMessage) {})
 		if err != nil {
 			quaErr = err
-			return "no door"
+			return "no endpoint"
 		}
 		defer other.Close()
 		_, quaErr = other.QuaAnswer(ctx, rpc.QuaRequest{Text: "for after the restart"})
@@ -263,7 +263,7 @@ func TestADrainServesSetShowAndSendFromARunningTool(t *testing.T) {
 	}
 	if c, err := net.Dial("unix", r.a.SocketPath); err == nil {
 		c.Close()
-		t.Fatal("the door still accepts after the stop returned")
+		t.Fatal("the endpoint still accepts after the stop returned")
 	}
 	b := r.reopen(t)
 	snap, err := b.FormState(r.live)
@@ -273,7 +273,7 @@ func TestADrainServesSetShowAndSendFromARunningTool(t *testing.T) {
 	if v := snap.Lookup("mantra"); v == nil || *v != "drained, not dropped" {
 		t.Fatalf("the set from the running tool did not land: %v", v)
 	}
-	if got := toolResult(t, b, r.live, "tc_door"); got.IsError || got.Text != "done" {
+	if got := toolResult(t, b, r.live, "tc_endpoint"); got.IsError || got.Text != "done" {
 		t.Fatalf("the drained tool's result is %q (error %v), want its own \"done\"", got.Text, got.IsError)
 	}
 	spooled, err := os.ReadFile(filepath.Join(r.dir, "spool", r.dormant+".json"))
@@ -300,7 +300,7 @@ func TestASecondStopCutsTheDrain(t *testing.T) {
 	r.a.CutDrain()
 	r.awaitStopped(t, cutGrace+killSlack+shutdownJoinBound)
 
-	got := toolResult(t, r.reopen(t), r.live, "tc_door")
+	got := toolResult(t, r.reopen(t), r.live, "tc_endpoint")
 	if !got.IsError || !strings.Contains(got.Text, "interrupted") {
 		t.Fatalf("the cut tool's result is %q, want the interrupted notice", got.Text)
 	}

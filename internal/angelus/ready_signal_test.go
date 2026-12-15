@@ -11,9 +11,9 @@ import (
 )
 
 // Work that must wait for READY (the arias.prev prune) waits on Ready; it
-// must not close before the CLI door is bound. Ten starts, since a Ready
+// must not close before the CLI endpoint is bound. Ten starts, since a Ready
 // closed early still races the bind.
-func TestReadyClosesOnceTheCLIDoorIsBound(t *testing.T) {
+func TestReadyClosesOnceTheCLIEndpointIsBound(t *testing.T) {
 	for range 10 {
 		a := angelus.New(angelus.Config{Backend: store.NewTestBackend(t), RuntimeDir: testRuntimeDir(t, t.TempDir())})
 		select {
@@ -31,7 +31,7 @@ func TestReadyClosesOnceTheCLIDoorIsBound(t *testing.T) {
 		}
 		c, err := net.Dial("unix", a.SocketPath)
 		if err != nil {
-			t.Fatalf("ready, but the CLI door does not answer: %v", err)
+			t.Fatalf("ready, but the CLI endpoint does not answer: %v", err)
 		}
 		c.Close()
 		cancel()

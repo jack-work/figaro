@@ -10,7 +10,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-const listerPolicy = doorPolicy + `
+const listerPolicy = endpointPolicy + `
 [roles.lister]
 permissions = [LISTER]
 

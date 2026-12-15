@@ -76,7 +76,7 @@ pkgs.testers.runNixOSTest {
         assert doc_intruder["ok"], doc_intruder
         assert activated.succeed("stat -c %i /run/figaro/angelus.sock").strip() == inode, "the socket was replaced"
 
-    with subtest("the door keeps its admission: a uid that can reach the socket is still judged by the daemon"):
+    with subtest("the endpoint keeps its admission: a uid that can reach the socket is still judged by the daemon"):
         status, out = activated.execute("runuser -u intruder -- figaro ls --json 2>&1")
         print(out)
         assert status != 0, out
@@ -122,7 +122,7 @@ pkgs.testers.runNixOSTest {
     with subtest("a restart returns once the daemon serves"):
         bound.succeed("systemctl restart figaro.service")
         main_pid = bound.succeed("systemctl show -p MainPID --value figaro.service").strip()
-        assert bound.succeed("cat /run/figaro/angelus.pid").strip() == main_pid, "restart returned before the daemon bound its door"
+        assert bound.succeed("cat /run/figaro/angelus.pid").strip() == main_pid, "restart returned before the daemon bound its endpoint"
         assert bound.succeed("systemctl show -p StatusText --value figaro.service").strip() == "serving"
         fig(bound, "ls --json")
 

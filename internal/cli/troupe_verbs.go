@@ -75,7 +75,7 @@ func localMembers(loaded *config.Loaded) (*rpc.TroupeMembersResponse, error) {
 	if peers, err := loaded.Peers(); err != nil || (len(peers) == 0 && name == "") {
 		return nil, err
 	}
-	acli, err := sdk.DialAngelus(doorEndpoint())
+	acli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return nil, fmt.Errorf("daemon not running, so no peer versions: %w", err)
 	}
@@ -244,7 +244,7 @@ func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpt
 		runTroupeLogin(loaded, rest[0])
 	case "join":
 		if len(rest) != 1 {
-			dieUsage("troupe join takes one troupe (troupes/<name>.toml names a member's door)")
+			dieUsage("troupe join takes one troupe (troupes/<name>.toml names a member's endpoint)")
 		}
 		runTroupeJoin(loaded, rest[0], o)
 	case "leave":
@@ -266,9 +266,9 @@ func runTroupeVerb(loaded *config.Loaded, args []string, jsonOut bool, o joinOpt
 		}
 	case "leaf":
 		if len(rest) != 1 {
-			dieUsage("troupe leaf takes one troupe: hush troupe-root leaf <name> --for <node-id> --public-key <hex> --door <host:port> --out <dir> [--ttl <days>]")
+			dieUsage("troupe leaf takes one troupe: hush troupe-root leaf <name> --for <node-id> --public-key <hex> --endpoint <host:port> --out <dir> [--ttl <days>]")
 		}
-		runTroupeLeaf(loaded, rest[0], k.TTL, leafOpts{For: iss.For, PublicKey: iss.PublicKey, Door: o.Door, Out: iss.Out})
+		runTroupeLeaf(loaded, rest[0], k.TTL, leafOpts{For: iss.For, PublicKey: iss.PublicKey, Endpoint: o.Endpoint, Out: iss.Out})
 	case "renewer":
 		if len(rest) != 3 {
 			dieUsage("troupe renewer takes a troupe, a node and the node whose intermediate renews it, and the root key on stdin")
@@ -313,7 +313,7 @@ func refuseTroupeConfigWrite(loaded *config.Loaded, verb string) error {
 	if verb == "login" {
 		return nil
 	}
-	for _, key := range []string{"troupe", "door.tls", "authz.peercred.uids"} {
+	for _, key := range []string{"troupe", "endpoint.tls", "authz.peercred.uids"} {
 		if err := loaded.RefuseBaseOwned(key); err != nil {
 			return err
 		}

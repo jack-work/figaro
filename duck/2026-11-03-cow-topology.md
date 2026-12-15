@@ -136,7 +136,7 @@ box purge grace and cross-sandbox hold. All of them in the `-race
 ## Proof
 
 Benchmarks vs 0cb70edb (benchstat, n=10, raw in /var/tmp/perf/cow-topology):
-DoorRoundTrip idle and during 200 removals (p50/p99/max); removal
+EndpointRoundTrip idle and during 200 removals (p50/p99/max); removal
 throughput paced and batched; translator cut beside another aria's upload;
 cold open; fork. Stress: the set above at `-race -count=200`; a concurrent
 fuzz over many arias (fork, delete, cut, move, write, read) checking that

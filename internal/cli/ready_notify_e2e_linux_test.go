@@ -16,14 +16,14 @@ import (
 )
 
 type readyCheck struct {
-	storeOpen, doorBound, pidFile bool
+	storeOpen, endpointBound, pidFile bool
 }
 
 // The service manager's READY ends `systemctl restart` and releases every
 // caller waiting on the switch, so it may only come once the store is open and
-// the CLI door is bound. READY waits on a barrier, so the daemon is held still
+// the CLI endpoint is bound. READY waits on a barrier, so the daemon is held still
 // while the manager looks.
-func TestReadyComesOnlyAfterTheStoreIsOpenAndTheDoorIsBound(t *testing.T) {
+func TestReadyComesOnlyAfterTheStoreIsOpenAndTheEndpointIsBound(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts an isolated fixture daemon")
 	}
@@ -71,7 +71,7 @@ func TestReadyComesOnlyAfterTheStoreIsOpenAndTheDoorIsBound(t *testing.T) {
 					conn.Close()
 				}
 				raw, _ := os.ReadFile(filepath.Join(r.root, "run", "angelus.pid"))
-				ready <- readyCheck{storeOpen: statErr == nil, doorBound: dialErr == nil, pidFile: strings.TrimSpace(string(raw)) == strconv.Itoa(c.Process.Pid)}
+				ready <- readyCheck{storeOpen: statErr == nil, endpointBound: dialErr == nil, pidFile: strings.TrimSpace(string(raw)) == strconv.Itoa(c.Process.Pid)}
 			case strings.Contains(msg, "STOPPING=1"):
 				close(stopping)
 			case msg == "WATCHDOG=1":
@@ -85,7 +85,7 @@ func TestReadyComesOnlyAfterTheStoreIsOpenAndTheDoorIsBound(t *testing.T) {
 
 	select {
 	case got := <-ready:
-		if !got.storeOpen || !got.doorBound || !got.pidFile {
+		if !got.storeOpen || !got.endpointBound || !got.pidFile {
 			t.Fatalf("READY came early: %+v", got)
 		}
 	case err := <-exited:

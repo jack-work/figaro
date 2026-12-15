@@ -14,21 +14,21 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-type fakeTombstoneDoor struct {
+type fakeTombstoneEndpoint struct {
 	figaros []rpc.FigaroInfoResponse
 	forms   map[string]form.Snapshot
 	killed  []string
 }
 
-func (d *fakeTombstoneDoor) ListGlobal(context.Context) (*rpc.ListResponse, error) {
+func (d *fakeTombstoneEndpoint) ListGlobal(context.Context) (*rpc.ListResponse, error) {
 	return &rpc.ListResponse{Figaros: d.figaros}, nil
 }
 
-func (d *fakeTombstoneDoor) Form(_ context.Context, id string) (*rpc.FormResponse, error) {
+func (d *fakeTombstoneEndpoint) Form(_ context.Context, id string) (*rpc.FormResponse, error) {
 	return &rpc.FormResponse{Snapshot: d.forms[id]}, nil
 }
 
-func (d *fakeTombstoneDoor) Kill(_ context.Context, req rpc.KillRequest) (*rpc.KillResponse, error) {
+func (d *fakeTombstoneEndpoint) Kill(_ context.Context, req rpc.KillRequest) (*rpc.KillResponse, error) {
 	d.killed = append(d.killed, req.FigaroID)
 	return &rpc.KillResponse{OK: true, PurgeAt: 1_700_000_000_000, Reaped: []string{req.FigaroID}}, nil
 }
@@ -40,7 +40,7 @@ func TestDoctorTombstonesListsAndReapsSealedArias(t *testing.T) {
 	healthy := form.FromMap(map[string]json.RawMessage{
 		"mantra": json.RawMessage(`"working"`),
 	})
-	door := &fakeTombstoneDoor{
+	endpoint := &fakeTombstoneEndpoint{
 		figaros: []rpc.FigaroInfoResponse{
 			{ID: "alive-aria", CreatedAt: 1000},
 			{ID: "zombie-aria", CreatedAt: 2000},
@@ -52,19 +52,19 @@ func TestDoctorTombstonesListsAndReapsSealedArias(t *testing.T) {
 		},
 	}
 
-	rows, err := collectTombstones(context.Background(), door, false)
+	rows, err := collectTombstones(context.Background(), endpoint, false)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, "zombie-aria", rows[0].ID)
-	require.Empty(t, door.killed)
+	require.Empty(t, endpoint.killed)
 
 	var out, errOut bytes.Buffer
 	require.NoError(t, printTombstones(&out, &errOut, rows, true, true, false))
 	require.Contains(t, out.String(), "would reap")
 
-	rows, err = collectTombstones(context.Background(), door, true)
+	rows, err = collectTombstones(context.Background(), endpoint, true)
 	require.NoError(t, err)
-	require.Equal(t, []string{"zombie-aria"}, door.killed)
+	require.Equal(t, []string{"zombie-aria"}, endpoint.killed)
 	require.True(t, rows[0].Reaped)
 
 	out.Reset()

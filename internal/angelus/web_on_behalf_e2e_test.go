@@ -62,17 +62,17 @@ type onBehalfRig struct {
 
 const plainMockOutfit = "[system]\nprovider = \"mock\"\nmodel = \"mock-model\"\n"
 
-func onBehalfDoor(t *testing.T) onBehalfRig {
+func onBehalfEndpoint(t *testing.T) onBehalfRig {
 	t.Helper()
-	return onBehalfDoorWith(t, plainMockOutfit, "")
+	return onBehalfEndpointWith(t, plainMockOutfit, "")
 }
 
-func onBehalfDoorWith(t *testing.T, mockOutfit, authzExtra string, setupOutfit ...string) onBehalfRig {
+func onBehalfEndpointWith(t *testing.T, mockOutfit, authzExtra string, setupOutfit ...string) onBehalfRig {
 	t.Helper()
-	return onBehalfDoorOn(t, nil, mockOutfit, authzExtra, setupOutfit...)
+	return onBehalfEndpointOn(t, nil, mockOutfit, authzExtra, setupOutfit...)
 }
 
-func onBehalfDoorOn(t *testing.T, wrap func(store.Backend) store.Backend, mockOutfit, authzExtra string, setupOutfit ...string) onBehalfRig {
+func onBehalfEndpointOn(t *testing.T, wrap func(store.Backend) store.Backend, mockOutfit, authzExtra string, setupOutfit ...string) onBehalfRig {
 	t.Helper()
 	is := peertest.NewIssuer(t)
 	dir := t.TempDir()
@@ -141,7 +141,7 @@ func (r onBehalfRig) as(t *testing.T, client, user string) (*edgeClient, *http.R
 }
 
 func TestAServiceActsAsTheUserItNamesWithinTheDelegableVerbs(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -179,7 +179,7 @@ func TestAServiceActsAsTheUserItNamesWithinTheDelegableVerbs(t *testing.T) {
 }
 
 func TestADelegateIsRefusedWhatTheUserMayDo(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -208,7 +208,7 @@ func TestADelegateIsRefusedWhatTheUserMayDo(t *testing.T) {
 }
 
 func TestARefusedDelegationIsAClearErrorNotTheServicePrincipal(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	for name, c := range map[string]struct {
 		client, user, want string
 	}{
@@ -273,7 +273,7 @@ func storeHolds(t *testing.T, dir string, needles ...string) bool {
 }
 
 func TestADelegatedSetLandsInTheFormLogAsTheUser(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -300,7 +300,7 @@ func TestADelegatedSetLandsInTheFormLogAsTheUser(t *testing.T) {
 }
 
 func TestADelegatedForkCarriesATitleAndRefusesSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -313,8 +313,8 @@ func TestADelegatedForkCarriesATitleAndRefusesSystemKeys(t *testing.T) {
 
 // The gateway's leg to the daemon carries every form.delta and history page;
 // permessage-deflate with context takeover removes most of their repetition.
-func TestTheWebDoorNegotiatesPermessageDeflate(t *testing.T) {
-	r := onBehalfDoor(t)
+func TestTheWebEndpointNegotiatesPermessageDeflate(t *testing.T) {
+	r := onBehalfEndpoint(t)
 	c, resp, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	require.Contains(t, resp.Header.Get("Sec-WebSocket-Extensions"), "permessage-deflate")

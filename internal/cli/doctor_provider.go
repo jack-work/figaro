@@ -23,7 +23,7 @@ func runDoctorProvider(ariaID, count string, asJSON bool) error {
 		limit = n
 	}
 
-	cli, err := sdk.DialAngelus(doorEndpoint())
+	cli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return fmt.Errorf("no angelus running: %w", err)
 	}

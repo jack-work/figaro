@@ -48,9 +48,9 @@ func TestAnotherFigarosTTLEndsTheKeepalive(t *testing.T) {
 			ctx := inProcess(context.Background())
 			switch tc.by {
 			case parent:
-				ctx = authz.WithToolOf(authz.WithDoor(ctx, authz.DoorLocal), dad)
+				ctx = authz.WithToolOf(authz.WithEndpoint(ctx, authz.EndpointLocal), dad)
 			case self:
-				ctx = authz.WithToolOf(authz.WithDoor(ctx, authz.DoorLocal), kid)
+				ctx = authz.WithToolOf(authz.WithEndpoint(ctx, authz.EndpointLocal), kid)
 			}
 			ttl, _ := json.Marshal(tc.ttl)
 			patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: ttl}, nil)

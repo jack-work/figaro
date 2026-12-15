@@ -127,7 +127,7 @@ func noteKeptRoute(ctx context.Context, id string, names []string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	acli, err := sdk.DialAngelus(doorEndpoint())
+	acli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return
 	}

@@ -163,7 +163,7 @@ func runDoctorSchema() error {
 
 // runDoctorMem reports the daemon's accounting, never this process's.
 func runDoctorMem(asJSON, collect bool) error {
-	cli, err := sdk.DialAngelus(doorEndpoint())
+	cli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return fmt.Errorf("no angelus running: %w", err)
 	}
@@ -291,7 +291,7 @@ func runDoctorPprof(state string) error {
 	default:
 		return fmt.Errorf("usage: doctor pprof <on | off>")
 	}
-	cli, err := sdk.DialAngelus(doorEndpoint())
+	cli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return fmt.Errorf("no angelus running: %w", err)
 	}
@@ -406,8 +406,6 @@ func runDoctorLibrettos(dryRun bool) error {
 	return nil
 }
 
-// runDoctorToolCalls closes tool invokes no result answered: history from
-// before the door; providers refuse an aria carrying one.
 func runDoctorToolCalls(dryRun bool) error {
 	be, closeStore, err := openOfflineBackend(boot.AriaRoot(), "doctor toolcalls")
 	if err != nil {

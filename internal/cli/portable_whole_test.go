@@ -47,7 +47,7 @@ func longAria(t *testing.T, n int) (*sdk.Angelus, string) {
 }
 
 // serveBackend runs a real angelus over backend and returns a client and the
-// runtime dir its door listens in.
+// runtime dir its endpoint listens in.
 func serveBackend(t *testing.T, backend store.Backend) (*sdk.Angelus, string) {
 	t.Helper()
 	return serveBackendWith(t, backend, func(string, provider.Knobs) (provider.Provider, error) {

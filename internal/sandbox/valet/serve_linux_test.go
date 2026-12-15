@@ -43,8 +43,8 @@ func TestMain(m *testing.M) {
 }
 
 type world struct {
-	dir, state, granted, readonly, secret, hidden, door string
-	v                                                   Valet
+	dir, state, granted, readonly, secret, hidden, endpoint string
+	v                                                       Valet
 }
 
 func newWorld(t *testing.T) world {
@@ -66,9 +66,9 @@ func newWorld(t *testing.T) world {
 		readonly: filepath.Join(dir, "home", "dev", "docs"),
 		secret:   filepath.Join(dir, "home", "dev", "private"),
 		hidden:   filepath.Join(dir, "home", "dev", "conf"),
-		door:     filepath.Join(dir, "run", "figaro", "angelus.sock"),
+		endpoint: filepath.Join(dir, "run", "figaro", "angelus.sock"),
 	}
-	for _, d := range []string{w.state, w.granted, w.hidden, w.readonly, w.secret, filepath.Dir(w.door)} {
+	for _, d := range []string{w.state, w.granted, w.hidden, w.readonly, w.secret, filepath.Dir(w.endpoint)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func newWorld(t *testing.T) world {
 			t.Fatal(err)
 		}
 	}
-	ln, err := net.Listen("unix", w.door)
+	ln, err := net.Listen("unix", w.endpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestAToolSeesOnlyWhatItsFigaroWasGranted(t *testing.T) {
 		"test -e " + filepath.Join(w.secret, "file") + " && echo SECRET-VISIBLE || echo secret-absent",
 		"test -e " + GrantsPath(w.state) + " && echo TABLE-VISIBLE || echo table-absent",
 		"test -e " + filepath.Join(w.hidden, "key") + " && echo HIDDEN-VISIBLE || echo hidden-absent",
-		"test -S " + w.door + " && echo DAEMON-VISIBLE || echo daemon-absent",
+		"test -S " + w.endpoint + " && echo DAEMON-VISIBLE || echo daemon-absent",
 		"test -e /run/user && echo RUNTIME-VISIBLE || echo runtime-absent",
 		"ls /proc | grep -c '^[0-9]'",
 		"grep CapEff /proc/self/status",

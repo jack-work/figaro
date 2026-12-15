@@ -36,7 +36,7 @@ func (r onBehalfRig) ownerSets(t *testing.T, id string, kv map[string]json.RawMe
 }
 
 func TestADelegatedRootScalarSetMayNotWriteSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -49,7 +49,7 @@ func TestADelegatedRootScalarSetMayNotWriteSystemKeys(t *testing.T) {
 }
 
 func TestADelegatedRootScalarForkMayNotWriteSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -78,7 +78,7 @@ func TestADelegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T) {
 }
 
 func delegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T, listed bool) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c := r.asGluck(t, listed)
 	r.ownerSets(t, r.aria, map[string]json.RawMessage{form.LifecycleStatusKey: json.RawMessage(`"routing-alias"`)})
 	require.NotNil(t, delegatedFormOf(t, c, r.aria).Snapshot.Lookup(form.LifecycleStatusKey))
@@ -93,7 +93,7 @@ func delegatedUnsetOfAParentMayNotRemoveAnOwnerHeldKey(t *testing.T, listed bool
 }
 
 func TestADelegatedSetMayNotRepointARole(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	target, _ := json.Marshal(r.aria)
@@ -110,7 +110,7 @@ func TestADelegatedSetMayNotRepointARole(t *testing.T) {
 }
 
 func TestADelegatedRootScalarSetMayNotWriteSelfHeldSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	before := delegatedFormOf(t, c, r.aria).Snapshot
@@ -138,7 +138,7 @@ func TestADelegatedRootScalarSetMayNotWriteSelfHeldSystemKeys(t *testing.T) {
 }
 
 func TestADelegatedScalarUpdateOfSystemMayNotWriteSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	got := delegatedFormOf(t, c, r.aria).Snapshot
@@ -162,7 +162,7 @@ func deref(s *string) string {
 }
 
 func TestADelegatedRootScalarForkMayNotWriteSelfHeldSystemKeys(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	_, err = r.daemon.Backend.ApplyFormPrivileged(r.aria, form.Build(form.Snapshot{}, nil, []string{form.RuntimeRoot}))
@@ -199,7 +199,7 @@ func storeBytes(t *testing.T, dir string) int64 {
 }
 
 func TestTheDelegatedSizeCapBoundsWhatTheStoreKeeps(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	r.ownerSets(t, r.aria, map[string]json.RawMessage{"mantra": json.RawMessage(`"a"`)})
@@ -229,7 +229,7 @@ func withKey(t *testing.T, c *edgeClient, id, key, raw string) string {
 }
 
 func TestADelegatedSetRefusesTheBareRuntimeRows(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	p := form.FromMap(map[string]json.RawMessage{"name": json.RawMessage(`"plain"`)}).AsPatch()
@@ -244,7 +244,7 @@ func TestADelegatedSetRefusesTheBareRuntimeRows(t *testing.T) {
 	}
 }
 func TestADelegatedSetMayNotMoveARoleNameToAnotherHolder(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	other, err := r.owner.Create(r.ctx, dress(t, "mock"), nil)

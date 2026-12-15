@@ -23,7 +23,7 @@ func (r onBehalfRig) delegatedCreate(t *testing.T, c *edgeClient, params map[str
 }
 
 func TestADelegatedCreateMintsATopLevelFigaroTheOwnerOwnsAsIfMadeInHisTerminal(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -61,7 +61,7 @@ func TestADelegatedCreateMintsATopLevelFigaroTheOwnerOwnsAsIfMadeInHisTerminal(t
 }
 
 func TestADelegatedCreateAnswersItsFirstPrompt(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -83,7 +83,7 @@ func TestADelegatedCreateIsHeldToTheDelegatedRules(t *testing.T) {
 }
 
 func delegatedCreateIsHeldToTheDelegatedRules(t *testing.T, listed bool) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c := r.asGluck(t, listed)
 	before, err := r.owner.List(r.ctx)
 	require.NoError(t, err)
@@ -113,7 +113,7 @@ func delegatedCreateIsHeldToTheDelegatedRules(t *testing.T, listed bool) {
 }
 
 func TestADelegatedCallerIsNotTheOwnerAfterItCreates(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "gluck@issuer.test.figaro"}
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestADelegatedCallerIsNotTheOwnerAfterItCreates(t *testing.T) {
 }
 
 func TestADelegatedCallerReadsTheOutfitList(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 
@@ -147,7 +147,7 @@ func TestADelegatedCallerReadsTheOutfitList(t *testing.T) {
 }
 
 func TestADelegatedCreateOnADaemonWhoseDefaultSandboxIsNotLocalNamesTheSandbox(t *testing.T) {
-	r := onBehalfDoorWith(t, plainMockOutfit, "\n[sandbox]\ndefault = \"judge\"\n[sandbox.boxes.judge]\nexec = \"/nonexistent/judge.sock\"\n", "onlocal")
+	r := onBehalfEndpointWith(t, plainMockOutfit, "\n[sandbox]\ndefault = \"judge\"\n[sandbox.boxes.judge]\nexec = \"/nonexistent/judge.sock\"\n", "onlocal")
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodCreate, map[string]any{})
@@ -158,7 +158,7 @@ func TestADelegatedCreateOnADaemonWhoseDefaultSandboxIsNotLocalNamesTheSandbox(t
 
 func TestADelegatedCreateIsMintedByTheConfiguredOwner(t *testing.T) {
 	t.Run("authz.owner unset: the daemon's own principal", func(t *testing.T) {
-		r := onBehalfDoor(t)
+		r := onBehalfEndpoint(t)
 		require.True(t, r.daemon.Owner.IsZero())
 		c, _, err := r.as(t, "figchat-gateway", "gluck")
 		require.NoError(t, err)
@@ -169,7 +169,7 @@ func TestADelegatedCreateIsMintedByTheConfiguredOwner(t *testing.T) {
 		require.NotEqual(t, "user:gluck@issuer.test.figaro", meta.MintedBy)
 	})
 	t.Run("authz.owner set: that principal, not the web user", func(t *testing.T) {
-		r := onBehalfDoor(t)
+		r := onBehalfEndpoint(t)
 		r.daemon.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "boss@issuer.test.figaro"}
 		c, _, err := r.as(t, "figchat-gateway", "gluck")
 		require.NoError(t, err)
@@ -181,7 +181,7 @@ func TestADelegatedCreateIsMintedByTheConfiguredOwner(t *testing.T) {
 }
 
 func TestADelegatedCreateNamingAnUnboxedOutfitDoesNotBlameTheDefaultSandbox(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodCreate, map[string]any{"outfits": []string{"unboxed"}})

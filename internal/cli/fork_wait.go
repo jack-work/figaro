@@ -7,8 +7,6 @@ import (
 	"github.com/jack-work/figaro/sdk"
 )
 
-// waitForFork is the one door every fork goes through, so the node coordinate
-// is resolved here; `:19`, `.326` and the head go to the wire as typed.
 func waitForFork(
 	ctx context.Context,
 	client *sdk.Angelus,

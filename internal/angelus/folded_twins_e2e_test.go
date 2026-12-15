@@ -11,8 +11,8 @@ import (
 // encoding/json matches a field by any key that folds to its name (case, ſ
 // for s, the Kelvin sign for k) and keeps the last. Two such keys in one
 // object let a rewrite between guard and hub change which one wins, so the
-// door refuses them before any guard reads the params.
-func TestTheDoorRefusesTwoKeysThatFoldToOneField(t *testing.T) {
+// endpoint refuses them before any guard reads the params.
+func TestTheEndpointRefusesTwoKeysThatFoldToOneField(t *testing.T) {
 	q := newQuaTraceRig(t)
 	mantra := `{"patch":{"object":{"set":{"mantra":"x"}}}}`
 	patch := `{"object":{"set":{"mantra":"x"}}}`
@@ -47,7 +47,7 @@ func TestTheDoorRefusesTwoKeysThatFoldToOneField(t *testing.T) {
 	}
 }
 
-func TestTheDoorStillTakesDistinctKeys(t *testing.T) {
+func TestTheEndpointStillTakesDistinctKeys(t *testing.T) {
 	q := newQuaTraceRig(t)
 	raw := json.RawMessage(`{"figaro_id":"` + q.aria + `","text":"hi","form":{"patch":{"object":{"set":{"mantra":"x"}}},"outfits":["mock"]}}`)
 	if _, err := q.r.h[rpc.MethodQua](as("user", "guest"), raw); err != nil {

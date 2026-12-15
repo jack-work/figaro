@@ -15,10 +15,10 @@ func (r lineageRig) ownerSet(t *testing.T, id string, keys map[string]any) error
 	return err
 }
 
-// Defends the shapes on the write path: every caller, the owner's fast door
+// Defends the shapes on the write path: every caller, the owner's fast endpoint
 // included, leaves each registry row its patch reaches in the row's shape.
 // Skip refuseMisshapenKeys in refuseCallerKeys and the figaro rows go red;
-// skip it on the owner's door and the owner rows do.
+// skip it on the owner's endpoint and the owner rows do.
 func TestAWriteLeavesEveryKeyItTouchesInShape(t *testing.T) {
 	r := newLineageRig(t, "")
 	c := r.dial(t)

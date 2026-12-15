@@ -31,7 +31,7 @@ func patchJSON(t *testing.T, kv map[string]string) string {
 // Pinning a delegated set to the judged version must not reorder its keys:
 // the hub has to read the patch the guard judged.
 func TestADelegatedSetCannotFlipWhichPatchTheHubReads(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	ttl, err := json.Marshal(ttlPatch())
@@ -51,7 +51,7 @@ func TestADelegatedSetCannotFlipWhichPatchTheHubReads(t *testing.T) {
 // spelling must not outrank the version the guard pinned.
 func TestADelegatedSetCannotUnpinItsVersionWithAFoldedKey(t *testing.T) {
 	hook := &writeAfterJudging{}
-	r := onBehalfDoorOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
+	r := onBehalfEndpointOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	for _, key := range []string{"if_verſion", "IF_VERSION", "If_Version"} {

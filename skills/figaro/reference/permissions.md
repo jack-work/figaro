@@ -50,8 +50,8 @@ never the owner ([peer-check.md](peer-check.md)).
 Self-class keys on your own form outside `system.*` and `runtime.*` (your
 mantra, your notes) are yours to set and remove with no grant: no policy
 role and no scope is consulted. "Yours" means the daemon knows the call is
-from you: your tool cgroup on the local door, or your claim on your box's
-door. A host door claim proves nothing. `name`, `role-name`, `aria_id`, and
+from you: your tool cgroup on the local endpoint, or your claim on your box's
+endpoint. A host endpoint claim proves nothing. `name`, `role-name`, `aria_id`, and
 every owner-held, protected or runtime key (`succession-policy`,
 `target-aria`) or key above one, are not yours this way. A patch that names
 one of them, a `system.*` key or an outfit is judged whole as below, and so
@@ -194,7 +194,7 @@ enforce_quota = true           # system.fanout.quota refuses forks, reparents an
 
 | switch | on | off |
 |---|---|---|
-| `enforce_key_grants` | a keyed grant covers only its keys; a labelled call on the local door is judged as that figaro's tools are; `cast`, `succeed` and `mint:*` are checked, and `system.fanout.mint` is retired | the write lands as it would have before key grants, and `system.fanout.mint` licenses `figaro new` |
+| `enforce_key_grants` | a keyed grant covers only its keys; a labelled call on the local endpoint is judged as that figaro's tools are; `cast`, `succeed` and `mint:*` are checked, and `system.fanout.mint` is retired | the write lands as it would have before key grants, and `system.fanout.mint` licenses `figaro new` |
 | `enforce_child_policy` | a figaro's fork is born with the policy or the lane set | the fork inherits its parent's scopes, as before |
 | `enforce_lineage_reach` | reach beyond the lineage needs a written grant | the call goes through |
 | `enforce_quota` | a fork, reparent, mint or quota grant past a subtree's budget is refused | it lands and is counted against the budget; `max_children` still refuses |

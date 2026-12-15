@@ -11,7 +11,7 @@ import (
 )
 
 func TestADelegatedSetMayNotRewriteAFigarosAriaID(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	other, err := r.owner.Create(r.ctx, dress(t, "mock"), nil)
@@ -23,7 +23,7 @@ func TestADelegatedSetMayNotRewriteAFigarosAriaID(t *testing.T) {
 }
 
 func TestADelegatedSetMayNotGiveARuntimeRowChildren(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	for _, k := range []string{"truncation.x", "model.x", "token_budget.x"} {
@@ -33,7 +33,7 @@ func TestADelegatedSetMayNotGiveARuntimeRowChildren(t *testing.T) {
 }
 
 func TestADelegatedSetMayNotMovePoolPlacement(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodSet, onAria(r.aria, map[string]any{"patch": plainPatch(t, map[string]string{"worker.pool": "other"})}))

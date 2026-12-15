@@ -8,7 +8,7 @@ import (
 )
 
 func TestGlobalAriasUsesTheCallersGlobalListVisibility(t *testing.T) {
-	r := newRigWith(t, doorPolicy)
+	r := newRigWith(t, endpointPolicy)
 	owned, err := r.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)

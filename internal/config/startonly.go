@@ -24,7 +24,7 @@ var startOnlyKeys = []startOnlyKey{
 	{"telemetry", func(c Config) any { return c.Telemetry }},
 	{"trunks", func(c Config) any { return c.Trunks }},
 	{"angelus.path", func(c Config) any { return c.Angelus.Path }},
-	{"door", func(c Config) any { return c.Door }},
+	{"endpoint", func(c Config) any { return c.Endpoint }},
 	{"authz.owner", func(c Config) any { return c.Authz.Owner }},
 	{"authz.owner_principals", func(c Config) any { return c.Authz.OwnerPrincipals }},
 	{"authz.peercred", func(c Config) any { return c.Authz.Peercred }},

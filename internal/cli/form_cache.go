@@ -36,7 +36,7 @@ func formCacheOf(ep sdk.Addr) *formCache {
 	if !slices.Contains(callerComputedForms, id) {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{ep.Door.Scheme + "://" + ep.Door.Address, ep.ID, strings.TrimSpace(os.Getenv("FIGARO_ARIA"))}, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{ep.Endpoint.Scheme + "://" + ep.Endpoint.Address, ep.ID, strings.TrimSpace(os.Getenv("FIGARO_ARIA"))}, "\x00")))
 	return &formCache{path: filepath.Join(boot.CacheDir(), "forms", hex.EncodeToString(sum[:16])+".json")}
 }
 

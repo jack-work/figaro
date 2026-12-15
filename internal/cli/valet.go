@@ -36,7 +36,7 @@ socket, and an outfit picks it with system.sandbox.
            the figaro from box.open, and serve that box from inside a
            fence: a user, mount and pid namespace whose root holds the
            system trees read-only, an empty home, the figaro's grants, a
-           scratch directory under the valet's state, and --door. Your
+           scratch directory under the valet's state, and --endpoint. Your
            runtime directory, the nix daemon socket, the valet's state and
            every --hide path are absent. Refuses when unprivileged user
            namespaces are off`,
@@ -54,7 +54,7 @@ socket, and an outfit picks it with system.sandbox.
 		case "grants":
 			return runValetGrants(state, ctx.BoolFlag("json"))
 		case "serve":
-			v, err := valetFromFlags(state, ctx.Flag("peer"), ctx.Flag("max-grant"), ctx.Flag("door"), ctx.Flag("hide"))
+			v, err := valetFromFlags(state, ctx.Flag("peer"), ctx.Flag("max-grant"), ctx.Flag("endpoint"), ctx.Flag("hide"))
 			if err != nil {
 				return err
 			}
@@ -180,12 +180,12 @@ func runValetRevoke(state, figaro, path string) error {
 	return nil
 }
 
-func valetFromFlags(state, peers, maxRaw, door, hides string) (valet.Valet, error) {
+func valetFromFlags(state, peers, maxRaw, endpoint, hides string) (valet.Valet, error) {
 	max, err := durationOr(maxRaw, valet.DefaultMaxGrant)
 	if err != nil {
 		return valet.Valet{}, err
 	}
-	v := valet.Valet{State: state, MaxGrant: max, Door: door, Log: stderrw}
+	v := valet.Valet{State: state, MaxGrant: max, Endpoint: endpoint, Log: stderrw}
 	if v.Self, err = os.Executable(); err != nil {
 		return v, err
 	}

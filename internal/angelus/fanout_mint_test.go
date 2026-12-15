@@ -13,7 +13,7 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 )
 
-func localOwner() context.Context { return authz.WithDoor(asOwner(), authz.DoorLocal) }
+func localOwner() context.Context { return authz.WithEndpoint(asOwner(), authz.EndpointLocal) }
 
 type licenseRig struct {
 	grantRig

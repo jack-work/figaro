@@ -24,7 +24,7 @@ func serveBearerWeb(t *testing.T, session *authz.Session, w Web) string {
 	}
 	path := shortSocketPath(t)
 	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Policies: seats(t, session.Principal().String())}}
-	h.angelus.Handlers = h.door(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
+	h.angelus.Handlers = h.endpoint(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodEndpointPresent: h.endpointPresent}, authz.AllowAll())
 	ln, err := ListenUnix(path, 0o660)
 	require.NoError(t, err)
 	ctx, stop := context.WithCancel(context.Background())
@@ -73,7 +73,7 @@ func TestPresentingATokenDoesNotOutlastTheListenersMaxAge(t *testing.T) {
 	_, notice, err := c.Read(ctx)
 	require.NoError(t, err)
 	var lapsed struct {
-		Params rpc.DoorLapsed `json:"params"`
+		Params rpc.EndpointLapsed `json:"params"`
 	}
 	require.NoError(t, json.Unmarshal(notice, &lapsed))
 	require.Equal(t, webAgeReason, lapsed.Params.Reason)
@@ -86,13 +86,13 @@ func TestAnyConnectionWithAnIssuerSessionLapsesAtTheTokenExpiry(t *testing.T) {
 	ln, err := ListenUnix(path, 0o600)
 	require.NoError(t, err)
 	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Policies: seats(t, session.Principal().String())}}
-	h.angelus.Handlers = h.door(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello}, authz.AllowAll())
+	h.angelus.Handlers = h.endpoint(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello}, authz.AllowAll())
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	admit := func(ctx context.Context, _ net.Conn) (context.Context, error) {
 		return authz.WithSession(ctx, session), nil
 	}
-	go h.angelus.Serve(ctx, ln, authz.DoorNode, admit)
+	go h.angelus.Serve(ctx, ln, authz.EndpointNode, admit)
 
 	conn, err := net.Dial("unix", path)
 	require.NoError(t, err)
@@ -101,10 +101,10 @@ func TestAnyConnectionWithAnIssuerSessionLapsesAtTheTokenExpiry(t *testing.T) {
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
 	require.NoError(t, err, "the connection ended without saying why")
 	var lapsed struct {
-		Method string         `json:"method"`
-		Params rpc.DoorLapsed `json:"params"`
+		Method string             `json:"method"`
+		Params rpc.EndpointLapsed `json:"params"`
 	}
 	require.NoError(t, json.Unmarshal(line, &lapsed))
-	require.Equal(t, rpc.MethodDoorLapsed, lapsed.Method)
+	require.Equal(t, rpc.MethodEndpointLapsed, lapsed.Method)
 	require.Equal(t, webTokenReason, lapsed.Params.Reason)
 }

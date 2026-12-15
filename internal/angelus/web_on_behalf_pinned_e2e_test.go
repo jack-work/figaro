@@ -27,7 +27,7 @@ func (b *writeAfterJudging) FormAt(id string) (store.FormAt, error) {
 
 func TestADelegatedSetThatLosesARaceIsRefusedAndMayRetry(t *testing.T) {
 	hook := &writeAfterJudging{}
-	r := onBehalfDoorOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
+	r := onBehalfEndpointOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	hook.land = func() {
@@ -48,7 +48,7 @@ func TestADelegatedSetThatLosesARaceIsRefusedAndMayRetry(t *testing.T) {
 
 func TestADelegatedForkThatLosesARaceIsRefusedAndLeavesNoChild(t *testing.T) {
 	hook := &writeAfterJudging{}
-	r := onBehalfDoorOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
+	r := onBehalfEndpointOn(t, func(b store.Backend) store.Backend { hook.Backend = b; return hook }, plainMockOutfit, "")
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	before, err := r.owner.List(r.ctx)
@@ -70,7 +70,7 @@ func TestADelegatedForkThatLosesARaceIsRefusedAndLeavesNoChild(t *testing.T) {
 }
 
 func TestADelegatedSetKeepsTheClientsOwnIfVersion(t *testing.T) {
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	stale := delegatedFormOf(t, c, r.aria).Version

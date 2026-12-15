@@ -23,7 +23,7 @@ pkgs.testers.runNixOSTest {
         externalInterface = "eth1";
         memoryMax = "1G";
         figaro.services.figaro.settings = {
-          door.web = {
+          endpoint.web = {
             path = "/run/figaro/web.sock";
             authn = "upstream";
           };
@@ -55,15 +55,15 @@ pkgs.testers.runNixOSTest {
     def leader():
         return host.succeed("machinectl show figaro -p Leader --value").strip()
 
-    def door_call():
+    def endpoint_call():
         host.succeed(
             "${pkgs.util-linux}/bin/setpriv --reuid=526289 --regid=526289 --clear-groups "
-            "env HOME=/tmp FIGARO_RUNTIME_DIR=/run/figaro-door FIGARO_NO_SELF_SPAWN=1 figaro list -j"
+            "env HOME=/tmp FIGARO_RUNTIME_DIR=/run/figaro-endpoint FIGARO_NO_SELF_SPAWN=1 figaro list -j"
         )
 
     def web():
         return host.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/figaro-door/web.sock http://door/"
+            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/figaro-endpoint/web.sock http://endpoint/"
         ).strip()
 
     def switch(toplevel, unit):
@@ -74,17 +74,17 @@ pkgs.testers.runNixOSTest {
 
     host.wait_for_unit("container@figaro.service")
     host.wait_until_succeeds("nixos-container run figaro -- systemctl is-active figaro.service", timeout=180)
-    host.wait_until_succeeds("test -S /run/figaro-door/angelus.sock && test -S /run/figaro-door/web.sock", timeout=60)
+    host.wait_until_succeeds("test -S /run/figaro-endpoint/angelus.sock && test -S /run/figaro-endpoint/web.sock", timeout=60)
     base = host.succeed("readlink -f /run/current-system").strip()
 
     with subtest("container@figaro stops within the inner stop plus the guest's shutdown"):
         assert prop("container@figaro.service", "TimeoutStopUSec") == "1min 50s"
         assert prop("container@figaro.service", "TimeoutStartUSec") == "30min"
 
-    with subtest("inside, both doors are sockets the guest's systemd holds"):
+    with subtest("inside, both endpoints are sockets the guest's systemd holds"):
         for s in ("figaro.socket", "figaro-web.socket"):
             inside(f"systemctl is-active {s}")
-        door_call()
+        endpoint_call()
         assert web() != "000"
 
     with subtest("a figaro-only change reloads the container: same leader, the daemon restarted on the new build, calls meanwhile answered"):
@@ -96,7 +96,7 @@ pkgs.testers.runNixOSTest {
             "nixos-container run figaro -- systemctl show -p ActiveState --value figaro.service | grep -qx activating", timeout=300
         )
         assert web() != "000"
-        door_call()
+        endpoint_call()
         host.wait_until_fails("systemctl is-active switch-second", timeout=600)
         print(host.succeed("journalctl -u switch-second --no-pager -o cat"))
         assert prop("switch-second", "Result") == "success"
@@ -106,13 +106,13 @@ pkgs.testers.runNixOSTest {
         assert "${second}" in inside("systemctl show -p ExecStart --value figaro.service")
         for s, inv in sockets.items():
             assert inside(f"systemctl show -p InvocationID --value {s}").strip() == inv, f"the inner switch restarted {s}"
-        door_call()
+        endpoint_call()
 
     with subtest("an nspawn-level change restarts the container"):
         before_leader = leader()
         assert switch(f"{base}/specialisation/flags", "switch-flags") == "success"
         host.wait_until_succeeds("nixos-container run figaro -- systemctl is-active figaro.service", timeout=180)
         assert leader() != before_leader, "an extraFlags change did not restart the container"
-        door_call()
+        endpoint_call()
   '';
 }

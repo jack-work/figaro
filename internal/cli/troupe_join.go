@@ -30,14 +30,14 @@ import (
 	"github.com/jack-work/figaro/sdk"
 )
 
-type joinDoor interface {
+type joinEndpoint interface {
 	TroupeIdentity(ctx context.Context, troupe string) (*rpc.TroupeIdentityResponse, error)
 	TroupeSign(ctx context.Context, req rpc.TroupeSignRequest) (*rpc.TroupeSignResponse, error)
 }
 
 type joinOpts struct {
 	Delegate    string
-	Door        string
+	Endpoint    string
 	Listen      string
 	RootSHA256  string
 	Yes         bool
@@ -53,35 +53,35 @@ type joinSite struct {
 	node     string
 }
 
-func (s joinSite) doors(o joinOpts) (door, listen string, err error) {
-	existing, ok, err := s.loaded.TLSDoor()
+func (s joinSite) endpoints(o joinOpts) (endpoint, listen string, err error) {
+	existing, ok, err := s.loaded.TLSEndpoint()
 	if err != nil {
 		return "", "", err
 	}
 	if ok && existing.Cert != "" {
-		return "", "", errors.New("[door.tls] names certificate files; a troupe member serves on troupe keys, so remove cert, key and client_ca first")
+		return "", "", errors.New("[endpoint.tls] names certificate files; a troupe member serves on troupe keys, so remove cert, key and client_ca first")
 	}
-	door, listen = o.Door, o.Listen
-	if door == "" && ok {
-		door = existing.Advertise
+	endpoint, listen = o.Endpoint, o.Listen
+	if endpoint == "" && ok {
+		endpoint = existing.Advertise
 	}
-	if door == "" {
-		return "", "", errors.New("--door host:port is required: the address other nodes dial to reach this one")
+	if endpoint == "" {
+		return "", "", errors.New("--endpoint host:port is required: the address other nodes dial to reach this one")
 	}
-	host, _, err := net.SplitHostPort(door)
+	host, _, err := net.SplitHostPort(endpoint)
 	if err != nil || host == "" || net.ParseIP(host).IsUnspecified() {
-		return "", "", fmt.Errorf("--door %q is not a host:port another node can dial", door)
+		return "", "", fmt.Errorf("--endpoint %q is not a host:port another node can dial", endpoint)
 	}
 	if listen == "" && ok {
 		listen = existing.Listen
 	}
 	if listen == "" {
-		listen = door
+		listen = endpoint
 	}
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return "", "", fmt.Errorf("--listen %q: %w", listen, err)
 	}
-	return door, listen, nil
+	return endpoint, listen, nil
 }
 
 func (s joinSite) fits(name string) error {
@@ -105,7 +105,7 @@ func trustRoot(id *rpc.TroupeIdentityResponse, held []byte, o joinOpts) (string,
 	sum := sha256.Sum256(id.Root)
 	hexSum := hex.EncodeToString(sum[:])
 	if !strings.EqualFold(id.RootSHA256, hexSum) {
-		return "", errors.New("the door's root does not match the hash it sent with it")
+		return "", errors.New("the endpoint's root does not match the hash it sent with it")
 	}
 	if held != nil && string(held) != string(id.Root) {
 		return "", errors.New("this node already holds a different root for that troupe")
@@ -127,14 +127,14 @@ func trustRoot(id *rpc.TroupeIdentityResponse, held []byte, o joinOpts) (string,
 	return hexSum, nil
 }
 
-func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o joinOpts) error {
+func troupeJoin(ctx context.Context, d joinEndpoint, site joinSite, name string, o joinOpts) error {
 	if err := site.fits(name); err != nil {
 		return err
 	}
 	if err := checkDelegate(o); err != nil {
 		return err
 	}
-	door, listen, err := site.doors(o)
+	endpoint, listen, err := site.endpoints(o)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 		return err
 	}
 	if id.Node == site.node {
-		return errors.New("that door is this node's own: join through another member")
+		return errors.New("that endpoint is this node's own: join through another member")
 	}
 	fmt.Fprintf(o.Out, "troupe %s, through node %s\n  you are   %s\n  root      sha256 %s\n  signers   %s\n",
 		id.Troupe, id.Node, principalOrNobody(id.Principal), id.RootSHA256, strings.Join(id.Signers, ", "))
@@ -170,10 +170,10 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 	if err != nil {
 		return err
 	}
-	req := rpc.TroupeSignRequest{Troupe: name, Node: site.node, PublicKey: pub, Door: door, TTLMillis: ttl.Milliseconds()}
+	req := rpc.TroupeSignRequest{Troupe: name, Node: site.node, PublicKey: pub, Endpoint: endpoint, TTLMillis: ttl.Milliseconds()}
 	if old, err := dir.Node(); err == nil {
 		if signer, ok := old.PrivateKey.(crypto.Signer); ok && len(old.Certificate) == 2 {
-			sig, err := troupe.SignRejoin(signer, name, site.node, pub, door)
+			sig, err := troupe.SignRejoin(signer, name, site.node, pub, endpoint)
 			if err != nil {
 				return err
 			}
@@ -189,10 +189,10 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 		return err
 	}
 	if string(root.Raw) != string(id.Root) {
-		return errors.New("the door signed under another root than the one it showed")
+		return errors.New("the endpoint signed under another root than the one it showed")
 	}
 	if err := troupe.CheckLeaf(leaf, issuer, root, name, site.node, pub, time.Now()); err != nil {
-		return fmt.Errorf("the certificate the door returned: %w", err)
+		return fmt.Errorf("the certificate the endpoint returned: %w", err)
 	}
 	es, err := troupe.Decode(resp.Entries)
 	if err != nil {
@@ -204,7 +204,7 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 	}
 	me, ok := l.View().Members[site.node]
 	if !ok {
-		return errors.New("the door signed a certificate but its entries do not record this node's join")
+		return errors.New("the endpoint signed a certificate but its entries do not record this node's join")
 	}
 
 	if err := dir.WriteRoot(root); err != nil {
@@ -216,7 +216,7 @@ func troupeJoin(ctx context.Context, d joinDoor, site joinSite, name string, o j
 	if err := dir.WriteJoined(l.Entries()); err != nil {
 		return err
 	}
-	snippet, err := joinConfig(site.loaded, name, listen, door, o.UID, id.Principal)
+	snippet, err := joinConfig(site.loaded, name, listen, endpoint, o.UID, id.Principal)
 	fmt.Fprintf(o.Out, "joined troupe %s as node %s, admitted by %s; certificate until %s\n",
 		name, site.node, me.AdmittedBy, leaf.NotAfter.UTC().Format("2006-01-02 15:04Z"))
 	if granted := time.Duration(resp.TTLMillis) * time.Millisecond; granted > 0 && granted < ttl {
@@ -252,11 +252,11 @@ func peercredFor(uid int, p rpc.Principal) string {
 	return text
 }
 
-func joinConfig(loaded *config.Loaded, name, listen, door string, uid int, p rpc.Principal) (string, error) {
+func joinConfig(loaded *config.Loaded, name, listen, endpoint string, uid int, p rpc.Principal) (string, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[troupe]\nname = %q\nprovider = %q\n\n[door.tls]\nlisten = %q\n", name, config.ProviderFigaro, listen)
-	if door != listen {
-		fmt.Fprintf(&b, "advertise = %q\n", door)
+	fmt.Fprintf(&b, "[troupe]\nname = %q\nprovider = %q\n\n[endpoint.tls]\nlisten = %q\n", name, config.ProviderFigaro, listen)
+	if endpoint != listen {
+		fmt.Fprintf(&b, "advertise = %q\n", endpoint)
 	}
 	principal := peercredFor(uid, p)
 	if principal != "" {
@@ -268,11 +268,11 @@ func joinConfig(loaded *config.Loaded, name, listen, door string, uid int, p rpc
 		config.SetKey(name, "troupe", "name"),
 		config.SetKey(config.ProviderFigaro, "troupe", "provider"),
 		config.DeleteKey("troupe", "version"),
-		config.SetKey(listen, "door", "tls", "listen"),
-		config.DeleteKey("door", "tls", "advertise"),
+		config.SetKey(listen, "endpoint", "tls", "listen"),
+		config.DeleteKey("endpoint", "tls", "advertise"),
 	}
-	if door != listen {
-		edits = append(edits, config.SetKey(door, "door", "tls", "advertise"))
+	if endpoint != listen {
+		edits = append(edits, config.SetKey(endpoint, "endpoint", "tls", "advertise"))
 	}
 	if principal != "" {
 		edits = append(edits, config.SetKey(principal, "authz", "peercred", "uids", strconv.Itoa(uid)))

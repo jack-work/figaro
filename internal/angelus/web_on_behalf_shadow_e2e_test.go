@@ -11,16 +11,16 @@ import (
 	"github.com/jack-work/figaro/internal/config"
 )
 
-func shadowedDoor(t *testing.T) onBehalfRig {
+func shadowedEndpoint(t *testing.T) onBehalfRig {
 	t.Helper()
-	r := onBehalfDoor(t)
+	r := onBehalfEndpoint(t)
 	r.daemon.Policies.SetEnforcement(authz.EnforcementOf(config.AuthzConfig{}))
 	require.False(t, r.daemon.Policies.Enforces(authz.KeyGrants), "an [authz] with no enforce_key_grants line shadows key grants")
 	return r
 }
 
 func TestShadowedKeyGrantsStillRefuseADelegatedCreateNamingAScopedOutfit(t *testing.T) {
-	r := shadowedDoor(t)
+	r := shadowedEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodCreate, map[string]any{"outfits": []string{"scoped"}})
@@ -29,7 +29,7 @@ func TestShadowedKeyGrantsStillRefuseADelegatedCreateNamingAScopedOutfit(t *test
 }
 
 func TestShadowedKeyGrantsStillRefuseADelegatedForkNamingAScopedOutfit(t *testing.T) {
-	r := shadowedDoor(t)
+	r := shadowedEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodFork, onAria(r.aria, map[string]any{"outfits": []string{"scoped"}}))
@@ -37,7 +37,7 @@ func TestShadowedKeyGrantsStillRefuseADelegatedForkNamingAScopedOutfit(t *testin
 }
 
 func TestShadowedKeyGrantsStillRefuseADelegatedSetOfOwnerHeldKeys(t *testing.T) {
-	r := shadowedDoor(t)
+	r := shadowedEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	for _, k := range []string{"system.ttl", "lifecycle.status", "target-aria", "name"} {
@@ -47,7 +47,7 @@ func TestShadowedKeyGrantsStillRefuseADelegatedSetOfOwnerHeldKeys(t *testing.T) 
 }
 
 func TestShadowedKeyGrantsStillRefuseADelegatedForkWithASeat(t *testing.T) {
-	r := shadowedDoor(t)
+	r := shadowedEndpoint(t)
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	reply := c.call(rpc.MethodFork, onAria(r.aria, map[string]any{"seat": "someone"}))
@@ -55,7 +55,7 @@ func TestShadowedKeyGrantsStillRefuseADelegatedForkWithASeat(t *testing.T) {
 }
 
 func TestADelegatedCreateMayNotRemoveAnOwnerHeldKeyItsOutfitGives(t *testing.T) {
-	r := onBehalfDoorWith(t, plainMockOutfit+"[lifecycle]\nstatus = \"routing-alias\"\n", "")
+	r := onBehalfEndpointWith(t, plainMockOutfit+"[lifecycle]\nstatus = \"routing-alias\"\n", "")
 	c, _, err := r.as(t, "figchat-gateway", "gluck")
 	require.NoError(t, err)
 	plain, err := r.owner.Create(r.ctx, nil, nil)

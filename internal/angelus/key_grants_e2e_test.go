@@ -278,38 +278,38 @@ func (r lineageRig) setLocal(t *testing.T, figaro, target string, keys map[strin
 	return err
 }
 
-// Defends the local door against a label: a labelled call is never the owner
-// and takes every key rule the box door does. The four refusals are the
-// P2+P5 review's DoorLocal repros (F5); each landed before.
-func TestOnTheLocalDoorALabelOnlyNarrows(t *testing.T) {
+// Defends the local endpoint against a label: a labelled call is never the owner
+// and takes every key rule the box endpoint does. The four refusals are the
+// P2+P5 review's EndpointLocal repros (F5); each landed before.
+func TestOnTheLocalEndpointALabelOnlyNarrows(t *testing.T) {
 	r := newLineageRig(t, "")
 	kid := r.forkAsFigaro(t, r.parent)
 	r.ownerSets(t, kid, map[string]any{"system.ttl": "30m"})
 	for _, key := range []string{"system.model", "system.ttl"} {
 		if err := r.setLocal(t, kid, kid, map[string]any{key: "1h"}); err == nil {
-			t.Errorf("a default child set %s on itself through the local door", key)
+			t.Errorf("a default child set %s on itself through the local endpoint", key)
 		}
 	}
 	if err := r.setLocal(t, kid, kid, map[string]any{"mantra": "mine"}); err != nil {
-		t.Errorf("a default child could not set its own mantra through the local door: %v", err)
+		t.Errorf("a default child could not set its own mantra through the local endpoint: %v", err)
 	}
 
 	r.ownerSets(t, r.child, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#mantra"}})
 	if err := r.setLocal(t, r.child, r.child, map[string]any{"ungranted_key": "x"}); err == nil {
-		t.Error("a figaro holding only its mantra wrote another key through the local door")
+		t.Error("a figaro holding only its mantra wrote another key through the local endpoint")
 	}
 
 	r.ownerSets(t, r.parent, map[string]any{form.ScopesKey: []string{"read:*", "set:children#system.scopes"}})
 	if err := r.setLocal(t, r.parent, r.sibling, map[string]any{form.ScopesKey: []string{"*:*"}}); err == nil || !strings.Contains(err.Error(), "does not hold") {
-		t.Errorf("a holder of set:children#system.scopes granted *:* through the local door: %v", err)
+		t.Errorf("a holder of set:children#system.scopes granted *:* through the local endpoint: %v", err)
 	}
 	if err := r.setLocal(t, r.parent, r.sibling, map[string]any{form.ScopesKey: []string{"read:*"}}); err != nil {
-		t.Errorf("a holder granted what it holds through the local door and was refused: %v", err)
+		t.Errorf("a holder granted what it holds through the local endpoint and was refused: %v", err)
 	}
 
 	r.ownerSets(t, r.sibling, map[string]any{form.ScopesKey: []string{"read:*", "write:aria:self#@lineage"}})
 	if err := r.setLocal(t, r.sibling, r.sibling, map[string]any{form.ScopesKey: []string{"*:*"}}); err == nil {
-		t.Error("a figaro holding write:aria:self#@lineage set its own scopes through the local door")
+		t.Error("a figaro holding write:aria:self#@lineage set its own scopes through the local endpoint")
 	}
 }
 
@@ -353,7 +353,7 @@ func TestAnOutfitIsCheckedAsTheCallersOwnPatch(t *testing.T) {
 		t.Errorf("state outfit seatfull: a labelled figaro dressed itself in scopes: %v", err)
 	}
 	if got := grantsOn(t, r, r.child); strings.Contains(got, `"*:*"`) {
-		t.Fatalf("the outfit's scopes landed through the local door: %s", got)
+		t.Fatalf("the outfit's scopes landed through the local endpoint: %s", got)
 	}
 	if _, err := r.h[rpc.MethodFork](localOwner(), rawJSON(t, rpc.ForkRequest{FigaroID: r.child, Outfits: []string{"judged-elsewhere"}})); err != nil {
 		t.Errorf("the owner forked in another provider's outfit and was refused: %v", err)
@@ -388,8 +388,8 @@ func (r lineageRig) ariaCall(t *testing.T, local bool, figaro, method, id string
 
 // Defends study, drop and cast against a keyed set: a mantra grant must not
 // let one figaro make another study a form (prompt injection), take a seat,
-// or mint a role. The rows are the P2+P5 review's F3 repros, on the box door
-// and on the local door.
+// or mint a role. The rows are the P2+P5 review's F3 repros, on the box endpoint
+// and on the local endpoint.
 func TestStudyDropAndCastNeedMoreThanAKeyedSet(t *testing.T) {
 	r := newLineageRig(t, "")
 	note, err := r.call(asOwner(), rpc.MethodFormCreate, rpc.FormCreateRequest{Patch: heldPatch(t, map[string]any{"public": "read me"})})
@@ -407,19 +407,19 @@ func TestStudyDropAndCastNeedMoreThanAKeyedSet(t *testing.T) {
 		"read:aria:" + r.sibling, "read:aria:" + pub, "write:aria:" + r.sibling + "#mantra", "write:aria:" + role + "#notes", "write:aria:self#mantra",
 	}})
 	for _, local := range []bool{false, true} {
-		door := map[bool]string{false: "box", true: "local"}[local]
+		endpoint := map[bool]string{false: "box", true: "local"}[local]
 		if err := r.ariaCall(t, local, r.child, rpc.MethodStudy, r.sibling, rpc.StudyRequest{FormID: pub}); err == nil {
-			t.Errorf("%s door: a mantra grant made another figaro study a form", door)
+			t.Errorf("%s endpoint: a mantra grant made another figaro study a form", endpoint)
 		}
 		if err := r.ariaCall(t, local, r.child, rpc.MethodDrop, r.sibling, rpc.StudyRequest{FormID: pub}); err == nil {
-			t.Errorf("%s door: a mantra grant dropped another figaro's study", door)
+			t.Errorf("%s endpoint: a mantra grant dropped another figaro's study", endpoint)
 		}
 		if err := r.ariaCall(t, local, r.child, rpc.MethodCast, r.child, rpc.CastRequest{FormID: role}); err == nil {
-			t.Errorf("%s door: a notes grant on a role cast its holder's descendant into it", door)
+			t.Errorf("%s endpoint: a notes grant on a role cast its holder's descendant into it", endpoint)
 		}
-		minted := heldPatch(t, map[string]any{"name": "minted " + door})
+		minted := heldPatch(t, map[string]any{"name": "minted " + endpoint})
 		if err := r.ariaCall(t, local, r.child, rpc.MethodCast, r.child, rpc.CastRequest{RolePatch: minted}); err == nil {
-			t.Errorf("%s door: a figaro holding no create minted a role through cast", door)
+			t.Errorf("%s endpoint: a figaro holding no create minted a role through cast", endpoint)
 		}
 	}
 	if v, _ := keyOn(t, r.grantRig, role, "target-aria"); string(v) != string(parent) {
@@ -556,11 +556,11 @@ func TestASendCarriesItsDatetimeAndNoOtherUngrantedKey(t *testing.T) {
 	}
 	for _, local := range []bool{true, false} {
 		if err := r.ariaCall(t, local, kid, rpc.MethodQua, r.parent, send(map[string]any{"datetime": "Wednesday"})); err != nil {
-			t.Errorf("local door %v: a default child's send to its parent was refused: %v", local, err)
+			t.Errorf("local endpoint %v: a default child's send to its parent was refused: %v", local, err)
 		}
 		err := r.ariaCall(t, local, kid, rpc.MethodQua, r.parent, send(map[string]any{"datetime": "Wednesday", "mantra": "taken"}))
 		if err == nil || !strings.Contains(err.Error(), "mantra") {
-			t.Errorf("local door %v: a send wrote the parent's mantra through its context: %v", local, err)
+			t.Errorf("local endpoint %v: a send wrote the parent's mantra through its context: %v", local, err)
 		}
 	}
 }

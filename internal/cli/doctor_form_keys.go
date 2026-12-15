@@ -49,13 +49,13 @@ func runDoctorFormKeys(loaded *config.Loaded, audit, jsonOut bool) error {
 	if !audit {
 		return printFormKeys(stdout, jsonOut)
 	}
-	doors := make([]formReader, auditConnections)
-	for i := range doors {
+	endpoints := make([]formReader, auditConnections)
+	for i := range endpoints {
 		acli := mustConnectAngelus(loaded)
 		defer acli.Close()
-		doors[i] = acli
+		endpoints[i] = acli
 	}
-	rep, err := auditFormShapes(context.Background(), doors)
+	rep, err := auditFormShapes(context.Background(), endpoints)
 	if err != nil {
 		return err
 	}
@@ -84,9 +84,9 @@ func printFormKeys(w io.Writer, jsonOut bool) error {
 	return tw.Flush()
 }
 
-func auditFormShapes(ctx context.Context, doors []formReader) (shapeAudit, error) {
+func auditFormShapes(ctx context.Context, endpoints []formReader) (shapeAudit, error) {
 	start := time.Now()
-	resp, err := doors[0].ListGlobal(ctx)
+	resp, err := endpoints[0].ListGlobal(ctx)
 	if err != nil {
 		return shapeAudit{}, err
 	}
@@ -98,12 +98,12 @@ func auditFormShapes(ctx context.Context, doors []formReader) (shapeAudit, error
 	ids := make(chan string)
 	results := make(chan result)
 	var wg sync.WaitGroup
-	for _, door := range doors {
+	for _, endpoint := range endpoints {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for id := range ids {
-				got, err := door.FormQuiet(ctx, id)
+				got, err := endpoint.FormQuiet(ctx, id)
 				if err != nil || got == nil {
 					results <- result{id: id}
 					continue

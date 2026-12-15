@@ -24,7 +24,7 @@ func (p listing) Send(context.Context, provider.SendInput, provider.Bus) error {
 }
 func (p listing) Models(context.Context) ([]provider.ModelInfo, error) { return p.list, nil }
 
-func withModels(t *testing.T, d doorRig) {
+func withModels(t *testing.T, d endpointRig) {
 	t.Helper()
 	listModels(t, d.a, provider.ModelInfo{ID: "m-2.5", Entry: models.Entry{Context: models.Context{Default: 200_000}}})
 }
@@ -46,7 +46,7 @@ func listModels(t *testing.T, a *angelus.Angelus, list ...provider.ModelInfo) {
 }
 
 func TestTheOwnerPicksAListedModel(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	withModels(t, d)
 	made, err := d.create(asOwner(), "mock")
 	if err != nil {
@@ -80,7 +80,7 @@ var boxPickFixture = []struct {
 
 func TestABoxCannotPickAModelWhateverItsProviders(t *testing.T) {
 	for _, row := range boxPickFixture {
-		d := boxDoorRigConfigured(t, defaultPolicy, "true", row.boxExtra)
+		d := boxEndpointRigConfigured(t, defaultPolicy, "true", row.boxExtra)
 		withModels(t, d)
 		inBox, err := d.create(asOwner(), "judged")
 		if err != nil {
@@ -97,7 +97,7 @@ func TestABoxCannotPickAModelWhateverItsProviders(t *testing.T) {
 }
 
 func TestTheOwnerPicksARouteQualifiedModel(t *testing.T) {
-	d := boxDoorRig(t, "true")
+	d := boxEndpointRig(t, "true")
 	nested := []string{"anthropic-kic/claude-opus-5-5", "explabs/glm-5.3"}
 	cat := modelcat.New(modelcat.Config{Build: func(string) (provider.Provider, error) {
 		var list []provider.ModelInfo

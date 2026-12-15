@@ -49,7 +49,7 @@ func TestAStoppingDaemonIsKeptAliveWithoutProbing(t *testing.T) {
 	var probes atomic.Int64
 	w := &Watchdog{Notifier: n, Every: 20 * time.Millisecond, Timeout: 50 * time.Millisecond, Probe: func(context.Context) error {
 		probes.Add(1)
-		return errors.New("the seal closed the door")
+		return errors.New("the seal closed the endpoint")
 	}}
 	w.Stopping()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -61,6 +61,6 @@ func TestAStoppingDaemonIsKeptAliveWithoutProbing(t *testing.T) {
 		}
 	}
 	if probes.Load() != 0 {
-		t.Fatalf("probed a sealed door %d times", probes.Load())
+		t.Fatalf("probed a sealed endpoint %d times", probes.Load())
 	}
 }

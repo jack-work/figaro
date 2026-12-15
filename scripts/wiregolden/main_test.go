@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/api/wireshape"
 )
 
@@ -43,8 +45,9 @@ func TestTheWireGoldenIsTheOneTheReleaseRecorded(t *testing.T) {
 	}
 }
 
+var hello = fmt.Sprintf("package rpc\n\nconst ProtocolVersion = %d\n", rpc.ProtocolVersion)
+
 const (
-	door      = "package rpc\n\nconst ProtocolVersion = 1\n"
 	viewKept  = "package rpc\n\ntype ViewAction struct {\n\tAction string `json:\"action\"`\n}\n"
 	viewMoved = "package rpc\n\ntype ViewAction struct {\n\tAction string `json:\"act\"`\n}\n"
 )
@@ -58,7 +61,7 @@ func newRepo(t *testing.T) repo {
 	t.Helper()
 	r := repo{t, t.TempDir()}
 	r.git("init", "-q")
-	r.write("api/rpc/door.go", door)
+	r.write("api/rpc/hello.go", hello)
 	r.write("api/rpc/view.go", viewKept)
 	return r
 }
@@ -98,7 +101,7 @@ func (r repo) recordGoldenUnreleased(version string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	now.Protocol = 1
+	now.Protocol = rpc.ProtocolVersion
 	now.Version = version
 	if err := wireshape.Save(filepath.Join(r.root, goldenPath), now); err != nil {
 		r.t.Fatal(err)

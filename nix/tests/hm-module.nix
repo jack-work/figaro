@@ -228,14 +228,14 @@ let
         unit.systemd.user.sockets.figaro.Socket.ListenStream == "%t/figaro/angelus.sock"
         && unit.systemd.user.sockets.figaro.Socket.SocketMode == "0600"
         && unit.systemd.user.sockets.figaro.Socket.FileDescriptorName == "angelus";
-      why = "the socket holds the door the CLI dials, for its owner only";
+      why = "the socket holds the endpoint the CLI dials, for its owner only";
     }
     {
       ok =
         !(bare.systemd.user.sockets ? figaro)
         && !(bare.systemd.user.services.figaro.Service ? Sockets)
         && bare.systemd.user.services.figaro.Unit.Requires == [ ];
-      why = "without socket activation the daemon binds its own door";
+      why = "without socket activation the daemon binds its own endpoint";
     }
     {
       ok =
@@ -245,14 +245,14 @@ let
         && webSock.Socket.Service == "figaro.service"
         && webSock.Unit.X-SwitchMethod == "keep-old"
         && webSock.Install.WantedBy == [ "sockets.target" ];
-      why = "webSocket puts the web door in figaro-web.socket, which activates figaro.service under the name the daemon takes, and a switch keeps it";
+      why = "webSocket puts the web endpoint in figaro-web.socket, which activates figaro.service under the name the daemon takes, and a switch keeps it";
     }
     {
       ok =
         webSvc.Service.Sockets == "figaro.socket figaro-web.socket"
         && webSvc.Unit.Requires == [ "figaro.socket" "figaro-web.socket" ]
         && webSvc.Unit.After == [ "figaro.socket" "figaro-web.socket" ];
-      why = "the daemon is handed both doors and starts behind both sockets";
+      why = "the daemon is handed both endpoints and starts behind both sockets";
     }
     {
       ok = builtins.any (a: !a.assertion) webWithoutSockets.assertions;

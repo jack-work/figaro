@@ -8,7 +8,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-func TestTheIRDoorsTailAfterReadsOnlyTheTail(t *testing.T) {
+func TestTheIREndpointsTailAfterReadsOnlyTheTail(t *testing.T) {
 	be, aria := NewTestAria(t, "d", message.Patch{})
 	lg, err := be.OpenFigIR(aria)
 	if err != nil {

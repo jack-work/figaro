@@ -96,8 +96,8 @@ func (f Fence) Build() error {
 			return err
 		}
 	}
-	if f.Door != "" {
-		if err := bind(rootFd, f.Door, f.Door, unix.MOUNT_ATTR_NOSUID|unix.MOUNT_ATTR_NODEV|unix.MOUNT_ATTR_NOEXEC, false); err != nil {
+	if f.Endpoint != "" {
+		if err := bind(rootFd, f.Endpoint, f.Endpoint, unix.MOUNT_ATTR_NOSUID|unix.MOUNT_ATTR_NODEV|unix.MOUNT_ATTR_NOEXEC, false); err != nil {
 			return err
 		}
 	}

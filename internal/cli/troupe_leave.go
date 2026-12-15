@@ -22,15 +22,15 @@ import (
 	"github.com/jack-work/figaro/sdk"
 )
 
-type leaveDoor interface {
+type leaveEndpoint interface {
 	TroupeLeave(ctx context.Context, troupe string) (*rpc.TroupeLeaveResponse, error)
 }
 
-type revokeDoor interface {
+type revokeEndpoint interface {
 	TroupeEntries(ctx context.Context, req rpc.TroupeEntriesRequest) (*rpc.TroupeEntriesResponse, error)
 }
 
-func troupeLeave(ctx context.Context, d leaveDoor, site joinSite, name string, o joinOpts) error {
+func troupeLeave(ctx context.Context, d leaveEndpoint, site joinSite, name string, o joinOpts) error {
 	have, err := site.loaded.TroupeName()
 	if err != nil {
 		return err
@@ -38,7 +38,7 @@ func troupeLeave(ctx context.Context, d leaveDoor, site joinSite, name string, o
 	if have != name {
 		return fmt.Errorf("this node is not in troupe %s", name)
 	}
-	for _, key := range []string{"troupe", "door.tls"} {
+	for _, key := range []string{"troupe", "endpoint.tls"} {
 		if err := site.loaded.RefuseBaseOwned(key); err != nil {
 			return fmt.Errorf("leave troupe %s: %w", name, err)
 		}
@@ -66,10 +66,10 @@ func troupeLeave(ctx context.Context, d leaveDoor, site joinSite, name string, o
 		return err
 	}
 	if err := dropTroupeConfig(site.loaded); err != nil {
-		fmt.Fprintf(o.Out, "could not edit %s (%v): remove [troupe] and [door.tls] yourself\n", site.loaded.ConfigPath, err)
+		fmt.Fprintf(o.Out, "could not edit %s (%v): remove [troupe] and [endpoint.tls] yourself\n", site.loaded.ConfigPath, err)
 		return err
 	}
-	fmt.Fprintf(o.Out, "removed this node's troupe keys and [troupe] and [door.tls] from %s; restart the daemon: figaro stop\n", site.loaded.ConfigPath)
+	fmt.Fprintf(o.Out, "removed this node's troupe keys and [troupe] and [endpoint.tls] from %s; restart the daemon: figaro stop\n", site.loaded.ConfigPath)
 	return nil
 }
 
@@ -89,10 +89,10 @@ func dropTroupeConfig(loaded *config.Loaded) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return loaded.EditTOMLFile(path, 0o600, config.DeleteTable("troupe"), config.DeleteTable("door", "tls"))
+	return loaded.EditTOMLFile(path, 0o600, config.DeleteTable("troupe"), config.DeleteTable("endpoint", "tls"))
 }
 
-func troupeRevoke(ctx context.Context, d revokeDoor, in io.Reader, out io.Writer, site joinSite, name, node string) error {
+func troupeRevoke(ctx context.Context, d revokeEndpoint, in io.Reader, out io.Writer, site joinSite, name, node string) error {
 	key, err := readRoot(in, name)
 	if err != nil {
 		return err
@@ -122,7 +122,7 @@ func troupeRevoke(ctx context.Context, d revokeDoor, in io.Reader, out io.Writer
 }
 
 func localAngelus() *sdk.Angelus {
-	acli, err := sdk.DialAngelus(doorEndpoint())
+	acli, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		die("the daemon must be running: %s", err)
 	}

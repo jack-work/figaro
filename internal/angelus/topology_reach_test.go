@@ -20,7 +20,7 @@ func (r grantRig) setLabeled(t *testing.T, figaro, target string, keys map[strin
 	return err
 }
 
-// F2's control row: under a policy, a labeled figaro on the owner's door
+// F2's control row: under a policy, a labeled figaro on the owner's endpoint
 // retired another lineage's figaro. Retire reaches its own lineage only.
 func TestALabeledFigaroRetiresOnlyInItsOwnLineage(t *testing.T) {
 	r := newRigConfigured(t, defaultPolicy, "")

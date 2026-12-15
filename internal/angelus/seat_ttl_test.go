@@ -26,7 +26,7 @@ func TestASeatsSuccessorTakesTheHoldersLifetime(t *testing.T) {
 			role := mintRoleFor(t, hs, pred)
 			patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: json.RawMessage(`"1h"`)}, nil)
 			raw, _ := json.Marshal(rpc.ForkRequest{FigaroID: pred, Seat: role, Patch: &patch})
-			ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), pred)
+			ctx := authz.WithToolOf(authz.WithEndpoint(inProcess(context.Background()), authz.EndpointLocal), pred)
 			out, err := hs.Map[rpc.MethodFork](ctx, raw)
 			if err != nil {
 				t.Fatalf("the holder's tool shell forking its successor: %v", err)
@@ -71,7 +71,7 @@ func TestASeatForkByAnotherFigaroKeepsItsOwnLifetime(t *testing.T) {
 	role := mintRoleFor(t, hs, pred)
 	patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: json.RawMessage(`"1h"`)}, nil)
 	raw, _ := json.Marshal(rpc.ForkRequest{FigaroID: pred, Seat: role, Patch: &patch})
-	ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), stranger)
+	ctx := authz.WithToolOf(authz.WithEndpoint(inProcess(context.Background()), authz.EndpointLocal), stranger)
 	out, err := hs.Map[rpc.MethodFork](ctx, raw)
 	if err != nil {
 		t.Fatalf("a stranger's seat fork: %v", err)
@@ -84,7 +84,7 @@ func TestASeatForkByAnotherFigaroKeepsItsOwnLifetime(t *testing.T) {
 
 func seatOwner() context.Context {
 	ctx := authz.WithPrincipal(inProcess(context.Background()), rpc.Principal{Kind: rpc.PrincipalUser, ID: "1000"})
-	return authz.WithDoor(ctx, authz.DoorLocal)
+	return authz.WithEndpoint(ctx, authz.EndpointLocal)
 }
 
 func ownerSeatFor(t *testing.T, hs *Handlers, ctx context.Context, holder, parent, ttl string) string {
@@ -108,7 +108,7 @@ func ownerSeatFor(t *testing.T, hs *Handlers, ctx context.Context, holder, paren
 func seatForkAs(t *testing.T, hs *Handlers, caller, pred, role string) (form.Snapshot, error) {
 	t.Helper()
 	raw, _ := json.Marshal(rpc.ForkRequest{FigaroID: pred, Seat: role})
-	ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), caller)
+	ctx := authz.WithToolOf(authz.WithEndpoint(inProcess(context.Background()), authz.EndpointLocal), caller)
 	out, err := hs.Map[rpc.MethodFork](ctx, raw)
 	if err != nil {
 		return form.Snapshot{}, err
@@ -171,7 +171,7 @@ func TestAHolderMayNotMakeItsSeatEndless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := authz.WithToolOf(authz.WithDoor(inProcess(context.Background()), authz.DoorLocal), pred)
+	ctx := authz.WithToolOf(authz.WithEndpoint(inProcess(context.Background()), authz.EndpointLocal), pred)
 	if _, err := hs.Map[rpc.MethodSet](ctx, raw); err == nil {
 		t.Fatal("the holder's tools set system.ttl 0 on its own seat")
 	}

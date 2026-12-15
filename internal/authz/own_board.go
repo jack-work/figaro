@@ -19,7 +19,7 @@ func (p *Policies) provenFigaro(r Request, figaro string) string {
 		}
 		return ""
 	}
-	if r.Door == DoorBox && p.pinnedToBox(r.Subject, figaro) {
+	if r.Endpoint == EndpointBox && p.pinnedToBox(r.Subject, figaro) {
 		return figaro
 	}
 	return ""

@@ -22,7 +22,7 @@ grants = ["*:*"]
 role = "box"
 principals = ["sandbox:judge"]
 `)
-	box := guardCaller(jkauthz.KindSandbox, "judge", DoorBox)
+	box := guardCaller(jkauthz.KindSandbox, "judge", EndpointBox)
 	move := hierarchy.Move{Node: "alt", From: "trunk", To: "elsewhere", Tree: hierarchy.Storage, NodeOwner: box.Name}
 	_, err := g.Check(context.Background(), box, hierarchy.Plan{Op: hierarchy.Place, Node: "alt", Moves: []hierarchy.Move{move}})
 	if !errors.Is(err, hierarchy.ErrDrawnOnly) {
@@ -34,24 +34,24 @@ principals = ["sandbox:judge"]
 	}
 }
 
-// K7: the box door is never the owner, even if its principal were to equal him.
-func TestTheBoxDoorIsNeverTheOwner(t *testing.T) {
+// K7: the box endpoint is never the owner, even if its principal were to equal him.
+func TestTheBoxEndpointIsNeverTheOwner(t *testing.T) {
 	g := topologyGuard(t, setOnlyPolicy)
-	onBox := guardCaller(guardOwner.Kind, guardOwner.ID, DoorBox)
+	onBox := guardCaller(guardOwner.Kind, guardOwner.ID, EndpointBox)
 	move := hierarchy.Move{Node: "a", From: "s", To: "b", Tree: hierarchy.Storage, NodeOwner: guardOwner.String()}
 	_, err := g.Check(context.Background(), onBox, hierarchy.Plan{Op: hierarchy.Arrange, Moves: []hierarchy.Move{move}})
 	if !errors.Is(err, hierarchy.ErrDrawnOnly) {
-		t.Fatalf("the owner's principal on the box door moving storage = %v, want ErrDrawnOnly", err)
+		t.Fatalf("the owner's principal on the box endpoint moving storage = %v, want ErrDrawnOnly", err)
 	}
 }
 
-// P4: a tool shell on the local door reaches the topology guard as its
+// P4: a tool shell on the local endpoint reaches the topology guard as its
 // figaro, judged by that figaro's lineage and grants, never as the owner.
 func TestAToolShellsTopologyOpIsJudgedAsItsFigaro(t *testing.T) {
 	g := topologyGuard(t, setOnlyPolicy)
 	move := hierarchy.Move{Node: "a", From: "s", To: "b", Tree: hierarchy.Storage, NodeOwner: guardOwner.String()}
 	plan := hierarchy.Plan{Op: hierarchy.Arrange, Moves: []hierarchy.Move{move}}
-	owner := WithDoor(WithSubject(context.Background(), jkauthz.Subject{Principal: guardOwner}), DoorLocal)
+	owner := WithEndpoint(WithSubject(context.Background(), jkauthz.Subject{Principal: guardOwner}), EndpointLocal)
 	asOwner, err := TopologyPrincipal(owner)
 	if err != nil {
 		t.Fatal(err)

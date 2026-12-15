@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -108,16 +109,29 @@ func shapeAt(root, tag string) (wireshape.Shape, error) {
 	if err != nil {
 		return wireshape.Shape{}, err
 	}
-	door, err := os.ReadFile(filepath.Join(src, "door.go"))
+	v, err := protocolVersionIn(src)
 	if err != nil {
-		return wireshape.Shape{}, err
+		return wireshape.Shape{}, fmt.Errorf("%s: %w", tag, err)
 	}
-	m := protocolLine.FindSubmatch(door)
-	if m == nil {
-		return wireshape.Shape{}, fmt.Errorf("no ProtocolVersion in %s's api/rpc/door.go", tag)
-	}
-	s.Protocol, _ = strconv.Atoi(string(m[1]))
+	s.Protocol = v
 	return s, nil
+}
+
+func protocolVersionIn(dir string) (int, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return 0, err
+	}
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			return 0, err
+		}
+		if m := protocolLine.FindSubmatch(src); m != nil {
+			return strconv.Atoi(string(m[1]))
+		}
+	}
+	return 0, errors.New("no ProtocolVersion in api/rpc")
 }
 
 func git(root string, out *bytes.Buffer, args ...string) error {

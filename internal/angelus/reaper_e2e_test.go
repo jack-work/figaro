@@ -31,7 +31,7 @@ func backend(t *testing.T, a *angelus.Angelus) metaWriter {
 }
 
 // age gives an aria a spent lifetime and an old last use, through the store
-// rather than the door, so arranging the test is not itself an access.
+// rather than the endpoint, so arranging the test is not itself an access.
 func age(t *testing.T, a *angelus.Angelus, id string, born, used time.Duration, keys map[string]string) {
 	t.Helper()
 	b := backend(t, a)
@@ -80,7 +80,7 @@ func TestReaperEndToEnd(t *testing.T) {
 		require.True(t, reaped(t, a, c.FigaroID), "the sweep did not soft-delete it")
 	})
 
-	t.Run("a read through the door keeps it", func(t *testing.T) {
+	t.Run("a read through the endpoint keeps it", func(t *testing.T) {
 		a, acli, ctx := daemonFixture(t)
 		c, err := acli.Create(ctx, dress(t, "mock"), nil)
 		require.NoError(t, err)

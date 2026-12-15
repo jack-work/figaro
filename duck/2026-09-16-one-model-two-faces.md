@@ -99,7 +99,7 @@ presentation overrides only.
 
 ### Where the federation aria pushed back
 
-- Study wants a read-only projection at the door, schema-versioned with
+- Study wants a read-only projection at the endpoint, schema-versioned with
   golden vectors, not the organ itself. Cross-store study is new machinery
   (a local daemon holding a remote subscription and re-emitting), not a flag.
 - Rev is an excellent ETag and a bad anti-loop token: revs are per-store

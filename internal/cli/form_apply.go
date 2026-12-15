@@ -177,7 +177,7 @@ func loadRoleManifest(path string, forceCheck bool) ([]plannedRole, error) {
 }
 
 func dialFormApply(ctx context.Context) (*sdk.Angelus, error) {
-	client, err := sdk.DialAngelus(doorEndpoint())
+	client, err := sdk.DialAngelus(resolvedEndpoint())
 	if err != nil {
 		return nil, fmt.Errorf("form apply: daemon unavailable; application deferred: %w", err)
 	}

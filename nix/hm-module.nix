@@ -153,7 +153,7 @@ in
         type = types.bool;
         default = true;
         description = ''
-          Let figaro.socket hold the CLI door, %t/figaro/angelus.sock. It
+          Let figaro.socket hold the CLI endpoint, %t/figaro/angelus.sock. It
           survives a restart, so a client dialling during one waits and is
           answered, and a call made while the daemon is down starts it.
         '';
@@ -164,9 +164,9 @@ in
         default = null;
         example = "%t/figaro/web.sock";
         description = ''
-          The web door's path, as door.web.path in config.toml names it. Set,
+          The web endpoint's path, as endpoint.web.path in config.toml names it. Set,
           figaro-web.socket holds it (mode 0660) and hands it to the daemon,
-          so the web door queues across a restart as the CLI door does.
+          so the web endpoint queues across a restart as the CLI endpoint does.
           Needs socketActivation.
         '';
       };
@@ -227,7 +227,7 @@ in
         assertions = [
           {
             assertion = d.webSocket == null || d.socketActivation;
-            message = "programs.figaro.daemon.webSocket needs daemon.socketActivation: the daemon binds its own doors without it.";
+            message = "programs.figaro.daemon.webSocket needs daemon.socketActivation: the daemon binds its own endpoints without it.";
           }
         ];
 
@@ -235,7 +235,7 @@ in
 
         systemd.user.sockets.figaro = lib.mkIf d.socketActivation {
           Unit = {
-            Description = "figaro angelus CLI door";
+            Description = "figaro angelus CLI endpoint";
             X-SwitchMethod = "keep-old";
           };
           Socket = {
@@ -253,7 +253,7 @@ in
 
         systemd.user.sockets.figaro-web = lib.mkIf (d.socketActivation && d.webSocket != null) {
           Unit = {
-            Description = "figaro angelus web door";
+            Description = "figaro angelus web endpoint";
             X-SwitchMethod = "keep-old";
           };
           Socket = {

@@ -31,7 +31,7 @@ pkgs.testers.runNixOSTest {
           daemon.enable = true;
         };
         xdg.configFile."figaro/config.toml".text = ''
-          [door.web]
+          [endpoint.web]
           path = "/run/user/1000/figaro/web.sock"
           authn = "upstream"
 
@@ -59,7 +59,7 @@ pkgs.testers.runNixOSTest {
 
     def web():
         return machine.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/user/1000/figaro/web.sock http://door/"
+            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/user/1000/figaro/web.sock http://endpoint/"
         ).strip()
 
     def switch(spec, unit):
@@ -76,11 +76,11 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("test -S /run/user/1000/figaro/web.sock", timeout=60)
     base = machine.succeed("readlink -f /run/current-system").strip()
 
-    with subtest("without webSocket the daemon binds the web door itself"):
+    with subtest("without webSocket the daemon binds the web endpoint itself"):
         assert web() != "000"
         alice("! systemctl --user cat figaro-web.socket >/dev/null 2>&1")
 
-    with subtest("a switch that adds webSocket hands the web door to figaro-web.socket, and it survives the daemon"):
+    with subtest("a switch that adds webSocket hands the web endpoint to figaro-web.socket, and it survives the daemon"):
         switch("web", "switch-web")
         assert switched("switch-web") == "success"
         alice("systemctl --user is-active figaro-web.socket")

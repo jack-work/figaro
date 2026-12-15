@@ -346,13 +346,13 @@ func BenchmarkLoadLayered(b *testing.B) {
 func TestRefuseBaseOwnedNamesTheBaseAndPassesOverlayKeys(t *testing.T) {
 	r := newLayerRig(t)
 	put(t, filepath.Join(r.b1, "config.toml"), "[troupe]\nname = \"estate\"\n")
-	put(t, filepath.Join(r.overlay, "config.toml"), "[door.tls]\nlisten = \"x\"\n")
+	put(t, filepath.Join(r.overlay, "config.toml"), "[endpoint.tls]\nlisten = \"x\"\n")
 	l := r.load(t)
 	err := l.RefuseBaseOwned("troupe")
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(r.b1, "config.toml")) {
 		t.Fatalf("a base-owned table passed: %v", err)
 	}
-	if err := l.RefuseBaseOwned("door.tls"); err != nil {
+	if err := l.RefuseBaseOwned("endpoint.tls"); err != nil {
 		t.Fatalf("an overlay table was refused: %v", err)
 	}
 	if err := l.RefuseBaseOwned("troupe.name"); err == nil {

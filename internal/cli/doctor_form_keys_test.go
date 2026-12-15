@@ -11,9 +11,9 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-type fakeFormDoor map[string]map[string]json.RawMessage
+type fakeFormEndpoint map[string]map[string]json.RawMessage
 
-func (d fakeFormDoor) ListGlobal(context.Context) (*rpc.ListResponse, error) {
+func (d fakeFormEndpoint) ListGlobal(context.Context) (*rpc.ListResponse, error) {
 	out := &rpc.ListResponse{Figaros: []rpc.FigaroInfoResponse{{ID: "null", State: "anchor"}}}
 	for id := range d {
 		out.Figaros = append(out.Figaros, rpc.FigaroInfoResponse{ID: id})
@@ -21,17 +21,17 @@ func (d fakeFormDoor) ListGlobal(context.Context) (*rpc.ListResponse, error) {
 	return out, nil
 }
 
-func (d fakeFormDoor) FormQuiet(_ context.Context, id string) (*rpc.FormResponse, error) {
+func (d fakeFormEndpoint) FormQuiet(_ context.Context, id string) (*rpc.FormResponse, error) {
 	return &rpc.FormResponse{Snapshot: form.FromMap(d[id])}, nil
 }
 
 func TestTheShapeAuditCountsFaultsPerKeyAcrossForms(t *testing.T) {
-	door := fakeFormDoor{
+	endpoint := fakeFormEndpoint{
 		"a1": {"system.max_tokens": json.RawMessage(`0`), "system.ttl": json.RawMessage(`"2d"`)},
 		"a2": {"system.max_tokens": json.RawMessage(`-3`), "system.ttl": json.RawMessage(`"soon"`)},
 		"@f": {"system.max_tokens": json.RawMessage(`8192`)},
 	}
-	rep, err := auditFormShapes(context.Background(), []formReader{door, door, door})
+	rep, err := auditFormShapes(context.Background(), []formReader{endpoint, endpoint, endpoint})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,7 +40,7 @@ pkgs.testers.runNixOSTest {
       services.figaro = {
         enable = true;
         settings = {
-          door.web = {
+          endpoint.web = {
             path = "/run/figaro/web.sock";
             authn = "upstream";
           };
@@ -69,7 +69,7 @@ pkgs.testers.runNixOSTest {
 
     def web():
         return machine.succeed(
-            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/figaro/web.sock http://door/"
+            "curl -s -o /dev/null -w '%{http_code}' --max-time 60 --unix-socket /run/figaro/web.sock http://endpoint/"
         ).strip()
 
     def switch(toplevel, unit):
@@ -80,7 +80,7 @@ pkgs.testers.runNixOSTest {
         print(machine.succeed(f"journalctl -u {unit} --no-pager -o cat"))
         return prop(unit, "Result")
 
-    with subtest("in estate mode both doors are sockets and the angelus starts at boot"):
+    with subtest("in estate mode both endpoints are sockets and the angelus starts at boot"):
         machine.wait_for_unit("figaro.service")
         for s in sockets:
             machine.succeed(f"systemctl is-active {s}")
@@ -111,7 +111,7 @@ pkgs.testers.runNixOSTest {
         since = machine.succeed("date +%s").strip()
         codes = machine.succeed(
             "for i in $(seq 40); do "
-            "curl -s -o /dev/null -w '%{http_code}\\n' --max-time 10 --unix-socket /run/figaro/web.sock http://door/; "
+            "curl -s -o /dev/null -w '%{http_code}\\n' --max-time 10 --unix-socket /run/figaro/web.sock http://endpoint/; "
             "sleep 0.5; done"
         ).split()
         machine.succeed("sleep 3")

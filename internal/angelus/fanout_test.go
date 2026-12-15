@@ -273,7 +273,7 @@ func fanoutRemovalPatch() *form.Patch {
 }
 
 // An unboxed figaro held to a limit cannot grant its fork more than it
-// holds, through a trusted door (the local socket, in-process), even
+// holds, through a trusted endpoint (the local socket, in-process), even
 // though no box can verify the label: the daemon trusts it and refuses on
 // it regardless.
 func TestAnUnboxedFigaroCannotGrantItsForkMoreThanItHolds(t *testing.T) {
@@ -615,9 +615,9 @@ func TestARoleCapsForkAdmissionAndTheGrant(t *testing.T) {
 	}
 }
 
-// On the trusted door a label only narrows: a labeled figaro writes the
+// On the trusted endpoint a label only narrows: a labeled figaro writes the
 // self-class keys its scopes reach, and a protected key only below itself.
-func TestALabelOnlyNarrowsTheOwnersDoor(t *testing.T) {
+func TestALabelOnlyNarrowsTheOwnersEndpoint(t *testing.T) {
 	hs, b, outfit := fanoutHandlers(t)
 	x, _ := b.CreateConversation(outfit)
 	y, _ := b.CreateConversation(outfit)

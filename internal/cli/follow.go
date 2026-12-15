@@ -59,7 +59,7 @@ func (f *followed) watch(a *sdk.Aria) {
 		case a.Lapsed():
 			var err error
 			if next, err = sdk.DialAria(f.ep, f.handle); err != nil {
-				slog.Warn("the door ended the follow at its age limit and following again failed", "aria", f.ep.ID, "err", err)
+				slog.Warn("the endpoint ended the follow at its age limit and following again failed", "aria", f.ep.ID, "err", err)
 				return
 			}
 		case f.persist:

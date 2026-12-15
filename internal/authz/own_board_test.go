@@ -37,12 +37,12 @@ func plain(kv map[string]any, remove ...string) form.Patch {
 
 // A caller proven to be a figaro writes plain keys on that figaro's board
 // whatever its principal's roles and the figaro's own scopes say. A claim
-// alone proves nothing at a door that cannot pin it.
+// alone proves nothing at an endpoint that cannot pin it.
 func TestAFigaroWritesPlainKeysOnItsOwnBoardWithNoGrant(t *testing.T) {
 	p := narrowed(t, readerPolicy, map[string]string{"top": `["read:*"]`})
 	ok := func(context.Context, json.RawMessage) (any, error) { return "ok", nil }
 	h := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodSet: ok}, AriaHeader{}, Enforce(p))
-	local := WithDoor(WithSubject(context.Background(), subject(other)), DoorLocal)
+	local := WithEndpoint(WithSubject(context.Background(), subject(other)), EndpointLocal)
 	tool := WithToolOf(local, "kid")
 	set := func(ctx context.Context, on string, req rpc.SetRequest, claim string) error {
 		t.Helper()
@@ -98,9 +98,9 @@ func TestAFigaroWritesPlainKeysOnItsOwnBoardWithNoGrant(t *testing.T) {
 	}
 }
 
-// The host door serves host services, never a figaro: a claim there is not
-// bound to one, even when it names a figaro that runs in the door's box.
-func TestTheHostDoorProvesNoFigaroForItsOwnBoard(t *testing.T) {
+// The host endpoint serves host services, never a figaro: a claim there is not
+// bound to one, even when it names a figaro that runs in the endpoint's box.
+func TestTheHostEndpointProvesNoFigaroForItsOwnBoard(t *testing.T) {
 	f := lineageFakes(map[string]string{})
 	f.boxed = map[string]string{"kid": "judge"}
 	p := NewPolicies(me, f)
@@ -109,21 +109,21 @@ func TestTheHostDoorProvesNoFigaroForItsOwnBoard(t *testing.T) {
 	}
 	ok := func(context.Context, json.RawMessage) (any, error) { return "ok", nil }
 	h := Guard(map[string]jkrpc.HandlerFunc{rpc.MethodSet: ok}, AriaHeader{}, Enforce(p))
-	set := func(door Door) error {
+	set := func(endpoint Endpoint) error {
 		t.Helper()
 		raw, err := rpc.WithCaller(withAriaParams(t, "kid", rpc.SetRequest{Patch: plain(map[string]any{"mantra": "x"})}), "kid", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx := WithDoor(WithSubject(context.Background(), subject(BoxPrincipal("judge"))), door)
+		ctx := WithEndpoint(WithSubject(context.Background(), subject(BoxPrincipal("judge"))), endpoint)
 		_, err = Authenticated(AriaHeader{}, h[rpc.MethodSet])(ctx, raw)
 		return err
 	}
-	if err := set(DoorBox); err != nil {
-		t.Fatalf("the box door, claiming a figaro in its box: %v", err)
+	if err := set(EndpointBox); err != nil {
+		t.Fatalf("the box endpoint, claiming a figaro in its box: %v", err)
 	}
-	if err := set(DoorHost); err == nil {
-		t.Fatal("the host door wrote a box figaro's board by claiming it")
+	if err := set(EndpointHost); err == nil {
+		t.Fatal("the host endpoint wrote a box figaro's board by claiming it")
 	}
 }
 

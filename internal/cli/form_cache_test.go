@@ -55,7 +55,7 @@ func snapOf(t *testing.T, keys map[string]string) form.Snapshot {
 func ariasCache(t *testing.T) *formCache {
 	t.Helper()
 	t.Setenv("FIGARO_CACHE_DIR", t.TempDir())
-	return formCacheOf(sdk.Addr{Door: transport.Endpoint{Scheme: "unix", Address: "/run/test.sock"}, ID: rpc.AriasFormID})
+	return formCacheOf(sdk.Addr{Endpoint: transport.Endpoint{Scheme: "unix", Address: "/run/test.sock"}, ID: rpc.AriasFormID})
 }
 
 func shownKey(r *replica.Replica, key string) string {
@@ -171,12 +171,12 @@ func TestWithNoCacheTheFirstReadAsksForTheWholeList(t *testing.T) {
 }
 
 func TestOnlyCallerComputedFormsAreCached(t *testing.T) {
-	door := transport.Endpoint{Scheme: "unix", Address: "/run/test.sock"}
-	if formCacheOf(sdk.Addr{Door: door, ID: "0123456789abcdef"}) != nil {
+	endpoint := transport.Endpoint{Scheme: "unix", Address: "/run/test.sock"}
+	if formCacheOf(sdk.Addr{Endpoint: endpoint, ID: "0123456789abcdef"}) != nil {
 		t.Fatal("a figaro's own form got a list cache")
 	}
 	for _, id := range callerComputedForms {
-		if formCacheOf(sdk.Addr{Door: door, ID: id}) == nil {
+		if formCacheOf(sdk.Addr{Endpoint: endpoint, ID: id}) == nil {
 			t.Fatalf("%s has no cache", id)
 		}
 	}
@@ -198,8 +198,8 @@ func TestAReopenedAriasPitResumesFromItsCacheAcrossAChangeAndARestart(t *testing
 	require.NoError(t, seed.Close())
 
 	_, stop := serveStore(t, root, runDir)
-	door := transport.UnixEndpoint(filepath.Join(runDir, "angelus.sock"))
-	ep := sdk.Addr{Door: door, ID: rpc.AriasFormID}
+	endpoint := transport.UnixEndpoint(filepath.Join(runDir, "angelus.sock"))
+	ep := sdk.Addr{Endpoint: endpoint, ID: rpc.AriasFormID}
 	cache := formCacheOf(ep)
 	mantraIn := func(snap form.Snapshot) string {
 		for k, v := range snap.All() {
@@ -212,7 +212,7 @@ func TestAReopenedAriasPitResumesFromItsCacheAcrossAChangeAndARestart(t *testing
 	}
 	setMantra := func(m string) {
 		t.Helper()
-		a, err := sdk.DialAria(sdk.Addr{Door: door, ID: id}, nil)
+		a, err := sdk.DialAria(sdk.Addr{Endpoint: endpoint, ID: id}, nil)
 		require.NoError(t, err)
 		defer a.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

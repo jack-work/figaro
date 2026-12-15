@@ -1,6 +1,7 @@
 package troupe
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -38,7 +39,7 @@ type Entry struct {
 	Kind      Kind     `json:"kind"`
 	Troupe    string   `json:"troupe"`
 	Node      string   `json:"node"`
-	Door      string   `json:"door,omitempty"`
+	Endpoint  string   `json:"endpoint,omitempty"`
 	Owner     string   `json:"owner,omitempty"`
 	Version   uint64   `json:"version,omitempty"`
 	By        string   `json:"by,omitempty"`
@@ -63,15 +64,46 @@ func (e Entry) message() []byte {
 	case APIKey, APIKeyRevoke:
 		return e.apiKeyMessage()
 	}
-	body, _ := json.Marshal(struct {
-		Kind   Kind   `json:"kind"`
-		Troupe string `json:"troupe"`
-		Node   string `json:"node"`
-		Door   string `json:"door"`
-		Owner  string `json:"owner"`
-		At     int64  `json:"at"`
-	}{e.Kind, e.Troupe, e.Node, e.Door, e.Owner, e.At})
-	return append([]byte(entryDomain), body...)
+	return append([]byte(entryDomain), e.signedV1Body()...)
+}
+
+const v1SignedAddressKey = "door"
+
+func (e Entry) signedV1Body() []byte {
+	var b bytes.Buffer
+	field := func(sep byte, key string, v any) {
+		k, _ := json.Marshal(key)
+		val, _ := json.Marshal(v)
+		b.WriteByte(sep)
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(val)
+	}
+	field('{', "kind", e.Kind)
+	field(',', "troupe", e.Troupe)
+	field(',', "node", e.Node)
+	field(',', v1SignedAddressKey, e.Endpoint)
+	field(',', "owner", e.Owner)
+	field(',', "at", e.At)
+	b.WriteByte('}')
+	return b.Bytes()
+}
+
+func DecodeStored(raw []byte) (Entry, error) {
+	var e Entry
+	if err := json.Unmarshal(raw, &e); err != nil || e.Endpoint != "" {
+		return e, err
+	}
+	var v1 map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &v1); err != nil {
+		return e, err
+	}
+	if addr, ok := v1[v1SignedAddressKey]; ok {
+		if err := json.Unmarshal(addr, &e.Endpoint); err != nil {
+			return e, err
+		}
+	}
+	return e, nil
 }
 
 func (e Entry) ID() string {
@@ -95,8 +127,8 @@ func sign(e Entry, key crypto.Signer) (Entry, error) {
 	return e, nil
 }
 
-func SignJoin(key crypto.Signer, inter *x509.Certificate, troupe, node, door, owner string, at time.Time) (Entry, error) {
-	return sign(Entry{Kind: Join, Troupe: troupe, Node: node, Door: door, Owner: owner, At: at.UnixMilli(), Chain: [][]byte{inter.Raw}}, key)
+func SignJoin(key crypto.Signer, inter *x509.Certificate, troupe, node, endpoint, owner string, at time.Time) (Entry, error) {
+	return sign(Entry{Kind: Join, Troupe: troupe, Node: node, Endpoint: endpoint, Owner: owner, At: at.UnixMilli(), Chain: [][]byte{inter.Raw}}, key)
 }
 
 func SignLeave(key crypto.Signer, leaf, inter *x509.Certificate, troupe, node string, at time.Time) (Entry, error) {
@@ -164,8 +196,8 @@ func verify(e Entry, troupe string, root *x509.Certificate) (verified, error) {
 		}
 		pub = key
 	case Join:
-		if _, _, err := net.SplitHostPort(e.Door); err != nil {
-			return out, fmt.Errorf("door %q: %w", e.Door, err)
+		if _, _, err := net.SplitHostPort(e.Endpoint); err != nil {
+			return out, fmt.Errorf("endpoint %q: %w", e.Endpoint, err)
 		}
 		if err := ValidOwner(e.Owner); err != nil {
 			return out, err
@@ -182,8 +214,8 @@ func verify(e Entry, troupe string, root *x509.Certificate) (verified, error) {
 		}
 		pub = inter.PublicKey
 	case Leave:
-		if e.Door != "" || e.Owner != "" || len(out.chain) != 2 {
-			return out, errors.New("a leave carries the node's certificate and its issuer, and no door")
+		if e.Endpoint != "" || e.Owner != "" || len(out.chain) != 2 {
+			return out, errors.New("a leave carries the node's certificate and its issuer, and no endpoint")
 		}
 		leaf := out.chain[0]
 		if err := chainsTo(leaf, out.chain[1], root, at); err != nil {
@@ -200,8 +232,8 @@ func verify(e Entry, troupe string, root *x509.Certificate) (verified, error) {
 		}
 		pub = key
 	case Revoke:
-		if e.Door != "" || e.Owner != "" || len(out.chain) != 0 {
-			return out, errors.New("a revoke is signed by the root alone, and has no door")
+		if e.Endpoint != "" || e.Owner != "" || len(out.chain) != 0 {
+			return out, errors.New("a revoke is signed by the root alone, and has no endpoint")
 		}
 		pub = root.PublicKey
 	default:
@@ -247,7 +279,7 @@ func names(c *x509.Certificate, identity string) bool {
 
 type Member struct {
 	Node       string
-	Door       string
+	Endpoint   string
 	Owner      string
 	AdmittedBy string
 	Since      time.Time
@@ -421,7 +453,7 @@ func (l *Ledger) rebuild() {
 			m.Node, m.AdmittedBy, m.Since = e.Node, e.signer(), e.Time()
 		}
 		if e.At >= latest[e.Node] {
-			latest[e.Node], m.Door, m.Owner = e.At, e.Door, e.Owner
+			latest[e.Node], m.Endpoint, m.Owner = e.At, e.Endpoint, e.Owner
 		}
 		if e.signer() == e.Node && e.chain[0].NotAfter.After(m.SignsUntil) {
 			m.SignsUntil = e.chain[0].NotAfter

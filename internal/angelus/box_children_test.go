@@ -56,7 +56,7 @@ func childrenRig(t *testing.T, hostUsesHost bool) grantRig {
 }
 
 func hostBox() context.Context {
-	return authz.WithDoor(as("sandbox", "host@"+authz.BoxScope), authz.DoorBox)
+	return authz.WithEndpoint(as("sandbox", "host@"+authz.BoxScope), authz.EndpointBox)
 }
 
 type claimant struct {

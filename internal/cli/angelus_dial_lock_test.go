@@ -27,17 +27,17 @@ func TestTheLazyDialDoesNotHoldTheRenderLock(t *testing.T) {
 	}()
 
 	t.Setenv("FIGARO_TROUPE", "blackhole-"+t.Name())
-	k := doorKey{"blackhole-" + t.Name(), config.DefaultConfigDir(), boot.AngelusRuntimeDir()}
-	doorMu.Lock()
-	if doorCached == nil {
-		doorCached = map[doorKey]door{}
+	k := endpointKey{"blackhole-" + t.Name(), config.DefaultConfigDir(), boot.AngelusRuntimeDir()}
+	endpointMu.Lock()
+	if endpointCached == nil {
+		endpointCached = map[endpointKey]endpoint{}
 	}
-	doorCached[k] = door{ep: transport.Endpoint{Scheme: "wss", Address: "wss://" + ln.Addr().String()}, configured: true}
-	doorMu.Unlock()
+	endpointCached[k] = endpoint{ep: transport.Endpoint{Scheme: "wss", Address: "wss://" + ln.Addr().String()}, configured: true}
+	endpointMu.Unlock()
 	t.Cleanup(func() {
-		doorMu.Lock()
-		delete(doorCached, k)
-		doorMu.Unlock()
+		endpointMu.Lock()
+		delete(endpointCached, k)
+		endpointMu.Unlock()
 	})
 
 	in := &interactiveInput{mu: new(renderLock), loaded: &config.Loaded{}}

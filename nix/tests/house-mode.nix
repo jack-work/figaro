@@ -3,7 +3,7 @@ let
   probe = pkgs.writeText "house-probe" (builtins.concatStringsSep "; " [
     "echo uid=$(id -u)"
     "echo pwd=$(pwd)"
-    "test -S /run/figaro/angelus.sock && echo DOOR-VISIBLE || echo door-absent"
+    "test -S /run/figaro/angelus.sock && echo ENDPOINT-VISIBLE || echo endpoint-absent"
     "{ echo from-tool > written; } 2>/dev/null && echo wrote || echo write-refused"
   ]);
   standIn = {
@@ -149,14 +149,14 @@ pkgs.testers.runNixOSTest {
     house.wait_for_unit("user@1000.service")
     house.wait_for_unit("figaro-valet.socket", "alice")
 
-    with subtest("the door is the people's: figaro-door, 0660, in a directory they may cross"):
+    with subtest("the endpoint is the people's: figaro-endpoint, 0660, in a directory they may cross"):
         print(house.succeed("stat -c '%U %G %a %n' /run/figaro /run/figaro/angelus.sock"))
-        assert house.succeed("stat -c '%G %a' /run/figaro/angelus.sock").split() == ["figaro-door", "660"]
-        house.succeed("id -nG alice | grep -qw figaro-door && id -nG carol | grep -qw figaro-door")
+        assert house.succeed("stat -c '%G %a' /run/figaro/angelus.sock").split() == ["figaro-endpoint", "660"]
+        house.succeed("id -nG alice | grep -qw figaro-endpoint && id -nG carol | grep -qw figaro-endpoint")
         house.fail("id -nG alice | tr ' ' '\\n' | grep -qx figaro")
         house.fail("systemctl is-active figaro.service")
 
-    with subtest("the rendered config names the owner, the door users and no local tools"):
+    with subtest("the rendered config names the owner, the endpoint users and no local tools"):
         env = house.succeed("systemctl show figaro.service -p Environment --value")
         config_dir = [kv.split("=", 1)[1] for kv in env.split() if kv.startswith("FIGARO_CONFIG_BASE=")][0]
         rendered = house.succeed(f"cat {config_dir}/config.toml")
@@ -172,7 +172,7 @@ pkgs.testers.runNixOSTest {
         house.succeed("systemctl is-active figaro.service")
         assert house.succeed("ps -o user= -p $(systemctl show -p MainPID --value figaro.service)").strip() == "figaro"
 
-    with subtest("a person outside the door, and the daemon's own uid, are refused"):
+    with subtest("a person outside the endpoint, and the daemon's own uid, are refused"):
         refused("bob", "figaro ls --json")
         daemon_uid_refused("new -j -O boxed -- hello")
         refused("carol", "figaro new -j -O boxed -- hello")
@@ -192,10 +192,10 @@ pkgs.testers.runNixOSTest {
         out = refused("alice", "figaro new -j -O bare -S system.sandbox=local -- hello")
         assert "local_tools = false" in out, out
 
-    with subtest("the valet's door is the daemon's, reachable by alice's valet alone"):
-        print(house.succeed("stat -c '%U %G %a %n' /run/figaro/boxes /run/figaro/boxes/valet-alice /run/figaro/boxes/valet-alice/door.sock /run/figaro-valet/alice/exec.sock"))
-        assert house.succeed("stat -c '%G %a' /run/figaro/boxes/valet-alice/door.sock").split() == ["figaro-valet-alice", "660"]
-        house.fail("su - carol -c 'test -r /run/figaro/boxes/valet-alice/door.sock'")
+    with subtest("the valet's endpoint is the daemon's, reachable by alice's valet alone"):
+        print(house.succeed("stat -c '%U %G %a %n' /run/figaro/boxes /run/figaro/boxes/valet-alice /run/figaro/boxes/valet-alice/endpoint.sock /run/figaro-valet/alice/exec.sock"))
+        assert house.succeed("stat -c '%G %a' /run/figaro/boxes/valet-alice/endpoint.sock").split() == ["figaro-valet-alice", "660"]
+        house.fail("su - carol -c 'test -r /run/figaro/boxes/valet-alice/endpoint.sock'")
         doc = json.loads(alice("figaro doctor mode -j"))
         print(doc)
         assert doc["mode"] == "house" and doc["valet"]["answers"] is True, doc
@@ -209,7 +209,7 @@ pkgs.testers.runNixOSTest {
         shown = alice(f"figaro show {fig}")
         print(shown)
         assert "uid=1000" in shown and "pwd=/home/alice/dev/work" in shown and "wrote" in shown, shown
-        assert "door-absent" in shown and "DOOR-VISIBLE" not in shown, shown
+        assert "endpoint-absent" in shown and "ENDPOINT-VISIBLE" not in shown, shown
         assert house.succeed("stat -c %U /home/alice/dev/work/written").strip() == "alice"
 
     with subtest("the owner binding: alice applies a managed fan-out, the daemon's uid cannot"):

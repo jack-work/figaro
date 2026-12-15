@@ -47,7 +47,7 @@ func TestTheOwnerCanWidenWhoSetsRetention(t *testing.T) {
 func TestANamedWriterPassesTheCallerKeyCheck(t *testing.T) {
 	hs, _, _ := demoteHandlers(t)
 	gary := jkauthz.Principal{Kind: "user", ID: "gary"}
-	ctx := authz.WithSubject(authz.WithDoor(context.Background(), authz.DoorWeb), jkauthz.Subject{Principal: gary})
+	ctx := authz.WithSubject(authz.WithEndpoint(context.Background(), authz.EndpointWeb), jkauthz.Subject{Principal: gary})
 	mode := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.KeyRetentionMode: json.RawMessage(`"none"`)}, nil)
 	if err := hs.h.refuseCallerKeys(ctx, lineage{}, form.Snapshot{}, &mode); err == nil {
 		t.Fatal("a caller nobody named set system.retention.mode")

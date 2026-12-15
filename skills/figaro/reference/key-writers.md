@@ -8,7 +8,7 @@ any caller with write access to the form may set it, the figaro itself included.
 
 ## owner
 
-Set or removed only by the owner: the local door, an in-process call, or the owner's principal. Every other caller, a box included, is refused. A box may still set or remove `system.retired` on the figaros inside it, so it unretires them as well as retiring them; that is intended. Removing `system.retired` unretires, and for any other caller that removal is refused like a set.
+Set or removed only by the owner: the local endpoint, an in-process call, or the owner's principal. Every other caller, a box included, is refused. A box may still set or remove `system.retired` on the figaros inside it, so it unretires them as well as retiring them; that is intended. Removing `system.retired` unretires, and for any other caller that removal is refused like a set.
 
 - `lifecycle.status` and everything under it
 - `succession-policy` and everything under it
@@ -33,7 +33,7 @@ Set or removed only by the owner: the local door, an in-process call, or the own
 
 ## lineage
 
-Set by the owner, or by an ancestor figaro through its box door, and a figaro gives only what it holds. A figaro never sets its own.
+Set by the owner, or by an ancestor figaro through its box endpoint, and a figaro gives only what it holds. A figaro never sets its own.
 
 - `target-aria` and everything under it
 - `system.sandbox` and everything under it

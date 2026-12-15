@@ -133,19 +133,19 @@ func (v Valet) fenceFor(scope string, grants []Grant) (Fence, error) {
 			fmt.Fprintf(v.Log, "valet: %s: grant of %s skipped: %v\n", scope, g.Path, err)
 		}
 	}
-	door := ""
-	if v.Door != "" {
-		if _, err := os.Stat(v.Door); err == nil {
-			door = v.Door
+	endpoint := ""
+	if v.Endpoint != "" {
+		if _, err := os.Stat(v.Endpoint); err == nil {
+			endpoint = v.Endpoint
 		}
 	}
 	return Fence{
-		Root:    root,
-		Home:    v.Home,
-		Scratch: scratch,
-		Door:    door,
-		Grants:  GrantMounts(live),
-		Hide:    hidden,
+		Root:     root,
+		Home:     v.Home,
+		Scratch:  scratch,
+		Endpoint: endpoint,
+		Grants:   GrantMounts(live),
+		Hide:     hidden,
 	}, nil
 }
 
@@ -265,8 +265,8 @@ func RunFenced(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if plan.Fence.Door != "" {
-		if err := srv.CallBackThrough(plan.Fence.Door); err != nil {
+	if plan.Fence.Endpoint != "" {
+		if err := srv.CallBackThrough(plan.Fence.Endpoint); err != nil {
 			return err
 		}
 	}

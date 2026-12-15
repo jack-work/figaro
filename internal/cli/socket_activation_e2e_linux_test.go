@@ -80,7 +80,7 @@ func startQueued(t *testing.T, c *exec.Cmd) (<-chan error, *strings.Builder) {
 	return done, out
 }
 
-// Defends stage 2 of the deployment modes: a daemon handed its CLI door by
+// Defends stage 2 of the deployment modes: a daemon handed its CLI endpoint by
 // the service manager serves it, leaves the path to the manager when it
 // stops, and a call queued while nothing runs is answered by the next start.
 func TestSocketActivatedDaemonServesAndLeavesTheManagersSocket(t *testing.T) {

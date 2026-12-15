@@ -26,7 +26,7 @@ func boxAttach(t *testing.T, c *jkrpc.Client, ref string) (rpc.AttachResponse, e
 // through the role: attach answers who holds it and that the box may only
 // send, and the prompt lands. Nothing it may not read is shown.
 func TestABoxSendsToASeatItMayNotRead(t *testing.T) {
-	d := boxDoorRigWith(t, guardPolicy, "true")
+	d := boxEndpointRigWith(t, guardPolicy, "true")
 	seat, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestABoxSendsToASeatItMayNotRead(t *testing.T) {
 }
 
 func TestABoxThatMayNotSendToASeatIsRefused(t *testing.T) {
-	d := boxDoorRigWith(t, guardPolicy, "true")
+	d := boxEndpointRigWith(t, guardPolicy, "true")
 	seat, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +109,7 @@ func TestABoxThatMayNotSendToASeatIsRefused(t *testing.T) {
 // daemon, and a seat that reaches no aria is refused without naming its
 // target. A box that may read the seat's form still sees its holder.
 func TestABoxSendingToASeatLearnsNotItsHolder(t *testing.T) {
-	d := boxDoorRigWith(t, guardPolicy, `echo "$FIGARO_ARIA"`)
+	d := boxEndpointRigWith(t, guardPolicy, `echo "$FIGARO_ARIA"`)
 	seat, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestABoxSendingToASeatLearnsNotItsHolder(t *testing.T) {
 // A grant that names a seat's form but not its holder lets the daemon resolve
 // the seat and nothing more: the send is refused, naming only the seat.
 func TestASendGrantOnASeatsFormIsRefusedWithoutNamingItsHolder(t *testing.T) {
-	d := boxDoorRigWith(t, guardPolicy, "true")
+	d := boxEndpointRigWith(t, guardPolicy, "true")
 	seat, err := d.create(asOwner(), "mock")
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestASendGrantOnASeatsFormIsRefusedWithoutNamingItsHolder(t *testing.T) {
 // holder to a box that may only send; a box that may read the seat's form
 // is told which holder and why.
 func TestASeatWhoseHolderTakesNoPromptNamesItOnlyToAReader(t *testing.T) {
-	d := boxDoorRigWith(t, guardPolicy, "true")
+	d := boxEndpointRigWith(t, guardPolicy, "true")
 	const missing = "0123456789abcdef0123456789abcdef"
 	for name, holderOf := range map[string]func() string{
 		"reaped":  func() string { return d.stoppedSeat(t, func(m *store.AriaMeta) { m.ReapedAtMS = 1 }) },
@@ -209,7 +209,7 @@ func TestASeatWhoseHolderTakesNoPromptNamesItOnlyToAReader(t *testing.T) {
 	}
 }
 
-func (d doorRig) stoppedSeat(t *testing.T, mark func(*store.AriaMeta)) string {
+func (d endpointRig) stoppedSeat(t *testing.T, mark func(*store.AriaMeta)) string {
 	t.Helper()
 	seat, err := d.create(asOwner(), "mock")
 	if err != nil {

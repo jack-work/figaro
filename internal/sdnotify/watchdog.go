@@ -32,7 +32,7 @@ func (w *Watchdog) Run(ctx context.Context) {
 		}
 		if !w.stopping.Load() {
 			if err := w.probe(ctx); err != nil {
-				slog.Warn("watchdog: the door did not answer status; no keep-alive sent", "err", err)
+				slog.Warn("watchdog: the endpoint did not answer status; no keep-alive sent", "err", err)
 				continue
 			}
 		}

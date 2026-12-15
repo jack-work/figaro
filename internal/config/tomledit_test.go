@@ -61,9 +61,9 @@ func TestATableDeleteTakesItsSubtablesAndNothingElse(t *testing.T) {
 }
 
 func TestAKeyDeleteLeavesItsNeighbours(t *testing.T) {
-	src := "[door.tls]\nlisten = \"a\"\nadvertise = \"b\" # x\n"
-	got := editedFile(t, src, DeleteKey("door", "tls", "advertise"))
-	if got != "[door.tls]\nlisten = \"a\"\n" {
+	src := "[endpoint.tls]\nlisten = \"a\"\nadvertise = \"b\" # x\n"
+	got := editedFile(t, src, DeleteKey("endpoint", "tls", "advertise"))
+	if got != "[endpoint.tls]\nlisten = \"a\"\n" {
 		t.Fatalf("got\n%s", got)
 	}
 }
