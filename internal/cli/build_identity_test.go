@@ -93,6 +93,8 @@ func TestBuildHandshakeAcrossReleases(t *testing.T) {
 		{"dev cli against a release", daemonIdentity{build: b, release: "0.52.4", protocol: rpc.ProtocolVersion}, a, "", handshakeRefuse},
 		{"unknown cli against a release", daemonIdentity{build: b, release: "0.52.4", protocol: rpc.ProtocolVersion}, "", "", handshakeCLIUnknown},
 		{"pre-protocol daemon of another release", daemonIdentity{build: b, release: ""}, a, "0.52.4", handshakeRefuse},
+		{"a 0.103 daemon", daemonIdentity{build: b, release: "0.103.9", protocol: rpc.Protocol1}, a, "0.104.0", handshakeProtocolMismatch},
+		{"a 0.104 daemon to a CLI that said hello 2", daemonIdentity{build: b, release: "0.104.1", protocol: rpc.ProtocolVersion, protocols: []int{rpc.Protocol1, rpc.ProtocolVersion}}, a, "0.104.0", handshakeOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -219,5 +221,18 @@ func TestAProtocolMismatchIsRefusedWithTheRestartCommand(t *testing.T) {
 	}
 	if v := buildHandshake(d, "8e92e2677ac0", "0.102.0"); v != handshakeProtocolMismatch {
 		t.Fatalf("verdict = %v, want a protocol mismatch", v)
+	}
+}
+
+// A 0.104 CLI against a 0.103 daemon: the daemon refused its hello 2 and its
+// status lists no protocols, so the refusal says which release it is.
+func TestAProtocol1DaemonIsNamedInTheMismatch(t *testing.T) {
+	old := daemonIdentity{build: "b7e91d23aaaa", release: "0.103.9", protocol: rpc.Protocol1}
+	if got := protocolMismatchNotice(old, "8e92e2677ac0", "0.104.0"); !strings.Contains(got, "figaro 0.103 or older") {
+		t.Fatalf("notice does not name a 0.103 daemon:\n%s", got)
+	}
+	other := daemonIdentity{build: "b7e91d23aaaa", release: "0.105.0", protocol: rpc.ProtocolVersion + 1, protocols: []int{rpc.ProtocolVersion, rpc.ProtocolVersion + 1}}
+	if got := protocolMismatchNotice(other, "8e92e2677ac0", "0.104.0"); strings.Contains(got, "0.103") {
+		t.Fatalf("notice names 0.103 for a newer daemon:\n%s", got)
 	}
 }

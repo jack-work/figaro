@@ -16,14 +16,15 @@ import (
 	"github.com/jack-work/jkrpc"
 )
 
-// A node answering a passage as one of another protocol would (0: figaro
-// 0.103, which names none) is refused by the dialer before any call.
+// A node answering a passage as one of another protocol would is refused by
+// the dialer before any call; until 0.105.0 that excludes figaro 0.103,
+// which names none.
 func TestADialerRefusesANodeOfAnotherProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		protocol int
 		refused  bool
 	}{
-		{0, true},
+		{0, false},
 		{rpc.ProtocolVersion + 1, true},
 		{rpc.ProtocolVersion, false},
 	} {
@@ -60,16 +61,17 @@ func TestADialerRefusesANodeOfAnotherProtocol(t *testing.T) {
 	}
 }
 
-// A passage naming another protocol, or none (figaro 0.103), is answered
-// with an error the old node reads as a refusal, and the connection serves
-// nothing.
+// A passage naming another protocol is answered with an error the other
+// node reads as a refusal, and the connection serves nothing; until 0.105.0
+// one naming none (figaro 0.103) or 1 is served.
 func TestAnEndpointRefusesAPassageOfAnotherProtocol(t *testing.T) {
 	for _, tc := range []struct {
 		passage string
 		refused bool
 	}{
-		{`{}`, true},
-		{`{"protocol":1}`, true},
+		{`{}`, false},
+		{`{"protocol":1}`, false},
+		{`{"protocol":3}`, true},
 		{`{"protocol":2}`, false},
 	} {
 		p := peertest.NewPKI(t, "fed")

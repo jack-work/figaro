@@ -97,6 +97,8 @@ func TestAnyConnectionWithAnIssuerSessionLapsesAtTheTokenExpiry(t *testing.T) {
 	conn, err := net.Dial("unix", path)
 	require.NoError(t, err)
 	defer conn.Close()
+	_, err = conn.Write(helloNotice)
+	require.NoError(t, err)
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
 	line, err := bufio.NewReader(conn).ReadBytes('\n')
 	require.NoError(t, err, "the connection ended without saying why")

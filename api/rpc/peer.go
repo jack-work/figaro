@@ -31,7 +31,7 @@ type PassageAnswer struct {
 }
 
 func PassageProtocolError(node string, theirs int) error {
-	if theirs == ProtocolVersion {
+	if theirs == ProtocolVersion || protocol1Passage(theirs) {
 		return nil
 	}
 	if theirs == 0 {

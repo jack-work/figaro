@@ -81,7 +81,7 @@ func (h *handlers) troupeEntries(ctx context.Context, params json.RawMessage) (a
 	if notPeer != nil && len(added) > 0 {
 		resp.Reached, resp.Unreachable = h.spread(ctx)
 	}
-	resp.Entries = troupe.Encode(m.Entries())
+	resp.Entries = rpc.Protocol1EntriesOut(rpc.ConnProtocol(ctx), troupe.Encode(m.Entries()))
 	resp.Version, resp.Policy = m.Version(), m.PolicyVersion()
 	return resp, nil
 }

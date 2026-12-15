@@ -209,6 +209,7 @@ func TestWebEndpointClosesAConnectionAtItsMaxAge(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	require.NoError(t, c.Write(ctx, websocket.MessageText, helloNotice))
 	start := time.Now()
 	_, notice, err := c.Read(ctx)
 	require.NoError(t, err, "the endpoint closed without saying why")

@@ -19,7 +19,8 @@ import (
 )
 
 type follower struct {
-	srv *jkrpc.Server
+	srv      *jkrpc.Server
+	protocol func() int
 
 	mu     sync.Mutex
 	hubs   map[*ariaHub]struct{}
@@ -158,7 +159,7 @@ func (f *follower) link(ctx context.Context, d *peer.Dialer, node string, p rpc.
 		}
 	}
 	fresh, err := d.Open(ctx, node, p, func(method string, params json.RawMessage) {
-		f.notify(method, params)
+		f.notify(rpc.Protocol1Relay(method, f.connProtocol()), params)
 	})
 	if err != nil {
 		return nil, err
@@ -266,6 +267,7 @@ func (a *Angelus) holdsRole(sub jkauthz.Subject) bool {
 
 func (a *Angelus) handleConn(ctx context.Context, endpoint authz.Endpoint, conn io.ReadWriteCloser) {
 	ctx = authz.WithEndpoint(ctx, endpoint)
+	ctx = rpc.WithConnProtocol(ctx, rpc.HellolessProtocol)
 	if a.Handlers == nil {
 		conn.Close()
 		return
@@ -281,7 +283,7 @@ func (a *Angelus) handleConn(ctx context.Context, endpoint authz.Endpoint, conn 
 		endWith(conn, err)
 	})
 	defer out.Close()
-	f := &follower{hubs: map[*ariaHub]struct{}{}}
+	f := &follower{hubs: map[*ariaHub]struct{}{}, protocol: func() int { return rpc.ConnProtocol(ctx) }}
 	rc := jkrpc.NewConn(capFrames(out, maxEndpointFrame))
 	f.srv = jkrpc.NewServer(rc, a.Handlers)
 	defer f.close()
@@ -309,7 +311,7 @@ func (a *Angelus) handleConn(ctx context.Context, endpoint authz.Endpoint, conn 
 			}
 			continue
 		case <-lapsed:
-			_ = f.srv.Notify(rpc.MethodEndpointLapsed, rpc.EndpointLapsed{Reason: why, AfterMS: time.Since(life.born).Milliseconds()})
+			_ = f.srv.Notify(rpc.Protocol1LapseMethod(rpc.ConnProtocol(ctx)), rpc.EndpointLapsed{Reason: why, AfterMS: time.Since(life.born).Milliseconds()})
 			out.drain(lapseNoticeGrace)
 			if end != nil {
 				end(errors.New(why))
@@ -317,7 +319,7 @@ func (a *Angelus) handleConn(ctx context.Context, endpoint authz.Endpoint, conn 
 			f.srv.Stop()
 		case <-ctx.Done():
 			if shut := endpointShut(ctx); shut != nil {
-				_ = f.srv.Notify(rpc.MethodEndpointLapsed, rpc.EndpointLapsed{Reason: shut.Reason})
+				_ = f.srv.Notify(rpc.Protocol1LapseMethod(rpc.ConnProtocol(ctx)), rpc.EndpointLapsed{Reason: shut.Reason})
 				out.drain(shut.noticeGrace())
 			}
 			f.srv.Stop()
@@ -393,4 +395,11 @@ func (l *lifetime) next() (time.Time, string, <-chan struct{}, context.CancelCau
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.due, l.why, l.moved, l.end
+}
+
+func (f *follower) connProtocol() int {
+	if f.protocol == nil {
+		return rpc.ProtocolVersion
+	}
+	return f.protocol()
 }

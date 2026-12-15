@@ -3,6 +3,7 @@ package angelus_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -95,6 +96,9 @@ func forge(t *testing.T, path string, header http.Header) (*edgeClient, *http.Re
 	}
 	c.SetReadLimit(64 << 20)
 	t.Cleanup(func() { c.CloseNow() })
+	if err := c.Write(ctx, websocket.MessageText, edgeHello); err != nil {
+		return nil, resp, err
+	}
 	return &edgeClient{t: t, c: c}, resp, nil
 }
 
@@ -212,3 +216,5 @@ func TestTheWebEndpointEndToEndAgainstForgedEdgeHeaders(t *testing.T) {
 	r = owner.call(rpc.MethodContext, onAria(owned, nil))
 	require.Nil(t, r.Error)
 }
+
+var edgeHello = []byte(fmt.Sprintf(`{"jsonrpc":"2.0","method":%q,"params":{"version":%d}}`, rpc.MethodHello, rpc.ProtocolVersion))

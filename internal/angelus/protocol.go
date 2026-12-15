@@ -348,10 +348,11 @@ func (h *handlers) hello(ctx context.Context, params json.RawMessage) (any, erro
 			return nil, err
 		}
 	}
-	if req.Version != rpc.ProtocolVersion {
+	if !rpc.Protocol1Accepts(req.Version) {
 		return nil, fmt.Errorf("protocol version %d; this node speaks %d", req.Version, rpc.ProtocolVersion)
 	}
-	return rpc.HelloResponse{Version: rpc.ProtocolVersion, Capabilities: daemonCapabilities, Node: h.nodeID(), Principal: authz.PrincipalOf(ctx)}, nil
+	rpc.Protocol1Record(ctx, req.Version)
+	return rpc.HelloResponse{Version: req.Version, Capabilities: daemonCapabilities, Node: h.nodeID(), Principal: authz.PrincipalOf(ctx)}, nil
 }
 
 func (h *handlers) endpointPresent(ctx context.Context, params json.RawMessage) (any, error) {

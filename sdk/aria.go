@@ -73,6 +73,7 @@ func DialAriaWith(a Addr, onNotify NotifyHandler, tap transport.Tap) (*Aria, err
 		}
 	})
 	close(ready)
+	helloFirst(c.cli)
 	if a.Endpoint.Bearer != nil {
 		go keepPresented(c.cli, a.Endpoint.Bearer)
 	}

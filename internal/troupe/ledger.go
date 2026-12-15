@@ -509,7 +509,7 @@ func Decode(raw []json.RawMessage) ([]Entry, error) {
 	out := make([]Entry, 0, len(raw))
 	for i, r := range raw {
 		var e Entry
-		if err := json.Unmarshal(r, &e); err != nil {
+		if err := json.Unmarshal(rpc.Protocol1AddressIn(r), &e); err != nil {
 			return nil, fmt.Errorf("entry %d: %w", i, err)
 		}
 		out = append(out, e)

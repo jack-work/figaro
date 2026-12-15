@@ -9,7 +9,9 @@ capabilities.
 
 - **Protocol.** `rpc.ProtocolVersion` changes only when the wire breaks: a
   method renamed or removed, a field that changes type or meaning, a frame
-  an older side cannot read. A different protocol is refused.
+  an older side cannot read. A server accepts the current and the previous
+  protocol for one minor (see "Adding something to the wire"); any other is
+  refused.
 - **Versioning.** A minor release (0.52 to 0.53) only for a break of
   wire, store, config or CLI; everything else is a patch (0.52.4 to
   0.52.5), new methods and optional fields included, as 0.56.1's
@@ -156,8 +158,19 @@ capability's name in the error.
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
 3. Anything else, including any rename, removal or type or encoding change
-   of a wire field: bump `ProtocolVersion`, in a minor release. There are no
-   compat shims. `api/rpc/testdata/wire_shape/release.json` is the wire shape
+   of a wire field: bump `ProtocolVersion`, in a minor release. For that one
+   minor the server also accepts the previous protocol, so clients and peers
+   move at their own pace: every client of this release says hello first,
+   so a connection that never does is the previous release's client; a
+   hello names its version and is answered in it, status reports the
+   connection's protocol and lists the ones served, a node's passage names
+   its protocol (none means the previous one), and
+   whatever differs is said the old way to a connection of the old
+   protocol. Every difference is one function in `api/rpc/protocol<N>.go`,
+   and the next minor deletes the file. `TestThePreviousProtocolsNamesLiveInOneFile`
+   refuses a name of the previous protocol, as that file lists them,
+   spelled anywhere else in `api/rpc`. Nothing else
+   is a shim: a client always sends the current protocol. `api/rpc/testdata/wire_shape/release.json` is the wire shape
    of the last release (each exported `api/rpc` struct's JSON names, Go
    kinds and tag options, the types with a custom marshaller, and the
    exported string constants), with the version and protocol it was recorded

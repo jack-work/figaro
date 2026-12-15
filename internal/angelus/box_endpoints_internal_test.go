@@ -47,6 +47,9 @@ func holdEndpoint(t *testing.T, path string) *heldEndpoint {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := nc.Write(helloNotice); err != nil {
+		t.Fatal(err)
+	}
 	h := &heldEndpoint{lapsed: make(chan string, 4)}
 	h.c = jkrpc.NewClient(jkrpc.NewConn(nc), func(method string, params json.RawMessage) {
 		if method == rpc.MethodEndpointLapsed {

@@ -41,6 +41,7 @@ func DialAngelus(ep transport.Endpoint) (*Angelus, error) {
 		return nil, err
 	}
 	cli := jkrpc.NewClient(conn, nil)
+	helloFirst(cli)
 	if ep.Bearer != nil {
 		go keepPresented(cli, ep.Bearer)
 	}
@@ -585,4 +586,10 @@ func (c *Angelus) Reroute(ctx context.Context, req rpc.RerouteRequest) (*rpc.Set
 	var resp rpc.SetResponse
 	err := c.call(ctx, rpc.MethodReroute, req, &resp)
 	return &resp, err
+}
+
+func helloFirst(cli *jkrpc.Client) {
+	sent, unwaited := context.WithCancel(context.Background())
+	unwaited()
+	_ = cli.Call(sent, rpc.MethodHello, rpc.HelloRequest{Version: rpc.ProtocolVersion}, nil)
 }

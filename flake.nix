@@ -134,6 +134,7 @@
         goEnv = cgo: ''
           export HOME=$TMPDIR GOCACHE=$TMPDIR/go-cache GOPATH=$TMPDIR/go
           export GOFLAGS="-mod=vendor" GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=${cgo}
+          export SOURCE_DATE_EPOCH=${toString self.lastModified}
         '';
         goCheck = { name, cgo ? "0", inputs ? [ ], script }: pkgs.runCommand "figaro-${name}" {
           nativeBuildInputs = [ figaro.go ] ++ inputs;

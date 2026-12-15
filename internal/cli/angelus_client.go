@@ -306,8 +306,15 @@ func protocolMismatchNotice(d daemonIdentity, mine, mineRelease string) string {
 		"(daemon %d, CLI %d) and cannot work together.\n"+
 		"Restart the daemon to pick up the installed version:\n"+
 		"  systemctl --user restart figaro.service\n"+
-		"(or `figaro stop` when it is not a unit).",
-		describeBuild(d.build, d.release), describeBuild(mine, mineRelease), d.protocol, rpc.ProtocolVersion)
+		"(or `figaro stop` when it is not a unit).%s",
+		describeBuild(d.build, d.release), describeBuild(mine, mineRelease), d.protocol, rpc.ProtocolVersion, protocol1Note(d))
+}
+
+func protocol1Note(d daemonIdentity) string {
+	if n := rpc.Protocol1MismatchNote(d.protocol, d.protocols); n != "" {
+		return "\n" + n + "."
+	}
+	return ""
 }
 
 func checkTroupeBuild(st *rpc.StatusResponse, label string) {
@@ -320,8 +327,8 @@ func checkTroupeBuild(st *rpc.StatusResponse, label string) {
 	case handshakeProtocolMismatch:
 		die("the daemon at %s speaks protocol %d and this CLI speaks %d:\n"+
 			"  daemon %s\n  cli    %s\n"+
-			"use a figaro of the daemon's release line.", label, d.protocol, rpc.ProtocolVersion,
-			describeBuild(d.build, d.release), describeBuild(mine, boot.BuildRelease()))
+			"use a figaro of the daemon's release line.%s", label, d.protocol, rpc.ProtocolVersion,
+			describeBuild(d.build, d.release), describeBuild(mine, boot.BuildRelease()), protocol1Note(d))
 	case handshakeRefuse:
 		die("the daemon at %s is a different build than this CLI:\n"+
 			"  daemon %s\n  cli    %s\n"+
@@ -334,14 +341,15 @@ func checkTroupeBuild(st *rpc.StatusResponse, label string) {
 }
 
 type daemonIdentity struct {
-	build    string
-	release  string
-	protocol int
-	caps     []rpc.Capability
+	build     string
+	release   string
+	protocol  int
+	protocols []int
+	caps      []rpc.Capability
 }
 
 func identityOf(st *rpc.StatusResponse) daemonIdentity {
-	return daemonIdentity{build: st.Build, release: st.Release, protocol: st.Protocol, caps: st.Capabilities}
+	return daemonIdentity{build: st.Build, release: st.Release, protocol: st.Protocol, protocols: st.Protocols, caps: st.Capabilities}
 }
 
 func buildHandshake(d daemonIdentity, mine, mineRelease string) handshakeVerdict {

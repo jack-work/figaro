@@ -103,6 +103,9 @@ func dialBox(path string) (*boxCaller, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := fmt.Fprintf(nc, `{"jsonrpc":"2.0","method":%q,"params":{"version":%d}}`+"\n", rpc.MethodHello, rpc.ProtocolVersion); err != nil {
+		return nil, err
+	}
 	b := &boxCaller{lapsed: make(chan string, 4)}
 	b.c = jkrpc.NewClient(jkrpc.NewConn(nc), func(method string, params json.RawMessage) {
 		if method != rpc.MethodEndpointLapsed {

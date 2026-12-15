@@ -100,6 +100,7 @@ type StatusResponse struct {
 	Build        string       `json:"build,omitempty"`
 	Release      string       `json:"release,omitempty"`
 	Protocol     int          `json:"protocol,omitempty"`
+	Protocols    []int        `json:"protocols,omitempty"`
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	Node         string       `json:"node,omitempty"`
 	Cwd          string       `json:"cwd,omitempty"`

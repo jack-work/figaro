@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -28,6 +29,7 @@ func serveRequests(ctx context.Context, conn *jkrpc.Conn, handlers map[string]jk
 			}
 			return fmt.Errorf("recv: %w", err)
 		}
+		rpc.Protocol1RecordHello(ctx, msg.Method, msg.Params)
 		if !msg.IsRequest() {
 			continue
 		}

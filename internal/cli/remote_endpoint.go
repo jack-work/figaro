@@ -345,7 +345,7 @@ var checkRoutedEndpoint = func(ep transport.Endpoint) (string, error) {
 	d, mine := identityOf(st), boot.BuildRevision()
 	switch buildHandshake(d, mine, boot.BuildRelease()) {
 	case handshakeProtocolMismatch:
-		return "", fmt.Errorf("the daemon at %s speaks protocol %d and this CLI speaks %d", ep.Address, d.protocol, rpc.ProtocolVersion)
+		return "", fmt.Errorf("the daemon at %s speaks protocol %d and this CLI speaks %d%s", ep.Address, d.protocol, rpc.ProtocolVersion, protocol1Note(d))
 	case handshakeRefuse:
 		return "", fmt.Errorf("the daemon at %s is build %s and this CLI is %s, and it reports no protocol to check", ep.Address, short12(d.build), short12(mine))
 	}

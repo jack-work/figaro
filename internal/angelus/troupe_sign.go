@@ -55,7 +55,7 @@ func (h *handlers) troupeIdentity(ctx context.Context, params json.RawMessage) (
 
 func (h *handlers) troupeSign(ctx context.Context, params json.RawMessage) (any, error) {
 	var req rpc.TroupeSignRequest
-	if err := json.Unmarshal(params, &req); err != nil {
+	if err := json.Unmarshal(rpc.Protocol1AddressIn(params), &req); err != nil {
 		return nil, err
 	}
 	via, notPeer := asPeerNode(ctx, rpc.MethodTroupeSign)
@@ -140,7 +140,7 @@ func (h *handlers) troupeSign(ctx context.Context, params json.RawMessage) (any,
 	} else {
 		slog.Info("troupe: signed a node in", "node", req.Node, "endpoint", req.Endpoint, "by", authz.PrincipalText(authz.PrincipalOf(ctx)), "asked_ms", req.TTLMillis, "until", leaf.NotAfter.Format(time.RFC3339))
 	}
-	return rpc.TroupeSignResponse{Chain: [][]byte{leaf.Raw, inter.Raw}, Root: root.Raw, Entries: troupe.Encode(m.Entries()), TTLMillis: leaf.NotAfter.Sub(now).Milliseconds()}, nil
+	return rpc.TroupeSignResponse{Chain: [][]byte{leaf.Raw, inter.Raw}, Root: root.Raw, Entries: rpc.Protocol1EntriesOut(rpc.ConnProtocol(ctx), troupe.Encode(m.Entries())), TTLMillis: leaf.NotAfter.Sub(now).Milliseconds()}, nil
 }
 
 func checkSignRequest(req rpc.TroupeSignRequest) (ed25519.PublicKey, error) {

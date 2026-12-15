@@ -74,9 +74,10 @@ func (d *Dialer) untrack(l *Link) {
 const defaultDialTimeout = 10 * time.Second
 
 type Link struct {
-	node   string
-	cli    *jkrpc.Client
-	dialer *Dialer
+	node     string
+	cli      *jkrpc.Client
+	dialer   *Dialer
+	protocol int
 }
 
 func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify jkrpc.NotifyFunc) (*Link, error) {
@@ -115,7 +116,7 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 			d.Versions.Presented(node, certs[0])
 		}
 	}
-	l := &Link{node: node, cli: jkrpc.NewClient(jkrpc.NewConn(conn), onNotify), dialer: d}
+	l := &Link{node: node, cli: jkrpc.NewClient(jkrpc.NewConn(conn), onNotify), dialer: d, protocol: rpc.PeerProtocol(theirs.Protocol)}
 	d.track(l)
 	return l, nil
 }
@@ -181,6 +182,7 @@ func (l *Link) Resolve(ctx context.Context, refs []string) (rpc.NodeResolveRespo
 }
 
 func (l *Link) TroupeEntries(ctx context.Context, req rpc.TroupeEntriesRequest) (rpc.TroupeEntriesResponse, error) {
+	req.Entries = rpc.Protocol1EntriesOut(l.protocol, req.Entries)
 	params, err := json.Marshal(req)
 	if err != nil {
 		return rpc.TroupeEntriesResponse{}, err
@@ -201,6 +203,7 @@ func (l *Link) TroupeSign(ctx context.Context, req rpc.TroupeSignRequest) (rpc.T
 	if err != nil {
 		return rpc.TroupeSignResponse{}, err
 	}
+	params = rpc.Protocol1AddressOut(l.protocol, params)
 	raw, err := l.Call(ctx, rpc.MethodTroupeSign, params)
 	if err != nil {
 		return rpc.TroupeSignResponse{}, err
