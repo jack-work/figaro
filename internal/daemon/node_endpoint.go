@@ -148,12 +148,7 @@ func federateByLedger(ctx context.Context, a *angelus.Angelus, loaded *config.Lo
 	m.Persist = store.Save
 	store.Save(kept(stored, time.Now()))
 	if joined, err := k.Dir.Joined(); err == nil {
-		if _, err := m.Merge(joined...); err != nil {
-			slog.Warn("troupe ledger: entries from the join refused", "err", err)
-		}
-		if err := k.Dir.DropJoined(); err != nil {
-			slog.Warn("troupe ledger", "err", err)
-		}
+		takeJoined(k.Dir, m, joined)
 	}
 	a.Peers = m
 	bindLedgerTroupePolicy(a, m, loaded.Config.Authz.TakesTroupeIssuers())
@@ -398,4 +393,17 @@ func newIssuers(cfg config.AuthzConfig, stateDir string) (*authz.Issuers, error)
 		return nil, err
 	}
 	return authz.NewIssuers(cfg.Issuers, &http.Client{Timeout: 5 * time.Second}, nil, authz.WithStale(stale), authz.WithKeyDir(filepath.Join(stateDir, "issuers")))
+}
+
+func takeJoined(d troupe.Dir, m *peer.Ledger, joined []troupe.Entry) {
+	if _, err := m.Merge(joined...); err != nil {
+		slog.Warn("troupe ledger: entries from the join refused; the join file is kept for the next start", "path", d.JoinedPath(), "err", err)
+		if err := d.WriteJoined(joined); err != nil {
+			slog.Warn("troupe ledger", "err", err)
+		}
+		return
+	}
+	if err := d.DropJoined(); err != nil {
+		slog.Warn("troupe ledger", "err", err)
+	}
 }

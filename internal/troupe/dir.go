@@ -23,7 +23,7 @@ func (d Dir) IntermediatePath() string { return filepath.Join(string(d), "interm
 func (d Dir) intermediateKey() string  { return filepath.Join(string(d), "intermediate.key") }
 func (d Dir) NodePath() string         { return filepath.Join(string(d), "node.crt") }
 func (d Dir) nodeKey() string          { return filepath.Join(string(d), "node.key") }
-func (d Dir) joinedPath() string       { return filepath.Join(string(d), "joined.json") }
+func (d Dir) JoinedPath() string       { return filepath.Join(string(d), "joined.json") }
 
 func (d Dir) WriteRoot(root *x509.Certificate) error {
 	return d.write(d.RootPath(), certPEM(root))
@@ -56,23 +56,31 @@ func (d Dir) WriteJoined(es []Entry) error {
 	if err != nil {
 		return err
 	}
-	return d.write(d.joinedPath(), raw)
+	return d.write(d.JoinedPath(), raw)
 }
 
 func (d Dir) Joined() ([]Entry, error) {
-	raw, err := os.ReadFile(d.joinedPath())
+	raw, err := os.ReadFile(d.JoinedPath())
 	if err != nil {
 		return nil, err
 	}
-	var es []Entry
-	if err := json.Unmarshal(raw, &es); err != nil {
-		return nil, fmt.Errorf("%s: %w", d.joinedPath(), err)
+	var stored []json.RawMessage
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return nil, fmt.Errorf("%s: %w", d.JoinedPath(), err)
+	}
+	es := make([]Entry, 0, len(stored))
+	for _, s := range stored {
+		e, err := DecodeStored(s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", d.JoinedPath(), err)
+		}
+		es = append(es, e)
 	}
 	return es, nil
 }
 
 func (d Dir) DropJoined() error {
-	err := os.Remove(d.joinedPath())
+	err := os.Remove(d.JoinedPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

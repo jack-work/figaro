@@ -2,6 +2,7 @@ package troupe
 
 import (
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -42,4 +43,24 @@ func TestAV1JoinSignedBeforeTheRenameStillVerifies(t *testing.T) {
 	back, err := DecodeStored(again)
 	require.NoError(t, err)
 	require.Equal(t, e, back)
+}
+
+// testdata/v1_joined is what `troupe join` on 0.103 wrote: joined.json with
+// a join naming its address under the v1 key, and the troupe root it chains
+// to. After the upgrade the node reads it whole and the join verifies.
+func TestAJoinedFileWrittenBeforeTheRenameIsReadWhole(t *testing.T) {
+	d := Dir("testdata/v1_joined")
+	es, err := d.Joined()
+	require.NoError(t, err)
+	require.Len(t, es, 1)
+	require.Equal(t, "node-b.example:7443", es[0].Endpoint)
+	der, err := os.ReadFile("testdata/v1_joined/root.der")
+	require.NoError(t, err)
+	root, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	l := NewLedger("estate", root)
+	added, err := l.Merge(es...)
+	require.NoError(t, err)
+	require.Len(t, added, 1)
+	require.Equal(t, "node-b.example:7443", l.View().Members["fedcba9876543210fedcba9876543210"].Endpoint)
 }
