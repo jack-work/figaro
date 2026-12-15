@@ -91,19 +91,29 @@ window; routing uses `endpoints`. `max_prompt` is the prompt cap a provider
 states (Copilot's `max_prompt_tokens`, below the window): `figaro models`
 lists it, nothing enforces it, because Copilot accepts prompts over it.
 
-The routed consumer and direct ChatGPT discovery retain inert `provider_metadata`,
-reported availability in `rou2_discovery`, unknown first-cut `rou2_entitlement`,
-and independent `rou2_adapter` compatibility. Unknown and unsupported rows stay in the inventory;
-missing limits or booleans stay unknown. `rou2_catalogs` on the provider envelope
-records authorized source status, including successful empty sources and
-quarantine with no rows. A healthy source survives another source's failure.
-HTTP 503 data is never parsed as a successful catalog. Failed refreshes retain
-last-good content with its original fetch time, marked stale. A typed
+A provider's catalog is discovered from the provider itself: figaro lists
+whatever models the endpoint returns, including ones it has never seen.
+Unknown and unsupported rows stay in the inventory; missing limits or booleans
+stay unknown rather than guessed. A non-200 response is never parsed as a
+catalog, and a failed refresh keeps the last good list with its original fetch
+time, marked stale. A direct provider's raw model record is kept as inert
+`provider_metadata`: prompts, tools, policy and unfamiliar fields inside it never
+configure requests. The direct ChatGPT provider below is the worked example.
+
+### If you route through rou2
+
+rou2 is an optional proxy in front of subscription providers. If your catalog
+comes from a rou2 `/models` endpoint, rows may also carry `rou2_discovery`
+(reported availability), `rou2_entitlement` (always `unknown` in this version)
+and `rou2_adapter` (supported, unsupported or unknown, with reasons), and the
+response may carry `rou2_catalogs`, one status per authorized upstream,
+including successful empty sources and quarantine with no rows. A healthy
+source survives another source's failure. A typed
 `subscription_catalog_unavailable` 503 is read for source status only: an
 authentication or permission quarantine, or a reset with no accepted snapshot,
 removes the rows of that exact upstream if it once published a successful
-snapshot, and never restores seeds. Provider prompts,
-tools, policy and unfamiliar fields inside raw metadata never configure requests.
+snapshot, and never restores seeds. rou2 source snapshots are never restored
+from persisted `@models` as current account authority.
 
 Each provider reads its list through a mapping: per field, paths into a
 list entry, and the first that holds a value of the field's type wins.
@@ -164,9 +174,8 @@ aria's history keeps its images.
    `supported_endpoints`. Preference: `responses-ws` > `responses` > `messages` >
    `chat`. A `ws:` prefix marks a socket. One in-process catalog serves every
    figaro of a provider with the same base URL and catalog configuration; a
-   changed configuration starts a cold one. The native ChatGPT catalog and
-   rou2 source snapshots are never restored from persisted `@models` as current
-   account authority. A generic catalog can seed routing from that historical
+   changed configuration starts a cold one. The native ChatGPT catalog is never
+   restored from persisted `@models` as current account authority. A generic catalog can seed routing from that historical
    form. A catalog older than 30 minutes is refreshed beside the
    turn, with `If-None-Match` when the last fetch was one page with an `ETag`.
    A matching 304 advances validation time, not content fetch time. A turn
@@ -191,9 +200,9 @@ the other's rows. Two credential changes within a minute stop the native catalog
 each listing is then published from its own fetch, and caching resumes once
 one credential has held for a minute. A resolver that mints a token per call
 therefore never caches.
-Copilot, Gemini, rou2 and other generic catalogs get no account isolation:
-they keep last-good on 401 as before, and rou2 subscription sources are
-withdrawn only by their typed 503 status.
+Copilot, Gemini and other gateway catalogs get no account isolation in this
+version: they keep last-good on 401, and a sign-in change shows the previous
+list until the next successful refresh.
 
 Persisted `@models` is historical metadata, never verified current entitlement.
 After a restart, catalogs whose sources are memory-only are shown stale and
@@ -456,7 +465,7 @@ only for an explicit authorized user request, never a discovery trial.
 
 Native ChatGPT discovery is memory-only, rejects redirects, and applies a
 2 MiB decoded whole-refresh budget, 10,000 rows, 100 pages and a 10-second
-cancellation context; generic and rou2 catalogs keep their previous tolerance.
+cancellation context; gateway catalogs keep their previous tolerance.
 Its GET sends the Responses identity headers except the inference-only
 `OpenAI-Beta` and `Content-Type`, as Codex does at that tag. A contextless credential resolve can exceed that deadline;
 late canceled results cannot publish. A matching ETag revalidates only existing
