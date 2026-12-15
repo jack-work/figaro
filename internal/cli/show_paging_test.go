@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/arialog"
+	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk/aria"
 	"github.com/stretchr/testify/require"
@@ -55,8 +57,10 @@ type showPagingFixture struct {
 			At       aria.Anchor `json:"at"`
 			Page     aria.Page   `json:"page"`
 		} `json:"pages"`
-		Want  []showPagingPart `json:"want"`
-		Error string           `json:"error"`
+		Want   []showPagingPart `json:"want"`
+		Error  string           `json:"error"`
+		JSON   []showPagingPart `json:"json"`
+		Notice string           `json:"notice"`
 	} `json:"gather"`
 }
 
@@ -162,6 +166,21 @@ func TestGatherShowTurnsOverScriptedPages(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.Want, pagingSummary(w.turns, true))
+			if tc.JSON != nil {
+				wire := stdoutOf(t, func() {
+					printShowTurns(&config.Loaded{}, "scripted", form.Snapshot{}, w, parseShowArgs(append(tc.Args, "-j")))
+				})
+				var page aria.Page
+				require.NoError(t, json.Unmarshal([]byte(wire), &page))
+				require.Equal(t, tc.JSON, pagingSummary(page.Parts, true))
+			}
+			if tc.Notice != "" {
+				notice := stderrOf(t)
+				stdoutOf(t, func() {
+					printShowTurns(&config.Loaded{}, "scripted", form.Snapshot{}, w, parseShowArgs(tc.Args))
+				})
+				require.Contains(t, notice.String(), tc.Notice)
+			}
 		})
 	}
 }

@@ -88,6 +88,10 @@ func renderAria(loaded *config.Loaded, id string, args []string) {
 	if logged {
 		disarmLogTurns(w.turns)
 	}
+	printShowTurns(loaded, figaroID, snap, w, opts)
+}
+
+func printShowTurns(loaded *config.Loaded, figaroID string, snap form.Snapshot, w showTurns, opts showOpts) {
 	if len(w.turns) == 0 && opts.from < 0 && opts.before < 0 {
 		fmt.Fprintln(stderrw, "(empty aria)")
 		return

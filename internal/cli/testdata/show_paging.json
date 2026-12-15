@@ -50,7 +50,13 @@
     {"name":"a-tail-the-reader-never-got-stays-clipped", "args":["--from","7","--to","7"],
      "pages":[
        {"at":{"turn":7,"node":0},"page":{"parts":[{"turn":7,"from":0,"clipped_tail":true,"nodes":[{"type":"prose","markdown":"a"}]}],"more":{}}}],
-     "want":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}]},
+     "want":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}],
+     "json":[{"turn":7,"from":0,"clipped_tail":true,"markdown":["a"]}], "notice":"show: turn 7 is partial: read 1 node(s) from node 0"},
+    {"name":"a-head-the-reader-never-got-stays-clipped", "args":["--before","9","--last","2"],
+     "pages":[
+       {"backward":true,"at":{"turn":9,"node":0},"page":{"parts":[{"turn":7,"from":1,"clipped_head":true,"nodes":[{"type":"prose","markdown":"b"}]},{"turn":8,"from":0,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"after":true}}}],
+     "want":[{"turn":7,"from":1,"clipped_head":true,"markdown":["b"]},{"turn":8,"from":0,"markdown":["c"]}],
+     "json":[{"turn":7,"from":1,"clipped_head":true,"markdown":["b"]},{"turn":8,"from":0,"markdown":["c"]}], "notice":"show: turn 7 is partial: read 1 node(s) from node 1"},
     {"name":"backward-keeps-the-oldest-turns-missing-head", "args":["--before","9","--last","1"],
      "pages":[
        {"backward":true,"at":{"turn":9,"node":0},"page":{"parts":[{"turn":7,"from":1,"clipped_head":true,"nodes":[{"type":"prose","markdown":"b"}]},{"turn":8,"from":0,"nodes":[{"type":"prose","markdown":"c"}]}],"more":{"before":true,"after":true},"prev":{"turn":7,"node":1}}}],
