@@ -26,6 +26,8 @@ principals = ["anonymous:public"]
 
 const neverForm = "@0123456789abcdef0123456789abcdef"
 
+var computedForms = []string{rpc.TroupeFormID, rpc.TopologyFormID, rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.RecentFormID, rpc.ReapedFormID, rpc.SuccessionsFormID, "@models", "@skills", "@self"}
+
 type anonymousIDs struct{ tree, other, figaro string }
 
 func (ids anonymousIDs) others() []string { return []string{ids.other, ids.figaro} }
@@ -99,6 +101,12 @@ func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
 		{"binds a figaro to it", rpc.MethodFormBind, func(id string) any { return rpc.FormBindRequest{Parent: id} }, []string{ids.tree}, refused},
 		{"creates a figaro", rpc.MethodCreate, func(string) any { return rpc.CreateRequest{Outfits: []string{"mock"}} }, []string{""}, refused},
 		{"mints a form", rpc.MethodFormCreate, func(string) any { return rpc.FormCreateRequest{Patch: namePatch("mine")} }, []string{""}, refused},
+		{"asks the troupe's identity", rpc.MethodTroupeIdentity, func(string) any { return rpc.TroupeIdentityRequest{Troupe: "x"} }, []string{""}, refused},
+		{"asks the troupe's entries", rpc.MethodTroupeEntries, func(string) any { return map[string]any{"troupe": "x"} }, []string{""}, refused},
+		{"reads a computed form", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, computedForms, hidden},
+		{"follows a computed form", rpc.MethodFollow, func(id string) any { return map[string]any{rpc.AriaKey: id} }, computedForms, hidden},
+		{"reads a computed form's history", rpc.MethodFormLog, func(id string) any { return rpc.FormLogRequest{FigaroID: id} }, computedForms, hidden},
+		{"reads a form by name", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, []string{"@a-form"}, hidden},
 		{"reads another node", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, ids.others(), hidden},
 		{"reads another node by prefix", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id[:9]} }, ids.others(), hidden},
 		{"reads a figaro's context", rpc.MethodContext, func(id string) any { return map[string]any{rpc.AriaKey: id} }, []string{ids.figaro}, hidden},

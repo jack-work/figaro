@@ -359,6 +359,14 @@ func Enforce(p *Policies) Policy {
 		if !ok {
 			return Deny("%s has no verb, so no policy can allow it", r.Method)
 		}
+		if IsAnonymous(r.Subject.Principal) {
+			if checkedByHandler(r.Method) {
+				return Deny("%s: %s may not call it", r.Method, r.Subject.Principal)
+			}
+			if r.Aria != "" && !rpc.IsHexID(r.Aria) {
+				return Decision{Hidden: true}
+			}
+		}
 		figaro, dropped := r.Identity.FigaroID, false
 		if (r.Door == DoorBox || r.Door == DoorHost) && !p.pinnedToBox(r.Subject, figaro) {
 			if box, _ := BoxOf(r.Subject.Principal); r.Door == DoorBox && verb != rpc.VerbNone && p.claimRequiredIn(box) {

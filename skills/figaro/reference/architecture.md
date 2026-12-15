@@ -694,9 +694,12 @@ them and the request is judged as before. No other endpoint, token, api key,
 uid, edge service, owner or delegation produces kind `anonymous`, and no
 troupe policy may bind it. A node policy that binds `anonymous:public` (or
 `anonymous:*`) to a role may give that role only `read`, `listen` and `list`
-on `aria:<id>` or `role:@<form id>`; anything else fails the load, naming the
-grant. A refusal to the anonymous caller reads `anonymous:public may not
-<verb> on <resource>` and names no role. `read` includes `figaro.form.log`
+on `aria:<id>`; anything else fails the load, naming the grant. `role:@<id>`
+is refused because it follows whatever aria the role targets. A refusal to
+the anonymous caller reads `anonymous:public may not <verb> on <resource>`
+and names no role. The troupe methods refuse it before naming the troupe, and
+any id that is not hex (a computed form such as `@troupe`, `@arias` or
+`@models`, or a form's name) answers it "not found". `read` includes `figaro.form.log`
 and every `form.delta` carries before values, so a form lent to anonymous is
 public with its history.
 
