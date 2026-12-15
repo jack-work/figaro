@@ -674,11 +674,8 @@ func anonymousGrantRefusal(text string) string {
 		return "an anonymous caller may hold only read, listen and list"
 	}
 	rest, ok := strings.CutPrefix(g.Object, selAria)
-	if !ok {
-		rest, ok = strings.CutPrefix(g.Object, selRole)
-	}
 	if !ok || rest == "" || strings.ContainsAny(rest, "#"+jkauthz.Any) {
-		return "an anonymous caller may hold grants only on aria:<id> or role:@<form id>"
+		return "an anonymous caller may hold grants only on aria:<id>, which names one node; a role's grant follows whatever aria the role targets"
 	}
 	return ""
 }

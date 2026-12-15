@@ -166,7 +166,8 @@ func TestAPolicyMayGrantAnonymousOnlyReadsOfNamedForms(t *testing.T) {
 	}{
 		{grants: `"read:aria:` + treeForm + `", "listen:aria:` + treeForm + `"`, principal: "anonymous:public"},
 		{grants: `"read:aria:aaaa0001", "list:aria:aaaa0001"`, principal: "anonymous:*"},
-		{grants: `"read:role:` + treeForm + `", "listen:role:` + treeForm + `"`, principal: "anonymous:public"},
+		{grants: `"read:role:` + treeForm + `"`, principal: "anonymous:public", refused: "read:role:" + treeForm},
+		{grants: `"listen:role:` + treeForm + `"`, principal: "anonymous:*", refused: "listen:role:" + treeForm},
 		{grants: `"send:aria:` + treeForm + `"`, principal: "anonymous:public", refused: "send:aria:" + treeForm},
 		{grants: `"set:aria:` + treeForm + `"`, principal: "anonymous:public", refused: "set:aria:" + treeForm},
 		{grants: `"delete:aria:` + treeForm + `"`, principal: "anonymous:*", refused: "delete:aria:" + treeForm},
