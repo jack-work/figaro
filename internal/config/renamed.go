@@ -34,10 +34,10 @@ func (r renamedKey) match(k toml.Key) (oldName, newName string, ok bool) {
 		switch {
 		case part == "*":
 			oldPath[i] = k[i]
-		case part != k[i]:
+		case !strings.EqualFold(part, k[i]):
 			return "", "", false
 		default:
-			oldPath[i] = part
+			oldPath[i] = k[i]
 		}
 	}
 	for i, part := range r.new {

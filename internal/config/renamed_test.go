@@ -24,6 +24,8 @@ func TestARenamedKeyIsRefusedByItsNewName(t *testing.T) {
 		{name: "the old outbox budget", body: "[door]\noutbox_budget_mib = 64\n", want: "door was renamed endpoint in figaro 0.104"},
 		{name: "the old edge follow age", body: "door.edge_follow_max_age = \"1h\"\n", want: "door.edge_follow_max_age was renamed endpoint.edge_follow_max_age in figaro 0.104"},
 		{name: "the old box endpoint", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\ndoor = \"/run/b/e.sock\"\n", want: "sandbox.boxes.judge.door was renamed sandbox.boxes.judge.endpoint in figaro 0.104"},
+		{name: "the old web endpoint table in another case", body: "[Door.web]\npath = \"/x.sock\"\n", want: "Door.web was renamed endpoint.web in figaro 0.104"},
+		{name: "the old box endpoint in another case", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\nDOOR = \"/run/b/e.sock\"\n", want: "sandbox.boxes.judge.DOOR was renamed sandbox.boxes.judge.endpoint in figaro 0.104"},
 		{name: "the old host endpoint", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\nendpoint = \"/run/b/e.sock\"\nhost_door = \"/run/h/e.sock\"\n", want: "sandbox.boxes.judge.host_door was renamed sandbox.boxes.judge.host_endpoint in figaro 0.104"},
 	}
 	for _, c := range cases {
