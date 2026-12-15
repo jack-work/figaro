@@ -1,6 +1,9 @@
 #!/usr/bin/env perl
 use strict;
 use warnings;
+use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
+use File::Basename qw(dirname);
+use IO::Handle;
 
 my $dry = 0;
 my $back = 0;
@@ -33,22 +36,28 @@ for my $f (@files) {
     my @lines = <$fh>;
     close $fh;
     my %n;
+    my @left;
     my $table = '';
     for (@lines) {
         if (/^\s*\[\[?\s*([^\]]+?)\s*\]\]?/) {
             $table = $1;
             $n{"[$old...] tables"} += s/^(\s*\[\[?\s*)$old(\s*[\].])/$1$new$2/;
+            push @left, $_ if /^\s*\[\[?\s*$old\s*[\].]/;
             next;
         }
         next if /^\s*#/;
         if ($table eq '') {
             $n{"top-level $old keys"} += s/^(\s*)$old(\s*[.=])/$1$new$2/;
             $n{"dotted box keys"} += s/^(\s*sandbox\.boxes\.[^.=\s]+\.)(host_)?$old(\s*=)/$1.($2 \/\/ '').$new.$3/e;
+            push @left, $_ if /^\s*$old\s*[.=]/ || /^\s*sandbox\.boxes\.[^.=\s]+\.(host_)?$old\s*=/;
         } elsif ($table =~ /^sandbox\.boxes\.[^.]+$/) {
             $n{"box keys"} += s/^(\s*)(host_)?$old(\s*=)/$1.($2 \/\/ '').$new.$3/e;
+            push @left, $_ if /^\s*(host_)?$old\s*=/;
         } elsif ($table eq 'sandbox') {
             $n{"dotted box keys"} += s/^(\s*boxes\.[^.=\s]+\.)(host_)?$old(\s*=)/$1.($2 \/\/ '').$new.$3/e;
+            push @left, $_ if /^\s*boxes\.[^.=\s]+\.(host_)?$old\s*=/;
         }
+        push @left, $_ if !$back && /[{,]\s*(host_)?$old\s*=/;
     }
     my $total = 0;
     $total += $_ for values %n;
@@ -56,19 +65,24 @@ for my $f (@files) {
         printf "%s: %d %s\n", $f, $n{$k}, $k if $n{$k};
     }
     printf "%s: %d rewrites%s\n", $f, $total, $dry ? ' (dry run, nothing written)' : '';
-    my @left = grep { !/^\s*#/ && /^\s*(\[\s*)?(\w+\.)*(host_)?$old\b/ } @lines;
     if (@left) {
         print STDERR "$f: still names the retired word; edit by hand:\n", @left;
         $failed = 1;
     }
     next if $dry || !$total;
-    my $tmp = "$f.endpoint-migrate.$$";
-    open my $out, '>', $tmp or die "$tmp: $!\n";
-    print $out @lines;
-    close $out or die "$tmp: $!\n";
     my $mode = (stat $f)[2] & 07777;
-    chmod $mode, $tmp;
+    my $tmp = "$f.endpoint-migrate.$$";
+    sysopen my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL, $mode or die "$tmp: $!\n";
+    chmod $mode, $tmp or die "$tmp: $!\n";
+    print $out @lines or die "$tmp: $!\n";
+    $out->flush or die "$tmp: $!\n";
+    $out->sync or die "$tmp: fsync: $!\n";
+    close $out or die "$tmp: $!\n";
     rename $tmp, $f or die "rename $tmp: $!\n";
+    my $dir = dirname($f);
+    open my $dh, '<', $dir or die "$dir: $!\n";
+    $dh->sync or die "$dir: fsync: $!\n";
+    close $dh;
 }
 
 exit $failed if $back;
