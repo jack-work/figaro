@@ -9,9 +9,8 @@ capabilities.
 
 - **Protocol.** `rpc.ProtocolVersion` changes only when the wire breaks: a
   method renamed or removed, a field that changes type or meaning, a frame
-  an older side cannot read. A server accepts the current and the previous
-  protocol for one minor (see "Adding something to the wire"); any other is
-  refused.
+  an older side cannot read. A different protocol is refused. One
+  exception, by Gluck's order for 0.104.0 alone: see "The 0.104.0 overlap".
 - **Versioning.** A minor release (0.52 to 0.53) only for a break of
   wire, store, config or CLI; everything else is a patch (0.52.4 to
   0.52.5), new methods and optional fields included, as 0.56.1's
@@ -158,19 +157,8 @@ capability's name in the error.
    it in the daemon's `daemonCapabilities`, and have the CLI call
    `needCapability` before it sends the feature.
 3. Anything else, including any rename, removal or type or encoding change
-   of a wire field: bump `ProtocolVersion`, in a minor release. For that one
-   minor the server also accepts the previous protocol, so clients and peers
-   move at their own pace: every client of this release says hello first,
-   so a connection that never does is the previous release's client; a
-   hello names its version and is answered in it, status reports the
-   connection's protocol and lists the ones served, a node's passage names
-   its protocol (none means the previous one), and
-   whatever differs is said the old way to a connection of the old
-   protocol. Every difference is one function in `api/rpc/protocol<N>.go`,
-   and the next minor deletes the file. `TestThePreviousProtocolsNamesLiveInOneFile`
-   refuses a name of the previous protocol, as that file lists them,
-   spelled anywhere else in `api/rpc`. Nothing else
-   is a shim: a client always sends the current protocol. `api/rpc/testdata/wire_shape/release.json` is the wire shape
+   of a wire field: bump `ProtocolVersion`, in a minor release. There are no
+   compat shims. `api/rpc/testdata/wire_shape/release.json` is the wire shape
    of the last release (each exported `api/rpc` struct's JSON names, Go
    kinds and tag options, the types with a custom marshaller, and the
    exported string constants), with the version and protocol it was recorded
@@ -180,6 +168,26 @@ capability's name in the error.
    release records it, and the cut refuses a golden that differs from the
    one its version's tag shipped (for a tag without one, from the shape
    scanned from that tag's `api/rpc`), a version with no tag, or no golden.
+
+### The 0.104.0 overlap
+
+0.104.0 (protocol 2, the endpoint rename) also serves protocol 1, so its
+nodes and clients need no lockstep window. Gluck approved this for 0.104.0
+only (`comms.decisions.protocol-overlap`); it is not the rule, and any
+other overlap needs his order. Every 0.104 client says hello 2 first, so a
+connection that never does is a 0.103 client; a hello is answered in its
+version and only the first one counts; status reports the connection's
+protocol and lists the ones served; a node's passage names its protocol
+(none is 0.103). A protocol 1 connection hears the old lapse name and the
+address under the old key; both keys are read from anyone. Every
+difference is one function in `api/rpc/protocol1.go`.
+`TestThePreviousProtocolsNamesLiveInOneFile` refuses a name that file lists
+spelled anywhere else in `api/rpc`. `TestProtocol1IsGoneByItsDeadline`
+fails once the source is dated after `Protocol1RemovedBy` (2027-01-15)
+while the file exists: it dates the source by `SOURCE_DATE_EPOCH` (the
+flake's checks set the commit time; stdenv's 1980 default counts as unset),
+else the HEAD commit, else the clock, so a rebuild of the v0.104.0 tag
+later still passes. 0.105.0 deletes the file and its seams.
 
 `troupe.sign`'s `ttl_ms` (0.54) is case 1, both ways: a renewer from before
 it ignores the request's field and grants seven days, which the asking node
