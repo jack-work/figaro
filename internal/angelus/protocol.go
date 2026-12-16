@@ -352,7 +352,7 @@ func (h *handlers) hello(ctx context.Context, params json.RawMessage) (any, erro
 		return nil, fmt.Errorf("protocol version %d; this node speaks %d", req.Version, rpc.ProtocolVersion)
 	}
 	rpc.Protocol1Record(ctx, req.Version)
-	return rpc.HelloResponse{Version: req.Version, Capabilities: daemonCapabilities, Node: h.nodeID(), Principal: authz.PrincipalOf(ctx)}, nil
+	return rpc.HelloResponse{Version: rpc.ConnProtocol(ctx), Capabilities: daemonCapabilities, Node: h.nodeID(), Principal: authz.PrincipalOf(ctx)}, nil
 }
 
 func (h *handlers) endpointPresent(ctx context.Context, params json.RawMessage) (any, error) {
