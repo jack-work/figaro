@@ -736,3 +736,41 @@ func TestTheRolesLingerKeepsThePredecessorAnswering(t *testing.T) {
 	require.NoError(t, plan.windowFromRole(role))
 	require.Equal(t, abdicateRetire, plan.abdication, "--ttl must beat the role's linger")
 }
+
+// A seat whose holder sits under the genesis root, with no outfit above it,
+// refused every default succeed with `xwal: unknown trunk "null"`: the fresh
+// successor was forked from the root itself. The holder minted to work
+// around it was born the same way, so the seat stayed broken. An outfitless
+// holder hands on the default outfit.
+func TestAFreshSuccessorIsBornUnderAnOutfit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		outfitless bool
+	}{
+		"under an outfit":        {false},
+		"under the genesis root": {true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := seatedPredecessor(t, nil)
+			if tc.outfitless {
+				pred, _, err := s.backend.ForkWith("", 0, strKeys(t, map[string]string{"mantra": "outfitless"}))
+				require.NoError(t, err)
+				n, ok := s.backend.Node(pred)
+				require.True(t, ok)
+				require.Equal(t, "null", n.Parent, "the fixture's predecessor is not under the genesis root")
+				held, _ := json.Marshal(pred)
+				_, err = s.backend.ApplyForm(s.role, form.Build(form.Snapshot{}, map[string]json.RawMessage{"target-aria": held}, nil))
+				require.NoError(t, err)
+				s.pred = pred
+			}
+			plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+			require.NoError(t, err)
+			r, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
+			require.True(t, r.Forked, "no fresh successor was minted: %v", err)
+			require.True(t, r.Fresh)
+			require.Equal(t, s.pred, r.Predecessor)
+			n, ok := s.backend.Node(r.Successor)
+			require.True(t, ok)
+			require.NotEqual(t, "null", n.Parent, "the successor was born outfitless")
+		})
+	}
+}

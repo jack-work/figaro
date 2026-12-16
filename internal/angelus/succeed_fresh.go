@@ -123,6 +123,9 @@ func (h *handlers) bornUnder(id string) string {
 		if !ok {
 			return ""
 		}
+		if node.Kind == store.KindNull {
+			return ""
+		}
 		if node.Kind != store.KindConversation {
 			return node.ID
 		}
