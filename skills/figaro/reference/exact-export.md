@@ -115,10 +115,9 @@ front matter, provenance or renderer fixes to the exact file.
 
 Byte equality does not guarantee visual equivalence. Open a synthetic sample
 in the target viewer and check inline and display math, backslashes, code,
-Unicode and line breaks. Check its supported delimiter syntax and TeX commands.
-Keel's Markdown viewer recognizes `$...$` and `$$...$$`, not `\(...\)` and
-`\[...\]`; verify the deployed viewer before claiming math renders. A successful
-upload or HTTP status is not a rendering test.
+Unicode and line breaks. Check which math delimiters your viewer supports:
+many recognize `$...$` and `$$...$$` but not `\(...\)` and `\[...\]`. A
+successful upload or HTTP status is not a rendering test.
 
 Keep `reply.exact.md` untouched. If needed, produce a separately named
 `reply.render-compatible.md` and label it **delimiter-converted derivative,
@@ -194,56 +193,34 @@ derivative in the target viewer and verify the equations themselves. The
 script's refusal checks and pair counts do not certify arbitrary Markdown,
 TeX support or browser rendering. Publish a derivative only after that check.
 
-## Commit only the exact artifact and publish an immutable link
+## Commit the exact artifact and link it at a commit hash
 
-For a captains-log instance, follow its local skill for entry layout and
-indexing. An exact artifact is not a new authored report: keep headers,
-attribution, tags and commentary outside it. These commands use a synthetic
-path under the instance. Use a fresh path and adjust the date. Do not run
-`git add .`, `git commit -a` or a repository-wide snapshot in a shared log.
+Commit the file to any git repository you control, alone: keep titles,
+attribution and commentary out of it. Set `repo` and `path` to yours. The
+exclusive create refuses an existing file; naming the path in both `add` and
+`commit` keeps anything else already staged out of the commit.
 
 ```sh
 set -eu
-log="$HOME/.captains-log"
-path=2026/01/02/reply.exact.md
-mkdir -p "$log/2026/01/02"
-python3 - "$work/reply.exact.md" "$log/$path" <<'PY'
-from pathlib import Path
-import sys
-payload = Path(sys.argv[1]).read_bytes()
-with Path(sys.argv[2]).open("xb") as output:
-    output.write(payload)
-PY
-cmp "$work/reply.exact.md" "$log/$path"
-git -C "$log" add -- "$path"
-git -C "$log" commit -m "Preserve the selected reply without transcription" -- "$path"
+repo="$HOME/notes"
+path=replies/reply.exact.md
+mkdir -p "$(dirname "$repo/$path")"
+(set -C; cat "$work/reply.exact.md" > "$repo/$path")
+git -C "$repo" add -- "$path"
+git -C "$repo" commit -q -m "Add an exact figaro reply" -- "$path"
+rev=$(git -C "$repo" rev-parse HEAD)
+test "$(git -C "$repo" diff-tree --no-commit-id --name-only -r "$rev")" = "$path"
+git -C "$repo" cat-file blob "$rev:$path" | cmp - "$work/reply.exact.md"
+git -C "$repo" push -q origin HEAD
+git -C "$repo" fetch -q origin "$(git -C "$repo" branch --show-current)"
+git -C "$repo" merge-base --is-ancestor "$rev" FETCH_HEAD
+echo "$rev"
 ```
 
-Stop on any error. Wait and retry if another writer owns the Git index lock;
-never delete it. Both `add` and `commit` name only the exported file, so
-unrelated staged work stays out of the commit. Review the commit's paths,
-confirm the committed blob's bytes, then push to the log's configured Keel
-remote (`origin` in this example). Confirm the remote branch contains the exact
-commit before calling the artifact published.
-
-```sh
-rev=$(git -C "$log" log -1 --format=%H -- "$path")
-test "$(git -C "$log" diff-tree --no-commit-id --name-only -r "$rev")" = "$path"
-git -C "$log" show "$rev:$path" > "$work/committed.md"
-cmp "$work/reply.exact.md" "$work/committed.md"
-branch=$(git -C "$log" branch --show-current)
-test -n "$branch"
-git -C "$log" merge-base --is-ancestor "$rev" HEAD
-git -C "$log" push origin "HEAD:refs/heads/$branch"
-git -C "$log" fetch origin "$branch"
-git -C "$log" merge-base --is-ancestor "$rev" FETCH_HEAD
-(cd "$log" && kc link "$path" --rev "$rev" --view code)
-```
-
-`kc link` prints a URL, it does not publish or verify one. Open the returned
-blob link with the intended reader's access and verify its content before
-sending it. The full commit hash pins an immutable blob; `HEAD` or a branch
-name in a viewer URL is mutable. Give the exact artifact's link first, with
-figaro id, turn id and selection policy as separate provenance. If a reviewed
-derivative is also published, commit it separately with the same explicit
-pathspec discipline and send a second, clearly labelled immutable link.
+Stop on any error. Link the file at the full commit hash the block prints,
+never a branch name, which moves; a forge's blob URL is usually
+`https://<host>/<owner>/<repo>/blob/<rev>/<path>`. Open the link as its reader
+would and check the content before sending it. Give the exact artifact's link
+first, with the figaro id, turn and node ordinal as separate provenance. A
+reviewed derivative is committed the same way and sent as a second, clearly
+labelled link.

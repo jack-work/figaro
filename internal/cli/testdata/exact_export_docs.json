@@ -9,7 +9,7 @@
     "want":"# Réponse\n\n\\(x^2\\) and \\[\\alpha+1\\]"
   },
   "publication": {
-    "path":"2026/01/02/reply.exact.md",
+    "path":"replies/reply.exact.md",
     "payload":"Synthetic exact reply \\(x^2\\).\n\n",
     "unrelated":"unrelated.md",
     "staged":"Leave this staged\n",
