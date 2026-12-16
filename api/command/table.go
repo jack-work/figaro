@@ -16,7 +16,7 @@ var table = []Command{
 		Aliases: []string{"history"},
 		Group:   "Prompt",
 		Help:    "Render an aria's message history",
-		Usage:   "show [<id>] [-n N | --from A [--to B] | --before T | -a] [--max-bytes N] [-j] [-o] [-v] [-l]",
+		Usage:   "show [<id>] [-n N | --from A [--to B] | --before T | -a] [--max-bytes N] [-j] [-o] [-v] [-l] | show [<id>]:<turn>[.<block>] --exact",
 		Args: []Arg{
 			{Name: "aria", Kind: Aria, Optional: true},
 		},
@@ -33,6 +33,7 @@ var table = []Command{
 			{Long: "before", Value: Word, Help: "Show N turns before this turn id (paginate backwards)"},
 			{Long: "max-bytes", Value: Count, Help: "Cap the painted size; the oldest turns of the selection are dropped first"},
 			{Long: "last", Short: "n", Value: Count, Help: "Show the last N turns (paginate backwards from the end)"},
+			{Long: "exact", Help: "Print one turn's single prose block as stored, nothing added; needs <id>:<turn>[.<block>]"},
 		},
 	},
 	{

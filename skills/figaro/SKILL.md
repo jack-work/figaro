@@ -106,7 +106,7 @@ about changing figaro rather than using it live under
 |---|---|
 | [reference/trunks.md](reference/trunks.md) | Forking, branches, `attend`, and what `<id>:<turn>` and `<id>.<lt>` address. |
 | [reference/turns.md](reference/turns.md) | Turn ids, the turn-shaped read wire, pagination. |
-| [reference/exact-export.md](reference/exact-export.md) | Exporting an exact reply to Markdown, publishing a commit-pinned document, or checking target math rendering without altering the exact artifact. |
+| [reference/exact-export.md](reference/exact-export.md) | Exporting one reply byte for byte to a file and linking it at a commit. |
 | [reference/store.md](reference/store.md) | Reading a figaro off disk, and the store layout. |
 | [reference/architecture.md](reference/architecture.md) | The three roles, the IR, the form, the RPC wire, the provider layer. |
 | [reference/compatibility.md](reference/compatibility.md) | A CLI and a daemon of different builds or releases, the wire contract, or adding a field, method or capability to `api/rpc`. |

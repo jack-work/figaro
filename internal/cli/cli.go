@@ -172,6 +172,8 @@ Turns are labeled by their turn id: the coordinate send/fork
   figaro show eac16fef -v          verbose IR, labeled by LT
   figaro show -l                   raw IR, no rendering
   figaro show --max-bytes 200000   cap what is painted; the OLDEST turns go first
+  figaro show eac16fef:7 --exact   turn 7's one prose block, byte for byte
+  figaro show eac16fef:7.2 --exact block 2 of turn 7, when the turn has several
 
 show reads from the TAIL backwards, one page at a time, and stops as soon as
 your selection is covered. Length is not a limit: the last N turns of a 40,000
@@ -183,6 +185,13 @@ holds the conversation and nothing else.
 than the budget, the OLDEST turns of it are dropped, never the newest, and a
 line on stderr says how many.
 
+--exact writes the stored text of one prose block of the reply to stdout
+and nothing else: no rendering, header or added newline, so redirect it to a
+file. It reads the whole turn first and prints nothing unless the turn is
+whole, sealed and names exactly one block. With several prose blocks it
+lists their <turn>.<block> addresses on stderr and exits non-zero. It takes
+no other flag.
+
 LT is the model's coordinate: it counts the steps the model experienced,
 and most LTs sit mid-tool. It stays visible under -v/-l for debugging the
 fig IR, but it is not an address: turns are.`,
@@ -191,6 +200,16 @@ fig IR, but it is not an address: turns are.`,
 			ariaID := ctx.Flag("id")
 			if ariaID == "" && len(ctx.Args) > 0 {
 				ariaID = ctx.Args[0]
+			}
+			if ctx.BoolFlag("exact") {
+				runShowExact(ld, ariaID, map[string]bool{
+					"-j": ctx.BoolFlag("json"), "-v": ctx.BoolFlag("verbose"),
+					"-l": ctx.BoolFlag("literal"), "-o": ctx.BoolFlag("details"),
+					"-a": ctx.BoolFlag("all"), "-n": ctx.Flag("last") != "",
+					"--from": ctx.Flag("from") != "", "--to": ctx.Flag("to") != "",
+					"--before": ctx.Flag("before") != "", "--max-bytes": ctx.Flag("max-bytes") != "",
+				})
+				return nil
 			}
 			var args []string
 			if ctx.BoolFlag("details") {
