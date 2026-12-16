@@ -10,6 +10,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
+	"github.com/jack-work/figaro/internal/formguard"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -63,7 +64,7 @@ type authorityWrite struct {
 	name   string
 	set    map[string]json.RawMessage
 	remove []string
-	guards []store.Guard
+	guards []formguard.Guard
 }
 
 func (a publisherAuthority) write(name string) *authorityWrite {
@@ -71,9 +72,9 @@ func (a publisherAuthority) write(name string) *authorityWrite {
 	for _, field := range []string{"epoch", "generation", "current", "withdrawal"} {
 		key := authorityKey(name, field)
 		if raw, ok := a.snap.Get(key); ok {
-			w.guards = append(w.guards, store.Guard{Key: key, Present: true, Equal: raw})
+			w.guards = append(w.guards, formguard.Guard{Key: key, Present: true, Equal: raw})
 		} else {
-			w.guards = append(w.guards, store.Guard{Key: key, Present: true, Absent: true})
+			w.guards = append(w.guards, formguard.Guard{Key: key, Present: true, Absent: true})
 		}
 	}
 	return w
@@ -103,7 +104,7 @@ func (c *Catalog) settle(a publisherAuthority, w *authorityWrite) (bool, error) 
 		return true, nil
 	}
 	_, err := c.authority.ApplyWrite(store.FormWrite{Present: patch, Guards: w.guards})
-	if errors.Is(err, store.ErrGuard) {
+	if errors.Is(err, formguard.ErrGuard) {
 		return false, nil
 	}
 	return err == nil, err

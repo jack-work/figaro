@@ -17,7 +17,8 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	apimodels "github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/catalog"
-	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/figaro/internal/formguard"
+	"github.com/jack-work/figaro/internal/provider"
 )
 
 var routeWait = 3 * time.Second
@@ -26,7 +27,7 @@ type catalogCache struct {
 	upstream   string
 	native     bool
 	used       atomic.Int64
-	form       *store.Form
+	form       provider.PresentForm
 	records    sync.Map
 	refs       atomic.Uint64
 	attempts   atomic.Uint64
@@ -118,12 +119,8 @@ const (
 	keyOverlayStale     = "overlay.stale"
 )
 
-func newCatalogCache(entries map[string]apimodels.Entry) *catalogCache {
-	c := &catalogCache{form: store.NewPresentForm()}
-	if len(entries) > 0 {
-		c.seed(entries, time.Time{})
-	}
-	return c
+func catalogCacheOn(f provider.PresentForm) *catalogCache {
+	return &catalogCache{form: f}
 }
 
 func (c *catalogCache) current() *catalogView {
@@ -372,7 +369,7 @@ func (c *catalogCache) release(refs ...uint64) {
 type catalogWrite struct {
 	set        map[string]json.RawMessage
 	remove     []string
-	guards     []store.Guard
+	guards     []formguard.Guard
 	held       []uint64
 	supersedes []uint64
 }
@@ -408,12 +405,12 @@ func (w *catalogWrite) drop(keys ...string) *catalogWrite {
 }
 
 func (w *catalogWrite) absent(key string) *catalogWrite {
-	w.guards = append(w.guards, store.Guard{Key: key, Present: true, Absent: true})
+	w.guards = append(w.guards, formguard.Guard{Key: key, Present: true, Absent: true})
 	return w
 }
 
 func (w *catalogWrite) below(key string, n uint64) *catalogWrite {
-	w.guards = append(w.guards, store.Guard{Key: key, Present: true, Below: n})
+	w.guards = append(w.guards, formguard.Guard{Key: key, Present: true, Below: n})
 	return w
 }
 
@@ -422,12 +419,12 @@ func (w *catalogWrite) holds(key string, v *catalogView) *catalogWrite {
 	return w
 }
 
-func viewGuard(v *catalogView, key string) store.Guard {
+func viewGuard(v *catalogView, key string) formguard.Guard {
 	raw, ok := v.snap.Get(key)
 	if !ok {
-		return store.Guard{Key: key, Present: true, Absent: true}
+		return formguard.Guard{Key: key, Present: true, Absent: true}
 	}
-	return store.Guard{Key: key, Present: true, Equal: raw}
+	return formguard.Guard{Key: key, Present: true, Equal: raw}
 }
 
 func (c *catalogCache) apply(v *catalogView, w *catalogWrite) error {
@@ -446,7 +443,7 @@ func (c *catalogCache) apply(v *catalogView, w *catalogWrite) error {
 			guards = append(guards, viewGuard(v, key))
 		}
 	}
-	_, err := c.form.ApplyWrite(store.FormWrite{Present: patch, Guards: guards})
+	_, err := c.form.ApplyPresent(patch, guards)
 	if err != nil {
 		c.release(w.held...)
 		if _, at := c.form.Present(); isGuard(err) && at == v.version {
@@ -544,7 +541,7 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 }
 
 func isGuard(err error) bool {
-	return errors.Is(err, store.ErrGuard)
+	return errors.Is(err, formguard.ErrGuard)
 }
 
 func nanos(t time.Time) int64 {

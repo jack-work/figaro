@@ -340,6 +340,7 @@ func buildProvider(loaded *config.Loaded, formTmpls *template.Template, backend 
 			Templates:      formTmpls,
 			OpenTranslator: openTranslator,
 			Models:         catalog,
+			OpenPresent:    openPresentForm,
 		})
 		if err != nil {
 			return nil, err
@@ -777,3 +778,5 @@ func (p peerChecked) FD(figaro string) (int, error) {
 	}
 	return fd, nil
 }
+
+func openPresentForm() providerPkg.PresentForm { return store.NewPresentForm() }

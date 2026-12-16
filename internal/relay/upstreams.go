@@ -7,6 +7,7 @@ import (
 	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func Upstreams(loaded *config.Loaded, names []string) (map[string]Upstream, map[string]string) {
@@ -36,9 +37,10 @@ func Resolve(loaded *config.Loaded, name string) (Upstream, error) {
 		return nil, err
 	}
 	p, err := reg.Build(provider.BuildContext{
-		Loaded:   loaded,
-		Knobs:    provider.Knobs{Model: reg.DefaultModel, MaxTokens: 8192},
-		Resolver: resolver,
+		Loaded:      loaded,
+		Knobs:       provider.Knobs{Model: reg.DefaultModel, MaxTokens: 8192},
+		Resolver:    resolver,
+		OpenPresent: func() provider.PresentForm { return store.NewPresentForm() },
 	})
 	if err != nil {
 		return nil, err

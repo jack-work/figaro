@@ -5,6 +5,7 @@ import (
 
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/provider/routed"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 type key string
@@ -15,7 +16,9 @@ func (key) Invalidate(string) error    { return nil }
 // Meta answers /v1/v1/messages with an empty body. Checked live:
 // /v1/messages, /v1/responses and /v1/chat/completions all serve Wonder.
 func TestEndpointsLandOnMetasPaths(t *testing.T) {
-	p, err := routed.New(Spec(), provider.Knobs{}, key("k"), nil)
+	spec := Spec()
+	spec.OpenPresent = func() provider.PresentForm { return store.NewPresentForm() }
+	p, err := routed.New(spec, provider.Knobs{}, key("k"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

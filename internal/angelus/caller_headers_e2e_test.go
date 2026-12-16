@@ -21,6 +21,7 @@ import (
 	"github.com/jack-work/figaro/internal/decide"
 	"github.com/jack-work/figaro/internal/provider"
 	_ "github.com/jack-work/figaro/internal/provider/routed"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 type capturedCall struct {
@@ -115,8 +116,9 @@ default = "low"
 						return nil, fmt.Errorf("unknown provider %q", provName)
 					}
 					return reg.Build(provider.BuildContext{
-						Loaded: sc.Config,
-						Knobs:  knobs,
+						Loaded:      sc.Config,
+						Knobs:       knobs,
+						OpenPresent: func() provider.PresentForm { return store.NewPresentForm() },
 						OpenTranslator: func(ariaID, ns string) (arialog.Log[[]json.RawMessage], error) {
 							return sc.Angelus.Backend.OpenTranslator(ariaID, ns)
 						},

@@ -181,6 +181,9 @@ func Build(ctx provider.BuildContext, spec Spec, apiKey string) (*Provider, erro
 	if resolver == nil {
 		resolver = staticToken(apiKey)
 	}
+	if spec.OpenPresent == nil {
+		spec.OpenPresent = ctx.OpenPresent
+	}
 	p, err := New(spec, knobs, resolver, ctx.OpenTranslator)
 	if err != nil {
 		return nil, err

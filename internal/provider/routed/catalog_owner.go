@@ -16,6 +16,7 @@ import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/auth"
 	"github.com/jack-work/figaro/internal/catalog"
+	"github.com/jack-work/figaro/internal/provider"
 )
 
 type catalogScopeError struct {
@@ -74,7 +75,7 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	if spec.AuthOptional {
 		resolver = auth.Optional(resolver)
 	}
-	shared, loaded := catalogOwners.LoadOrStore(digest, newOwnerCache(route, spec.accountScoped))
+	shared, loaded := catalogOwners.LoadOrStore(digest, newOwnerCache(spec.presentForm(), route, spec.accountScoped))
 	cache := shared.(*catalogCache)
 	now := catalogClock().UnixNano()
 	cache.used.Store(now)
@@ -96,18 +97,14 @@ func newOwnerFor(o *catalogOwner) *catalogOwner {
 	return o
 }
 
-func newOwnerCache(route string, accountScoped bool) *catalogCache {
-	cache := newCatalogCache(nil)
+func newOwnerCache(f provider.PresentForm, route string, accountScoped bool) *catalogCache {
+	cache := catalogCacheOn(f)
 	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
 	cache.native = accountScoped
 	if accountScoped {
 		_ = cache.apply(cache.current(), newCatalogWrite().put(keyRejected, true))
 	}
 	return cache
-}
-
-func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
-	return newOwnerFor(&catalogOwner{inner: inner, original: inner, cache: newOwnerCache(route, strings.HasSuffix(route, "\x00"+chatgptNativeBase)), route: route})
 }
 
 func (o *catalogOwner) Resolve() (string, error) {

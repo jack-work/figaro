@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/formguard"
 )
 
 type presentWriteRow struct {
 	set    map[string]string
 	patch  map[string]string
-	guards []Guard
+	guards []formguard.Guard
 	want   error
 }
 
@@ -39,53 +40,53 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 			wantPresent: map[string]string{"generation": "2"}, wantPVersion: 2},
 		{name: "an equal guard that holds lets the write land",
 			presentOnly: true, seed: map[string]string{"generation": "1"},
-			batch:       []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}}},
+			batch:       []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}}},
 			wantPresent: map[string]string{"listing_ref": "7"}, wantPVersion: 2},
 		{name: "an equal guard that fails refuses the write and moves nothing",
 			presentOnly: true, seed: map[string]string{"generation": "2"},
-			batch:      []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: ErrGuard}},
+			batch:      []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: formguard.ErrGuard}},
 			wantAbsent: []string{"listing_ref"}, wantPVersion: 1},
 		{name: "an equal guard on an absent key refuses",
 			presentOnly: true,
-			batch:       []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: ErrGuard}},
+			batch:       []presentWriteRow{{set: map[string]string{"listing_ref": "7"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: formguard.ErrGuard}},
 			wantAbsent:  []string{"listing_ref"}, wantPVersion: 0},
 		{name: "equal compares JSON values, not spellings",
 			presentOnly: true, seed: map[string]string{"owner": `{"generation":1,"valid":true}`},
-			batch:       []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []Guard{{Key: "owner", Present: true, Equal: json.RawMessage(`{"valid": true, "generation": 1}`)}}}},
+			batch:       []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "owner", Present: true, Equal: json.RawMessage(`{"valid": true, "generation": 1}`)}}}},
 			wantPresent: map[string]string{"x": "1"}, wantPVersion: 2},
 		{name: "below holds for a smaller count",
 			presentOnly: true, seed: map[string]string{"completed": "4"},
-			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []Guard{{Key: "completed", Present: true, Below: 6}}}},
+			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []formguard.Guard{{Key: "completed", Present: true, Below: 6}}}},
 			wantPresent: map[string]string{"completed": "5"}, wantPVersion: 2},
 		{name: "below refuses an equal count",
 			presentOnly: true, seed: map[string]string{"completed": "6"},
-			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []Guard{{Key: "completed", Present: true, Below: 6}}, want: ErrGuard}},
+			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []formguard.Guard{{Key: "completed", Present: true, Below: 6}}, want: formguard.ErrGuard}},
 			wantPresent: map[string]string{"completed": "6"}, wantPVersion: 1},
 		{name: "below counts an absent key as zero",
 			presentOnly: true,
-			batch:       []presentWriteRow{{set: map[string]string{"completed": "1"}, guards: []Guard{{Key: "completed", Present: true, Below: 1}}}},
+			batch:       []presentWriteRow{{set: map[string]string{"completed": "1"}, guards: []formguard.Guard{{Key: "completed", Present: true, Below: 1}}}},
 			wantPresent: map[string]string{"completed": "1"}, wantPVersion: 1},
 		{name: "below refuses a value that is not a count",
 			presentOnly: true, seed: map[string]string{"completed": `"x"`},
-			batch:        []presentWriteRow{{set: map[string]string{"completed": "1"}, guards: []Guard{{Key: "completed", Present: true, Below: 9}}, want: ErrGuard}},
+			batch:        []presentWriteRow{{set: map[string]string{"completed": "1"}, guards: []formguard.Guard{{Key: "completed", Present: true, Below: 9}}, want: formguard.ErrGuard}},
 			wantPVersion: 1},
 		{name: "absent holds for a missing key and refuses a held one",
 			presentOnly: true, seed: map[string]string{"remembered.a": "1"},
 			batch: []presentWriteRow{
-				{set: map[string]string{"remembered.b": "2"}, guards: []Guard{{Key: "remembered.b", Present: true, Absent: true}}},
-				{set: map[string]string{"remembered.a": "3"}, guards: []Guard{{Key: "remembered.a", Present: true, Absent: true}}, want: ErrGuard},
+				{set: map[string]string{"remembered.b": "2"}, guards: []formguard.Guard{{Key: "remembered.b", Present: true, Absent: true}}},
+				{set: map[string]string{"remembered.a": "3"}, guards: []formguard.Guard{{Key: "remembered.a", Present: true, Absent: true}}, want: formguard.ErrGuard},
 			},
 			wantPresent: map[string]string{"remembered.a": "1", "remembered.b": "2"}, wantPVersion: 2},
 		{name: "every guard on a write must hold",
 			presentOnly: true, seed: map[string]string{"generation": "1", "completed": "9"},
-			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}, {Key: "completed", Present: true, Below: 6}}, want: ErrGuard}},
+			batch:       []presentWriteRow{{set: map[string]string{"completed": "5"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}, {Key: "completed", Present: true, Below: 6}}, want: formguard.ErrGuard}},
 			wantPresent: map[string]string{"completed": "9"}, wantPVersion: 1},
 		{name: "a refused write spares the rest of its batch, and the batch folds to one present version",
 			presentOnly: true, seed: map[string]string{"generation": "1"},
 			batch: []presentWriteRow{
-				{set: map[string]string{"generation": "2"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}},
-				{set: map[string]string{"listing_ref": "3"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: ErrGuard},
-				{set: map[string]string{"listing_ref": "4"}, guards: []Guard{{Key: "generation", Present: true, Equal: json.RawMessage("2")}}},
+				{set: map[string]string{"generation": "2"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}},
+				{set: map[string]string{"listing_ref": "3"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("1")}}, want: formguard.ErrGuard},
+				{set: map[string]string{"listing_ref": "4"}, guards: []formguard.Guard{{Key: "generation", Present: true, Equal: json.RawMessage("2")}}},
 			},
 			wantPresent: map[string]string{"generation": "2", "listing_ref": "4"}, wantPVersion: 2},
 		{name: "a write that changes nothing does not move the present version",
@@ -102,7 +103,7 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 			wantPresent: map[string]string{"generation": "2"}, wantPVersion: 2},
 		{name: "a guard on patched state reads patched state, not present",
 			seed:        map[string]string{"generation": "1"},
-			batch:       []presentWriteRow{{set: map[string]string{"generation": "2"}, guards: []Guard{{Key: "generation", Equal: json.RawMessage("1")}}, want: ErrGuard}},
+			batch:       []presentWriteRow{{set: map[string]string{"generation": "2"}, guards: []formguard.Guard{{Key: "generation", Equal: json.RawMessage("1")}}, want: formguard.ErrGuard}},
 			wantPresent: map[string]string{"generation": "1"}, wantPVersion: 1},
 	}
 	for _, tc := range cases {
@@ -131,7 +132,7 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 			present, pversion := f.Present()
 			for k, v := range tc.wantPresent {
 				raw, ok := present.Get(k)
-				if !ok || !sameJSON(raw, json.RawMessage(v)) {
+				if !ok || !formguard.SameJSON(raw, json.RawMessage(v)) {
 					t.Fatalf("present %s = %s (held %v), want %s", k, raw, ok, v)
 				}
 			}

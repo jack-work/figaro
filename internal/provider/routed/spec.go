@@ -105,6 +105,7 @@ type Rule struct {
 
 type Spec struct {
 	accountScoped bool
+	OpenPresent   func() provider.PresentForm
 	Name          string
 	BaseURL       func() string
 	AuthOptional  bool
@@ -233,4 +234,13 @@ func transportForEndpoints(endpoints []string) Transport {
 		}
 	}
 	return best
+}
+
+var presentForms func() provider.PresentForm
+
+func (s Spec) presentForm() provider.PresentForm {
+	if s.OpenPresent != nil {
+		return s.OpenPresent()
+	}
+	return presentForms()
 }

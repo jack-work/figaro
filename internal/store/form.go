@@ -22,6 +22,7 @@ import (
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/figwal/disk"
 	"github.com/jack-work/figaro/internal/actor"
+	"github.com/jack-work/figaro/internal/formguard"
 	figOtel "github.com/jack-work/figaro/internal/otel"
 )
 
@@ -115,7 +116,7 @@ type formWrite struct {
 	unsynced  bool
 	origin    Origin
 	present   message.Patch
-	guards    []Guard
+	guards    []formguard.Guard
 	result    formResult
 	done      atomic.Bool
 }
@@ -126,7 +127,7 @@ type FormWrite struct {
 	Intent    Intent
 	Origin    Origin
 	Present   message.Patch
-	Guards    []Guard
+	Guards    []formguard.Guard
 }
 
 type FormVerdict struct {
@@ -692,7 +693,7 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 		return formResult{err: fmt.Errorf("%w: at version %d, not %d: re-read and retry",
 			ErrFormMoved, st.version, w.ifVersion)}
 	}
-	if err := guardsHold(st, w.guards); err != nil {
+	if err := formguard.Check(st.snap, st.present, w.guards); err != nil {
 		return formResult{version: st.version, err: err}
 	}
 	if !w.present.IsIdentity() {

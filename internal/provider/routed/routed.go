@@ -67,6 +67,9 @@ func New(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translato
 	if resolver == nil {
 		return nil, fmt.Errorf("%s: nil token resolver", spec.Name)
 	}
+	if spec.OpenPresent == nil && presentForms == nil {
+		return nil, fmt.Errorf("%s: no present form to hold the model catalog", spec.Name)
+	}
 	spec.accountScoped = strings.TrimRight(spec.BaseURL(), "/") == chatgptNativeBase && spec.Catalog == chatgptNativeCatalog
 	if strings.TrimRight(spec.BaseURL(), "/") == chatgptNativeBase && spec.Catalog != "" && spec.Catalog != chatgptNativeCatalog {
 		return nil, fmt.Errorf("%s: native ChatGPT catalog requires %s", spec.Name, chatgptNativeCatalog)

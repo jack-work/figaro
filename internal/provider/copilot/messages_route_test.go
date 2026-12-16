@@ -143,5 +143,7 @@ func (b *captureBus) PushFigaro(_ message.Message, caches ...provider.AssistantC
 
 func newTestCopilot(base, model string, resolver auth.TokenResolver, translators routed.Translators) (*routed.Provider, error) {
 	tokens := newTokenSource(resolver, Config{BaseURL: base})
-	return routed.New(Spec(tokens), provider.Knobs{Model: model, MaxTokens: 64}, tokens, translators)
+	spec := Spec(tokens)
+	spec.OpenPresent = func() provider.PresentForm { return store.NewPresentForm() }
+	return routed.New(spec, provider.Knobs{Model: model, MaxTokens: 64}, tokens, translators)
 }

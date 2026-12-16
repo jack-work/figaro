@@ -24,6 +24,7 @@ import (
 	"github.com/jack-work/figaro/internal/modelcat"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/provider/routed"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -161,7 +162,7 @@ func TestModelsJSONKeepsDiscoveryStatusThroughTheDaemonSeam(t *testing.T) {
 			name := "fixture"
 			build := func(string) (provider.Provider, error) {
 				return routed.New(routed.Spec{Name: name, BaseURL: func() string { return srv.URL }, Catalog: "/models",
-					Default: routed.Chat, Mapping: catalogmaps.Builtin("generic")}, provider.Knobs{}, discoveryResolver{}, nil)
+					Default: routed.Chat, Mapping: catalogmaps.Builtin("generic"), OpenPresent: func() provider.PresentForm { return store.NewPresentForm() }}, provider.Knobs{}, discoveryResolver{}, nil)
 			}
 			now := func() time.Time {
 				mu.Lock()

@@ -11,6 +11,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/auth"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/formguard"
 )
 
 type Registration struct {
@@ -41,6 +42,12 @@ type BuildContext struct {
 	Templates      *template.Template
 	OpenTranslator func(string, string) (arialog.Log[[]json.RawMessage], error)
 	Models         form.Snapshot
+	OpenPresent    func() PresentForm
+}
+
+type PresentForm interface {
+	Present() (form.Snapshot, uint64)
+	ApplyPresent(form.Patch, []formguard.Guard) (uint64, error)
 }
 
 var registry = map[string]*Registration{}

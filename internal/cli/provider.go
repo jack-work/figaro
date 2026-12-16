@@ -7,6 +7,7 @@ import (
 	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/config"
 	providerPkg "github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func defaultModelFor(providerName string) string {
@@ -69,9 +70,10 @@ func buildProvider(loaded *config.Loaded, name string) (providerPkg.Provider, in
 		return nil, 0
 	}
 	p, err := reg.Build(providerPkg.BuildContext{
-		Loaded:   loaded,
-		Knobs:    knobs,
-		Resolver: resolver,
+		Loaded:      loaded,
+		Knobs:       knobs,
+		Resolver:    resolver,
+		OpenPresent: func() providerPkg.PresentForm { return store.NewPresentForm() },
 	})
 	if err != nil {
 		return nil, 0
