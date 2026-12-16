@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,16 +30,17 @@ import (
 // did. A 0.104 client says hello 2 first and hears endpoint.lapsed.
 func TestAConnectionLapsesUnderTheNameItsHelloSpeaks(t *testing.T) {
 	is := peertest.NewIssuer(t)
-	session := openSession(t, is, 2*time.Second)
+	var session atomic.Pointer[authz.Session]
+	session.Store(openSession(t, is, 2*time.Second))
 	path := shortSocketPath(t)
 	ln, err := ListenUnix(path, 0o600)
 	require.NoError(t, err)
-	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Registry: NewRegistry(), Policies: seats(t, session.Principal().String())}}
+	h := &handlers{angelus: &Angelus{Hubs: newHubs(), Registry: NewRegistry(), Policies: seats(t, session.Load().Principal().String())}}
 	h.angelus.Handlers = h.endpoint(map[string]jkrpc.HandlerFunc{rpc.MethodHello: h.hello, rpc.MethodStatus: h.status}, authz.AllowAll())
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	admit := func(ctx context.Context, _ net.Conn) (context.Context, error) {
-		return authz.WithSession(ctx, session), nil
+		return authz.WithSession(ctx, session.Load()), nil
 	}
 	go h.angelus.Serve(ctx, ln, authz.EndpointHost, admit)
 
@@ -90,7 +92,7 @@ func TestAConnectionLapsesUnderTheNameItsHelloSpeaks(t *testing.T) {
 		require.Equal(t, tc.lapse, lapsed.Method, "hello %d", tc.hello)
 		require.Equal(t, webTokenReason, lapsed.Params.Reason)
 		conn.Close()
-		session = openSession(t, is, 2*time.Second)
+		session.Store(openSession(t, is, 2*time.Second))
 	}
 }
 

@@ -64,3 +64,52 @@ func TestAJoinedFileWrittenBeforeTheRenameIsReadWhole(t *testing.T) {
 	require.Len(t, added, 1)
 	require.Equal(t, "node-b.example:7443", l.View().Members["fedcba9876543210fedcba9876543210"].Endpoint)
 }
+
+// A join's address is judged on the signed bytes whichever key carries it:
+// an address its signer did not sign is refused, keyed the old way, the new
+// way, or both with the two disagreeing.
+func TestAJoinWhoseAddressWasNotSignedIsRefusedUnderEitherKey(t *testing.T) {
+	raw, err := os.ReadFile("testdata/v1_joined/joined.json")
+	require.NoError(t, err)
+	var stored []map[string]any
+	require.NoError(t, json.Unmarshal(raw, &stored))
+	der, err := os.ReadFile("testdata/v1_joined/root.der")
+	require.NoError(t, err)
+	root, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	const signed, forged = "node-b.example:7443", "evil.example:7443"
+	for _, tc := range []struct {
+		name   string
+		fields map[string]any
+		taken  bool
+	}{
+		{"the old key, as signed", map[string]any{"door": signed}, true},
+		{"the old key, forged", map[string]any{"door": forged}, false},
+		{"the new key, forged", map[string]any{"endpoint": forged}, false},
+		{"both keys, the new one forged", map[string]any{"endpoint": forged, "door": signed}, false},
+		{"both keys, the old one forged", map[string]any{"endpoint": signed, "door": forged}, true},
+	} {
+		e := map[string]any{}
+		for k, v := range stored[0] {
+			if k != "door" {
+				e[k] = v
+			}
+		}
+		for k, v := range tc.fields {
+			e[k] = v
+		}
+		b, err := json.Marshal(e)
+		require.NoError(t, err)
+		es, err := Decode([]json.RawMessage{b})
+		require.NoError(t, err)
+		added, err := NewLedger("estate", root).Merge(es...)
+		if tc.taken {
+			require.NoError(t, err, tc.name)
+			require.Len(t, added, 1, tc.name)
+			require.Equal(t, signed, es[0].Endpoint, tc.name)
+		} else {
+			require.Error(t, err, tc.name)
+			require.Empty(t, added, tc.name)
+		}
+	}
+}

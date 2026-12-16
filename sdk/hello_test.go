@@ -6,6 +6,7 @@ import (
 	"net"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -13,11 +14,52 @@ import (
 	"github.com/jack-work/figaro/api/transport"
 )
 
-// Every connection says hello 2 first, so a 0.104 daemon never takes it for
-// a 0.103 client. A 0.103 daemon refuses that hello; the connection stays up
-// and its status says protocol 1 with no protocols, which the CLI names.
+// Every connection says hello 2 first, without waiting for the answer, so a
+// 0.104 daemon never takes it for a 0.103 client. A 0.103 daemon refuses
+// that hello; the connection stays up and its status says protocol 1 with no
+// protocols, which the CLI names.
 func TestAConnectionSaysHelloTwoFirstAndSurvivesItsRefusal(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.sock")
+	for _, tc := range []struct {
+		name string
+		dial func(transport.Endpoint) (func() error, error)
+	}{
+		{"the angelus", func(ep transport.Endpoint) (func() error, error) {
+			c, err := DialAngelus(ep)
+			if err != nil {
+				return nil, err
+			}
+			st, err := c.Status(t.Context())
+			if err == nil && (st.Protocol != rpc.Protocol1 || len(st.Protocols) != 0) {
+				t.Errorf("status %+v", st)
+			}
+			return c.Close, err
+		}},
+		{"an aria", func(ep transport.Endpoint) (func() error, error) {
+			c, err := DialAria(Addr{Endpoint: ep, ID: "abcd1234"}, nil)
+			if err != nil {
+				return nil, err
+			}
+			return c.Close, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.sock")
+			seen := oldDaemon(t, path)
+			closeFn, err := tc.dial(transport.UnixEndpoint(path))
+			require.NoError(t, err, "a refused hello does not fail the dial")
+			defer closeFn()
+			select {
+			case first := <-seen:
+				require.JSONEq(t, `{"version":2}`, trimMethod(t, first, rpc.MethodHello))
+			case <-time.After(5 * time.Second):
+				t.Fatal("the connection said nothing: no hello 2 first")
+			}
+		})
+	}
+}
+
+func oldDaemon(t *testing.T, path string) chan string {
+	t.Helper()
 	ln, err := net.Listen("unix", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { ln.Close() })
@@ -52,14 +94,7 @@ func TestAConnectionSaysHelloTwoFirstAndSurvivesItsRefusal(t *testing.T) {
 			conn.Write(append(out, '\n'))
 		}
 	}()
-	c, err := DialAngelus(transport.UnixEndpoint(path))
-	require.NoError(t, err, "a refused hello does not fail the dial")
-	defer c.Close()
-	require.JSONEq(t, `{"version":2}`, trimMethod(t, <-seen, rpc.MethodHello))
-	st, err := c.Status(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, rpc.Protocol1, st.Protocol)
-	require.Empty(t, st.Protocols)
+	return seen
 }
 
 func trimMethod(t *testing.T, got, method string) string {
