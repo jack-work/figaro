@@ -118,6 +118,15 @@ func TestEveryCatalogGuardRefusesTheWriteItDefends(t *testing.T) {
 			op:      catalogStep{op: "accept", ticket: 2, token: "B"},
 			between: []catalogStep{{op: "accept", ticket: 3, token: "A"}},
 			want:    catalogExpect{credential: "A", generation: count(0), accepted: count(3)}},
+		{name: "an older resolve lands inside a newer one's write with no credential held: the newer one rotates",
+			op:      catalogStep{op: "accept", ticket: 2, token: "B"},
+			between: []catalogStep{{op: "accept", ticket: 1, token: "A"}},
+			want:    catalogExpect{credential: "B", generation: count(1), accepted: count(2)}},
+		{name: "an older resolve's recovery from instability lands inside a newer rotating resolve: the rotation is rejected",
+			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "unstableLongAgo"}},
+			op:      catalogStep{op: "accept", ticket: 3, token: "B"},
+			between: []catalogStep{{op: "accept", ticket: 2, token: "A"}},
+			want:    catalogExpect{credential: "B", generation: count(1), rejected: yes(), unstable: no()}},
 		{name: "a resolve decided before a 401 rotation marks its owner at the new generation",
 			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "check", token: "B"}},
 			op:      catalogStep{op: "accept", ticket: 2, token: "A"},
@@ -269,7 +278,12 @@ func runCatalogStep(t *testing.T, p *Provider, s catalogStep) bool {
 			entries[id] = models.Entry{}
 		}
 		c.seed(entries, at)
-	case "unstable", "stable": // the effect of a resolve that turns the catalog unstable, or settles it
+	case "unstableLongAgo":
+		v := c.current()
+		if err := c.apply(v, newCatalogWrite().put(keyUnstable, true).put(keyChangedAt, nanos(catalogClock().Add(-2*catalogChurn)))); err != nil {
+			t.Fatal(err)
+		}
+	case "unstable", "stable":
 		v := c.current()
 		if err := c.apply(v, newCatalogWrite().put(keyUnstable, s.op == "unstable").put(keyChangedAt, nanos(catalogClock()))); err != nil {
 			t.Fatal(err)

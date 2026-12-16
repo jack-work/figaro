@@ -135,13 +135,13 @@ func (c *catalogCache) acceptResolve(ownerID string, ticket uint64, token string
 	}
 	for {
 		v := c.current()
-		w := newCatalogWrite().holds(keyGeneration, v)
+		w := newCatalogWrite().holds(keyGeneration, v).holds(keyAccepted, v)
 		generation, credential, has, unstable := v.generation, v.credential, v.hasCredential, v.unstable
 		var notify func(uint64, []models.CatalogSource)
 		var sources []models.CatalogSource
 		rotated := false
 		if ticket > v.accepted {
-			w.below(keyAccepted, ticket).put(keyAccepted, ticket)
+			w.put(keyAccepted, ticket)
 			_, signIn := auth.SignInNeeded(err)
 			if c.native && (signIn || (err == nil && has && digest != credential)) {
 				code := "discovery_unavailable"
