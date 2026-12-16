@@ -49,23 +49,22 @@ type Catalog struct {
 	provs  map[string]*provState
 	closed bool
 
+	authority       *store.Form
+	beforeAuthority func()
+
 	wg  sync.WaitGroup
 	ctx context.Context
 }
 
 type provState struct {
-	publisherEpoch      uint64
-	publisherGeneration uint64
-	publisherCurrent    bool
-	withdrawal          *catalogWithdrawal
-	inflight            bool
-	listing             bool
-	listNext            bool
-	listDone            chan struct{}
-	again               bool
-	attempt             time.Time
-	wanted              map[string]bool
-	tried               map[string]time.Time
+	inflight bool
+	listing  bool
+	listNext bool
+	listDone chan struct{}
+	again    bool
+	attempt  time.Time
+	wanted   map[string]bool
+	tried    map[string]time.Time
 }
 
 func New(cfg Config) *Catalog {
@@ -90,11 +89,12 @@ func New(cfg Config) *Catalog {
 		plans = store.NewMemForm()
 	}
 	c := &Catalog{
-		cfg:   cfg,
-		form:  f,
-		plans: plans,
-		provs: map[string]*provState{},
-		ctx:   context.Background(),
+		cfg:       cfg,
+		form:      f,
+		plans:     plans,
+		provs:     map[string]*provState{},
+		ctx:       context.Background(),
+		authority: store.NewPresentForm(),
 	}
 	c.prune()
 	c.markHistorical()
@@ -341,9 +341,8 @@ func (c *Catalog) refresh(ctx context.Context, providerName string) {
 			st.listNext, st.listing = false, true
 			done, st.listDone = st.listDone, nil
 		}
-		withdrawal := st.withdrawal
-		st.withdrawal = nil
 		c.mu.Unlock()
+		withdrawal := c.takeWithdrawal(providerName)
 
 		c.withdrawCatalog(providerName, withdrawal)
 		if withdrawal == nil || list {
@@ -355,7 +354,7 @@ func (c *Catalog) refresh(ctx context.Context, providerName string) {
 
 		c.mu.Lock()
 		st.listing = false
-		if (!st.again && !st.listNext && st.withdrawal == nil) || ctx.Err() != nil {
+		if (!st.again && !st.listNext && !c.withdrawalPending(providerName)) || ctx.Err() != nil {
 			st.inflight = false
 			if st.listDone != nil {
 				close(st.listDone)
@@ -381,7 +380,7 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 	publisher, epoch := c.bindCatalogPublisher(providerName, prov)
 	if publisher != nil {
 		if _, current := publisher.CatalogAuthority(); !current {
-			c.withdrawCatalog(providerName, &catalogWithdrawal{epoch: epoch})
+			c.withdrawCatalog(providerName, &catalogWithdrawal{Epoch: epoch})
 		}
 	}
 	catalogOff := false
@@ -423,7 +422,7 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 	}
 	if !c.acceptCatalogPublisher(providerName, publisher, epoch) {
 		listed = nil
-		c.withdrawCatalog(providerName, &catalogWithdrawal{epoch: epoch, sources: sources})
+		c.withdrawCatalog(providerName, &catalogWithdrawal{Epoch: epoch, Sources: sources})
 		if err == nil {
 			err = fmt.Errorf("catalog: discovery_unavailable")
 		}

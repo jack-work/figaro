@@ -1,16 +1,23 @@
 package modelcat
 
 import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/internal/provider"
-	"sort"
-	"strings"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 type catalogWithdrawal struct {
-	epoch      uint64
-	generation uint64
-	sources    []models.CatalogSource
+	Epoch      uint64                 `json:"epoch"`
+	Generation uint64                 `json:"generation"`
+	Sources    []models.CatalogSource `json:"sources"`
 }
 
 type catalogPublisher interface {
@@ -18,30 +25,121 @@ type catalogPublisher interface {
 	CatalogAuthority() (uint64, bool)
 }
 
+type publisherAuthority struct {
+	snap       form.Snapshot
+	epoch      uint64
+	generation uint64
+	current    bool
+	withdrawal *catalogWithdrawal
+}
+
+func authorityKey(name, field string) string {
+	return hex.EncodeToString([]byte(name)) + "." + field
+}
+
+func (c *Catalog) publisherState(name string) publisherAuthority {
+	snap, _ := c.authority.Present()
+	a := publisherAuthority{snap: snap}
+	if raw, ok := snap.Get(authorityKey(name, "epoch")); ok {
+		a.epoch, _ = strconv.ParseUint(string(raw), 10, 64)
+	}
+	if raw, ok := snap.Get(authorityKey(name, "generation")); ok {
+		a.generation, _ = strconv.ParseUint(string(raw), 10, 64)
+	}
+	if raw, ok := snap.Get(authorityKey(name, "current")); ok {
+		a.current = string(raw) == "true"
+	}
+	if raw, ok := snap.Get(authorityKey(name, "withdrawal")); ok {
+		var text string
+		var w catalogWithdrawal
+		if json.Unmarshal(raw, &text) == nil && json.Unmarshal([]byte(text), &w) == nil {
+			a.withdrawal = &w
+		}
+	}
+	return a
+}
+
+type authorityWrite struct {
+	name   string
+	set    map[string]json.RawMessage
+	remove []string
+	guards []store.Guard
+}
+
+func (a publisherAuthority) write(name string) *authorityWrite {
+	w := &authorityWrite{name: name, set: map[string]json.RawMessage{}}
+	for _, field := range []string{"epoch", "generation", "current", "withdrawal"} {
+		key := authorityKey(name, field)
+		if raw, ok := a.snap.Get(key); ok {
+			w.guards = append(w.guards, store.Guard{Key: key, Present: true, Equal: raw})
+		} else {
+			w.guards = append(w.guards, store.Guard{Key: key, Present: true, Absent: true})
+		}
+	}
+	return w
+}
+
+func (w *authorityWrite) put(field string, value any) *authorityWrite {
+	raw, _ := json.Marshal(value)
+	w.set[authorityKey(w.name, field)] = raw
+	return w
+}
+
+func (w *authorityWrite) withdraw(value *catalogWithdrawal) *authorityWrite {
+	if value == nil {
+		w.remove = append(w.remove, authorityKey(w.name, "withdrawal"))
+		return w
+	}
+	text, _ := json.Marshal(value)
+	return w.put("withdrawal", string(text))
+}
+
+func (c *Catalog) settle(a publisherAuthority, w *authorityWrite) (bool, error) {
+	if c.beforeAuthority != nil {
+		c.beforeAuthority()
+	}
+	patch := form.Build(a.snap, w.set, w.remove)
+	if patch.IsIdentity() {
+		return true, nil
+	}
+	_, err := c.authority.ApplyWrite(store.FormWrite{Present: patch, Guards: w.guards})
+	if errors.Is(err, store.ErrGuard) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (c *Catalog) bindCatalogPublisher(name string, prov provider.Provider) (catalogPublisher, uint64) {
 	publisher, ok := prov.(catalogPublisher)
-	c.mu.Lock()
-	st := c.state(name)
-	st.publisherEpoch++
-	epoch := st.publisherEpoch
-	st.publisherGeneration = 0
-	st.publisherCurrent = false
-	st.withdrawal = nil
-	c.mu.Unlock()
+	var epoch uint64
+	for {
+		a := c.publisherState(name)
+		epoch = a.epoch + 1
+		if done, _ := c.settle(a, a.write(name).put("epoch", epoch).put("generation", 0).put("current", false).withdraw(nil)); done {
+			break
+		}
+	}
 	if !ok {
 		return nil, epoch
 	}
 	publisher.SetCatalogInvalidation(func(generation uint64, sources []models.CatalogSource) {
+		for {
+			a := c.publisherState(name)
+			if a.epoch != epoch || generation < a.generation || (generation == a.generation && a.current) {
+				return
+			}
+			done, _ := c.settle(a, a.write(name).put("current", false).put("generation", generation).
+				withdraw(&catalogWithdrawal{Epoch: epoch, Generation: generation, Sources: sources}))
+			if done {
+				break
+			}
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		st := c.state(name)
-		if c.closed || st.publisherEpoch != epoch || generation < st.publisherGeneration || (generation == st.publisherGeneration && st.publisherCurrent) {
+		if c.closed {
 			return
 		}
-		st.publisherCurrent = false
-		st.publisherGeneration = generation
-		st.withdrawal = &catalogWithdrawal{epoch: epoch, generation: generation, sources: sources}
-		c.start(name, st)
+		c.start(name, c.state(name))
 	})
 	return publisher, epoch
 }
@@ -51,18 +149,35 @@ func (c *Catalog) acceptCatalogPublisher(name string, publisher catalogPublisher
 		return true
 	}
 	generation, current := publisher.CatalogAuthority()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	st := c.state(name)
-	if st.publisherEpoch != epoch || generation < st.publisherGeneration {
-		return false
+	for {
+		a := c.publisherState(name)
+		if a.epoch != epoch || generation < a.generation {
+			return false
+		}
+		w := a.write(name).put("generation", generation).put("current", current)
+		if current && a.withdrawal != nil && a.withdrawal.Generation <= generation {
+			w.withdraw(nil)
+		}
+		if done, _ := c.settle(a, w); done {
+			return current
+		}
 	}
-	st.publisherGeneration = generation
-	st.publisherCurrent = current
-	if current && st.withdrawal != nil && st.withdrawal.generation <= generation {
-		st.withdrawal = nil
+}
+
+func (c *Catalog) takeWithdrawal(name string) *catalogWithdrawal {
+	for {
+		a := c.publisherState(name)
+		if a.withdrawal == nil {
+			return nil
+		}
+		if done, _ := c.settle(a, a.write(name).withdraw(nil)); done {
+			return a.withdrawal
+		}
 	}
-	return current
+}
+
+func (c *Catalog) withdrawalPending(name string) bool {
+	return c.publisherState(name).withdrawal != nil
 }
 
 func (c *Catalog) withdrawCatalog(name string, withdrawal *catalogWithdrawal) {
@@ -71,7 +186,7 @@ func (c *Catalog) withdrawCatalog(name string, withdrawal *catalogWithdrawal) {
 	}
 	cur := c.current(name)
 	cur.Node = models.Node{}
-	sources := withdrawal.sources
+	sources := withdrawal.Sources
 	if len(sources) == 0 {
 		sources = append([]models.CatalogSource(nil), cur.Catalogs...)
 		for i := range sources {
