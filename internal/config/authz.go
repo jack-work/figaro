@@ -63,7 +63,7 @@ type IssuerConfig struct {
 	Clients  map[string]string `toml:"clients"`
 }
 
-var errRetiredBearer = errors.New("[authz.bearer] is now [[authz.issuers]]: same keys, one table per issuer, and principals carry the issuer (user:jack@auth.kelliher.info)")
+var errRetiredBearer = errors.New("[authz.bearer] is now [[authz.issuers]]: same keys, one table per issuer, and principals carry the issuer (user:alice@auth.example.org)")
 
 const (
 	ProtectedByLineage = "lineage"
