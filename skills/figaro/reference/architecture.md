@@ -686,22 +686,22 @@ own unless `[authz] troupe_issuers = false`: https only, `clients` resolve
 only to `user` or `service`, never one of the node's own URLs or scopes, and
 never trusted for the edge's reverify.
 
-**The anonymous caller.** With `[authz.upstream] anonymous = true` (default
-false), an upgrade on an upstream endpoint that carries none of
-`Remote-User`, `Remote-Groups`, `Remote-Principal`, `Remote-Client` or
-`Authorization` is seated as `anonymous:public` instead of refused; any of
-them and the request is judged as before. No other endpoint, token, api key,
-uid, edge service, owner or delegation produces kind `anonymous`, and no
-troupe policy may bind it. A node policy that binds `anonymous:public` (or
-`anonymous:*`) to a role may give that role only `read`, `listen` and `list`
-on `aria:<id>`; anything else fails the load, naming the grant. `role:@<id>`
-is refused because it follows whatever aria the role targets. A refusal to
-the anonymous caller reads `anonymous:public may not <verb> on <resource>`
-and names no role. The troupe methods refuse it before naming the troupe, and
-any id that is not hex (a computed form such as `@troupe`, `@arias` or
-`@models`, or a form's name) answers it "not found". `read` includes `figaro.form.log`
-and every `form.delta` carries before values, so a form lent to anonymous is
-public with its history.
+**Publishing one form.** An upstream endpoint seats only a caller the edge
+names: a request with no `Remote-User` is refused. To make one form public,
+the edge stamps every public request with a reserved identity (`Remote-User:
+public`, which no account at the issuer may hold), the endpoint seats it as
+`user:public@<issuer scope>`, and the node policy binds that principal to a
+role holding `read` and `listen` on `aria:<id>`. Name the form by `aria:`,
+not `role:@`: a role grant follows whatever aria the role targets, so a cast
+would change what is public. The public user is an ordinary user, so every
+`user:*` bind, and every group bind the edge's headers reach, covers it too:
+on the public route the edge strips `Remote-Groups`, `Remote-Principal`,
+`Remote-Client` and `Authorization`, and the operator keeps the name off
+every real account. `read` includes `figaro.form.log` and every `form.delta`
+carries before values, so a form readable to any principal is readable with
+its whole history. The `anonymous` kind of 0.103.10 is refused at load
+wherever a principal is named (a policy or troupe policy bind, a uid, the
+owner, an issuer client or edge service), naming this replacement.
 
 **What a caller is told.** Every answer is keyed on the resource and the
 caller's grant on it, whoever the caller is. An aria it may not read, a

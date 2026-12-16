@@ -1,14 +1,16 @@
 package angelus_test
 
 import (
+	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-const anonymousTreePolicy = `
+const publicTreePolicy = `
 [roles.owner]
 permissions = ["*:*"]
 
@@ -21,22 +23,26 @@ principals = ["user:SELF"]
 
 [[bind]]
 role = "tree-public"
-principals = ["anonymous:public"]
+principals = ["user:public@kelliher.info"]
 `
 
 const neverForm = "@0123456789abcdef0123456789abcdef"
 
-var computedForms = []string{rpc.TroupeFormID, rpc.TopologyFormID, rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.RecentFormID, rpc.ReapedFormID, rpc.SuccessionsFormID, "@models", "@skills", "@self"}
+var (
+	computedForms    = []string{rpc.TroupeFormID, rpc.TopologyFormID, rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.RecentFormID, rpc.ReapedFormID, rpc.SuccessionsFormID, "@models", "@skills", "@self"}
+	unreadableForms  = []string{rpc.TroupeFormID, rpc.ReapedFormID, rpc.SuccessionsFormID, "@models", "@skills", "@self"}
+	rowFilteredForms = []string{rpc.TopologyFormID, rpc.AriasFormID, rpc.GlobalAriasFormID, rpc.RecentFormID}
+)
 
-type anonymousIDs struct{ tree, other, figaro string }
+type publicIDs struct{ tree, other, figaro string }
 
-func (ids anonymousIDs) others() []string { return []string{ids.other, ids.figaro} }
+func (ids publicIDs) others() []string { return []string{ids.other, ids.figaro} }
 
-func anonymousRig(t *testing.T) (grantRig, anonymousIDs) {
+func publicRig(t *testing.T) (grantRig, publicIDs) {
 	t.Helper()
-	r := newRigWith(t, strings.ReplaceAll(anonymousTreePolicy, "TREE", neverForm))
+	r := newRigWith(t, strings.ReplaceAll(publicTreePolicy, "TREE", neverForm))
 	owner := asOwner()
-	var ids anonymousIDs
+	var ids publicIDs
 	for _, id := range []*string{&ids.tree, &ids.other} {
 		out, err := r.call(owner, rpc.MethodFormCreate, rpc.FormCreateRequest{Patch: namePatch("a form")})
 		if err != nil {
@@ -62,11 +68,13 @@ func anonymousRig(t *testing.T) (grantRig, anonymousIDs) {
 	return r, ids
 }
 
-type anonymousOutcome int
+type publicOutcome int
 
 const (
-	answered anonymousOutcome = iota
+	answered publicOutcome = iota
+	filtered
 	refused
+	refusedByHandler
 	hidden
 )
 
@@ -78,18 +86,21 @@ func patchUnsetting(id, key string) map[string]any {
 	return map[string]any{rpc.AriaKey: id, "patch": unsetPatch(key)}
 }
 
-// The anonymous caller holds read and listen on one form. Every other verb on
-// that form is refused, naming only the request; every other node answers as
-// a node that never existed.
-func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
-	r, ids := anonymousRig(t)
-	anon := as("anonymous", "public")
+// The edge stamps a public visitor user:public, and the policy grants it read
+// and listen on one form. Every other verb on that form is refused, naming
+// only the request and no role; every node, catalog and name it may not read
+// answers as a node that never existed; the row-filtered computed forms answer
+// with no other node in them; the handler-checked methods refuse it before
+// they name a troupe or a key.
+func TestAPublicUserReadsItsFormAndNothingElse(t *testing.T) {
+	r, ids := publicRig(t)
+	public := as("user", "public@kelliher.info")
 	rows := []struct {
 		name   string
 		method string
 		params func(id string) any
 		on     []string
-		want   anonymousOutcome
+		want   publicOutcome
 	}{
 		{"reads the form", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, []string{ids.tree}, answered},
 		{"reads the form's history", rpc.MethodFormLog, func(id string) any { return rpc.FormLogRequest{FigaroID: id} }, []string{ids.tree}, answered},
@@ -101,10 +112,16 @@ func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
 		{"binds a figaro to it", rpc.MethodFormBind, func(id string) any { return rpc.FormBindRequest{Parent: id} }, []string{ids.tree}, refused},
 		{"creates a figaro", rpc.MethodCreate, func(string) any { return rpc.CreateRequest{Outfits: []string{"mock"}} }, []string{""}, refused},
 		{"mints a form", rpc.MethodFormCreate, func(string) any { return rpc.FormCreateRequest{Patch: namePatch("mine")} }, []string{""}, refused},
-		{"asks the troupe's identity", rpc.MethodTroupeIdentity, func(string) any { return rpc.TroupeIdentityRequest{Troupe: "x"} }, []string{""}, refused},
-		{"asks the troupe's entries", rpc.MethodTroupeEntries, func(string) any { return map[string]any{"troupe": "x"} }, []string{""}, refused},
-		{"reads a computed form", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, computedForms, hidden},
-		{"follows a computed form", rpc.MethodFollow, func(id string) any { return map[string]any{rpc.AriaKey: id} }, computedForms, hidden},
+		{"asks the troupe's identity", rpc.MethodTroupeIdentity, func(string) any { return rpc.TroupeIdentityRequest{Troupe: "x"} }, []string{""}, refusedByHandler},
+		{"asks the troupe's entries", rpc.MethodTroupeEntries, func(string) any { return map[string]any{"troupe": "x"} }, []string{""}, refusedByHandler},
+		{"leaves the troupe", rpc.MethodTroupeLeave, func(string) any { return map[string]any{"troupe": "x"} }, []string{""}, refusedByHandler},
+		{"mints an api key", rpc.MethodTroupeAPIKeyMint, func(string) any { return map[string]any{"troupe": "x", "id": "k"} }, []string{""}, refusedByHandler},
+		{"lists its own api keys", rpc.MethodTroupeAPIKeyList, func(string) any { return map[string]any{} }, []string{""}, filtered},
+		{"plans a gc", rpc.MethodGCPlan, func(string) any { return map[string]any{} }, []string{""}, refused},
+		{"reads a catalog or a form it may not read", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, unreadableForms, hidden},
+		{"follows a catalog or a form it may not read", rpc.MethodFollow, func(id string) any { return map[string]any{rpc.AriaKey: id} }, unreadableForms, hidden},
+		{"reads a row-filtered form", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, rowFilteredForms, filtered},
+		{"follows a row-filtered form", rpc.MethodFollow, func(id string) any { return map[string]any{rpc.AriaKey: id} }, rowFilteredForms, filtered},
 		{"reads a computed form's history", rpc.MethodFormLog, func(id string) any { return rpc.FormLogRequest{FigaroID: id} }, computedForms, hidden},
 		{"reads a form by name", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, []string{"@a-form"}, hidden},
 		{"reads another node", rpc.MethodForm, func(id string) any { return map[string]any{rpc.AriaKey: id} }, ids.others(), hidden},
@@ -116,21 +133,42 @@ func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
 	}
 	for _, row := range rows {
 		for _, id := range row.on {
-			_, err := r.call(anon, row.method, row.params(id))
+			out, err := r.call(public, row.method, row.params(id))
 			switch row.want {
 			case answered:
 				if err != nil {
 					t.Errorf("%s: %v", row.name, err)
+				}
+			case filtered:
+				if err != nil {
+					t.Errorf("%s %s: %v", row.name, id, err)
+					continue
+				}
+				raw, _ := json.Marshal(out)
+				for _, leak := range append(ids.others(), ids.other[1:9], ids.figaro[:8], "tree-public") {
+					if strings.Contains(string(raw), leak) {
+						t.Errorf("%s %s: the answer names %q: %s", row.name, id, leak, raw)
+					}
+				}
+			case refusedByHandler:
+				if err == nil || !strings.Contains(err.Error(), "user:public@kelliher.info may not") {
+					t.Errorf("%s: %v, want an authz refusal from the handler", row.name, err)
+					continue
+				}
+				for _, leak := range append(ids.others(), "static", "tree-public", "holds owner", r.policy) {
+					if strings.Contains(err.Error(), leak) {
+						t.Errorf("%s: the refusal names %q: %v", row.name, leak, err)
+					}
 				}
 			case refused:
 				if err == nil {
 					t.Errorf("%s: answered", row.name)
 					continue
 				}
-				if !strings.Contains(err.Error(), "anonymous:public may not") {
+				if !strings.Contains(err.Error(), "user:public@kelliher.info may not") {
 					t.Errorf("%s: %v, want an authz refusal", row.name, err)
 				}
-				for _, leak := range append(ids.others(), "tree-public", "owner", "user:", r.policy) {
+				for _, leak := range append(ids.others(), "tree-public", "holds owner", "user:"+strconv.Itoa(os.Getuid()), r.policy) {
 					if strings.Contains(err.Error(), leak) {
 						t.Errorf("%s: the refusal names %q: %v", row.name, leak, err)
 					}
@@ -140,7 +178,7 @@ func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
 				if !strings.HasPrefix(id, "@") {
 					missing = neverForm[1:]
 				}
-				_, never := r.call(anon, row.method, row.params(missing))
+				_, never := r.call(public, row.method, row.params(missing))
 				if err == nil || never == nil {
 					t.Errorf("%s %s: answered %v, never-existing answered %v", row.name, id, err, never)
 					continue
@@ -156,15 +194,15 @@ func TestAnonymousReadsItsFormAndNothingElse(t *testing.T) {
 	}
 	for _, id := range []string{ids.tree, ids.other} {
 		if v := r.keyOfForm(t, id, "name"); v != "a form" {
-			t.Errorf("%s: name is %q after the anonymous calls", id, v)
+			t.Errorf("%s: name is %q after the public calls", id, v)
 		}
 	}
 }
 
-func TestAnonymousListsAndResolvesOnlyItsForm(t *testing.T) {
-	r, ids := anonymousRig(t)
-	anon := as("anonymous", "public")
-	out, err := r.call(anon, rpc.MethodList, rpc.ListRequest{})
+func TestAPublicUserListsAndResolvesOnlyItsForm(t *testing.T) {
+	r, ids := publicRig(t)
+	public := as("user", "public@kelliher.info")
+	out, err := r.call(public, rpc.MethodList, rpc.ListRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +212,7 @@ func TestAnonymousListsAndResolvesOnlyItsForm(t *testing.T) {
 		}
 	}
 	refs := []string{ids.tree, ids.other, ids.figaro, ids.other[:9], ids.figaro[:8], "@", ""}
-	out, err = r.call(anon, rpc.MethodNodeResolve, rpc.NodeResolveRequest{Refs: refs})
+	out, err = r.call(public, rpc.MethodNodeResolve, rpc.NodeResolveRequest{Refs: refs})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1158,7 +1158,7 @@ func load(configDir string, bases []string, readOnly bool) (*Loaded, error) {
 	if md.IsDefined("authz", "figaro_claim") {
 		return nil, fmt.Errorf("%s: [authz] figaro_claim is now per box: set figaro_claim = \"required\" under [sandbox.boxes.<name>], which binds that box's in-box endpoint and never its host endpoint", where)
 	}
-	if err := refuseRenamedKeys(md); err != nil {
+	if err := refuseRetiredKeys(md); err != nil {
 		return nil, fmt.Errorf("%s: %w", where, err)
 	}
 	if err := cfg.Authz.checkProtectedKeys(); err != nil {

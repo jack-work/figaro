@@ -48,10 +48,9 @@ type PeercredConfig struct {
 }
 
 type UpstreamConfig struct {
-	Issuer    string            `toml:"issuer"`
-	Services  map[string]string `toml:"services"`
-	Reverify  bool              `toml:"reverify"`
-	Anonymous bool              `toml:"anonymous"`
+	Issuer   string            `toml:"issuer"`
+	Services map[string]string `toml:"services"`
+	Reverify bool              `toml:"reverify"`
 }
 
 type IssuerConfig struct {

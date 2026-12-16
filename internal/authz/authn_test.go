@@ -63,7 +63,10 @@ func TestPeercredConfigErrors(t *testing.T) {
 	}
 }
 
-const kelliher = "https://auth.kelliher.info"
+const (
+	kelliher    = "https://auth.kelliher.info"
+	webEndpoint = "/run/figaro/web.sock"
+)
 
 func TestUpstreamReadsTheEdgesHeaders(t *testing.T) {
 	u, err := NewUpstream(config.UpstreamConfig{Issuer: kelliher, Services: map[string]string{"sandbox-dev-3": "sandbox"}}, webEndpoint, "/run/figaro/angelus.sock", nil)

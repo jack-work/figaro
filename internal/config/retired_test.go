@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestARenamedKeyIsRefusedByItsNewName(t *testing.T) {
+func TestARetiredKeyIsRefusedNamingItsReplacement(t *testing.T) {
 	cases := []struct {
 		name, body, want string
 	}{
@@ -27,6 +27,8 @@ func TestARenamedKeyIsRefusedByItsNewName(t *testing.T) {
 		{name: "the old web endpoint table in another case", body: "[Door.web]\npath = \"/x.sock\"\n", want: "Door.web was renamed endpoint.web in figaro 0.104"},
 		{name: "the old box endpoint in another case", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\nDOOR = \"/run/b/e.sock\"\n", want: "sandbox.boxes.judge.DOOR was renamed sandbox.boxes.judge.endpoint in figaro 0.104"},
 		{name: "the old host endpoint", body: "[sandbox.boxes.judge]\nexec = \"/run/b/exec.sock\"\nendpoint = \"/run/b/e.sock\"\nhost_door = \"/run/h/e.sock\"\n", want: "sandbox.boxes.judge.host_door was renamed sandbox.boxes.judge.host_endpoint in figaro 0.104"},
+		{name: "the anonymous upstream", body: "[authz.upstream]\nissuer = \"https://auth.kelliher.info\"\nanonymous = true\n", want: "authz.upstream.anonymous was removed in figaro 0.104: the edge stamps an identity on a public request instead (Remote-User public, seated as user:public@<issuer scope>), and the policy grants that principal read and listen on aria:<id>"},
+		{name: "the anonymous upstream switched off, in another case", body: "[authz.upstream]\nissuer = \"https://auth.kelliher.info\"\nAnonymous = false\n", want: "authz.upstream.Anonymous was removed in figaro 0.104"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -38,7 +40,7 @@ func TestARenamedKeyIsRefusedByItsNewName(t *testing.T) {
 	}
 }
 
-func TestAConfigWithNoRenamedKeyLoads(t *testing.T) {
+func TestAConfigWithNoRetiredKeyLoads(t *testing.T) {
 	if _, err := loadBody(t, poolBody, "rou2"); err != nil {
 		t.Fatal(err)
 	}
