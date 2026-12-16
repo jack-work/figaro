@@ -1,6 +1,6 @@
 {
-  "version": "0.103.10",
-  "protocol": 1,
+  "version": "0.104.0",
+  "protocol": 2,
   "types": {
     "AdmissionResponse": {
       "drift": "[]FanoutDrift|omitempty",
@@ -147,16 +147,16 @@
       "idle": "*bool|omitempty",
       "reason": "string|"
     },
-    "DoorLapsed": {
-      "after_ms": "int64|",
-      "reason": "string|"
-    },
     "DroppedOverride": {
       "handle": "string|omitempty",
       "id": "string|",
       "reason": "string|",
       "under": "string|",
       "under_handle": "string|omitempty"
+    },
+    "EndpointLapsed": {
+      "after_ms": "int64|",
+      "reason": "string|"
     },
     "EnforcementSwitch": {
       "name": "string|",
@@ -815,12 +815,14 @@
       "forwarded": "bool|omitempty",
       "on_behalf": "*OnBehalf|omitempty",
       "policy": "uint64|omitempty",
+      "protocol": "int|omitempty",
       "version": "uint64|omitempty"
     },
     "PassageAnswer": {
       "error": "string|omitempty",
       "left": "bool|omitempty",
       "policy": "uint64|omitempty",
+      "protocol": "int|omitempty",
       "version": "uint64|omitempty"
     },
     "PlaceRequest": {
@@ -1105,6 +1107,7 @@
       "mem": "*MemStatus|omitempty",
       "node": "string|omitempty",
       "protocol": "int|omitempty",
+      "protocols": "[]int|omitempty",
       "release": "string|omitempty",
       "store": "*StoreFingerprint|omitempty",
       "uptime_ms": "int64|"
@@ -1289,7 +1292,7 @@
       "sig": "[]byte|"
     },
     "TroupeSignRequest": {
-      "door": "string|",
+      "endpoint": "string|",
       "node": "string|",
       "public_key": "[]byte|",
       "rejoin": "*TroupeRejoin|omitempty",
@@ -1460,8 +1463,8 @@
     "MethodCreate": "|\"figaro.create\"",
     "MethodDecide": "|\"figaro.decide\"",
     "MethodDemote": "|\"figaro.demote\"",
-    "MethodDoorLapsed": "|\"door.lapsed\"",
     "MethodDrop": "|\"figaro.drop\"",
+    "MethodEndpointLapsed": "|\"endpoint.lapsed\"",
     "MethodEndpointPresent": "|\"endpoint.present\"",
     "MethodFollow": "|\"figaro.follow\"",
     "MethodFork": "|\"figaro.fork\"",
@@ -1550,6 +1553,7 @@
     "PrincipalNode": "PrincipalKind|\"node\"",
     "PrincipalSandbox": "PrincipalKind|\"sandbox\"",
     "PrincipalUser": "PrincipalKind|\"user\"",
+    "Protocol1RemovedBy": "|\"2027-01-15\"",
     "QueueClear": "QueueDisposition|\"clear\"",
     "QueueDeleted": "QueueOutcome|\"deleted\"",
     "QueueKeep": "QueueDisposition|\"keep\"",
