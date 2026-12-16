@@ -141,7 +141,7 @@ const exactFirstLineRunes = 72
 func exactFirstLine(s string) string {
 	line, _, _ := strings.Cut(strings.TrimLeft(s, " \t\r\n"), "\n")
 	line = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -44,11 +45,13 @@ type showExactFixture struct {
 		Error string `json:"error"`
 	} `json:"select"`
 	Served []struct {
-		Name      string            `json:"name"`
-		Blocks    []showPagingBlock `json:"blocks"`
-		SpecTurn  string            `json:"spec_turn"`
-		WantBlock int               `json:"want_block"`
-		Error     string            `json:"error"`
+		Name       string            `json:"name"`
+		Blocks     []showPagingBlock `json:"blocks"`
+		SpecTurn   string            `json:"spec_turn"`
+		WantBlock  int               `json:"want_block"`
+		Want       *string           `json:"want"`
+		WriteFails bool              `json:"write_fails"`
+		Error      string            `json:"error"`
 	} `json:"served"`
 }
 
@@ -144,6 +147,9 @@ func TestShowExactOverAServedStore(t *testing.T) {
 				var out bytes.Buffer
 				prev := stdout
 				stdout = &out
+				if tc.WriteFails {
+					stdout = failingWriter{}
+				}
 				defer func() { stdout = prev }()
 				stderr := stderrOf(t)
 				code, exited := captureExit(t, func() { runShowExact(loaded, spec, nil) })
@@ -151,11 +157,21 @@ func TestShowExactOverAServedStore(t *testing.T) {
 				require.Equal(t, 1, code)
 				require.Empty(t, out.String())
 				require.Contains(t, stderr.String(), tc.Error)
-				require.Contains(t, stderr.String(), "nothing printed")
+				if !tc.WriteFails {
+					require.Contains(t, stderr.String(), "nothing printed")
+				}
 				return
 			}
 			got := stdoutOf(t, func() { runShowExact(loaded, spec, nil) })
-			require.Equal(t, tc.Blocks[tc.WantBlock].body(), got)
+			want := tc.Blocks[tc.WantBlock].body()
+			if tc.Want != nil {
+				want = *tc.Want
+			}
+			require.Equal(t, want, got)
 		})
 	}
 }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("synthetic write failure") }
