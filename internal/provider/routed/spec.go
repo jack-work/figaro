@@ -235,12 +235,3 @@ func transportForEndpoints(endpoints []string) Transport {
 	}
 	return best
 }
-
-var presentForms func() provider.PresentForm
-
-func (s Spec) presentForm() provider.PresentForm {
-	if s.OpenPresent != nil {
-		return s.OpenPresent()
-	}
-	return presentForms()
-}

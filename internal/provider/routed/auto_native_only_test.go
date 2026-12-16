@@ -19,7 +19,7 @@ func TestAutoExplicitRulesCannotReachNonnativeBackends(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests++; http.Error(w, "unexpected", 401) }))
 			defer srv.Close()
 			credentials := &rotatingNativeCredential{}
-			p, err := New(Spec{Name: "native-only", BaseURL: func() string { return srv.URL }, Rules: []Rule{{Model: "pair@auto", Transport: transport}}}, provider.Knobs{}, credentials, nil)
+			p, err := newTested(Spec{Name: "native-only", BaseURL: func() string { return srv.URL }, Rules: []Rule{{Model: "pair@auto", Transport: transport}}}, provider.Knobs{}, credentials, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

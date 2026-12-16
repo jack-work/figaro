@@ -66,7 +66,7 @@ func TestAProviderFileWithAPresetIsAProvider(t *testing.T) {
 	if keyed := provider.Lookup("keyed"); keyed.HasOAuth || keyed.OAuth != nil {
 		t.Fatalf("keyed = %+v: no [oauth], no login", keyed)
 	}
-	p, err := house.Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("t")})
+	p, err := house.Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("t")})
 	if err != nil || p == nil {
 		t.Fatalf("build: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestADeclaredOAuthGatewayNeedsItsCredential(t *testing.T) {
 	loaded := declaredDir(t, map[string]string{"house": houseTOML})
 	RegisterDeclared(loaded)
 	t.Setenv("HOUSE_BASE_URL", "")
-	p, err := provider.Lookup("house").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("t")})
+	p, err := provider.Lookup("house").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("t")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestAServiceTokenAndOAuthAreNotBothTheCredential(t *testing.T) {
 func TestAServiceTokenMakesTheGatewayRequireAuth(t *testing.T) {
 	loaded := declaredDir(t, map[string]string{"svc": "preset = \"gateway\"\nbase_url = \"http://127.0.0.1:1/v1\"\nservice_token = \"rou2\"\n"})
 	RegisterDeclared(loaded)
-	p, err := provider.Lookup("svc").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("t")})
+	p, err := provider.Lookup("svc").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("t")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func gatewayAt(t *testing.T, name, body string) *Provider {
 	t.Helper()
 	loaded := declaredDir(t, map[string]string{name: body})
 	RegisterDeclared(loaded)
-	p, err := provider.Lookup(name).Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("")})
+	p, err := provider.Lookup(name).Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestCatalogOffListsConfiguredModelsAndUnconfiguredPresetsAreOmitted(t *test
 		t.Fatal("gateway with FIGARO_GATEWAY_BASE_URL set must be reported configured")
 	}
 
-	pMsg, err := provider.Lookup("tdf-claude").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("")})
+	pMsg, err := provider.Lookup("tdf-claude").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestCatalogOffListsConfiguredModelsAndUnconfiguredPresetsAreOmitted(t *test
 		t.Fatalf("listed = %+v, want configured claude-sonnet-4-6", listed)
 	}
 
-	pChat, err := provider.Lookup("silent-chat").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("")})
+	pChat, err := provider.Lookup("silent-chat").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestACredSocketMakesTheGatewayRequireAuthAndRefetchesOn401(t *testing.T) {
 	if got := RegisterDeclared(loaded); strings.Join(got, ",") != "credgw,gemcred" {
 		t.Fatalf("registered = %v", got)
 	}
-	p, err := provider.Lookup("credgw").Build(provider.BuildContext{
+	p, err := provider.Lookup("credgw").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:   loaded,
 		Resolver: &auth.CredSocket{Socket: sock, Name: "inst"},
 	})
@@ -381,7 +381,7 @@ func TestACredSocketMakesTheGatewayRequireAuthAndRefetchesOn401(t *testing.T) {
 		t.Fatal("credgw built with AuthOptional = true")
 	}
 
-	gp, err := provider.Lookup("gemcred").Build(provider.BuildContext{
+	gp, err := provider.Lookup("gemcred").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:   loaded,
 		Resolver: staticToken("tok"),
 	})

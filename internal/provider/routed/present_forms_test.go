@@ -10,8 +10,13 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func init() {
-	presentForms = func() provider.PresentForm { return store.NewPresentForm() }
+func testPresent() provider.PresentForm { return store.NewPresentForm() }
+
+func newTested(spec Spec, knobs provider.Knobs, resolver auth.TokenResolver, translators Translators) (*Provider, error) {
+	if spec.OpenPresent == nil {
+		spec.OpenPresent = testPresent
+	}
+	return New(spec, knobs, resolver, translators)
 }
 
 func newCatalogCache(entries map[string]apimodels.Entry) *catalogCache {

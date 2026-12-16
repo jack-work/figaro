@@ -110,7 +110,7 @@ func movingProvider(t *testing.T, g *movingGateway) (*Provider, *testClock, func
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(spec, provider.Knobs{Model: "gpt-x", MaxTokens: 64}, &revocable{},
+	p, err := newTested(spec, provider.Knobs{Model: "gpt-x", MaxTokens: 64}, &revocable{},
 		func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 	if err != nil {
 		t.Fatal(err)

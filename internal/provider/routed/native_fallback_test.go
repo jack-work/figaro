@@ -139,7 +139,7 @@ func TestNativeFallback(t *testing.T) {
 					lease = "box"
 				}
 				credentials := &rotatingNativeCredential{}
-				p, err := New(Spec{Name: "native-" + scenario, BaseURL: func() string { return server.URL }, Default: from, SendFigaroID: true}, provider.Knobs{Model: alias, MaxTokens: 64, Lease: lease}, credentials, func(a, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(a, ns) })
+				p, err := newTested(Spec{Name: "native-" + scenario, BaseURL: func() string { return server.URL }, Default: from, SendFigaroID: true}, provider.Knobs{Model: alias, MaxTokens: 64, Lease: lease}, credentials, func(a, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(a, ns) })
 				if err != nil {
 					t.Fatal(err)
 				}

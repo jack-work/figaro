@@ -81,7 +81,7 @@ high   = 75
 	}})
 	require.NoError(t, err)
 
-	built, err := provider.Lookup("gemca").Build(provider.BuildContext{
+	built, err := provider.Lookup("gemca").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:         loaded,
 		Resolver:       staticToken("ya29.tok"),
 		OpenTranslator: func(a, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(a, ns) },

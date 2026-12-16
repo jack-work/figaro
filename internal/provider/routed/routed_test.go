@@ -148,7 +148,7 @@ func (r *refusingResolver) Invalidate(string) error { return nil }
 
 func TestKnownModelSettingsAreRefusedBeforeAnyNetwork(t *testing.T) {
 	src := &refusingResolver{}
-	p, err := New(Spec{Name: "t", BaseURL: func() string { return "http://127.0.0.1:1" }, Catalog: "/models", Mapping: copilotShape},
+	p, err := newTested(Spec{Name: "t", BaseURL: func() string { return "http://127.0.0.1:1" }, Catalog: "/models", Mapping: copilotShape},
 		provider.Knobs{Model: "gpt-6-astra"}, src, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ transport = "responses"
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		p, err := New(spec, provider.Knobs{Model: model, MaxTokens: 64}, staticToken("k"),
+		p, err := newTested(spec, provider.Knobs{Model: model, MaxTokens: 64}, staticToken("k"),
 			func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 		if err != nil {
 			t.Fatal(err)
@@ -323,7 +323,7 @@ transport = "responses"
 
 func mustNew(t *testing.T, spec Spec) *Provider {
 	t.Helper()
-	p, err := New(spec, provider.Knobs{Model: "m"}, staticToken("k"), nil)
+	p, err := newTested(spec, provider.Knobs{Model: "m"}, staticToken("k"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func TestAGatewayRejectionRenewsTheTokenOnEveryTransport(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		p, err := New(spec, provider.Knobs{Model: model, MaxTokens: 64}, tokens,
+		p, err := newTested(spec, provider.Knobs{Model: model, MaxTokens: 64}, tokens,
 			func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 		if err != nil {
 			t.Fatal(err)

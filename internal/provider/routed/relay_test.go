@@ -17,7 +17,7 @@ func TestRelayEndpointsAndHeadersFollowTheSpec(t *testing.T) {
 		TransportHeaders: map[Transport]map[string]string{Messages: {"X-Messages": "m"}},
 		MessagesPath:     "/messages",
 	}
-	p, err := New(spec, provider.Knobs{}, staticToken("k"), nil)
+	p, err := newTested(spec, provider.Knobs{}, staticToken("k"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

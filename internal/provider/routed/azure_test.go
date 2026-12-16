@@ -57,7 +57,7 @@ func TestAzureIsAnOAuthProvider(t *testing.T) {
 
 func TestAzureNeedsAnEndpoint(t *testing.T) {
 	t.Setenv("AZURE_BASE_URL", "")
-	_, err := provider.Lookup("azure").Build(provider.BuildContext{Loaded: loadedWith(t, ""), Resolver: staticToken("t")})
+	_, err := provider.Lookup("azure").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loadedWith(t, ""), Resolver: staticToken("t")})
 	if err == nil || !strings.Contains(err.Error(), "base_url") || !strings.Contains(err.Error(), "openai/v1") {
 		t.Fatalf("err = %v: a missing endpoint must say what one looks like", err)
 	}
@@ -82,7 +82,7 @@ func TestAzureSendsTheResolvedTokenAsABearer(t *testing.T) {
 	t.Setenv("AZURE_BASE_URL", "")
 	loaded := loadedWith(t, `base_url = "`+srv.URL+`/openai/v1/"`+"\ntenant = \"contoso.onmicrosoft.com\"\n")
 	be, aria := store.NewTestAria(t, "az", message.Patch{})
-	p, err := provider.Lookup("azure").Build(provider.BuildContext{
+	p, err := provider.Lookup("azure").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:         loaded,
 		Knobs:          provider.Knobs{Model: "gpt-5-deployment", MaxTokens: 64},
 		Resolver:       staticToken("eyJ0eXAiOiJKV1Qi"),
@@ -116,7 +116,7 @@ func TestAzureSendsTheResolvedTokenAsABearer(t *testing.T) {
 
 func TestAzureEnvOverridesTheFile(t *testing.T) {
 	t.Setenv("AZURE_BASE_URL", "https://override.openai.azure.com/openai/v1")
-	p, err := provider.Lookup("azure").Build(provider.BuildContext{
+	p, err := provider.Lookup("azure").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:   loadedWith(t, `base_url = "https://file.openai.azure.com/openai/v1"`),
 		Resolver: staticToken("t"),
 	})

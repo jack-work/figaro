@@ -136,7 +136,7 @@ context = 1000000
 func TestABadCatalogTableFailsTheBuild(t *testing.T) {
 	loaded := declaredDir(t, map[string]string{"badmap": "preset = \"gateway\"\nbase_url = \"http://127.0.0.1:1/v1\"\n[catalog]\nimages = [\"modalities contains:image\"]\n"})
 	RegisterDeclared(loaded)
-	_, err := provider.Lookup("badmap").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("")})
+	_, err := provider.Lookup("badmap").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("")})
 	require.ErrorContains(t, err, "images")
 }
 
@@ -154,7 +154,7 @@ func TestOpenRouterListsThroughItsMapping(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("OPENROUTER_BASE_URL", srv.URL)
-	p, err := provider.Lookup(openRouterName).Build(provider.BuildContext{Loaded: declaredDir(t, nil), Resolver: staticToken("k")})
+	p, err := provider.Lookup(openRouterName).Build(provider.BuildContext{OpenPresent: testPresent, Loaded: declaredDir(t, nil), Resolver: staticToken("k")})
 	require.NoError(t, err)
 	got := listedByID(t, p.(*Provider))
 

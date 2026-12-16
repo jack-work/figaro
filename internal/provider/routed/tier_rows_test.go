@@ -41,7 +41,7 @@ func TestASeededTierIdIsHiddenSoItNeverListsAsItsOwnModel(t *testing.T) {
 func TestACodeAssistTierIdIsHiddenEvenBeforeTheFirstListing(t *testing.T) {
 	loaded := declaredDir(t, map[string]string{"gca-cold": "api = \"code-assist\"\nbase_url = \"http://127.0.0.1:1\"\n\n[code_assist]\nproject = \"p\"\n"})
 	require.Contains(t, RegisterDeclared(loaded), "gca-cold")
-	built, err := provider.Lookup("gca-cold").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("t")})
+	built, err := provider.Lookup("gca-cold").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("t")})
 	require.NoError(t, err)
 	seeder := built.(provider.ModelSeeder)
 	tier, ok := seeder.SeedModel("gemini-4-neon-high")
@@ -120,7 +120,7 @@ xhigh = 100
 			AriaID: ariaID, FigLog: figLog, Snapshot: form.FromMap(vals), MaxTokens: 512,
 		}, &nullBus{}))
 	}
-	p, err = provider.Lookup("rou2tiers").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("t"), OpenTranslator: be.OpenTranslator})
+	p, err = provider.Lookup("rou2tiers").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("t"), OpenTranslator: be.OpenTranslator})
 	require.NoError(t, err)
 
 	listed, err := p.Models(context.Background())

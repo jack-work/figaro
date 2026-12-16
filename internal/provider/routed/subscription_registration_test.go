@@ -35,7 +35,7 @@ no_replay=true
 	require.NoError(t, err)
 	require.Equal(t, "https://issuer.example/oauth/token", cfg.TokenURL)
 	require.Equal(t, "https://issuer.example/oauth/authorize", cfg.AuthorizeURL)
-	built, err := reg.Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("fake")})
+	built, err := reg.Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("fake")})
 	require.NoError(t, err)
 	p := built.(*Provider)
 	require.Equal(t, []string{"max_output_tokens"}, p.spec.ResponsesOmitFields)

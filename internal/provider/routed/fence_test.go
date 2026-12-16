@@ -102,7 +102,7 @@ func TestAnOlderAttemptsSuccessCannotReplaceANewerOne(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
 	t.Cleanup(func() { catalogClient = held })
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return "http://attempt-order.invalid" }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return "http://attempt-order.invalid" }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := p.Models(context.Background()); done <- err }()

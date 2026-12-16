@@ -34,7 +34,7 @@ func nativeCatalogFixture(t *testing.T, respond func(*http.Request) (int, string
 	spec, err := file.Apply(Spec{Name: t.Name(), Catalog: "/models", Default: Chat, Mapping: catalogmaps.Builtin("generic")})
 	require.NoError(t, err)
 	spec.Headers["ChatGPT-Account-Id"] = "synthetic-seat"
-	p, err := New(spec, provider.Knobs{}, staticToken("synthetic-bearer"), nil)
+	p, err := newTested(spec, provider.Knobs{}, staticToken("synthetic-bearer"), nil)
 	require.NoError(t, err)
 	held := catalogClient
 	catalogClient = &http.Client{Transport: nativeCatalogRoundTrip(func(req *http.Request) (*http.Response, error) {

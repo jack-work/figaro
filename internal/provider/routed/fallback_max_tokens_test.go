@@ -48,7 +48,7 @@ func TestANativeFallbackClampsTheDefaultToTheCandidateWindow(t *testing.T) {
 	if _, err := figLog.Append(arialog.Entry[message.Message]{Payload: prompt("hello")}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(Spec{Name: "fallback-max", BaseURL: func() string { return srv.URL }, Default: Responses},
+	p, err := newTested(Spec{Name: "fallback-max", BaseURL: func() string { return srv.URL }, Default: Responses},
 		provider.Knobs{Model: alias}, staticToken("k"),
 		func(a, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(a, ns) })
 	if err != nil {

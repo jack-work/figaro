@@ -77,7 +77,7 @@ high = 75
 	require.Contains(t, got, "gemgw")
 
 	be, ariaID := store.NewTestAria(t, "d", message.Patch{})
-	built, err := provider.Lookup("gemgw").Build(provider.BuildContext{
+	built, err := provider.Lookup("gemgw").Build(provider.BuildContext{OpenPresent: testPresent,
 		Loaded:         loaded,
 		Resolver:       staticToken("tok"),
 		OpenTranslator: be.OpenTranslator,

@@ -79,7 +79,7 @@ transport = "messages"
 				}}); err != nil {
 					t.Fatal(err)
 				}
-				p, err := New(spec, provider.Knobs{Model: model, MaxTokens: 64, Lease: lease}, staticToken("k"),
+				p, err := newTested(spec, provider.Knobs{Model: model, MaxTokens: 64, Lease: lease}, staticToken("k"),
 					func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 				if err != nil {
 					t.Fatal(err)

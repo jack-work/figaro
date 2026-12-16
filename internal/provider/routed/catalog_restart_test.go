@@ -29,7 +29,7 @@ func TestARestartedGenericOwnerKeepsPersistedRowsThroughAFailedFirstRefresh(t *t
 	defer srv.Close()
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Default: Chat, Mapping: catalog.Mapping{List: "data"}}
 	build := func() provider.Provider {
-		p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+		p, err := newTested(spec, provider.Knobs{}, staticToken("synthetic"), nil)
 		require.NoError(t, err)
 		return p
 	}

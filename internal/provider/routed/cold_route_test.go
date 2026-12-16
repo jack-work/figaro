@@ -133,7 +133,7 @@ func TestASecondFigarosProviderReusesTheCatalog(t *testing.T) {
 	if err := send("gpt-x"); err != nil {
 		t.Fatal(err)
 	}
-	q, err := New(p.spec, p.knobs, staticToken("another-build"), p.translators)
+	q, err := newTested(p.spec, p.knobs, staticToken("another-build"), p.translators)
 	if err != nil {
 		t.Fatal(err)
 	}

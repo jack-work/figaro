@@ -76,7 +76,7 @@ func TestCanceledStalledResolveCannotAffectReplacementPublication(t *testing.T) 
 		}
 		return "synthetic-new", nil
 	}}
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, resolver, nil)
+	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, resolver, nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -88,7 +88,7 @@ func TestCanceledStalledResolveCannotAffectReplacementPublication(t *testing.T) 
 		t.Fatal("contextless Resolve cannot complete before its release")
 	default:
 	}
-	replacement, err := New(p.spec, p.knobs, p.resolver, nil)
+	replacement, err := newTested(p.spec, p.knobs, p.resolver, nil)
 	require.NoError(t, err)
 	listed, err := replacement.Models(context.Background())
 	require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestNativeBuildsShareAWarmCatalogButNeverAcrossCredentials(t *testing.T) {
 	t.Cleanup(func() { catalogClient = held })
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
 	build := func(token string) *Provider {
-		p, err := New(spec, provider.Knobs{}, staticToken(token), nil)
+		p, err := newTested(spec, provider.Knobs{}, staticToken(token), nil)
 		require.NoError(t, err)
 		return p
 	}
@@ -160,7 +160,7 @@ func TestNativeBuildsShareAWarmCatalogButNeverAcrossCredentials(t *testing.T) {
 func TestNativeOwnerNeverSeedsFromPersistedIR(t *testing.T) {
 	freshCatalogOwners(t)
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
-	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(spec, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	p.seedFromIR(persistedIR(t, spec.Name, nowForOwnerTest(), "old"))
 	require.True(t, p.cat.empty())
@@ -181,14 +181,14 @@ func TestChangedCatalogConfigurationIsolatesInflightPublication(t *testing.T) {
 	}))
 	defer srv.Close()
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Headers: map[string]string{"X-Catalog-Dialect": "old"}, Mapping: catalog.Mapping{List: "data"}}
-	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(spec, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := p.Models(context.Background()); done <- err }()
 	<-entered
 	changed := spec
 	changed.Headers = map[string]string{"X-Catalog-Dialect": "new"}
-	q, err := New(changed, provider.Knobs{}, p.resolver, nil)
+	q, err := newTested(changed, provider.Knobs{}, p.resolver, nil)
 	require.NoError(t, err)
 	require.NotSame(t, p.cat, q.cat)
 	_, err = q.Models(context.Background())
@@ -203,10 +203,10 @@ func TestChangedCatalogConfigurationIsolatesInflightPublication(t *testing.T) {
 
 func TestOwnerConfigurationComparisonKeepsAnImmutableCopy(t *testing.T) {
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return "http://invalid.example" }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}, Headers: map[string]string{"X-Dialect": "one"}}
-	p, err := New(spec, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(spec, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	spec.Headers["X-Dialect"] = "two"
-	q, err := New(spec, provider.Knobs{}, p.resolver, nil)
+	q, err := newTested(spec, provider.Knobs{}, p.resolver, nil)
 	require.NoError(t, err)
 	require.NotSame(t, p.cat, q.cat)
 	for _, change := range []func(*Spec){
@@ -216,7 +216,7 @@ func TestOwnerConfigurationComparisonKeepsAnImmutableCopy(t *testing.T) {
 	} {
 		next := q.spec
 		change(&next)
-		changed, err := New(next, provider.Knobs{}, q.resolver, nil)
+		changed, err := newTested(next, provider.Knobs{}, q.resolver, nil)
 		require.NoError(t, err)
 		require.NotSame(t, q.cat, changed.cat)
 	}
@@ -232,7 +232,7 @@ func nativeOwnerFixture(t *testing.T, resolver auth.TokenResolver, respond func(
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
 	t.Cleanup(func() { catalogClient = held })
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}, provider.Knobs{}, resolver, nil)
+	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}, provider.Knobs{}, resolver, nil)
 	require.NoError(t, err)
 	return p
 }
@@ -308,7 +308,7 @@ func TestLateTypedFailureCannotWithdrawANewerSuccess(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	_, err = p.Models(context.Background())
 	require.NoError(t, err)

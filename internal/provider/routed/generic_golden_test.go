@@ -41,10 +41,10 @@ func TestGenericCatalogPublishesAsAtTheBase(t *testing.T) {
 	builds := 0
 	c := modelcat.New(modelcat.Config{Now: func() time.Time { return at }, Build: func(string) (provider.Provider, error) {
 		builds++
-		return New(spec, provider.Knobs{}, staticToken(fmt.Sprintf("rotating-%d", builds)), nil)
+		return newTested(spec, provider.Knobs{}, staticToken(fmt.Sprintf("rotating-%d", builds)), nil)
 	}})
 	require.NoError(t, c.Refresh(context.Background(), spec.Name))
-	other, err := New(spec, provider.Knobs{}, staticToken("another-figaro"), nil)
+	other, err := newTested(spec, provider.Knobs{}, staticToken("another-figaro"), nil)
 	require.NoError(t, err)
 	transport, err := other.route(context.Background(), "vendor/routed")
 	require.NoError(t, err)

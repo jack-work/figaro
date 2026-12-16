@@ -50,7 +50,7 @@ func TestAChatReplyCutInsideItsOnlyCallLandsAsALengthStop(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(Spec{Name: "chat-cut", BaseURL: func() string { return srv.URL }, Default: Chat},
+	p, err := newTested(Spec{Name: "chat-cut", BaseURL: func() string { return srv.URL }, Default: Chat},
 		provider.Knobs{Model: "m", MaxTokens: 64}, staticToken("k"),
 		func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 	if err != nil {

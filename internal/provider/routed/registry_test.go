@@ -45,7 +45,7 @@ func TestTheRegistryKeyHoldsNoHeaderValueAndEvictsIdleCatalogs(t *testing.T) {
 		return Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses,
 			Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}, Headers: map[string]string{"ChatGPT-Account-Id": account}}
 	}
-	first, err := New(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
+	first, err := newTested(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	catalogOwners.Range(func(key, _ any) bool {
 		_, digest := key.([32]byte)
@@ -53,13 +53,13 @@ func TestTheRegistryKeyHoldsNoHeaderValueAndEvictsIdleCatalogs(t *testing.T) {
 		require.NotContains(t, fmt.Sprintf("%x %s", key, fmt.Sprint(key)), "fixture-account-one")
 		return true
 	})
-	again, err := New(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
+	again, err := newTested(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	require.Same(t, first.cat, again.cat)
 	clock.advance(catalogIdle + time.Minute)
-	_, err = New(spec("fixture-account-two"), provider.Knobs{}, staticToken("synthetic"), nil)
+	_, err = newTested(spec("fixture-account-two"), provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
-	later, err := New(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
+	later, err := newTested(spec("fixture-account-one"), provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	require.NotSame(t, first.cat, later.cat, "an idle catalog was never evicted")
 }

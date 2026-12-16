@@ -19,6 +19,7 @@ import (
 	"github.com/jack-work/figaro/internal/modelcat"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/provider/routed"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 type refreshClock struct {
@@ -63,7 +64,7 @@ func catalogOf(t *testing.T, name, providerFile string, clk *refreshClock, ticks
 	routed.RegisterDeclared(loaded)
 	c := modelcat.New(modelcat.Config{
 		Build: func(n string) (provider.Provider, error) {
-			return provider.Lookup(n).Build(provider.BuildContext{Loaded: loaded})
+			return provider.Lookup(n).Build(provider.BuildContext{OpenPresent: func() provider.PresentForm { return store.NewPresentForm() }, Loaded: loaded})
 		},
 		Providers: func() []string { return []string{name} },
 		Interval:  loaded.CatalogRefresh,

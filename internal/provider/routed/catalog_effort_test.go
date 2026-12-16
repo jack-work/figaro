@@ -65,7 +65,7 @@ func buildRecordedCodeAssist(t *testing.T, name, effort string) (provider.Provid
 	body := "api = \"code-assist\"\nbase_url = \"" + f.srv.URL + "\"\n\n[code_assist]\nproject = \"p\"\n" + effort
 	loaded := declaredDir(t, map[string]string{name: body})
 	require.Contains(t, RegisterDeclared(loaded), name)
-	built, err := provider.Lookup(name).Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("ya29.tok")})
+	built, err := provider.Lookup(name).Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("ya29.tok")})
 	require.NoError(t, err)
 	return built, f
 }
@@ -239,7 +239,7 @@ func TestADeadCatalogDoesNotStallEverySend(t *testing.T) {
 	defer srv.Close()
 	loaded := declaredDir(t, map[string]string{"gca-dead": "api = \"code-assist\"\nbase_url = \"" + srv.URL + "\"\n\n[code_assist]\nproject = \"p\"\n"})
 	require.Contains(t, RegisterDeclared(loaded), "gca-dead")
-	p, err := provider.Lookup("gca-dead").Build(provider.BuildContext{Loaded: loaded, Resolver: staticToken("ya29.tok")})
+	p, err := provider.Lookup("gca-dead").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken("ya29.tok")})
 	require.NoError(t, err)
 	for range 3 {
 		sendModel(t, p, "gemini-4-neon-high", "")

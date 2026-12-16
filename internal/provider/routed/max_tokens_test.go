@@ -57,7 +57,7 @@ func sentMaxTokensFor(t *testing.T, knobs provider.Knobs, entry models.Entry, ro
 		}
 	}
 	knobs.Model = "big"
-	p, err := Build(provider.BuildContext{
+	p, err := Build(provider.BuildContext{OpenPresent: testPresent,
 		Knobs: knobs, Resolver: staticToken("k"),
 		OpenTranslator: func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) },
 	}, Spec{Name: "max-out", BaseURL: func() string { return srv.URL }, Default: Chat}, "k")

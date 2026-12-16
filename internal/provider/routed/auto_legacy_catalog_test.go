@@ -40,7 +40,7 @@ func TestAListedAutoRowWithoutRou2AutoIsServed(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(Spec{Name: "legacy-auto", BaseURL: func() string { return srv.URL }, Default: Chat},
+	p, err := newTested(Spec{Name: "legacy-auto", BaseURL: func() string { return srv.URL }, Default: Chat},
 		provider.Knobs{Model: "legacy@auto", MaxTokens: 64}, staticToken("k"),
 		func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 	if err != nil {
@@ -81,7 +81,7 @@ func autoRefusalProvider(t *testing.T, model string, rows map[string]models.Entr
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(Spec{Name: "auto-refusal", BaseURL: func() string { return srv.URL }, Default: Chat},
+	p, err := newTested(Spec{Name: "auto-refusal", BaseURL: func() string { return srv.URL }, Default: Chat},
 		provider.Knobs{Model: model, MaxTokens: 64}, staticToken("k"),
 		func(aria, ns string) (arialog.Log[[]json.RawMessage], error) { return be.OpenTranslator(aria, ns) })
 	if err != nil {

@@ -75,7 +75,7 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 	if spec.AuthOptional {
 		resolver = auth.Optional(resolver)
 	}
-	shared, loaded := catalogOwners.LoadOrStore(digest, newOwnerCache(spec.presentForm(), route, spec.accountScoped))
+	shared, loaded := catalogOwners.LoadOrStore(digest, newOwnerCache(spec.OpenPresent(), route, spec.accountScoped))
 	cache := shared.(*catalogCache)
 	now := catalogClock().UnixNano()
 	cache.used.Store(now)

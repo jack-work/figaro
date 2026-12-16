@@ -31,7 +31,7 @@ func nativeDaemonSeam(t *testing.T, token func() (string, error)) (*modelcat.Cat
 	t.Cleanup(func() { catalogClient = held })
 	spec := Spec{Name: t.Name(), BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}
 	c := modelcat.New(modelcat.Config{Build: func(string) (provider.Provider, error) {
-		return New(spec, provider.Knobs{}, ownerResolver{resolve: token}, nil)
+		return newTested(spec, provider.Knobs{}, ownerResolver{resolve: token}, nil)
 	}})
 	return c, &gets, spec.Name
 }
@@ -66,7 +66,7 @@ func TestANativeCatalogRecoversOnceCredentialChurnStops(t *testing.T) {
 	require.NoError(t, c.Refresh(context.Background(), name))
 	_, found = models.Lookup(c.Snapshot(), name, "future")
 	require.True(t, found, "the native catalog stayed withdrawn after churn stopped")
-	p, err := New(Spec{Name: name, BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}, provider.Knobs{}, staticToken("account-a"), nil)
+	p, err := newTested(Spec{Name: name, BaseURL: func() string { return chatgptNativeBase }, Catalog: chatgptNativeCatalog, Default: Responses, Mapping: catalog.Mapping{List: "models", ID: []string{"slug"}}}, provider.Knobs{}, staticToken("account-a"), nil)
 	require.NoError(t, err)
 	require.False(t, p.cat.isUnstable(), "instability never decayed")
 	_, warm := p.lookup("future")

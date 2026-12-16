@@ -26,7 +26,7 @@ func TestAnUnsupportedModelIsRefusedOnAColdCacheWithoutDispatch(t *testing.T) {
 		fmt.Fprint(w, `{"data":[{"id":"seat/realtime","supported_endpoints":["/responses"],"rou2_adapter":{"state":"unsupported","reasons":["unsupported_protocol"],"protocol":"realtime","evidence":[]}}]}`)
 	}))
 	defer srv.Close()
-	p, err := New(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data", Endpoints: []string{"supported_endpoints"}}}, provider.Knobs{}, staticToken("synthetic"), nil)
+	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return srv.URL }, Catalog: "/models", Mapping: catalog.Mapping{List: "data", Endpoints: []string{"supported_endpoints"}}}, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
 	require.True(t, p.cat.empty())
 	_, err = p.route(context.Background(), "seat/realtime")
