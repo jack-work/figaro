@@ -45,6 +45,8 @@ type Form struct {
 	ckptLast   atomic.Uint64
 	ckptLastAt atomic.Int64
 	touched    sync.Map
+
+	presentOnly bool
 }
 
 type formFailure struct{ err error }
@@ -56,6 +58,9 @@ type formState struct {
 	windowBytes int64
 	trimmed     uint64
 	seqs        map[string]uint64
+
+	present        form.Snapshot
+	presentVersion uint64
 }
 
 type Origin struct {
@@ -109,6 +114,8 @@ type formWrite struct {
 	rename    bool
 	unsynced  bool
 	origin    Origin
+	present   message.Patch
+	guards    []Guard
 	result    formResult
 	done      atomic.Bool
 }
@@ -118,12 +125,15 @@ type FormWrite struct {
 	IfVersion uint64
 	Intent    Intent
 	Origin    Origin
+	Present   message.Patch
+	Guards    []Guard
 }
 
 type FormVerdict struct {
-	Version   uint64
-	Applied   message.Patch
-	Duplicate bool
+	Version        uint64
+	Applied        message.Patch
+	Duplicate      bool
+	PresentVersion uint64
 }
 
 type Intent uint8
@@ -134,11 +144,14 @@ const (
 )
 
 type formResult struct {
-	version   uint64
-	applied   message.Patch
-	next      form.Snapshot
-	err       error
-	duplicate bool
+	version        uint64
+	presentVersion uint64
+	present        bool
+	nextPresent    form.Snapshot
+	applied        message.Patch
+	next           form.Snapshot
+	err            error
+	duplicate      bool
 }
 
 type FormLog interface {
@@ -493,15 +506,15 @@ func (f *Form) applyRename(patch message.Patch) (uint64, message.Patch, error) {
 }
 
 func (f *Form) ApplyWrite(in FormWrite) (FormVerdict, error) {
-	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0) {
+	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0 || len(in.Guards) > 0) {
 		return FormVerdict{}, ErrSeqConditional
 	}
-	t, err := f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin})
+	t, err := f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin, present: in.Present, guards: in.Guards})
 	if err != nil {
 		return FormVerdict{}, err
 	}
 	version, applied, err := f.Await(context.Background(), t)
-	return FormVerdict{Version: version, Applied: applied, Duplicate: t.w.result.duplicate}, err
+	return FormVerdict{Version: version, Applied: applied, Duplicate: t.w.result.duplicate, PresentVersion: t.w.result.presentVersion}, err
 }
 
 func (f *Form) LastSeq(principal, client string) uint64 {
@@ -594,6 +607,16 @@ func (f *Form) runBatch(batch []*formWrite) {
 		}
 	}
 
+	if published.present != stored.present {
+		folded := *published
+		folded.presentVersion = stored.presentVersion + 1
+		published = &folded
+	}
+	for _, w := range batch {
+		if w.result.err == nil {
+			w.result.presentVersion = published.presentVersion
+		}
+	}
 	if mustSync {
 		started := time.Now()
 		err := f.log.SyncThrough(lastRecord)
@@ -633,9 +656,15 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 		return nil, formResult{version: st.version, duplicate: true}, false
 	}
 	res = f.judge(st, w)
+	if res.err == nil && res.present {
+		moved := *st
+		moved.present = res.nextPresent
+		st = &moved
+		next = st
+	}
 	if res.err != nil || res.applied.IsIdentity() {
 		if w.origin.Seq == 0 {
-			return nil, res, false
+			return next, res, false
 		}
 		return st.answered(w.origin), res, false
 	}
@@ -647,7 +676,7 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 	if err != nil {
 		return nil, formResult{err: err}, false
 	}
-	next = &formState{snap: res.next, version: version, seqs: st.seqs}
+	next = &formState{snap: res.next, version: version, seqs: st.seqs, present: st.present, presentVersion: st.presentVersion}
 	next = next.answered(w.origin)
 	next.patches, next.trimmed, next.windowBytes = trimPatches(
 		append(st.patches, VersionedPatch{Version: version, Patch: res.applied}), st.trimmed,
@@ -662,6 +691,28 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 	if w.ifVersion != 0 && st.version != w.ifVersion {
 		return formResult{err: fmt.Errorf("%w: at version %d, not %d: re-read and retry",
 			ErrFormMoved, st.version, w.ifVersion)}
+	}
+	if err := guardsHold(st, w.guards); err != nil {
+		return formResult{version: st.version, err: err}
+	}
+	if !w.present.IsIdentity() {
+		res := f.judgePatched(st, w)
+		if res.err != nil {
+			return res
+		}
+		if touchesWatermarkKeys(w.present) {
+			return formResult{version: st.version, err: ErrReservedFormKey}
+		}
+		nextPresent, applied := st.present.ApplyEffective(w.present)
+		res.present, res.nextPresent = !applied.IsIdentity(), nextPresent
+		return res
+	}
+	return f.judgePatched(st, w)
+}
+
+func (f *Form) judgePatched(st *formState, w *formWrite) formResult {
+	if f.presentOnly && !w.patch.IsIdentity() {
+		return formResult{version: st.version, err: ErrPresentOnly}
 	}
 	if err := form.CheckWritable(w.patch, w.priv); err != nil {
 		return formResult{version: st.version, err: err}
