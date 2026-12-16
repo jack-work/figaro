@@ -138,4 +138,16 @@
      "blocks":[{"type":"prose","text":"Final"}],
      "spec_turn":"3", "error":"has no turn 3"}
   ]
+  ,
+  "streamed": [
+    {"name":"multi-paragraph-reply-over-many-chunks",
+     "why":"a real streamed reply is one prose node with one source record, so --exact prints it whole, trailing newlines kept",
+     "blocks":[{"type":"text","chunks":["Ecco fatto. The first ","paragraph runs over ","several chunks.\n","\nThe second para","graph has ünïcödé, a CR\r\n","and a list:\n\n- one\n- two\n","\nThe last paragraph ends ","in two newlines.\n","\n"]}],
+     "want":"Ecco fatto. The first paragraph runs over several chunks.\n\nThe second paragraph has ünïcödé, a CR\r\nand a list:\n\n- one\n- two\n\nThe last paragraph ends in two newlines.\n\n"},
+    {"name":"thinking-then-prose",
+     "why":"a thinking block before the prose is not a candidate and does not split the prose's source",
+     "blocks":[{"type":"thinking","chunks":["Weigh the ","question first.\n\nThen answer."]},
+               {"type":"text","chunks":["Answer, first para","graph.\n\nSecond ","paragraph.\n","\n"]}],
+     "want":"Answer, first paragraph.\n\nSecond paragraph.\n\n"}
+  ]
 }

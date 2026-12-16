@@ -57,12 +57,17 @@ type showExactFixture struct {
 	} `json:"served"`
 }
 
-func loadShowExact(t *testing.T) showExactFixture {
+func loadShowExactRaw(t *testing.T) []byte {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/show_exact.json")
 	require.NoError(t, err)
+	return raw
+}
+
+func loadShowExact(t *testing.T) showExactFixture {
+	t.Helper()
 	var f showExactFixture
-	require.NoError(t, json.Unmarshal(raw, &f))
+	require.NoError(t, json.Unmarshal(loadShowExactRaw(t), &f))
 	return f
 }
 
