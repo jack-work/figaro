@@ -10,7 +10,7 @@ capabilities.
 - **Protocol.** `rpc.ProtocolVersion` changes only when the wire breaks: a
   method renamed or removed, a field that changes type or meaning, a frame
   an older side cannot read. A different protocol is refused. One
-  exception, by Gluck's order for 0.104.0 alone: see "The 0.104.0 overlap".
+  exception, by the owner's order for 0.104.0 alone: see "The 0.104.0 overlap".
 - **Versioning.** A minor release (0.52 to 0.53) only for a break of
   wire, store, config or CLI; everything else is a patch (0.52.4 to
   0.52.5), new methods and optional fields included, as 0.56.1's
@@ -172,9 +172,9 @@ capability's name in the error.
 ### The 0.104.0 overlap
 
 0.104.0 (protocol 2, the endpoint rename) also serves protocol 1, so its
-nodes and clients need no lockstep window. Gluck approved this for 0.104.0
-only (`comms.decisions.protocol-overlap`); it is not the rule, and any
-other overlap needs his order. Every 0.104 client says hello 2 first, so a
+nodes and clients need no lockstep window. The owner approved this for
+0.104.0 only; it is not the rule, and any other overlap needs the owner's
+order. Every 0.104 client says hello 2 first, so a
 connection that never does is a 0.103 client; a hello is answered in its
 version and only the first one counts; status reports the connection's
 protocol and lists the ones served; a node's passage names its protocol
