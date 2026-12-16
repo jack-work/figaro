@@ -33,7 +33,7 @@ var table = []Command{
 			{Long: "before", Value: Word, Help: "Show N turns before this turn id (paginate backwards)"},
 			{Long: "max-bytes", Value: Count, Help: "Cap the painted size; the oldest turns of the selection are dropped first"},
 			{Long: "last", Short: "n", Value: Count, Help: "Show the last N turns (paginate backwards from the end)"},
-			{Long: "exact", Help: "Print one turn's single prose block as the read serves it (trailing newlines trimmed), nothing added; needs <id>:<turn>[.<block>]"},
+			{Long: "exact", Help: "Print one turn's single prose block exactly as the log stores it, nothing added; needs <id>:<turn>[.<block>]"},
 		},
 	},
 	{

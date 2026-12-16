@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/livedoc"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/sdk"
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
@@ -94,20 +97,58 @@ func readExactTurn(ctx context.Context, read pageReader, figaroID string, turn u
 	return t, nil
 }
 
+type irRecordReader func(ctx context.Context, figaroID string, lt uint64) (message.Message, error)
+
+func readIRRecord(acli *sdk.Angelus) irRecordReader {
+	return func(ctx context.Context, figaroID string, lt uint64) (message.Message, error) {
+		var m message.Message
+		resp, err := acli.IRBefore(ctx, figaroID, 0, lt+1, 1)
+		if err != nil {
+			return m, err
+		}
+		if len(resp.Entries) != 1 || resp.Entries[0].LT != lt {
+			return m, fmt.Errorf("the log holds no record at LT %d", lt)
+		}
+		if err := json.Unmarshal(resp.Entries[0].Payload, &m); err != nil {
+			return m, fmt.Errorf("parse LT %d: %w", lt, err)
+		}
+		return m, nil
+	}
+}
+
+func storedProse(ctx context.Context, ir irRecordReader, figaroID string, n livedoc.Node) (string, error) {
+	if len(n.Src) != 1 {
+		return "", fmt.Errorf("the block comes from %d log records, not one", len(n.Src))
+	}
+	src := n.Src[0]
+	m, err := ir(ctx, figaroID, src.LT)
+	if err != nil {
+		return "", err
+	}
+	if src.Block < 0 || src.Block >= len(m.Content) || m.Content[src.Block].Type != message.ContentProse {
+		return "", fmt.Errorf("LT %d holds no prose at block %d", src.LT, src.Block)
+	}
+	text := m.Content[src.Block].Text
+	if strings.TrimRight(text, "\n") != n.Markdown {
+		return "", fmt.Errorf("LT %d block %d does not match the block the read served", src.LT, src.Block)
+	}
+	return text, nil
+}
+
 func isReplyProse(n livedoc.Node) bool {
 	return n.Type == livedoc.NodeProse && n.Role != livedoc.RoleInput
 }
 
-func exactBlock(t aria.TurnPart, block int, byBlock bool) (string, error) {
+func exactBlock(t aria.TurnPart, block int, byBlock bool) (livedoc.Node, error) {
 	if byBlock {
 		if block >= len(t.Nodes) {
-			return "", fmt.Errorf("turn %d has no block %d.%d: it holds %d block(s)", t.ID, t.ID, block, len(t.Nodes))
+			return livedoc.Node{}, fmt.Errorf("turn %d has no block %d.%d: it holds %d block(s)", t.ID, t.ID, block, len(t.Nodes))
 		}
 		n := t.Nodes[block]
 		if !isReplyProse(n) {
-			return "", fmt.Errorf("block %d.%d is %s, not prose of the reply", t.ID, block, exactNodeKind(n))
+			return livedoc.Node{}, fmt.Errorf("block %d.%d is %s, not prose of the reply", t.ID, block, exactNodeKind(n))
 		}
-		return n.Markdown, nil
+		return n, nil
 	}
 	var picks []int
 	for i, n := range t.Nodes {
@@ -117,16 +158,16 @@ func exactBlock(t aria.TurnPart, block int, byBlock bool) (string, error) {
 	}
 	switch len(picks) {
 	case 1:
-		return t.Nodes[picks[0]].Markdown, nil
+		return t.Nodes[picks[0]], nil
 	case 0:
-		return "", fmt.Errorf("turn %d has no prose block in its reply", t.ID)
+		return livedoc.Node{}, fmt.Errorf("turn %d has no prose block in its reply", t.ID)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "turn %d has %d prose blocks; name one as <id>:<turn>.<block>:", t.ID, len(picks))
 	for _, i := range picks {
 		fmt.Fprintf(&b, "\n  %d.%d  %s", t.ID, i, exactFirstLine(t.Nodes[i].Markdown))
 	}
-	return "", fmt.Errorf("%s", b.String())
+	return livedoc.Node{}, fmt.Errorf("%s", b.String())
 }
 
 func exactNodeKind(n livedoc.Node) string {
@@ -160,12 +201,16 @@ func fencedChanges(text string) bool {
 	return buf.String() != text
 }
 
-func exactText(ctx context.Context, read pageReader, figaroID string, target exactTarget, logged bool) (string, error) {
+func exactText(ctx context.Context, read pageReader, ir irRecordReader, figaroID string, target exactTarget, logged bool) (string, error) {
 	t, err := readExactTurn(ctx, read, figaroID, target.turn)
 	if err != nil {
 		return "", err
 	}
-	text, err := exactBlock(t, target.block, target.byBlock)
+	n, err := exactBlock(t, target.block, target.byBlock)
+	if err != nil {
+		return "", err
+	}
+	text, err := storedProse(ctx, ir, figaroID, n)
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +242,7 @@ func runShowExact(loaded *config.Loaded, spec string, given map[string]bool) {
 		figaroID = r.FigaroID
 	}
 	snap, _ := softFormSnapshot(loaded, figaroID)
-	text, err := exactText(ctx, acli.Read, figaroID, target, form.IsLog(snap))
+	text, err := exactText(ctx, acli.Read, readIRRecord(acli), figaroID, target, form.IsLog(snap))
 	if err != nil {
 		die("show %s:%d --exact: %s; nothing printed", figaroID, target.turn, err)
 	}

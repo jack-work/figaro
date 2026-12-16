@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -41,8 +42,9 @@ type showExactFixture struct {
 			At   aria.Anchor `json:"at"`
 			Page aria.Page   `json:"page"`
 		} `json:"pages"`
-		Want  string `json:"want"`
-		Error string `json:"error"`
+		IR    map[uint64][]message.Content `json:"ir"`
+		Want  string                       `json:"want"`
+		Error string                       `json:"error"`
 	} `json:"select"`
 	Served []struct {
 		Name       string            `json:"name"`
@@ -109,7 +111,14 @@ func TestShowExactSelectsOneWholeProseBlock(t *testing.T) {
 			}
 			target, err := parseExactTarget(tc.Spec, nil)
 			require.NoError(t, err)
-			got, err := exactText(context.Background(), read, "s", target, tc.Logged)
+			ir := func(_ context.Context, _ string, lt uint64) (message.Message, error) {
+				content, ok := tc.IR[lt]
+				if !ok {
+					return message.Message{}, fmt.Errorf("the log holds no record at LT %d", lt)
+				}
+				return message.Message{Role: message.RoleOutput, Content: content}, nil
+			}
+			got, err := exactText(context.Background(), read, ir, "s", target, tc.Logged)
 			if tc.Error != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tc.Error)
