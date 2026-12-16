@@ -954,7 +954,7 @@
     },
     {
       "name": "seed_only_id_does_not_survive_native_replacement",
-      "defends": "Configured seed absent from native refresh does not remain in fresh inventory.",
+      "defends": "A configured seed the native refresh omits never becomes listed native inventory; it stays visible only as seeded/configured/unproven with its configured context_length (Engineer ruling 2026-12-16, v0.32.2).",
       "setup": {
         "seeds": [
           {
@@ -1006,8 +1006,29 @@
                 "protocol": "responses",
                 "evidence": []
               }
+                      },
+          {
+            "id": "seat-amber/fixture-seed-f",
+            "object": "model",
+            "context_length": 8192,
+            "rou2_discovery": {
+              "state": "seeded",
+              "source": "configured",
+              "scope": "unproven",
+              "fetched_at": null,
+              "stale": false
+            },
+            "rou2_entitlement": {
+              "state": "unknown"
+            },
+            "rou2_adapter": {
+              "state": "unknown",
+              "reasons": [],
+              "protocol": "responses",
+              "evidence": []
             }
-          ],
+          }
+        ],
           "rou2_catalogs": [
             {
               "upstream": "seat-amber",
@@ -1023,9 +1044,6 @@
             }
           ]
         },
-        "absent_ids": [
-          "seat-amber/fixture-seed-f"
-        ],
         "inference_requests": 0
       }
     },
