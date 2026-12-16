@@ -565,6 +565,7 @@ func seatWithRoute(t *testing.T, recorded, role map[string]string) seated {
 	cfg := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(cfg, "outfits"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cfg, "outfits", "sonnet.toml"), []byte("[system]\nmodel = \"claude-sonnet-5\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(cfg, "outfits", "steady.toml"), []byte("motto = \"steady\"\n"), 0o600))
 	s := seatedPredecessorAt(t, func(b *store.XwalBackend, pred string, turn uint64) {
 		if turn == 0 {
 			_, err := b.ApplyForm(pred, strKeys(t, recorded))
@@ -785,4 +786,33 @@ func parentOf(t *testing.T, s seated, id string) string {
 	n, ok := s.backend.Node(id)
 	require.True(t, ok)
 	return n.Parent
+}
+
+// 12-16: a succeed given -O default,succession-standard on a role whose
+// succession-policy.outfit is the same list bore its successor under the
+// stump "default,succession-standard,default,succession-standard".
+func TestAnOutfitNamedTwiceDressesTheSuccessorOnce(t *testing.T) {
+	seat := map[string]string{"system.provider": "anthropic", "system.model": "claude-opus-5"}
+	for name, tc := range map[string]struct {
+		role, outfit, want string
+	}{
+		"-O repeats the role's outfits": {"sonnet,steady", "sonnet,steady", "sonnet,steady"},
+		"-O overlaps the role's":        {"sonnet", "steady,sonnet", "steady,sonnet"},
+		"-O reorders the role's":        {"sonnet,steady", "steady,sonnet", "steady,sonnet"},
+		"-O names other outfits":        {"sonnet", "steady", "sonnet,steady"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := seatWithRoute(t, map[string]string{"system.provider": "anthropic", "system.model": "claude-opus-5"},
+				map[string]string{"system.provider": seat["system.provider"], "system.model": seat["system.model"], "succession-policy.outfit": tc.role})
+			plan, err := succeedArgs(t, s.role, "-O", tc.outfit, "--", "you hold the seat")
+			require.NoError(t, err)
+			r := s.succeed(t, plan)
+			require.True(t, r.Fresh)
+			f, err := s.acli.Form(s.ctx, parentOf(t, s, r.Successor))
+			require.NoError(t, err)
+			got := f.Snapshot.Lookup("system.outfit_name")
+			require.NotNil(t, got, "the successor is not under an outfit stump")
+			require.Equal(t, tc.want, *got)
+		})
+	}
 }

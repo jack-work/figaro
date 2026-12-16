@@ -48,6 +48,23 @@ func seatOutfits(snap form.Snapshot) []string {
 	return strings.Split(o, ",")
 }
 
+func onceEach(names []string) []string {
+	if len(names) < 2 {
+		return names
+	}
+	last := make(map[string]int, len(names))
+	for i, n := range names {
+		last[n] = i
+	}
+	out := make([]string, 0, len(last))
+	for i, n := range names {
+		if last[n] == i {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func successorRoute(roles []heldRole) (map[string]json.RawMessage, error) {
 	route, from := map[string]json.RawMessage{}, map[string]string{}
 	for _, r := range roles {
@@ -193,6 +210,6 @@ func (h *handlers) dressForSeat(req rpc.ForkRequest) (rpc.ForkRequest, string, e
 	}
 	patch := form.Build(form.Snapshot{}, set, drops)
 	req.Patch = &patch
-	req.Outfits = append(seatOutfits(snap), req.Outfits...)
+	req.Outfits = onceEach(append(seatOutfits(snap), req.Outfits...))
 	return req, deferred, nil
 }
