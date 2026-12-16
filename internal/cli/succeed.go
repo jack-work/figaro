@@ -452,6 +452,9 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 		if out.OwnerNote != "" {
 			r.warn("%s", out.OwnerNote)
 		}
+		if moved := dressMovedRoute(ctx, acli, plan.dress, role, r.Successor); moved != "" {
+			r.warn("%s", moved)
+		}
 	}
 
 	seat := seated
@@ -770,4 +773,70 @@ func roleHolder(ctx context.Context, acli *sdk.Angelus, role string) string {
 		return ""
 	}
 	return holder
+}
+
+func dressMovedRoute(ctx context.Context, acli *sdk.Angelus, d dressing, role, successor string) string {
+	if d.IsEmpty() {
+		return ""
+	}
+	seat, err := acli.Form(ctx, role)
+	if err != nil {
+		return ""
+	}
+	born, err := acli.Form(ctx, successor)
+	if err != nil {
+		return ""
+	}
+	return routeMoved(dressFlags(d), seat.Snapshot, born.Snapshot)
+}
+
+func routeMoved(flags string, seat, born form.Snapshot) string {
+	for _, k := range []string{"system.provider", "system.model"} {
+		if w := seat.Lookup(k); w != nil {
+			if g := born.Lookup(k); g == nil || *g != *w {
+				return fmt.Sprintf("%s sets %s; the role names %s", flags, routeText(born), routeText(seat))
+			}
+		}
+	}
+	return ""
+}
+
+func routeText(snap form.Snapshot) string {
+	var parts []string
+	for _, k := range []string{"system.provider", "system.model"} {
+		if v := snap.Lookup(k); v != nil && *v != "" {
+			parts = append(parts, *v)
+		}
+	}
+	if len(parts) == 0 {
+		return "no route"
+	}
+	return strings.Join(parts, "/")
+}
+
+func dressFlags(d dressing) string {
+	var flags []string
+	if len(d.names) > 0 {
+		flags = append(flags, "-O "+strings.Join(d.names, ","))
+	}
+	if d.patch != nil {
+		for _, e := range d.patch.Entries() {
+			if e.Key != "system.provider" && e.Key != "system.model" {
+				continue
+			}
+			if e.IsRemoval() {
+				flags = append(flags, "-D "+e.Key)
+			} else {
+				var v string
+				if json.Unmarshal(e.New, &v) != nil {
+					v = string(e.New)
+				}
+				flags = append(flags, "-S "+e.Key+"="+v)
+			}
+		}
+	}
+	if len(flags) == 0 {
+		return "the dress"
+	}
+	return strings.Join(flags, " ")
 }

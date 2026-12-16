@@ -816,3 +816,39 @@ func TestAnOutfitNamedTwiceDressesTheSuccessorOnce(t *testing.T) {
 		})
 	}
 }
+
+// 12-16: the Backend Knight's successors were born on the default outfit's
+// rou2 route while the role named anthropic; succeed said nothing.
+func TestSucceedWarnsWhenTheDressMovesTheRoute(t *testing.T) {
+	recorded := map[string]string{"system.provider": "chatgpt-personal", "system.model": "gpt-5.5"}
+	seat := map[string]string{"system.provider": "anthropic", "system.model": "claude-opus-5"}
+	for name, tc := range map[string]struct {
+		role map[string]string
+		argv []string
+		want string
+	}{
+		"-O moves the model":        {seat, []string{"-O", "sonnet"}, "-O sonnet sets anthropic/claude-sonnet-5; the role names anthropic/claude-opus-5"},
+		"-S moves the model":        {seat, []string{"-S", "system.model=claude-sonnet-5"}, "-S system.model=claude-sonnet-5 sets anthropic/claude-sonnet-5; the role names anthropic/claude-opus-5"},
+		"-O keeps the role's route": {seat, []string{"-O", "steady"}, ""},
+		"no dress":                  {seat, nil, ""},
+		"the role names no route":   {nil, []string{"-O", "sonnet"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := seatWithRoute(t, recorded, tc.role)
+			plan, err := succeedArgs(t, append(append([]string{s.role}, tc.argv...), "--", "you hold the seat")...)
+			require.NoError(t, err)
+			r := s.succeed(t, plan)
+			var moved []string
+			for _, w := range r.Warnings {
+				if strings.Contains(w, "the role names") {
+					moved = append(moved, w)
+				}
+			}
+			if tc.want == "" {
+				require.Empty(t, moved)
+				return
+			}
+			require.Equal(t, []string{tc.want}, moved)
+		})
+	}
+}
