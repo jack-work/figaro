@@ -116,20 +116,29 @@ func incumbentAnswers() bool {
 	return true
 }
 
-func keepHushAlive(ctx context.Context, h *managed.Hush) {
+func claimThenKeepHushAlive(ctx context.Context) func(*managed.Hush) {
+	return func(h *managed.Hush) {
+		claimed := claimHushAgent(h)
+		go keepHushAlive(ctx, h, claimed)
+	}
+}
+
+func claimHushAgent(h *managed.Hush) bool {
+	if err := boot.ClaimHushAgent(h.Mode(), h.Config().RuntimeDir); err != nil {
+		slog.Warn("hush keep-alive: could not advertise the agent", "err", err)
+		return false
+	}
+	return true
+}
+
+func keepHushAlive(ctx context.Context, h *managed.Hush, claimed bool) {
 	interval := hushKeepAliveInterval(boot.HushAgentTTL())
-	claimed := false
 	// Claim only after the agent answers: a claim written earlier names a
 	// socket that may never exist.
 	claim := func() {
-		if claimed {
-			return
+		if !claimed {
+			claimed = claimHushAgent(h)
 		}
-		if err := boot.ClaimHushAgent(h.Mode(), h.Config().RuntimeDir); err != nil {
-			slog.Warn("hush keep-alive: could not advertise the agent", "err", err)
-			return
-		}
-		claimed = true
 	}
 	if err := boot.ReviveHushAgent(ctx, h); err != nil {
 		slog.Warn("hush keep-alive: initial ensure failed", "err", err)
@@ -542,7 +551,7 @@ func Run() {
 			os.Exit(0)
 		},
 	})
-	boot.OnHush(func(h *managed.Hush) { go keepHushAlive(ctx, h) })
+	boot.OnHush(claimThenKeepHushAlive(ctx))
 
 	decider, err := buildDecider(loaded)
 	if err != nil {
