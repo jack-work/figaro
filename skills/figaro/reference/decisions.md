@@ -104,8 +104,8 @@ System One is sent the state as JSON (`focus`, `context`, `conversation`);
 OpenAI is sent the same parts as labelled text, since `input` is text.
 
 The count is an estimate, so a host can still refuse the window as too large;
-and a decision does not stream, so behind Cloudflare (rou2.example.org) a
-call with no response headers in 100 s comes back as a 524. Either is retried
+and a decision does not stream, so behind a proxy with a 100 s header
+timeout (Cloudflare's, for one) a long call comes back as a 524. Either is retried
 once with 60% of the window. Any other error is reported as the host wrote it.
 
 ## In the pager
@@ -133,7 +133,7 @@ an outfit, `core.toml` to reach every figaro:
 
 ```toml
 [system.decide]
-provider = "rou2"
+provider = "my-gateway"
 model    = "openai/gpt-6-luna"
 ```
 
@@ -149,8 +149,8 @@ a figaro minted before the outfit changed still follows it:
 
 | Host | Provider | Model |
 |---|---|---|
-| rou2, OpenAI's luna | `rou2` (declared, `figaro provider login rou2`) | `openai/gpt-6-luna` |
-| rou2, Experiential Labs' jev | `rou2` | `explabs/jev-latest` |
+| an OpenAI-compatible gateway (rou2, say), OpenAI's luna | `my-gateway` (declared, `figaro provider login my-gateway`) | `openai/gpt-6-luna` |
+| the same gateway, Experiential Labs' jev | `my-gateway` | `explabs/jev-latest` |
 | TypeSafe direct | a declared `providers/typesafe.toml` with `api_key_env = "TYPESAFE_API_KEY"` | `jev-latest` |
 | Microsoft `decision-1` on Azure Foundry | `azure` (Entra), with `base_url = "https://<resource>.cognitiveservices.azure.com/providers/microsoft/v1"` | the deployment name |
 
@@ -165,7 +165,7 @@ api_key_env = "TYPESAFE_API_KEY"
 
 The System One body is closed on the far side: `model`, `state`,
 `questions`, nothing else, and a broker that stamps request bodies has to
-leave that path alone. OpenAI's endpoint accepted rou2's stamped
+leave that path alone. OpenAI's endpoint accepts a broker's stamped
 `safety_identifier` and `user`.
 
 ## Over `figaro serve`
@@ -174,7 +174,7 @@ leave that path alone. OpenAI's endpoint accepted rou2's stamped
 
 | Request | Goes to |
 |---|---|
-| `POST /v1/systemone`, model `rou2/explabs/jev-latest` | rou2's base URL + `/systemone` |
-| `POST /v1/decisions`, model `rou2/openai/gpt-6-luna` | rou2's base URL + `/decisions` |
+| `POST /v1/systemone`, model `my-gateway/explabs/jev-latest` | my-gateway's base URL + `/systemone` |
+| `POST /v1/decisions`, model `my-gateway/openai/gpt-6-luna` | my-gateway's base URL + `/decisions` |
 
 The relay rewrites the model and nothing else, so a closed body stays closed.

@@ -271,7 +271,7 @@ as `•` when the selection is elsewhere. Each kind has its own colour.
  │ command   figaro set mantra 'harness behavior test'
  │ status    ok
  Δ mantra    going to test some ha… -> harness behavior test
-   ▸ gluck: why does this say done twice? · 1 reply  #k1
+   ▸ alice: why does this say done twice? · 1 reply  #k1
 ```
 
 An entry is **one row** until you open it: a value with a newline shows its

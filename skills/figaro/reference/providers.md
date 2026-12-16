@@ -45,15 +45,15 @@ decides, and without it images are sent. A text-only model gets each image
 part replaced with a note naming what decided it, on every transport, at
 send time; the aria's history keeps its images for the next model.
 
-When nothing says and the provider refuses the images (rou2's chat route:
-400 `unsupported_capability`, "carries an image, and the selected model
-route accepts text only"), figaro sends once more with the notes in their
+When nothing says and the provider refuses the images (for example a
+gateway's 400 `unsupported_capability`, "carries an image, and the selected
+model route accepts text only"), figaro sends once more with the notes in their
 place, and treats the model as text-only (`src` `refusal` in `@models`)
 until the daemon restarts. Only `text_only = false` in the provider file
 outranks a refusal.
 
 ```toml
-[models."explabs/glm-5.3"]
+[models."vendor/glm-5.3"]
 text_only = true
 ```
 
@@ -73,7 +73,7 @@ catalog's size, or to the size the refusal names, and sends once more; it
 never tries a third time.
 
 ```toml
-[models."explabs/qwen3.8-max"]
+[models."vendor/qwen3.8-max"]
 max_prompt_image_size = 5242880
 max_prompt_images     = 8
 ```
@@ -94,13 +94,12 @@ lists it, nothing enforces it, because Copilot accepts prompts over it.
 Each provider reads its list through a mapping: per field, paths into a
 list entry, and the first that holds a value of the field's type wins.
 copilot, meta, anthropic and openrouter ship their own; anthropic's carries
-the context windows its list leaves out as facts. azure and a gateway
-preset (rou2, `gateway`) read the generic one, which knows the usual names (`context_length`,
+the context windows its list leaves out as facts. azure and the `gateway`
+preset read the generic one, which knows the usual names (`context_length`,
 `context_window`, `max_input_tokens`, `max_output_tokens`, `max_tokens`,
 `name`, `display_name`, `capabilities.image_input.supported`,
 `supports_tools`, `supported_endpoints` and the like), so a gateway that
-serves them needs no catalog config. rou2 needs none: its only line is
-glm-5.3's `text_only`, which no catalog states.
+serves them needs no catalog config.
 
 A provider file can override a model's numbers, and they win over the list.
 They also hold for a model the list never names:
@@ -134,8 +133,8 @@ fails the provider's build.
 
 ## A body cap
 
-A gateway that cuts request bodies at a size (rou2 at 8 MiB, which then
-answers "Request body must contain valid JSON") declares it with
+A gateway that cuts request bodies at a size (one such gateway cuts at
+8 MiB and then answers "Request body must contain valid JSON") declares it with
 `max_request_bytes` in its file. `system.max_request_bytes` overrides it per
 aria; `0` means no limit. Over the limit, figaro first sends the oldest
 images smaller (re-encoded or resized, with a note giving the factor that maps
@@ -334,7 +333,7 @@ No Go code per provider; the file is the registration.
 ```toml
 # providers/house.toml
 preset   = "gateway"                       # chat, OpenAI-compatible
-base_url = "http://100.103.40.20:9110/v1"
+base_url = "https://llm.example.org/v1"
 
 [oauth]                                    # optional; makes `figaro provider login house` work
 issuer    = "https://auth.example"         # its /.well-known/openid-configuration is read
@@ -432,17 +431,17 @@ A daemon with no user to log in (a container, a server) can authenticate as an
 OAuth client with the client_credentials grant:
 
 ```toml
-# providers/rou2.toml
+# providers/my-gateway.toml
 preset        = "gateway"
-base_url      = "http://10.233.1.1:9110/u/explabs/v1"
-service_token = "rou2"
+base_url      = "https://gateway.example.org/v1"
+service_token = "my-gateway"
 
 # config.toml
-[service_tokens.rou2]
+[service_tokens.my-gateway]
 issuer            = "https://auth.example.org"   # or token_url
 client_id         = "figaro"
-secret_credential = "authelia-client-secret"       # a file in $CREDENTIALS_DIRECTORY
-audience          = ["https://rou2.example.org"]
+secret_credential = "gateway-client-secret"        # a file in $CREDENTIALS_DIRECTORY
+audience          = ["https://gateway.example.org"]
 ```
 
 `service_token` replaces every other source: a failed mint is an error, never a
@@ -456,11 +455,11 @@ service account's long-lived API token for a short access token, by RFC 8693
 token exchange:
 
 ```toml
-[service_tokens.rou2]
+[service_tokens.my-gateway]
 grant              = "token-exchange"
-issuer             = "https://idm.example/oauth2/openid/rou2"   # or token_url
-client_id          = "rou2"
-subject_credential = "rou2-api-token"             # a file in $CREDENTIALS_DIRECTORY
+issuer             = "https://idm.example/oauth2/openid/my-gateway"   # or token_url
+client_id          = "my-gateway"
+subject_credential = "gateway-api-token"          # a file in $CREDENTIALS_DIRECTORY
 scopes             = ["openid", "groups", "profile"]
 # subject_token_type = "urn:ietf:params:oauth:token-type:access_token" (the default)
 ```
@@ -481,8 +480,8 @@ minter (`hush cred serve`) over a unix socket:
 ```toml
 # providers/anthropic.toml
 [cred]
-socket = "/run/hush-cred/anthropic-work.sock"
-name   = "anthropic-work"
+socket = "/run/hush-cred/anthropic.sock"
+name   = "anthropic"
 ```
 
 `[cred]` works on built-in and declared providers alike and replaces every

@@ -148,7 +148,7 @@ A comment marks a passage without sending anything: highlight it, then
 is written to the figaro's own form, and every client watching the figaro draws it.
 
 On screen the passage is washed green, and the comment hangs under the block
-where the passage ends, after a blank row: `▸ ✎ gluck: why does this retry? ·
+where the passage ends, after a blank row: `▸ ✎ alice: why does this retry? ·
 1 reply  #k7q`. Every comment has a short id (`#k7q`) and every message in its
 thread an ordinal (`#k7q.2`); those are its addresses.
 

@@ -247,7 +247,7 @@ it against the **target figaro's** form key **`duke-title`** (default
 `user`). Set it in an outfit:
 
 ```toml
-duke-title = "gluck"
+duke-title = "alice"
 ```
 
 `x-caller` is a **typed ref**, not a string, and that is a security property

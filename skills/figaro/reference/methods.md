@@ -72,7 +72,7 @@ to the default outfit's, exactly as for `figaro decide`
 Each method has 1.5 s from the moment the inquiry starts. Methods run in
 parallel, so several cost the slowest one, not the sum. Past the deadline, or
 on any error, the `default` is written; with no default the key keeps its
-value. Measured 2026-10-18 through rou2 for a short template: luna 0.2 to
+value. Measured 2026-10-18 through a gateway for a short template: luna 0.2 to
 0.9 s, jev 0.4 to 1.6 s.
 
 An unchanged pick writes nothing. A changed one is an ordinary form patch, so
