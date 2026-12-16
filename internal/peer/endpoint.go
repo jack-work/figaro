@@ -142,7 +142,7 @@ func (d *Endpoint) enter(ctx context.Context, tc *tls.Conn) (context.Context, er
 	}
 	d.Versions.Saw(node, p.Version, d.Members.Version(), p.Policy)
 	d.Versions.Presented(node, cert)
-	ctx = rpc.WithConnProtocol(ctx, rpc.PeerProtocol(p.Protocol))
+	ctx = rpc.WithPeerProtocol(ctx, rpc.PeerProtocol(p.Protocol))
 	ctx = authz.WithPrincipal(ctx, rpc.Principal{Kind: rpc.PrincipalNode, ID: node})
 	ctx = context.WithValue(ctx, viaKey{}, node)
 	bearer := p.Bearer

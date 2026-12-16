@@ -63,11 +63,24 @@ func TestProtocol1Fixture(t *testing.T) {
 	}
 }
 
-func TestAConnectionSpeaksWhatItsHelloSaid(t *testing.T) {
+func TestAConnectionSpeaksWhatItsFirstHelloSaid(t *testing.T) {
 	require.Equal(t, ProtocolVersion, ConnProtocol(context.Background()), "a context with no connection is the current protocol")
-	ctx := WithConnProtocol(context.Background(), ProtocolVersion)
-	require.Equal(t, ProtocolVersion, ConnProtocol(ctx))
-	Protocol1Record(ctx, Protocol1)
-	require.Equal(t, Protocol1, ConnProtocol(ctx))
-	require.Equal(t, Protocol1, ConnProtocol(WithConnProtocol(ctx, ProtocolVersion)), "a passage's protocol is not reset by the connection that serves it")
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		hellos []int
+		speaks int
+	}{
+		{"a hello-less client", WithConnProtocol(context.Background(), HellolessProtocol), nil, Protocol1},
+		{"a client that says 2", WithConnProtocol(context.Background(), HellolessProtocol), []int{ProtocolVersion}, ProtocolVersion},
+		{"a client that says 1", WithConnProtocol(context.Background(), HellolessProtocol), []int{Protocol1}, Protocol1},
+		{"a later hello changes nothing", WithConnProtocol(context.Background(), HellolessProtocol), []int{ProtocolVersion, Protocol1}, ProtocolVersion},
+		{"a node link keeps its passage's protocol", WithPeerProtocol(context.Background(), ProtocolVersion), []int{Protocol1}, ProtocolVersion},
+		{"the connection that serves a passage keeps it", WithConnProtocol(WithPeerProtocol(context.Background(), Protocol1), ProtocolVersion), nil, Protocol1},
+	} {
+		for _, v := range tc.hellos {
+			Protocol1Record(tc.ctx, v)
+		}
+		require.Equal(t, tc.speaks, ConnProtocol(tc.ctx), tc.name)
+	}
 }

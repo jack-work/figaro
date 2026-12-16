@@ -45,24 +45,38 @@ func Protocol1Accepts(version int) bool {
 
 type connProtocolKey struct{}
 
+type connProtocol struct {
+	version atomic.Int32
+	said    atomic.Bool
+}
+
 func WithConnProtocol(ctx context.Context, version int) context.Context {
-	if _, ok := ctx.Value(connProtocolKey{}).(*atomic.Int32); ok {
+	return withConnProtocol(ctx, version, false)
+}
+
+func WithPeerProtocol(ctx context.Context, version int) context.Context {
+	return withConnProtocol(ctx, version, true)
+}
+
+func withConnProtocol(ctx context.Context, version int, said bool) context.Context {
+	if _, ok := ctx.Value(connProtocolKey{}).(*connProtocol); ok {
 		return ctx
 	}
-	v := &atomic.Int32{}
-	v.Store(int32(version))
-	return context.WithValue(ctx, connProtocolKey{}, v)
+	c := &connProtocol{}
+	c.version.Store(int32(version))
+	c.said.Store(said)
+	return context.WithValue(ctx, connProtocolKey{}, c)
 }
 
 func Protocol1Record(ctx context.Context, version int) {
-	if v, ok := ctx.Value(connProtocolKey{}).(*atomic.Int32); ok {
-		v.Store(int32(version))
+	if c, ok := ctx.Value(connProtocolKey{}).(*connProtocol); ok && c.said.CompareAndSwap(false, true) {
+		c.version.Store(int32(version))
 	}
 }
 
 func ConnProtocol(ctx context.Context) int {
-	if v, ok := ctx.Value(connProtocolKey{}).(*atomic.Int32); ok {
-		return int(v.Load())
+	if c, ok := ctx.Value(connProtocolKey{}).(*connProtocol); ok {
+		return int(c.version.Load())
 	}
 	return ProtocolVersion
 }
