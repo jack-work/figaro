@@ -515,8 +515,11 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 			w.below(keyCompleted, generation[1]+1).put(keyCompleted, generation[1])
 		}
 		if v.unstable {
-			if len(w.set) == 0 || c.apply(v, w) == nil {
+			if len(w.set) == 0 {
 				return true
+			}
+			if err := c.apply(v, w); err == nil || !isGuard(err) {
+				return err == nil
 			}
 			continue
 		}

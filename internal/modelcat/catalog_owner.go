@@ -115,7 +115,7 @@ func (c *Catalog) bindCatalogPublisher(name string, prov provider.Provider) (cat
 	for {
 		a := c.publisherState(name)
 		epoch = a.epoch + 1
-		if done, _ := c.settle(a, a.write(name).put("epoch", epoch).put("generation", 0).put("current", false).withdraw(nil)); done {
+		if done, err := c.settle(a, a.write(name).put("epoch", epoch).put("generation", 0).put("current", false).withdraw(nil)); done || err != nil {
 			break
 		}
 	}
@@ -128,8 +128,11 @@ func (c *Catalog) bindCatalogPublisher(name string, prov provider.Provider) (cat
 			if a.epoch != epoch || generation < a.generation || (generation == a.generation && a.current) {
 				return
 			}
-			done, _ := c.settle(a, a.write(name).put("current", false).put("generation", generation).
+			done, err := c.settle(a, a.write(name).put("current", false).put("generation", generation).
 				withdraw(&catalogWithdrawal{Epoch: epoch, Generation: generation, Sources: sources}))
+			if err != nil {
+				return
+			}
 			if done {
 				break
 			}
@@ -158,7 +161,11 @@ func (c *Catalog) acceptCatalogPublisher(name string, publisher catalogPublisher
 		if current && a.withdrawal != nil && a.withdrawal.Generation <= generation {
 			w.withdraw(nil)
 		}
-		if done, _ := c.settle(a, w); done {
+		done, err := c.settle(a, w)
+		if err != nil {
+			return false
+		}
+		if done {
 			return current
 		}
 	}
@@ -170,7 +177,11 @@ func (c *Catalog) takeWithdrawal(name string) *catalogWithdrawal {
 		if a.withdrawal == nil {
 			return nil
 		}
-		if done, _ := c.settle(a, a.write(name).withdraw(nil)); done {
+		done, err := c.settle(a, a.write(name).withdraw(nil))
+		if err != nil {
+			return nil
+		}
+		if done {
 			return a.withdrawal
 		}
 	}
