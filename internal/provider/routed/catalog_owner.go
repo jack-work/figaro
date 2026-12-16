@@ -112,8 +112,8 @@ func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
 
 func (o *catalogOwner) Resolve() (string, error) {
 	c := o.cache
-	ticket := c.tickets.Add(1)
 	c.resolving.Add(1)
+	ticket := c.tickets.Add(1)
 	token, err := o.inner.Resolve()
 	notify, sources, generation := c.acceptResolve(o.id, ticket, token, err)
 	c.resolving.Add(-1)
