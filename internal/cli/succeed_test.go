@@ -768,9 +768,21 @@ func TestAFreshSuccessorIsBornUnderAnOutfit(t *testing.T) {
 			require.True(t, r.Forked, "no fresh successor was minted: %v", err)
 			require.True(t, r.Fresh)
 			require.Equal(t, s.pred, r.Predecessor)
-			n, ok := s.backend.Node(r.Successor)
-			require.True(t, ok)
-			require.NotEqual(t, "null", n.Parent, "the successor was born outfitless")
+			want := parentOf(t, s, s.pred)
+			if tc.outfitless {
+				rec, err := s.backend.LoadDefaultForm()
+				require.NoError(t, err)
+				require.NotNil(t, rec, "no default outfit was minted")
+				want = rec.FormID
+			}
+			require.Equal(t, want, parentOf(t, s, r.Successor))
 		})
 	}
+}
+
+func parentOf(t *testing.T, s seated, id string) string {
+	t.Helper()
+	n, ok := s.backend.Node(id)
+	require.True(t, ok)
+	return n.Parent
 }
