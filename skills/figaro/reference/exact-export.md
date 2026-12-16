@@ -217,7 +217,8 @@ git -C "$repo" merge-base --is-ancestor "$rev" FETCH_HEAD
 echo "$rev"
 ```
 
-Stop on any error. Link the file at the full commit hash the block prints,
+Stop on any error. If another writer holds the repository's index lock, wait and
+retry; never delete it. Link the file at the full commit hash the block prints,
 never a branch name, which moves; a forge's blob URL is usually
 `https://<host>/<owner>/<repo>/blob/<rev>/<path>`. Open the link as its reader
 would and check the content before sending it. Give the exact artifact's link
