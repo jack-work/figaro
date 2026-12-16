@@ -34,6 +34,7 @@ type catalogExpect struct {
 	sourceError  string
 	noAttempted  bool
 	cleanSources bool
+	etag         string
 	ownerCurrent *bool
 	entryName    map[string]string
 }
@@ -127,6 +128,21 @@ func TestEveryCatalogGuardRefusesTheWriteItDefends(t *testing.T) {
 			op:      catalogStep{op: "accept", ticket: 3, token: "B"},
 			between: []catalogStep{{op: "accept", ticket: 2, token: "A"}},
 			want:    catalogExpect{credential: "B", generation: count(1), rejected: yes(), unstable: no()}},
+		{name: "a listing fetched inside a 403 rotation's window never survives into the next generation",
+			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "rotate", gen: 0, status: 403}, {op: "check", token: "A"}},
+			op:      catalogStep{op: "rotate", gen: 1, status: 403},
+			between: []catalogStep{{op: "publish", gen: 1, attempt: 5, ids: []string{"fetched-at-1"}}},
+			want:    catalogExpect{generation: count(2), lacks: []string{"fetched-at-1"}}},
+		{name: "a newer failure after an older revalidation still marks the source",
+			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "publish", attempt: 1, ids: []string{"a"}, etag: "e1", upstream: []string{"fixture"}}, {op: "failure", attempt: 2}},
+			op:      catalogStep{op: "failure", attempt: 5},
+			between: []catalogStep{{op: "revalidate", attempt: 4, etag: "e1"}},
+			want:    catalogExpect{sourceError: "upstream_unavailable"}},
+		{name: "a newer publish after an older one keeps its own validator",
+			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "publish", attempt: 1, ids: []string{"a"}, etag: "e3"}},
+			op:      catalogStep{op: "publish", attempt: 3, ids: []string{"c"}, etag: "e3"},
+			between: []catalogStep{{op: "publish", attempt: 2, ids: []string{"b"}, etag: "e2"}},
+			want:    catalogExpect{ok: yes(), has: []string{"c"}, etag: "e3"}},
 		{name: "a resolve decided before a 401 rotation marks its owner at the new generation",
 			setup:   []catalogStep{{op: "accept", ticket: 1, token: "A"}, {op: "check", token: "B"}},
 			op:      catalogStep{op: "accept", ticket: 2, token: "A"},
@@ -347,6 +363,9 @@ func checkCatalog(t *testing.T, p *Provider, want catalogExpect, ok bool) {
 		if len(got) == 0 || strings.Join(got, ",") != want.sourceError {
 			t.Fatalf("source errors %v, want %s", got, want.sourceError)
 		}
+	}
+	if want.etag != "" && v.etag != want.etag {
+		t.Fatalf("validator %q, want %q", v.etag, want.etag)
 	}
 	if want.cleanSources {
 		for _, s := range v.sources {

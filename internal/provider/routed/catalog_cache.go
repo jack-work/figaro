@@ -418,12 +418,16 @@ func (w *catalogWrite) below(key string, n uint64) *catalogWrite {
 }
 
 func (w *catalogWrite) holds(key string, v *catalogView) *catalogWrite {
+	w.guards = append(w.guards, viewGuard(v, key))
+	return w
+}
+
+func viewGuard(v *catalogView, key string) store.Guard {
 	raw, ok := v.snap.Get(key)
 	if !ok {
-		return w.absent(key)
+		return store.Guard{Key: key, Present: true, Absent: true}
 	}
-	w.guards = append(w.guards, store.Guard{Key: key, Present: true, Equal: raw})
-	return w
+	return store.Guard{Key: key, Present: true, Equal: raw}
 }
 
 func (c *catalogCache) apply(v *catalogView, w *catalogWrite) error {
@@ -431,11 +435,18 @@ func (c *catalogCache) apply(v *catalogView, w *catalogWrite) error {
 		c.beforeWrite()
 	}
 	patch := form.Build(v.snap, w.set, w.remove)
-	if patch.IsIdentity() {
-		c.release(w.held...)
-		return nil
+	guards := w.guards
+	for key := range w.set {
+		if _, carried := patch.Entry(key); !carried {
+			guards = append(guards, viewGuard(v, key))
+		}
 	}
-	_, err := c.form.ApplyWrite(store.FormWrite{Present: patch, Guards: w.guards})
+	for _, key := range w.remove {
+		if _, carried := patch.Entry(key); !carried {
+			guards = append(guards, viewGuard(v, key))
+		}
+	}
+	_, err := c.form.ApplyWrite(store.FormWrite{Present: patch, Guards: guards})
 	if err != nil {
 		c.release(w.held...)
 		if _, at := c.form.Present(); isGuard(err) && at == v.version {

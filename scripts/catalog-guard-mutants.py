@@ -25,6 +25,7 @@ M=[
 ('rotate unstable','catalog_owner.go','w := newCatalogWrite().holds(keyGeneration, v).holds(keyUnstable, v)\n\t\tcurrent, sources','w := newCatalogWrite().holds(keyGeneration, v)\n\t\tcurrent, sources'),
 ('fence generation','catalog_failure.go','newCatalogWrite().holds(keyGeneration, v).below(keyCompleted, attempt+1)','newCatalogWrite().below(keyCompleted, attempt+1)'),
 ('fence completed','catalog_failure.go','newCatalogWrite().holds(keyGeneration, v).below(keyCompleted, attempt+1)','newCatalogWrite().holds(keyGeneration, v)'),
+('elided keys','catalog_cache.go','\t\t\tguards = append(guards, viewGuard(v, key))\n\t\t}\n\t}\n\tfor _, key := range w.remove {','\t\t\t_ = key\n\t\t}\n\t}\n\tfor _, key := range w.remove {'),
 ('evidence listing','catalog_failure.go','w.holds(keyListing, v).put(keyCompleted, attempt)','w.put(keyCompleted, attempt)'),
 ]
 only=sys.argv[1:]
