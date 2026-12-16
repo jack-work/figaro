@@ -257,6 +257,10 @@ go run ./scripts/wiregolden -check -version "$VERSION" \
 	|| die "the wire refuses $TAG (above); see skills/figaro/reference/compatibility.md"
 go run ./scripts/storegolden -check -version "$VERSION" \
 	|| die "the store refuses $TAG (above); see skills/figaro/reference/compatibility.md"
+if [ -e api/rpc/protocol1.go ]; then
+	go test -count=1 -run 'TestProtocol1IsGoneByItsDeadline' ./api/rpc \
+		|| die "protocol 1 is past its deadline (above): 0.105.0 deletes api/rpc/protocol1.go and its seams"
+fi
 
 if [ -n "$BUMP" ]; then
 	say "$flake_version -> $VERSION   ($BUMP; latest tag $last_tag)"
