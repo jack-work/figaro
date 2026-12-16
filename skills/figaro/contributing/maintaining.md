@@ -438,28 +438,13 @@ Corollary, and the reason this pays: write the instrument BEFORE the code that
 could violate the property. A hazard test written afterwards is a description
 of what you already believe.
 
-## The two remotes
+## Remotes
 
-`keel` is the source of truth; `github` is a copy of it.
-
-| remote | url | role |
-|---|---|---|
-| `keel` | `git@<keel-host>:<owner>/figaro.git` | push here, always |
-| `github` | `github.com/jack-work/figaro` | mirror, written by keel; fetch only |
-
-`github`'s push url is set to `no-push://` on purpose. The mirror is
-force-overwritten from keel, so a hand push there is either erased on the next
-sync or turns into a conflict nobody is watching for. Failing loudly beats
-either.
-
-Two exceptions, both legitimate: `pr7` and `pr11` track GitHub branches from
-outside contributors, which cannot come from keel.
-
-`origin` is deliberately not a name here. It means keel in this repo and GitHub
-in the owner's home config repo, one keystroke apart, so it means nothing.
-
-Keel URLs come from `kc link`, never built by hand: `kc link <path>` for a
-file, `kc link --commit` for a commit, `kc link --diff <span>` for a review.
+Push to the canonical remote only. `github.com/jack-work/figaro` is a mirror
+written from it: fetch from GitHub, never push there, because the next sync
+overwrites a hand push. Branches from outside contributors are fetched from
+GitHub under their own remote names. Avoid `origin` when a checkout has both
+remotes: name each for what it is.
 
 ## Releasing: `scripts/release.sh`, always
 
