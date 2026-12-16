@@ -64,14 +64,32 @@ func TestTheHushClaimIsOnDiskWhenTheHushHookReturns(t *testing.T) {
 				cancel()
 			}
 
-			claimThenKeepHushAlive(ctx)(h)
-
-			raw, err := os.ReadFile(boot.HushClaimPath())
-			if err != nil {
-				t.Fatalf("no claim when the hook returned: %v", err)
+			claimPath := boot.HushClaimPath()
+			wantSock := boot.HushAgentSocket(filepath.Join(hushDir, "run"))
+			type started struct {
+				claimed bool
+				claim   string
+				err     error
 			}
-			if got, want := strings.TrimSpace(string(raw)), boot.HushAgentSocket(filepath.Join(hushDir, "run")); got != want {
-				t.Fatalf("claim names %q, want %q", got, want)
+			starts := make(chan started, 1)
+			claimThenKeepHushAlive(ctx, func(_ context.Context, _ *managed.Hush, claimed bool) {
+				raw, err := os.ReadFile(claimPath)
+				starts <- started{claimed: claimed, claim: strings.TrimSpace(string(raw)), err: err}
+			})(h)
+			raw, readErr := os.ReadFile(claimPath)
+			got := <-starts
+
+			if readErr != nil {
+				t.Fatalf("no claim when the hook returned: %v", readErr)
+			}
+			if claim := strings.TrimSpace(string(raw)); claim != wantSock {
+				t.Fatalf("claim names %q, want %q", claim, wantSock)
+			}
+			if got.err != nil {
+				t.Fatalf("no claim when keep-alive started: %v", got.err)
+			}
+			if !got.claimed || got.claim != wantSock {
+				t.Fatalf("keep-alive started with claimed=%v and claim %q, want true and %q", got.claimed, got.claim, wantSock)
 			}
 		})
 	}

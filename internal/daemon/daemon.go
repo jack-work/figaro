@@ -116,10 +116,10 @@ func incumbentAnswers() bool {
 	return true
 }
 
-func claimThenKeepHushAlive(ctx context.Context) func(*managed.Hush) {
+func claimThenKeepHushAlive(ctx context.Context, keepAlive func(context.Context, *managed.Hush, bool)) func(*managed.Hush) {
 	return func(h *managed.Hush) {
 		claimed := claimHushAgent(h)
-		go keepHushAlive(ctx, h, claimed)
+		go keepAlive(ctx, h, claimed)
 	}
 }
 
@@ -551,7 +551,7 @@ func Run() {
 			os.Exit(0)
 		},
 	})
-	boot.OnHush(claimThenKeepHushAlive(ctx))
+	boot.OnHush(claimThenKeepHushAlive(ctx, keepHushAlive))
 
 	decider, err := buildDecider(loaded)
 	if err != nil {
