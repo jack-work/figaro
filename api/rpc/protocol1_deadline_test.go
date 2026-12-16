@@ -60,19 +60,23 @@ func headCommitTime() (time.Time, bool) {
 
 func sourceDateFrom(t *testing.T, epoch string, head func() (time.Time, bool), now time.Time) time.Time {
 	t.Helper()
+	var dated time.Time
 	if epoch != "" {
 		n, err := strconv.ParseInt(epoch, 10, 64)
 		if err != nil {
 			t.Fatalf("SOURCE_DATE_EPOCH %q: %v", epoch, err)
 		}
 		if at := time.Unix(n, 0); !at.Before(protocol1Introduced) {
-			return at
+			dated = at
 		}
 	}
-	if at, ok := head(); ok {
-		return at
+	if at, ok := head(); ok && at.After(dated) {
+		dated = at
 	}
-	return now
+	if dated.IsZero() {
+		return now
+	}
+	return dated
 }
 
 func TestProtocol1IsGoneByItsDeadline(t *testing.T) {
@@ -114,7 +118,9 @@ func TestTheProtocol1DeadlineDatesTheSource(t *testing.T) {
 		head  func() (time.Time, bool)
 		want  time.Time
 	}{
-		{"the flake's commit time", "1797375600", withHead, time.Unix(1797375600, 0)},
+		{"the flake's commit time", "1797375600", noGit, time.Unix(1797375600, 0)},
+		{"an epoch inside the overlap loses to a later HEAD", "1797375600", withHead, commit},
+		{"an epoch after HEAD wins", "1800000000", withHead, time.Unix(1800000000, 0)},
 		{"stdenv's 1980 default counts as unset", "315532800", withHead, commit},
 		{"any date before the overlap counts as unset", "1700000000", withHead, commit},
 		{"unset, in a git tree", "", withHead, commit},
