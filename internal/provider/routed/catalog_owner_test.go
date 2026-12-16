@@ -343,7 +343,7 @@ func TestANativeCatalogOnAMintingResolverStopsCachingInsteadOfThrashing(t *testi
 		require.NoError(t, err, "listing %d after churn is detected", i)
 		require.Len(t, listed, 1, "each listing answers from its own fetch")
 	}
-	require.True(t, p.cat.unstable)
+	require.True(t, p.cat.isUnstable())
 	_, served := p.lookup("future")
 	require.False(t, served, "an unstable native catalog never serves warm rows")
 	require.True(t, p.cat.empty(), "an unstable native catalog keeps no cache")

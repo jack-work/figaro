@@ -1,79 +1,59 @@
 package routed
 
 import (
-	"strings"
+	"encoding/hex"
 
 	"github.com/jack-work/figaro/api/models"
-	"github.com/jack-work/figaro/internal/catalog"
 )
 
 func (c *catalogCache) attempt(generation uint64) (uint64, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation != generation {
+	if c.current().generation != generation {
 		return 0, &catalogScopeError{Code: "discovery_unavailable"}
 	}
-	c.attempts++
-	return c.attempts, nil
+	return c.attempts.Add(1), nil
+}
+
+func (c *catalogCache) fenced(v *catalogView, generation, attempt uint64) *catalogWrite {
+	if v.generation != generation || attempt < v.completed {
+		return nil
+	}
+	return newCatalogWrite().holds(keyGeneration, v).below(keyCompleted, attempt+1)
 }
 
 func (p *Provider) failedSourceEvidence(sources []models.CatalogSource, generation, attempt uint64) {
 	c := p.cat
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation != generation || attempt < c.completed {
-		return
-	}
-	c.completed = attempt
-	withdrawn := map[string]bool{}
-	eligible := map[string]bool{}
-	for _, s := range c.authorized {
-		eligible[s.Upstream] = true
-	}
-	clearValidator := false
-	for _, source := range sources {
-		reset := !source.Complete && source.FetchedAt == nil && source.ValidatedAt == nil
-		if !eligible[source.Upstream] || (!source.Quarantined() && !reset) {
-			continue
+	for {
+		v := c.current()
+		w := c.fenced(v, generation, attempt)
+		if w == nil {
+			return
 		}
-		clearValidator = true
-		for id := range c.entries {
-			if len(c.authorized) == 1 || strings.HasPrefix(id, source.Upstream+"/") {
-				withdrawn[id] = true
+		w.holds(keyListing, v).put(keyCompleted, attempt)
+		eligible := map[string]bool{}
+		for _, s := range v.authorized {
+			eligible[s.Upstream] = true
+		}
+		seq := c.refs.Add(1)
+		for _, source := range sources {
+			reset := !source.Complete && source.FetchedAt == nil && source.ValidatedAt == nil
+			if !eligible[source.Upstream] || (!source.Quarantined() && !reset) {
+				continue
+			}
+			w.put(keyEtag, "")
+			if len(v.authorized) == 1 {
+				w.put(keyWithdrawAll, seq)
+			} else {
+				w.put(branchWithdrawn+"."+hex.EncodeToString([]byte(source.Upstream)), seq)
 			}
 		}
-	}
-	if clearValidator {
-		c.etag = ""
-	}
-	if len(withdrawn) > 0 {
-		entries := make(map[string]models.Entry, len(c.entries))
-		for id, e := range c.entries {
-			if !withdrawn[id] {
-				entries[id] = e
-			}
+		for _, source := range sources {
+			hexed := hex.EncodeToString([]byte(source.Upstream))
+			w.hold(c, branchEvidence+"."+hexed, source)
+			w.supersedes = append(w.supersedes, v.evidenceRefs[hexed])
 		}
-		listed := make([]catalog.Model, 0, len(c.listed))
-		for _, row := range c.listed {
-			if !withdrawn[row.ID] {
-				listed = append(listed, row)
-			}
-		}
-		c.entries, c.listed = entries, listed
-	}
-	merged := append([]models.CatalogSource(nil), c.sources...)
-	for _, source := range sources {
-		found := false
-		for i := range merged {
-			if merged[i].Upstream == source.Upstream {
-				merged[i] = source
-				found = true
-				break
-			}
-		}
-		if !found {
-			merged = append(merged, source)
+		err := c.apply(v, w)
+		if err == nil || !isGuard(err) {
+			return
 		}
 	}
-	c.sources = merged
 }

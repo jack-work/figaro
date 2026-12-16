@@ -40,20 +40,17 @@ func (p *Provider) nativeAttempt(generation, attempt uint64) {
 		return
 	}
 	c := p.cat
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation != generation || attempt < c.completed {
-		return
+	for {
+		v := c.current()
+		w := c.fenced(v, generation, attempt)
+		if w == nil {
+			return
+		}
+		w.put(keyOverlayAttempted, nanos(p.now().UTC().Truncate(time.Second)))
+		if err := c.apply(v, w); err == nil || !isGuard(err) {
+			return
+		}
 	}
-	sources := append([]models.CatalogSource(nil), c.sources...)
-	if len(sources) == 0 {
-		sources = []models.CatalogSource{{Upstream: p.Name(), Source: "chatgpt_native_models", Scope: "account_reported", Persistence: "memory"}}
-	}
-	at := p.now().UTC().Truncate(time.Second)
-	for i := range sources {
-		sources[i].AttemptedAt = &at
-	}
-	c.sources = sources
 }
 
 func (p *Provider) nativeFailure(err error, generation, attempt uint64) {
@@ -66,24 +63,18 @@ func (p *Provider) nativeFailure(err error, generation, attempt uint64) {
 		code = failure.Code
 	}
 	c := p.cat
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation != generation || attempt < c.completed {
-		return
+	for {
+		v := c.current()
+		w := c.fenced(v, generation, attempt)
+		if w == nil {
+			return
+		}
+		w.put(keyCompleted, attempt).put(keyOverlayError, code).put(keyOverlayStale, true).
+			put(keyOverlayAttempted, nanos(p.now().UTC().Truncate(time.Second)))
+		if err := c.apply(v, w); err == nil || !isGuard(err) {
+			return
+		}
 	}
-	c.completed = attempt
-	sources := append([]models.CatalogSource(nil), c.sources...)
-	if len(sources) == 0 {
-		sources = []models.CatalogSource{{Upstream: p.Name(), Source: "chatgpt_native_models", Scope: "account_reported", Persistence: "memory"}}
-	}
-	at := p.now().UTC().Truncate(time.Second)
-	for i := range sources {
-		value := code
-		sources[i].ErrorCode = &value
-		sources[i].AttemptedAt = &at
-		sources[i].Stale = true
-	}
-	c.sources = sources
 }
 
 func (p *Provider) catalogHeaders() map[string]string {

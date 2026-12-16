@@ -154,7 +154,7 @@ func TestNativeFallback(t *testing.T) {
 				p.cat = newCatalogCache(map[string]models.Entry{alias: {Auto: &models.AutoRoute{Generation: "g1", Candidates: []models.RouteCandidate{candidate}}}})
 				if scenario == "tools-supported" || scenario == "images-supported" {
 					yes := true
-					p.cat.entries[target] = models.Entry{Tools: &yes, Images: &yes}
+					p.cat.put(target, models.Entry{Tools: &yes, Images: &yes})
 				}
 				dir := t.TempDir()
 				snap := form.FromMap(map[string]json.RawMessage{"system.model": json.RawMessage(`"pair@auto"`)})

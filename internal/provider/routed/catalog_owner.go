@@ -3,10 +3,14 @@ package routed
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jack-work/figaro/api/models"
@@ -35,9 +39,10 @@ type catalogOwner struct {
 	cache         *catalogCache
 	route         string
 	configuration [sha256.Size]byte
-	generation    uint64
-	valid         bool
+	id            string
 }
+
+var catalogOwnerIDs atomic.Uint64
 
 var catalogOwners sync.Map
 
@@ -81,147 +86,217 @@ func catalogOwnerFor(resolver auth.TokenResolver, spec Spec) *catalogOwner {
 			return true
 		})
 	}
-	return &catalogOwner{inner: resolver, original: original, cache: cache, route: route, configuration: digest}
+	return newOwnerFor(&catalogOwner{inner: resolver, original: original, cache: cache, route: route, configuration: digest})
+}
+
+func newOwnerFor(o *catalogOwner) *catalogOwner {
+	o.id = strconv.FormatUint(catalogOwnerIDs.Add(1), 10)
+	cache := o.cache
+	runtime.AddCleanup(o, func(id string) { cache.forgetOwner(id) }, o.id)
+	return o
 }
 
 func newOwnerCache(route string, accountScoped bool) *catalogCache {
 	cache := newCatalogCache(nil)
 	cache.upstream = strings.SplitN(route, "\x00", 2)[0]
 	cache.native = accountScoped
-	cache.rejected = cache.native
+	if accountScoped {
+		_ = cache.apply(cache.current(), newCatalogWrite().put(keyRejected, true))
+	}
 	return cache
 }
 
 func newCatalogOwner(inner auth.TokenResolver, route string) *catalogOwner {
-	return &catalogOwner{inner: inner, original: inner, cache: newOwnerCache(route, strings.HasSuffix(route, "\x00"+chatgptNativeBase)), route: route}
+	return newOwnerFor(&catalogOwner{inner: inner, original: inner, cache: newOwnerCache(route, strings.HasSuffix(route, "\x00"+chatgptNativeBase)), route: route})
 }
 
 func (o *catalogOwner) Resolve() (string, error) {
 	c := o.cache
-	c.mu.Lock()
-	c.issued++
-	ticket := c.issued
-	c.mu.Unlock()
+	ticket := c.tickets.Add(1)
+	c.resolving.Add(1)
 	token, err := o.inner.Resolve()
-	var notify func(uint64, []models.CatalogSource)
-	var sources []models.CatalogSource
-	var generation uint64
-	c.mu.Lock()
-	if ticket > c.accepted {
-		c.accepted = ticket
-		_, signIn := auth.SignInNeeded(err)
-		if c.native && (signIn || (err == nil && c.hasCredential && token != c.credential)) {
-			code := "discovery_unavailable"
-			if signIn {
-				code = "authentication_required"
-			}
-			if err == nil {
-				now := catalogClock()
-				if !c.changedAt.IsZero() && now.Sub(c.changedAt) < catalogChurn {
-					c.unstable = true
-				}
-				c.changedAt = now
-			}
-			notify, sources, generation = c.rotateLocked(code)
-		} else if c.unstable && err == nil && c.hasCredential && token == c.credential && catalogClock().Sub(c.changedAt) >= catalogChurn {
-			c.unstable = false
-		}
-		if err == nil {
-			c.credential, c.hasCredential = token, true
-		}
-	}
-	o.valid = err == nil && c.hasCredential && token == c.credential
-	o.generation = c.generation
-	c.mu.Unlock()
+	notify, sources, generation := c.acceptResolve(o.id, ticket, token, err)
+	c.resolving.Add(-1)
 	if notify != nil {
 		notify(generation, sources)
 	}
 	return token, err
 }
 
+func (c *catalogCache) digest(token string) string {
+	sum := sha256.Sum256([]byte(catalogSalt + "\x00" + token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *catalogCache) acceptResolve(ownerID string, ticket uint64, token string, err error) (func(uint64, []models.CatalogSource), []models.CatalogSource, uint64) {
+	digest := ""
+	if err == nil {
+		digest = c.digest(token)
+	}
+	for {
+		v := c.current()
+		w := newCatalogWrite().holds(keyGeneration, v)
+		generation, credential, has, unstable := v.generation, v.credential, v.hasCredential, v.unstable
+		var notify func(uint64, []models.CatalogSource)
+		var sources []models.CatalogSource
+		rotated := false
+		if ticket > v.accepted {
+			w.below(keyAccepted, ticket).put(keyAccepted, ticket)
+			_, signIn := auth.SignInNeeded(err)
+			if c.native && (signIn || (err == nil && has && digest != credential)) {
+				code := "discovery_unavailable"
+				if signIn {
+					code = "authentication_required"
+				}
+				if err == nil {
+					now := catalogClock()
+					if !v.changedAt.IsZero() && now.Sub(v.changedAt) < catalogChurn {
+						unstable = true
+					}
+					w.put(keyChangedAt, nanos(now))
+				}
+				rotated = true
+				generation, sources, notify = c.rotation(w, v, code, unstable)
+			} else if unstable && err == nil && has && digest == credential && catalogClock().Sub(v.changedAt) >= catalogChurn {
+				unstable = false
+			}
+			if err == nil {
+				credential, has = digest, true
+				w.put(keyCredential, digest)
+			}
+			w.put(keyUnstable, unstable)
+		}
+		mark := ownerMark{generation: generation, valid: err == nil && has && digest == credential}
+		held, known := v.owners[ownerID]
+		if !rotated && credential == v.credential && has == v.hasCredential && unstable == v.unstable && known && held == mark {
+			if ticket <= v.accepted || c.resolving.Load() == 1 {
+				return nil, nil, 0
+			}
+		}
+		c.markOwner(w, ownerID, mark)
+		err := c.apply(v, w)
+		if err == nil {
+			if rotated {
+				c.tried.Store(0)
+				return notify, sources, generation
+			}
+			return nil, nil, 0
+		}
+		if !isGuard(err) {
+			return nil, nil, 0
+		}
+	}
+}
+
+func (c *catalogCache) markOwner(w *catalogWrite, ownerID string, mark ownerMark) {
+	w.put(branchOwners+"."+ownerID+".generation", mark.generation).put(branchOwners+"."+ownerID+".valid", mark.valid)
+}
+
+func (c *catalogCache) forgetOwner(ownerID string) {
+	v := c.current()
+	if _, ok := v.owners[ownerID]; ok {
+		_ = c.apply(v, newCatalogWrite().drop(branchOwners+"."+ownerID))
+	}
+}
+
 func (o *catalogOwner) Invalidate(token string) error {
 	err := o.inner.Invalidate(token)
 	c := o.cache
-	c.mu.Lock()
-	var notify func(uint64, []models.CatalogSource)
-	var sources []models.CatalogSource
-	var generation uint64
-	if c.native && (!c.hasCredential || token == c.credential) {
-		c.issued++
-		c.accepted = c.issued
-		notify, sources, generation = c.rotateLocked("authentication_required")
-		c.hasCredential = false
-		c.credential = ""
-		o.valid = false
+	if !c.native {
+		return err
 	}
-	c.mu.Unlock()
-	if notify != nil {
-		notify(generation, sources)
+	digest := c.digest(token)
+	for {
+		v := c.current()
+		if v.hasCredential && digest != v.credential {
+			return err
+		}
+		ticket := c.tickets.Add(1)
+		w := newCatalogWrite().holds(keyGeneration, v).holds(keyCredential, v).
+			below(keyAccepted, ticket).put(keyAccepted, ticket)
+		generation, sources, notify := c.rotation(w, v, "authentication_required", v.unstable)
+		w.drop(keyCredential).put(branchOwners+"."+o.id+".valid", false)
+		applied := c.apply(v, w)
+		if applied == nil {
+			c.tried.Store(0)
+			if notify != nil {
+				notify(generation, sources)
+			}
+			return err
+		}
+		if !isGuard(applied) {
+			return err
+		}
 	}
-	return err
 }
 
-func (c *catalogCache) rotateLocked(code string) (func(uint64, []models.CatalogSource), []models.CatalogSource, uint64) {
-	c.generation++
-	sources := append([]models.CatalogSource(nil), c.sources...)
+func (c *catalogCache) rotation(w *catalogWrite, v *catalogView, code string, unstable bool) (uint64, []models.CatalogSource, func(uint64, []models.CatalogSource)) {
+	generation := v.generation + 1
+	sources := append([]models.CatalogSource(nil), v.sources...)
 	if len(sources) == 0 {
-		source, scope := "provider_models", "unproven"
-		if c.native {
-			source, scope = "chatgpt_native_models", "account_reported"
-		}
-		sources = []models.CatalogSource{{Upstream: c.upstream, Source: source, Scope: scope, Persistence: "memory"}}
+		sources = c.defaultSources()
 	}
 	for i := range sources {
 		value := code
 		sources[i].ErrorCode = &value
 		sources[i].Stale = true
 	}
-	c.sources = sources
-	c.entries = map[string]models.Entry{}
-	c.authorized = nil
-	c.listed, c.etag = nil, ""
-	c.fetched, c.validated, c.tried = time.Time{}, time.Time{}, time.Time{}
-	c.lastErr = &catalogScopeError{Code: code}
-	c.rejected = c.native && (!c.unstable || code == "authentication_required")
-	if !c.native || (c.unstable && code != "authentication_required") {
-		return nil, sources, c.generation
+	w.hold(c, keySources, sources)
+	w.replaces(v)
+	rejected := c.native && (!unstable || code == "authentication_required")
+	w.put(keyGeneration, generation).put(keyListing, 0).put(keyHasListed, false).
+		put(keyEtag, "").put(keyFetched, 0).put(keyValidated, 0).put(keyRejected, rejected).
+		drop(branchRemembered, branchWithdrawn, branchEvidence, branchOverlay, keyWithdrawAll)
+	c.failureMark(w, code)
+	if !c.native || (unstable && code != "authentication_required") {
+		return generation, sources, nil
 	}
-	return c.invalidate, sources, c.generation
+	if notify := c.invalidate.Load(); notify != nil {
+		return generation, sources, *notify
+	}
+	return generation, sources, nil
 }
 
 func (o *catalogOwner) credentialGeneration(token string) (uint64, error) {
 	c := o.cache
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.native {
-		o.valid, o.generation = true, c.generation
-		return c.generation, nil
+	for {
+		v := c.current()
+		if !c.native {
+			return v.generation, nil
+		}
+		var mark ownerMark
+		var answer uint64
+		var refusal error
+		switch {
+		case v.unstable:
+			mark, answer = ownerMark{generation: v.owners[o.id].generation}, v.generation
+		case !v.hasCredential || c.digest(token) != v.credential:
+			mark, refusal = ownerMark{generation: v.owners[o.id].generation}, &catalogScopeError{Code: "discovery_unavailable"}
+		default:
+			mark, answer = ownerMark{generation: v.generation, valid: true}, v.generation
+		}
+		if held, ok := v.owners[o.id]; ok && held == mark {
+			return answer, refusal
+		}
+		w := newCatalogWrite().holds(keyGeneration, v).holds(keyCredential, v)
+		c.markOwner(w, o.id, mark)
+		err := c.apply(v, w)
+		if err == nil || !isGuard(err) {
+			return answer, refusal
+		}
 	}
-	if c.unstable {
-		o.valid = false
-		return c.generation, nil
-	}
-	if !c.hasCredential || token != c.credential {
-		o.valid = false
-		return 0, &catalogScopeError{Code: "discovery_unavailable"}
-	}
-	o.valid, o.generation = true, c.generation
-	return c.generation, nil
 }
 
 func (p *Provider) SetCatalogInvalidation(notify func(uint64, []models.CatalogSource)) {
-	p.cat.mu.Lock()
-	p.cat.invalidate = notify
-	p.cat.mu.Unlock()
+	p.cat.invalidate.Store(&notify)
 }
 
 func (p *Provider) CatalogAuthority() (uint64, bool) {
 	if p.spec.Catalog == "" {
 		return 0, true
 	}
-	p.cat.mu.Lock()
-	defer p.cat.mu.Unlock()
-	return p.cat.generation, !p.cat.rejected
+	v := p.cat.current()
+	return v.generation, !v.rejected
 }
 
 func (p *Provider) validateCatalogOwner() (uint64, error) {
@@ -251,21 +326,29 @@ func (p *Provider) catalogOwnerError(status int, generation uint64) error {
 		}
 		return &catalogScopeError{Code: code, HTTP: status}
 	}
-	c := p.cat
-	c.mu.Lock()
-	var notify func(uint64, []models.CatalogSource)
-	var sources []models.CatalogSource
-	var current uint64
 	code := "authentication_required"
 	if status == 403 {
 		code = "permission_denied"
 	}
-	if c.native && c.generation == generation {
-		notify, sources, current = c.rotateLocked(code)
-	}
-	c.mu.Unlock()
-	if notify != nil {
-		notify(current, sources)
+	c := p.cat
+	for c.native {
+		v := c.current()
+		if v.generation != generation {
+			break
+		}
+		w := newCatalogWrite().holds(keyGeneration, v).holds(keyUnstable, v)
+		current, sources, notify := c.rotation(w, v, code, v.unstable)
+		err := c.apply(v, w)
+		if err == nil {
+			c.tried.Store(0)
+			if notify != nil {
+				notify(current, sources)
+			}
+			break
+		}
+		if !isGuard(err) {
+			break
+		}
 	}
 	return &catalogScopeError{Code: code}
 }

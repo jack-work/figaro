@@ -112,7 +112,7 @@ func TestDirectChatGPTPaginationContract(t *testing.T) {
 				require.ErrorContains(t, err, test.WantError)
 				_, found := p.cat.lookup("old")
 				require.True(t, found)
-				require.Equal(t, at, p.cat.fetched)
+				require.True(t, at.Equal(p.cat.fetchedAt()))
 			} else {
 				require.NoError(t, err)
 				ids := make([]string, len(listed))
