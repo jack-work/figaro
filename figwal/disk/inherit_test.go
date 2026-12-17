@@ -543,3 +543,65 @@ func TestAConversionPlannedWhileAWriteLandsLeavesTheForkACopyThatReadsTheSame(t 
 		}
 	}
 }
+
+func TestAWriteThatRotatesOutOfAnInheritingSegmentResolvesTheParentBeforeItsLock(t *testing.T) {
+	var gate atomic.Bool
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	w := &inheritWorld{root: t.TempDir(), byRef: true, fold: func(prev []byte, sealed [][]byte) ([]byte, error) {
+		if sealed == nil && gate.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+		}
+		return sumFold(prev, sealed)
+	}}
+	defer w.close()
+	defer unblock()
+	root := w.add(t, -1, 0)
+	for i := uint64(1); i <= 3; i++ {
+		if err := w.logs[root].Write(i, u64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	child := w.add(t, root, 4)
+	if err := w.logs[child].Write(4, u64(4)); err != nil {
+		t.Fatal(err)
+	}
+	w.reopen(t)
+	c := w.logs[child]
+	if c.InheritingSegment() == 0 {
+		t.Fatal("the fork does not inherit by reference: the test proves nothing")
+	}
+	gate.Store(true)
+	wrote := make(chan error, 1)
+	go func() {
+		for idx := uint64(5); idx < 60; idx++ {
+			if err := c.Write(idx, u64(idx)); err != nil {
+				wrote <- err
+				return
+			}
+		}
+		wrote <- nil
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no write resolved the inherited header: the test proves nothing")
+	}
+	read := make(chan struct{})
+	go func() {
+		c.IsReadOnly()
+		close(read)
+	}()
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a read waited for a write that was resolving the inherited header from the parent")
+	}
+	unblock()
+	if err := <-wrote; err != nil {
+		t.Fatal(err)
+	}
+}

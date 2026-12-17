@@ -350,9 +350,13 @@ func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
 	if err := l.Sync(); err != nil {
 		return 0, err
 	}
+	plan, ok, err := l.inner.PlanInheritOwnWatermark(same)
+	if err != nil || !ok {
+		return 0, err
+	}
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
-	return l.inner.InheritOwnWatermark(same)
+	return l.inner.ApplyInheritPlan(plan)
 }
 
 func (l *Log) DropSealed(keep func(first, last uint64) bool) ([]disk.SealedSpan, error) {

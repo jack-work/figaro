@@ -55,20 +55,21 @@ type Options struct {
 }
 
 type Log struct {
-	mu         sync.RWMutex
-	dir        string
-	opts       Options
-	codec      segment.SegmentCodec
-	ext        string
-	sealed     []*sealedSeg
-	active     *segment.Segment
-	parent     *Log // nil for root logs
-	ownsParent bool
-	forkBase   uint64 // first index this log owns; 0 if not a fork
-	readOnly   bool   // true when the dir has child subdirs (branch point)
-	absent     bool
-	inherits   uint64
-	inherited  atomic.Pointer[inheritedHeader]
+	mu          sync.RWMutex
+	dir         string
+	opts        Options
+	codec       segment.SegmentCodec
+	ext         string
+	sealed      []*sealedSeg
+	active      *segment.Segment
+	parent      *Log // nil for root logs
+	ownsParent  bool
+	forkBase    uint64 // first index this log owns; 0 if not a fork
+	readOnly    bool   // true when the dir has child subdirs (branch point)
+	absent      bool
+	inherits    uint64
+	inheritsNow atomic.Uint64
+	inherited   atomic.Pointer[inheritedHeader]
 
 	beforeSync func()
 }
@@ -162,7 +163,7 @@ func Open(dir string, opts Options) (*Log, error) {
 		_ = l.Close()
 		return nil, ierr
 	} else if ok {
-		l.inherits = inh
+		l.setInherits(inh)
 	}
 	if err := l.loadSegments(); err != nil {
 		_ = l.Close()
@@ -236,6 +237,7 @@ func boolToInt(b bool) int {
 }
 
 func (l *Log) Write(idx uint64, payload []byte) error {
+	l.warmInherited()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 

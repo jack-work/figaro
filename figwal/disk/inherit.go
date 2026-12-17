@@ -44,12 +44,20 @@ func (l *Log) resolveInherited(prev []byte, err error) ([]byte, error) {
 	return l.opts.OnSegmentOpen(prev, nil)
 }
 
+func (l *Log) setInherits(base uint64) {
+	l.inherits = base
+	l.inheritsNow.Store(base)
+}
+
 func (l *Log) warmInherited() {
+	base, cached := l.inheritsNow.Load(), l.inherited.Load()
+	if base <= 1 || (cached != nil && cached.base == base) {
+		return
+	}
 	l.mu.RLock()
-	base, cached := l.inherits, l.inherited.Load()
 	parent := l.parent
 	l.mu.RUnlock()
-	if base <= 1 || parent == nil || (cached != nil && cached.base == base) {
+	if parent == nil {
 		return
 	}
 	if h, err := l.resolveInherited(parent.StateAt(base - 1)); err == nil {
@@ -89,7 +97,7 @@ func (l *Log) inheritByRefLocked(base uint64) (bool, error) {
 		if err := l.writeInheritsLocked(base); err != nil {
 			return false, err
 		}
-		l.inherits = base
+		l.setInherits(base)
 		l.inherited.Store(nil)
 		return true, nil
 	}
@@ -110,7 +118,7 @@ func (l *Log) forgetInheritsLocked() error {
 	if err := os.Remove(filepath.Join(l.dir, inheritsName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	l.inherits = 0
+	l.setInherits(0)
 	l.inherited.Store(nil)
 	return observedSyncDir(l.dir)
 }
@@ -153,16 +161,16 @@ func (l *Log) InheritingSegment() uint64 {
 	return 0
 }
 
-type inheritPlan struct {
+type InheritPlan struct {
 	path   string
 	count  uint64
 	sealed int
 	active bool
 }
 
-func (l *Log) planInherit(same func(a, b []byte) bool) (inheritPlan, bool, error) {
+func (l *Log) PlanInheritOwnWatermark(same func(a, b []byte) bool) (InheritPlan, bool, error) {
 	var (
-		plan inheritPlan
+		plan InheritPlan
 		full []byte
 	)
 	l.mu.RLock()
@@ -214,7 +222,7 @@ func (l *Log) planInherit(same func(a, b []byte) bool) (inheritPlan, bool, error
 	return plan, same(full, resolved), nil
 }
 
-func (l *Log) inheritPlanHolds(plan inheritPlan) bool {
+func (l *Log) inheritPlanHolds(plan InheritPlan) bool {
 	if l.readOnly || l.inherits != 0 || len(l.sealed) != plan.sealed {
 		return false
 	}
@@ -225,10 +233,14 @@ func (l *Log) inheritPlanHolds(plan inheritPlan) bool {
 }
 
 func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
-	plan, ok, err := l.planInherit(same)
+	plan, ok, err := l.PlanInheritOwnWatermark(same)
 	if err != nil || !ok {
 		return 0, err
 	}
+	return l.ApplyInheritPlan(plan)
+}
+
+func (l *Log) ApplyInheritPlan(plan InheritPlan) (int64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !l.inheritPlanHolds(plan) {
@@ -241,7 +253,7 @@ func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
 	if err := writeIndexFile(l.dir, inheritsName, l.forkBase); err != nil {
 		return 0, err
 	}
-	l.inherits = l.forkBase
+	l.setInherits(l.forkBase)
 	l.inherited.Store(nil)
 	for _, ss := range l.sealed {
 		if err := ss.close(); err != nil {
