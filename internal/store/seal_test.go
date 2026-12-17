@@ -2,8 +2,10 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -256,3 +258,68 @@ func TestAConditionalDeleteSealsOnlyAtTheVersionItRead(t *testing.T) {
 }
 
 var errConditionalSet = errors.New("a conditional delete takes one form")
+
+func TestAStudyRegistersOnTheSourceBeforeItDeclares(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cut between the two %v", crash), func(t *testing.T) {
+			dir := t.TempDir()
+			be, err := NewXwalBackend(dir, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "studied"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := newWatchers(t, be, 1)[0]
+			seen := false
+			be.studyRegistered = func(observer, source string) {
+				seen = true
+				if _, ok, _ := be.studyEntry(source, observer); !ok {
+					t.Error("the study declared before the source held its registration")
+				}
+				if declared, _ := be.StudiedBy(observer); slices.Contains(declared, source) {
+					t.Error("the bound form declared the study before the source registered it")
+				}
+				if crash {
+					panic(errCutHere)
+				}
+			}
+			func() {
+				defer func() {
+					if r := recover(); r != nil && r != errCutHere {
+						panic(r)
+					}
+				}()
+				if _, err := be.StudyForm(w, src, nil); err != nil {
+					t.Fatal(err)
+				}
+			}()
+			if !seen {
+				t.Fatal("the study never passed between its two steps")
+			}
+			be.studyRegistered = nil
+			be.Close()
+			again, err := NewXwalBackend(dir, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer again.Close()
+			if err := again.HierarchyEngine().Remove(src, false, nil, nil, 0); err != nil {
+				t.Fatal(err)
+			}
+			if !again.IsHusk(src) {
+				t.Fatal("a registration, declared or not, did not keep a husk")
+			}
+			if !crash {
+				return
+			}
+			again.ReconcileStudyIndex()
+			if n := again.CollectHusks(); n != 1 {
+				t.Fatalf("the reconcile left the stray registration: collected %d, want 1", n)
+			}
+		})
+	}
+}
+
+var errCutHere = errors.New("cut between register and declare")

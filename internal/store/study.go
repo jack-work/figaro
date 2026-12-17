@@ -45,6 +45,9 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if err != nil {
 		return StudyDecl{}, err
 	}
+	if hook := b.studyRegistered; hook != nil {
+		hook(observerID, sourceFormID)
+	}
 	set := map[string]json.RawMessage{form.StudyPath(sourceFormID): json.RawMessage("true")}
 	for _, g := range globs {
 		set[form.StudyGlobPath(sourceFormID, g)] = json.RawMessage("true")

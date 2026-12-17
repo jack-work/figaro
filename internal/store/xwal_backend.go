@@ -116,6 +116,7 @@ type XwalBackend struct {
 	removeStage          func(id, stage string)
 	going                atomic.Pointer[map[string]int]
 	studyLanded          func(observer, source string)
+	studyRegistered      func(observer, source string)
 	preparedRemoves      sync.Map
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
