@@ -12,15 +12,13 @@ type InheritReport struct {
 
 func (t *Trunks) InheritForkWatermarks(channel string) (InheritReport, error) {
 	var r InheritReport
-	t.cutMu.Lock()
-	defer t.cutMu.Unlock()
 	end, err := t.beginTrackedRead()
 	if err != nil {
 		return r, err
 	}
 	defer end()
 	for _, key := range t.parentsFirst() {
-		saved, done, err := t.inheritForkWatermark(key, channel)
+		saved, done, err := t.inheritForkWatermarkCut(key, channel)
 		if err != nil {
 			return r, fmt.Errorf("xwal: inherit %q channel %q: %w", key, channel, err)
 		}
@@ -30,6 +28,12 @@ func (t *Trunks) InheritForkWatermarks(channel string) (InheritReport, error) {
 		}
 	}
 	return r, nil
+}
+
+func (t *Trunks) inheritForkWatermarkCut(key, channel string) (int64, bool, error) {
+	t.cutMu.Lock()
+	defer t.cutMu.Unlock()
+	return t.inheritForkWatermark(key, channel)
 }
 
 func (t *Trunks) inheritForkWatermark(key, channel string) (int64, bool, error) {

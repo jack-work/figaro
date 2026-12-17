@@ -68,7 +68,7 @@ type Log struct {
 	readOnly   bool   // true when the dir has child subdirs (branch point)
 	absent     bool
 	inherits   uint64
-	inherited  atomic.Pointer[[]byte]
+	inherited  atomic.Pointer[inheritedHeader]
 
 	beforeSync func()
 }
@@ -563,6 +563,7 @@ func (l *Log) IsReadOnly() bool {
 // watermark, in reducible use), walking the parent chain as Read does. Nil
 // for a header-less log.
 func (l *Log) HeaderAt(idx uint64) ([]byte, error) {
+	l.warmInherited()
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.parent != nil && idx < l.forkBase {
@@ -585,6 +586,7 @@ func (l *Log) HeaderAt(idx uint64) ([]byte, error) {
 // index, both read from the same segment under one lock; it walks the parent
 // chain as StateAt and Read do.
 func (l *Log) SegmentHeaderAt(idx uint64) (header []byte, base uint64, err error) {
+	l.warmInherited()
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	if l.opts.OnSegmentOpen == nil {
@@ -610,6 +612,7 @@ func (l *Log) SegmentHeaderAt(idx uint64) (header []byte, base uint64, err error
 // StateAt folds the watermark of idx's segment with that segment's entries
 // through idx, via OnSegmentOpen; it walks the parent chain as Read does.
 func (l *Log) StateAt(idx uint64) ([]byte, error) {
+	l.warmInherited()
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	return l.stateAtLocked(idx)

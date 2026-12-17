@@ -32,25 +32,47 @@ func (l *Log) holdsInheritedState(first, last uint64) bool {
 	return l.active != nil && l.active.BaseIndex() == l.inherits
 }
 
+type inheritedHeader struct {
+	base   uint64
+	header []byte
+}
+
+func (l *Log) resolveInherited(prev []byte, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	return l.opts.OnSegmentOpen(prev, nil)
+}
+
+func (l *Log) warmInherited() {
+	l.mu.RLock()
+	base, cached := l.inherits, l.inherited.Load()
+	parent := l.parent
+	l.mu.RUnlock()
+	if base <= 1 || parent == nil || (cached != nil && cached.base == base) {
+		return
+	}
+	if h, err := l.resolveInherited(parent.StateAt(base - 1)); err == nil {
+		l.inherited.Store(&inheritedHeader{base: base, header: h})
+	}
+}
+
 func (l *Log) headerLocked(s *segment.Segment) ([]byte, error) {
 	if !l.inheritsAt(s.BaseIndex()) {
 		return s.Header(), nil
 	}
-	if h := l.inherited.Load(); h != nil {
-		return *h, nil
+	if h := l.inherited.Load(); h != nil && h.base == l.inherits {
+		return h.header, nil
 	}
 	prev, err := l.stateAtLocked(l.inherits - 1)
 	if errors.Is(err, ErrNotFound) && l.parent != nil {
 		prev, err = l.parent.StateAt(l.inherits - 1)
 	}
+	h, err := l.resolveInherited(prev, err)
 	if err != nil {
 		return nil, err
 	}
-	h, err := l.opts.OnSegmentOpen(prev, nil)
-	if err != nil {
-		return nil, err
-	}
-	l.inherited.Store(&h)
+	l.inherited.Store(&inheritedHeader{base: l.inherits, header: h})
 	return h, nil
 }
 
@@ -131,57 +153,88 @@ func (l *Log) InheritingSegment() uint64 {
 	return 0
 }
 
-func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.opts.InheritByRef || l.opts.OnSegmentOpen == nil || l.parent == nil || l.forkBase <= 1 || l.readOnly || l.inherits != 0 {
-		return 0, nil
-	}
+type inheritPlan struct {
+	path   string
+	count  uint64
+	sealed int
+	active bool
+}
+
+func (l *Log) planInherit(same func(a, b []byte) bool) (inheritPlan, bool, error) {
 	var (
-		path  string
-		count uint64
-		s     *segment.Segment
-		err   error
+		plan inheritPlan
+		full []byte
 	)
+	l.mu.RLock()
+	parent, base := l.parent, l.forkBase
+	if !l.opts.InheritByRef || l.opts.OnSegmentOpen == nil || parent == nil || base <= 1 || l.readOnly || l.inherits != 0 {
+		l.mu.RUnlock()
+		return plan, false, nil
+	}
+	var s *segment.Segment
 	switch {
 	case len(l.sealed) > 0:
-		if l.sealed[0].BaseIndex() != l.forkBase || l.sealed[0].hole {
-			return 0, nil
+		if l.sealed[0].BaseIndex() != base || l.sealed[0].hole {
+			l.mu.RUnlock()
+			return plan, false, nil
 		}
+		var err error
 		if s, err = l.openSealed(l.sealed[0]); err != nil {
-			return 0, err
+			l.mu.RUnlock()
+			return plan, false, err
 		}
-		path = l.sealed[0].Path()
+		plan.path = l.sealed[0].Path()
 	case l.active != nil:
-		if l.active.BaseIndex() != l.forkBase {
-			return 0, nil
+		if l.active.BaseIndex() != base {
+			l.mu.RUnlock()
+			return plan, false, nil
 		}
-		s, path = l.active, l.active.Path()
+		s, plan.path, plan.active = l.active, l.active.Path(), true
 	default:
-		return 0, nil
+		l.mu.RUnlock()
+		return plan, false, nil
 	}
-	count = s.Count()
-	full := s.Header()
-	depth, err := l.parent.InheritDepth(l.forkBase - 1)
+	plan.count, plan.sealed, full = s.Count(), len(l.sealed), s.Header()
+	l.mu.RUnlock()
+	depth, err := parent.InheritDepth(base - 1)
 	if err != nil || depth >= MaxInheritDepth {
-		return 0, err
+		return plan, false, err
 	}
-	prev, err := l.parent.StateAt(l.forkBase - 1)
+	prev, err := parent.StateAt(base - 1)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrEmpty) {
-		return 0, nil
+		return plan, false, nil
 	}
 	if err != nil {
-		return 0, err
+		return plan, false, err
 	}
 	resolved, err := l.opts.OnSegmentOpen(prev, nil)
 	if err != nil {
+		return plan, false, err
+	}
+	return plan, same(full, resolved), nil
+}
+
+func (l *Log) inheritPlanHolds(plan inheritPlan) bool {
+	if l.readOnly || l.inherits != 0 || len(l.sealed) != plan.sealed {
+		return false
+	}
+	if plan.active {
+		return l.active != nil && l.active.Path() == plan.path && l.active.Count() == plan.count
+	}
+	return len(l.sealed) > 0 && l.sealed[0].Path() == plan.path && l.sealed[0].LastIndex()-l.sealed[0].BaseIndex()+1 == plan.count
+}
+
+func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
+	plan, ok, err := l.planInherit(same)
+	if err != nil || !ok {
 		return 0, err
 	}
-	if !same(full, resolved) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.inheritPlanHolds(plan) {
 		return 0, nil
 	}
-	placeholder := []byte(`{}`)
-	before, err := os.Stat(path)
+	before, err := os.Stat(plan.path)
 	if err != nil {
 		return 0, err
 	}
@@ -201,13 +254,13 @@ func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {
 		}
 	}
 	l.sealed, l.active = nil, nil
-	if err := l.rewriteSegmentWith(path, l.forkBase, count, placeholder); err != nil {
+	if err := l.rewriteSegmentWith(plan.path, l.forkBase, plan.count, []byte(`{}`)); err != nil {
 		return 0, err
 	}
 	if err := l.loadSegments(); err != nil {
 		return 0, err
 	}
-	after, err := os.Stat(path)
+	after, err := os.Stat(plan.path)
 	if err != nil {
 		return 0, err
 	}

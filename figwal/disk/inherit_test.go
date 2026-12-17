@@ -6,7 +6,10 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/figwal/segment"
 )
@@ -419,5 +422,124 @@ func TestAConversionKilledBetweenItsMarkerAndItsRewriteReadsTheSame(t *testing.T
 				}
 			}
 		})
+	}
+}
+
+func TestAnInheritedHeaderIsResolvedWithoutHoldingTheForksLock(t *testing.T) {
+	var gate atomic.Bool
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	w := &inheritWorld{root: t.TempDir(), byRef: true, fold: func(prev []byte, sealed [][]byte) ([]byte, error) {
+		if sealed == nil && gate.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+		}
+		return sumFold(prev, sealed)
+	}}
+	defer w.close()
+	defer unblock()
+	root := w.add(t, -1, 0)
+	for i := uint64(1); i <= 3; i++ {
+		if err := w.logs[root].Write(i, u64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	child := w.add(t, root, 4)
+	if err := w.logs[child].Write(4, u64(4)); err != nil {
+		t.Fatal(err)
+	}
+	w.reopen(t)
+	c := w.logs[child]
+	if c.InheritingSegment() == 0 {
+		t.Fatal("the fork does not inherit by reference: the test proves nothing")
+	}
+	gate.Store(true)
+	read := make(chan []byte, 1)
+	go func() {
+		h, _, err := c.SegmentHeaderAt(4)
+		if err != nil {
+			t.Error(err)
+		}
+		read <- h
+	}()
+	<-entered
+	wrote := make(chan error, 1)
+	go func() { wrote <- c.Write(5, u64(5)) }()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a write waited for a read that was resolving the inherited header from the parent")
+	}
+	unblock()
+	if got := deU64(<-read); got != 6 {
+		t.Fatalf("inherited header %d, want 6", got)
+	}
+}
+
+func TestAConversionPlannedWhileAWriteLandsLeavesTheForkACopyThatReadsTheSame(t *testing.T) {
+	var gate atomic.Bool
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	w := &inheritWorld{root: t.TempDir(), byRef: false, fold: func(prev []byte, sealed [][]byte) ([]byte, error) {
+		if sealed == nil && gate.CompareAndSwap(true, false) {
+			close(entered)
+			<-release
+		}
+		return sumFold(prev, sealed)
+	}}
+	defer w.close()
+	defer unblock()
+	root := w.add(t, -1, 0)
+	for i := uint64(1); i <= 3; i++ {
+		if err := w.logs[root].Write(i, u64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	child := w.add(t, root, 4)
+	if err := w.logs[child].Write(4, u64(4)); err != nil {
+		t.Fatal(err)
+	}
+	w.byRef = true
+	w.reopen(t)
+	c := w.logs[child]
+	gate.Store(true)
+	converted := make(chan error, 1)
+	go func() {
+		_, err := c.InheritOwnWatermark(bytes.Equal)
+		converted <- err
+	}()
+	<-entered
+	wrote := make(chan error, 1)
+	go func() { wrote <- c.Write(5, u64(5)) }()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a write waited for a conversion that was still resolving the parent's state")
+	}
+	unblock()
+	if err := <-converted; err != nil {
+		t.Fatal(err)
+	}
+	if c.InheritingSegment() != 0 {
+		t.Fatal("a conversion planned before a write landed went ahead over the write")
+	}
+	for idx, want := range map[uint64]uint64{4: 10, 5: 15} {
+		got, err := c.StateAt(idx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deU64(got) != want {
+			t.Fatalf("state at %d is %d, want %d", idx, deU64(got), want)
+		}
 	}
 }
