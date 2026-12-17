@@ -47,7 +47,8 @@ type Form struct {
 	ckptLastAt atomic.Int64
 	touched    sync.Map
 
-	presentOnly bool
+	presentOnly  bool
+	presentStore PresentStore
 }
 
 type formFailure struct{ err error }
@@ -207,6 +208,14 @@ func openFormFrom(log FormLog, st *formState, from uint64) (*Form, error) {
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if keeper, ok := log.(presentKeeper); ok {
+		f.presentStore = keeper.PresentStore()
+		present, version, err := f.presentStore.Load()
+		if err != nil {
+			return nil, fmt.Errorf("form present state: %w", err)
+		}
+		st.present, st.presentVersion = present, version
 	}
 	f.state.Store(st)
 	if form.RuntimeHas(st.snap, TombstoneKey) {
@@ -609,20 +618,25 @@ func (f *Form) runBatch(batch []*formWrite) {
 			w.result.presentVersion = published.presentVersion
 		}
 	}
+	keepPresent := f.presentStore != nil && published.presentVersion != stored.presentVersion
+	if keepPresent {
+		if err := f.presentStore.Stage(published.present, published.presentVersion); err != nil {
+			f.reject(batch, events, "form present state", err)
+			return
+		}
+	}
 	if mustSync {
 		started := time.Now()
 		err := f.log.SyncThrough(lastRecord)
 		figOtel.RecordSync(context.Background(), time.Since(started), len(events))
 		if err != nil {
-			if derr := f.log.DiscardFrom(events[0].Version); derr != nil {
-				f.failed.Store(&formFailure{err: fmt.Errorf("%w: form sync failed (%v) and its records could not be taken back: %w", ErrFormUnavailable, err, derr)})
-			}
-			for _, w := range batch {
-				if w.result.err == nil {
-					w.result = formResult{err: fmt.Errorf("%w: form sync: %w", ErrFormUnavailable, err)}
-				}
-			}
-			f.answer(batch)
+			f.reject(batch, events, "form sync", err)
+			return
+		}
+	}
+	if keepPresent {
+		if err := f.presentStore.Commit(published.presentVersion); err != nil {
+			f.reject(batch, events, "form present state", err)
 			return
 		}
 	}
@@ -635,6 +649,20 @@ func (f *Form) runBatch(batch []*formWrite) {
 	if lastRecord != 0 {
 		f.maybeCheckpoint()
 	}
+}
+
+func (f *Form) reject(batch []*formWrite, events []Commit, what string, err error) {
+	if len(events) > 0 {
+		if derr := f.log.DiscardFrom(events[0].Version); derr != nil {
+			f.failed.Store(&formFailure{err: fmt.Errorf("%w: %s failed (%v) and its records could not be taken back: %w", ErrFormUnavailable, what, err, derr)})
+		}
+	}
+	for _, w := range batch {
+		if w.result.err == nil {
+			w.result = formResult{err: fmt.Errorf("%w: %s: %w", ErrFormUnavailable, what, err)}
+		}
+	}
+	f.answer(batch)
 }
 
 func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res formResult, record bool) {
