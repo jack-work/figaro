@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -201,6 +202,119 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 			}
 			if got := f.Read().Version - versionBefore; got != uint64(patchedWrites) {
 				t.Fatalf("patched version moved %d, want %d: present writes must not move it", got, patchedWrites)
+			}
+		})
+	}
+}
+
+var errDecidedNo = errors.New("decided no")
+
+var decisions = map[string]Decision{
+	"count up": func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		n := 0
+		if raw, ok := present.Get("n"); ok {
+			_ = json.Unmarshal(raw, &n)
+		}
+		return form.Patch{}, form.Build(present, map[string]json.RawMessage{"n": json.RawMessage(strconv.Itoa(n + 1))}, nil), nil
+	},
+	"name the count": func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		raw, ok := present.Get("n")
+		if !ok {
+			raw = json.RawMessage("0")
+		}
+		return form.Patch{}.With("name", json.RawMessage(`"n`+string(raw)+`"`)), form.Patch{}, nil
+	},
+	"refuse": func(_, _ form.Snapshot) (form.Patch, form.Patch, error) {
+		return form.Patch{}, form.Patch{}, errDecidedNo
+	},
+	"refuse once named": func(patched, _ form.Snapshot) (form.Patch, form.Patch, error) {
+		if patched.Has("name") {
+			return form.Patch{}, form.Patch{}, errDecidedNo
+		}
+		return form.Patch{}, form.Patch{}, nil
+	},
+	"nothing": func(_, _ form.Snapshot) (form.Patch, form.Patch, error) {
+		return form.Patch{}, form.Patch{}, nil
+	},
+}
+
+func TestADecisionIsJudgedOnTheStateFoldedBeforeIt(t *testing.T) {
+	type decideRow struct {
+		decide string
+		set    map[string]string
+		guards []formguard.Guard
+		want   error
+	}
+	cases := []struct {
+		name         string
+		seed         map[string]string
+		batch        []decideRow
+		wantPresent  map[string]string
+		wantName     string
+		wantRecords  uint64
+		wantPVersion uint64
+	}{
+		{name: "each decision reads the present state the writes before it folded",
+			seed:        map[string]string{"n": "1"},
+			batch:       []decideRow{{decide: "count up"}, {decide: "count up"}, {set: map[string]string{"x": "1"}}, {decide: "count up"}},
+			wantPresent: map[string]string{"n": "4", "x": "1"}, wantPVersion: 2},
+		{name: "a decided patched write is recorded once and reads the present state folded before it",
+			batch:       []decideRow{{decide: "count up"}, {decide: "name the count"}, {decide: "count up"}},
+			wantPresent: map[string]string{"n": "2"}, wantName: `"n1"`, wantRecords: 1, wantPVersion: 1},
+		{name: "a decision reads the patched state a write before it recorded",
+			batch:    []decideRow{{decide: "refuse once named"}, {decide: "name the count"}, {decide: "refuse once named", want: errDecidedNo}},
+			wantName: `"n0"`, wantRecords: 1},
+		{name: "a refusing decision answers its write and spares the rest of the batch",
+			seed:        map[string]string{"n": "1"},
+			batch:       []decideRow{{decide: "count up"}, {decide: "refuse", set: map[string]string{"x": "1"}, want: errDecidedNo}, {decide: "count up"}},
+			wantPresent: map[string]string{"n": "3"}, wantPVersion: 2},
+		{name: "a guard that refuses comes before the decision, which is never asked",
+			seed:        map[string]string{"n": "1"},
+			batch:       []decideRow{{decide: "refuse", guards: []formguard.Guard{{Key: "n", Present: true, Equal: json.RawMessage("2")}}, want: formguard.ErrGuard}, {decide: "count up", guards: []formguard.Guard{{Key: "n", Present: true, Equal: json.RawMessage("1")}}}},
+			wantPresent: map[string]string{"n": "2"}, wantPVersion: 2},
+		{name: "a decision of nothing moves neither version",
+			seed:        map[string]string{"n": "1"},
+			batch:       []decideRow{{decide: "nothing"}},
+			wantPresent: map[string]string{"n": "1"}, wantPVersion: 1},
+		{name: "a decision adds to the present patch its write carries",
+			batch:       []decideRow{{decide: "count up", set: map[string]string{"x": "1"}}},
+			wantPresent: map[string]string{"n": "1", "x": "1"}, wantPVersion: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := NewMemForm()
+			defer f.Close()
+			if len(tc.seed) > 0 {
+				if _, err := f.ApplyWrite(FormWrite{Present: presentPatch(tc.seed)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writes := make([]*formWrite, len(tc.batch))
+			for i, row := range tc.batch {
+				writes[i] = &formWrite{present: presentPatch(row.set), guards: row.guards, decide: decisions[row.decide]}
+			}
+			f.runBatch(writes)
+			for i, row := range tc.batch {
+				if got := writes[i].result.err; !errors.Is(got, row.want) || (row.want == nil && got != nil) {
+					t.Fatalf("write %d: err %v, want %v", i, got, row.want)
+				}
+			}
+			present, pversion := f.Present()
+			for k, v := range tc.wantPresent {
+				raw, ok := present.Get(k)
+				if !ok || !formguard.SameJSON(raw, json.RawMessage(v)) {
+					t.Fatalf("present %s = %s (held %v), want %s", k, raw, ok, v)
+				}
+			}
+			if pversion != tc.wantPVersion {
+				t.Fatalf("present version %d, want %d", pversion, tc.wantPVersion)
+			}
+			at := f.Read()
+			if at.Version != tc.wantRecords {
+				t.Fatalf("patched version %d, want %d", at.Version, tc.wantRecords)
+			}
+			if name, _ := at.Snapshot.Get("name"); tc.wantName != "" && string(name) != tc.wantName {
+				t.Fatalf("name %s, want %s", name, tc.wantName)
 			}
 		})
 	}

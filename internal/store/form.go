@@ -117,6 +117,7 @@ type formWrite struct {
 	origin    Origin
 	present   message.Patch
 	guards    []formguard.Guard
+	decide    Decision
 	result    formResult
 	done      atomic.Bool
 }
@@ -128,7 +129,10 @@ type FormWrite struct {
 	Origin    Origin
 	Present   message.Patch
 	Guards    []formguard.Guard
+	Decide    Decision
 }
+
+type Decision func(patched, present form.Snapshot) (form.Patch, form.Patch, error)
 
 type FormVerdict struct {
 	Version        uint64
@@ -507,10 +511,10 @@ func (f *Form) applyRename(patch message.Patch) (uint64, message.Patch, error) {
 }
 
 func (f *Form) ApplyWrite(in FormWrite) (FormVerdict, error) {
-	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0 || len(in.Guards) > 0) {
+	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0 || len(in.Guards) > 0 || in.Decide != nil) {
 		return FormVerdict{}, ErrSeqConditional
 	}
-	t, err := f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin, present: in.Present, guards: in.Guards})
+	t, err := f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin, present: in.Present, guards: in.Guards, decide: in.Decide})
 	if err != nil {
 		return FormVerdict{}, err
 	}
@@ -715,33 +719,41 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 	if err := formguard.Check(st.snap, st.present, w.guards); err != nil {
 		return formResult{version: st.version, err: err}
 	}
-	if !w.present.IsIdentity() {
-		res := f.judgePatched(st, w)
+	patch, present := w.patch, w.present
+	if w.decide != nil {
+		decided, decidedPresent, err := w.decide(st.snap, st.present)
+		if err != nil {
+			return formResult{version: st.version, err: err}
+		}
+		patch, present = form.Merge(patch, decided), form.Merge(present, decidedPresent)
+	}
+	if !present.IsIdentity() {
+		res := f.judgePatched(st, w, patch)
 		if res.err != nil {
 			return res
 		}
-		if touchesWatermarkKeys(w.present) {
+		if touchesWatermarkKeys(present) {
 			return formResult{version: st.version, err: ErrReservedFormKey}
 		}
-		nextPresent, applied := st.present.ApplyEffective(w.present)
+		nextPresent, applied := st.present.ApplyEffective(present)
 		res.present, res.nextPresent = !applied.IsIdentity(), nextPresent
 		return res
 	}
-	return f.judgePatched(st, w)
+	return f.judgePatched(st, w, patch)
 }
 
-func (f *Form) judgePatched(st *formState, w *formWrite) formResult {
-	if f.presentOnly && !w.patch.IsIdentity() {
+func (f *Form) judgePatched(st *formState, w *formWrite, patch message.Patch) formResult {
+	if f.presentOnly && !patch.IsIdentity() {
 		return formResult{version: st.version, err: ErrPresentOnly}
 	}
-	if err := form.CheckWritable(w.patch, w.priv); err != nil {
+	if err := form.CheckWritable(patch, w.priv); err != nil {
 		return formResult{version: st.version, err: err}
 	}
-	if touchesWatermarkKeys(w.patch) {
+	if touchesWatermarkKeys(patch) {
 		return formResult{version: st.version, err: ErrReservedFormKey}
 	}
 	if w.intent == Assert {
-		for _, ent := range w.patch.Entries() {
+		for _, ent := range patch.Entries() {
 			if !ent.IsRemoval() {
 				continue
 			}
@@ -752,7 +764,6 @@ func (f *Form) judgePatched(st *formState, w *formWrite) formResult {
 			}
 		}
 	}
-	patch := w.patch
 	if !w.priv {
 		patch = form.RecordRetireRequest(st.snap, patch)
 	}

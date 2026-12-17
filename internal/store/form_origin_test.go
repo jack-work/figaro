@@ -153,6 +153,11 @@ func TestApplyWrite_ASeqMayNotBeConditional(t *testing.T) {
 	_, err = f2.ApplyWrite(ifv)
 	require.ErrorIs(t, err, store.ErrSeqConditional)
 
+	decided := originWrite("k", `2`, "r", 2)
+	decided.Decide = func(_, _ form.Snapshot) (form.Patch, form.Patch, error) { return form.Patch{}, form.Patch{}, nil }
+	_, err = f2.ApplyWrite(decided)
+	require.ErrorIs(t, err, store.ErrSeqConditional, "a decision is a condition too")
+
 	plain := store.FormWrite{Patch: form.Build(form.Snapshot{}, nil, []string{"k"}), Intent: store.Assert}
 	_, err = f2.ApplyWrite(plain)
 	require.NoError(t, err, "without a seq, Assert works as before")
