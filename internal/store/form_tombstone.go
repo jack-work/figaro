@@ -1,8 +1,10 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/jack-work/figaro/api/form"
 )
@@ -54,4 +56,104 @@ func (f *Form) Reclaimable() bool {
 		return false
 	}
 	return len(*f.subs.Load()) == 0
+}
+
+const TombstoneHuskKey = form.TombstoneHuskKey
+
+func sealedFor(snap form.Snapshot) (sealed, husk bool) {
+	if !form.RuntimeHas(snap, TombstoneKey) {
+		return false, false
+	}
+	raw, ok := snap.Get(TombstoneHuskKey)
+	return true, ok && string(raw) == "true"
+}
+
+func sealedForUnlink(snap form.Snapshot) bool {
+	raw, ok := snap.Get(TombstoneHuskKey)
+	return form.RuntimeHas(snap, TombstoneKey) && ok && string(raw) == "false"
+}
+
+func (f *Form) seal(reason string, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
+	why, err := json.Marshal(reason)
+	if err != nil {
+		return false, err
+	}
+	var husk bool
+	t, err := f.submit(&formWrite{priv: true, sealing: true, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		if sealed, kept := sealedFor(patched); sealed {
+			husk = kept
+			return form.Patch{}, form.Patch{}, nil
+		}
+		kept, err := keep(patched, present)
+		if err != nil {
+			return form.Patch{}, form.Patch{}, err
+		}
+		husk = kept
+		decided, _ := json.Marshal(husk)
+		p := form.RuntimeSet(patched, map[string]json.RawMessage{TombstoneKey: why, TombstoneHuskKey: decided})
+		if patched.Has(targetAriaKey) {
+			p = form.Merge(p, form.Build(patched, nil, []string{targetAriaKey}))
+		}
+		return p, form.Patch{}, nil
+	}})
+	if err != nil {
+		return false, err
+	}
+	if _, _, err := f.Await(context.Background(), t); err != nil {
+		return false, err
+	}
+	f.sealed.Store(true)
+	return husk, nil
+}
+
+func (f *Form) letHuskGo(studied func(present form.Snapshot) bool) (bool, error) {
+	var gone bool
+	t, err := f.submit(&formWrite{priv: true, sealing: true, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		gone = false
+		sealed, husk := sealedFor(patched)
+		if !sealed || studied(present) {
+			return form.Patch{}, form.Patch{}, nil
+		}
+		gone = true
+		if !husk && sealedForUnlink(patched) {
+			return form.Patch{}, form.Patch{}, nil
+		}
+		return form.Build(patched, map[string]json.RawMessage{TombstoneHuskKey: json.RawMessage("false")}, nil), form.Patch{}, nil
+	}})
+	if err != nil {
+		return false, err
+	}
+	if _, _, err := f.Await(context.Background(), t); err != nil {
+		return false, err
+	}
+	return gone, nil
+}
+
+func (b *XwalBackend) finishSealedDeletesAtOpen() error {
+	b.ttlMu.Lock()
+	b.seedLifetimesLocked()
+	ids := make([]string, 0, len(b.buried))
+	for id := range b.buried {
+		ids = append(ids, id)
+	}
+	b.ttlMu.Unlock()
+	for _, id := range ids {
+		if _, ok := b.store.trunks.Kind(id); !ok {
+			continue
+		}
+		if meta, err := b.Meta(id); err != nil || meta == nil || meta.Husk {
+			continue
+		}
+		snap, err := b.FormState(id)
+		if err != nil || !sealedForUnlink(snap) {
+			continue
+		}
+		b.dropHandle(id)
+		b.forgetReadable(id)
+		b.dropForm(id)
+		if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+			slog.Warn("delete: a form sealed for its unlink is not unlinked yet", "form", id, "err", err)
+		}
+	}
+	return nil
 }

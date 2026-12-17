@@ -10,14 +10,13 @@ func (b *XwalBackend) CollectSupersededDefaultForms() []string {
 	if err != nil || len(records) == 0 {
 		return nil
 	}
-	owed := b.studyOwed()
 	var collected []string
 	for _, rec := range records {
 		id := rec.FormID
 		n, exists := b.store.Node(id)
 		if exists {
 			v, err := b.FormVersion(id)
-			if err != nil || v != rec.BirthVersion || n.Kind != KindForm || !b.collectUnused(id, owed) {
+			if err != nil || v != rec.BirthVersion || n.Kind != KindForm || !b.collectUnstudiedAt(id) {
 				continue
 			}
 			collected = append(collected, id)

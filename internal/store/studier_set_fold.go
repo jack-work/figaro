@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,15 @@ func (b *XwalBackend) foldStudierSetsAtOpen() error {
 		}
 		if err := b.foldStudierDir(ent.Name()); err != nil {
 			return fmt.Errorf("fold studier sets: %s: %w", ent.Name(), err)
+		}
+	}
+	return nil
+}
+
+func (b *XwalBackend) reconcileFoldedStudierSetsAtOpen() error {
+	if b.studiersFolded {
+		if audit := b.ReconcileStudyIndex(); audit.Added > 0 || audit.Removed > 0 {
+			slog.Info("study index reconciled after the fold", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed)
 		}
 	}
 	return nil
@@ -67,6 +77,7 @@ func (b *XwalBackend) foldStudierDir(source string) error {
 	if len(folded) == 0 {
 		return nil
 	}
+	b.studiersFolded = true
 	file := &presentFile{path: b.presentPath(source)}
 	present, version, err := file.Load()
 	if err != nil {

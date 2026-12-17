@@ -6,38 +6,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jack-work/figaro/api/form"
 )
-
-func (b *XwalBackend) huskSet(id string, owed func(string) bool) []string {
-	taken := b.store.tree.DeleteSet(id)
-	if len(taken) == 0 {
-		taken = []string{id}
-	}
-	for _, t := range taken {
-		if !huskKind(b.store.trunks.Kind(t)) {
-			continue
-		}
-		if owed(t) {
-			return taken
-		}
-	}
-	return nil
-}
-
-type owedCheck struct {
-	b        *XwalBackend
-	declared map[string][]string
-	blind    bool
-}
-
-func (c *owedCheck) scan() {
-	if c.declared == nil {
-		var unreadable []string
-		c.declared, unreadable = c.b.studiersBySource()
-		c.blind = len(unreadable) > 0
-		c.b.warnBlind(unreadable)
-	}
-}
 
 const blindWarnEvery = 10 * time.Minute
 
@@ -60,21 +31,8 @@ func (b *XwalBackend) warnBlind(unreadable []string) {
 	if !b.blindWarned.CompareAndSwap(last, &blindWarning{forms: forms, at: time.Now()}) {
 		return
 	}
-	slog.Warn("bound forms cannot be read: deletes keep husks and the husk collector waits until they read again or are deleted",
+	slog.Warn("bound forms cannot be read: their studies are not reconciled until they read again or are deleted",
 		"forms", forms)
-}
-
-func (c *owedCheck) owed(id string) bool {
-	if c.b.studied(id) {
-		return true
-	}
-	c.scan()
-	return c.b.repinStudiers(id, "", c.declared[strings.TrimPrefix(id, "@")]) || c.blind
-}
-
-func (b *XwalBackend) studyOwed() func(string) bool {
-	c := &owedCheck{b: b}
-	return c.owed
 }
 
 func (b *XwalBackend) studied(id string) bool {
@@ -107,14 +65,13 @@ func (b *XwalBackend) CollectHusks() int {
 		b.shiftGoing(left, -1)
 	}()
 	collected := 0
-	owed := b.studyOwed()
 	for progress := true; progress; {
 		progress = false
 		for _, id := range ids {
 			if !marked[id] {
 				continue
 			}
-			if b.collectHusk(id, owed) {
+			if b.collectHusk(id) {
 				b.shiftGoing([]string{id}, -1)
 				delete(marked, id)
 				collected++
@@ -122,21 +79,28 @@ func (b *XwalBackend) CollectHusks() int {
 			}
 		}
 	}
-	return collected + b.collectLegacyHusks(owed)
+	return collected + b.collectLegacyHusks(b.studied)
 }
 
-func (b *XwalBackend) collectHusk(id string, owed func(string) bool) bool {
+func (b *XwalBackend) collectHusk(id string) bool {
 	if _, ok := b.store.trunks.Kind(id); !ok {
 		return false
 	}
 	if meta, err := b.Meta(id); err != nil || meta == nil || !meta.Husk || meta.TombstonedAtMS == 0 {
 		return false
 	}
-	return b.collectUnused(id, owed)
+	return b.collectUnused(id)
 }
 
-func (b *XwalBackend) collectUnused(id string, owed func(string) bool) bool {
-	if len(b.store.tree.DeleteSet(id)) > 1 || owed(id) {
+func (b *XwalBackend) collectUnused(id string) bool {
+	if len(b.store.tree.DeleteSet(id)) > 1 {
+		return false
+	}
+	f, err := b.form(id)
+	if err != nil {
+		return false
+	}
+	if gone, err := f.letHuskGo(studiedIn); err != nil || !gone {
 		return false
 	}
 	b.atRemoveStage(id, "decided")
@@ -215,4 +179,33 @@ func (b *XwalBackend) atRemoveStage(id, stage string) {
 	if hook := b.removeStage; hook != nil {
 		hook(id, stage)
 	}
+}
+
+var errStillStudied = errors.New("a studier holds the form")
+
+func (b *XwalBackend) collectUnstudiedAt(id string) bool {
+	if len(b.store.tree.DeleteSet(id)) > 1 {
+		return false
+	}
+	f, err := b.form(id)
+	if err != nil {
+		return false
+	}
+	if _, err := f.seal("deleted", func(_, present form.Snapshot) (bool, error) {
+		if studiedIn(present) {
+			return false, errStillStudied
+		}
+		return false, nil
+	}); err != nil {
+		return false
+	}
+	b.atRemoveStage(id, "decided")
+	b.dropHandle(id)
+	b.forgetReadable(id)
+	b.bury([]string{id})
+	if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+		slog.Warn("default form: not collected", "form", id, "err", err)
+		return false
+	}
+	return true
 }

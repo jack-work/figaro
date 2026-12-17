@@ -205,6 +205,7 @@ func TestASupersededDefaultFormADeclaredStudierReadsStays(t *testing.T) {
 	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: current, BirthVersion: cv}); err != nil {
 		t.Fatal(err)
 	}
+	be.ReconcileStudyIndex()
 	if got := be.CollectSupersededDefaultForms(); len(got) != 0 {
 		t.Fatalf("collected %v, which a figaro declares it studies", got)
 	}

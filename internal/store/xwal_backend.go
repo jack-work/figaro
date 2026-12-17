@@ -61,8 +61,10 @@ type XwalBackend struct {
 	legacy   map[string]*Form
 
 	studyFolder atomic.Pointer[StudyFolder]
-	buriedState atomic.Int32
-	lastFold    LibrettosOut
+
+	studiersFolded bool
+	buriedState    atomic.Int32
+	lastFold       LibrettosOut
 	// lastTS is aria id -> newest record timestamp, memoized.
 	lastTS map[string]int64
 
@@ -244,6 +246,8 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 		{"opening the store: quotas", b.mirrorQuotasAtOpen},
 		{"opening the store: form migrations", b.runFormMigrationsAtOpen},
 		{"opening the store: folding librettos", b.foldLibrettosAtOpen},
+		{"opening the store: finishing sealed deletes", b.finishSealedDeletesAtOpen},
+		{"opening the store: reconciling folded studier sets", b.reconcileFoldedStudierSetsAtOpen},
 	} {
 		progress.Enter(step.stage)
 		if err := step.run(); err != nil {

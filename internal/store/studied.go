@@ -88,7 +88,7 @@ func (s *Studied) StateAt(version uint64) (form.Snapshot, error) {
 
 func studyBookkeeping(k string) bool {
 	return k == KeyCheckpointMarks || strings.HasPrefix(k, KeyCheckpointMarks+".") ||
-		k == TombstoneKey || k == legacyLibrettoAtKey || k == legacyLibrettoRefsKey
+		k == TombstoneKey || k == form.TombstoneHuskKey || k == legacyLibrettoAtKey || k == legacyLibrettoRefsKey
 }
 
 func studyState(snap form.Snapshot) form.Snapshot {

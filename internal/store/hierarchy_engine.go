@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/hierarchy"
 )
 
@@ -136,7 +137,6 @@ func (e *hierarchyEngine) MoveStorage(id, under string) error {
 
 type preparedRemove struct {
 	marked []string
-	owed   func(string) bool
 }
 
 func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
@@ -144,43 +144,30 @@ func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
 		return func() {}
 	}
 	marked := e.b.markRemoving(id)
-	kept := false
-	defer func() {
-		if !kept {
-			e.b.unmarkRemoving(marked)
-		}
-	}()
-	c := &owedCheck{b: e.b}
-	for _, t := range orSelf(e.b.store.tree.DeleteSet(id), id) {
-		if huskKind(e.b.store.trunks.Kind(t)) && !e.b.studied(t) {
-			c.scan()
-			break
-		}
-	}
-	p := &preparedRemove{marked: marked, owed: c.owed}
+	p := &preparedRemove{marked: marked}
 	if _, taken := e.b.preparedRemoves.LoadOrStore(id, p); taken {
+		e.b.unmarkRemoving(marked)
 		return func() {}
 	}
-	kept = true
 	return func() {
 		e.b.preparedRemoves.CompareAndDelete(id, p)
 		e.b.unmarkRemoving(marked)
 	}
 }
 
-func (e *hierarchyEngine) prepared(id string) (*preparedRemove, []string, bool) {
+func (e *hierarchyEngine) prepared(id string) ([]string, bool) {
 	v, ok := e.b.preparedRemoves.Load(id)
 	if !ok {
-		return nil, nil, false
+		return nil, false
 	}
 	p := v.(*preparedRemove)
 	taken := orSelf(e.b.store.tree.DeleteSet(id), id)
 	for _, t := range taken {
 		if !slices.Contains(p.marked, t) {
-			return nil, nil, false
+			return nil, false
 		}
 	}
-	return p, taken, true
+	return taken, true
 }
 
 func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string) error {
@@ -189,50 +176,70 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	}
 	marked := e.b.markRemoving(id)
 	defer e.b.unmarkRemoving(marked)
-	owed := e.b.studyOwed()
-	if p, taken, ok := e.prepared(id); ok {
-		owed = p.owed
-		if expect == nil {
-			expect = taken
-		}
+	if taken, ok := e.prepared(id); ok && expect == nil {
+		expect = taken
 	}
 	e.b.atRemoveStage(id, "marked")
-	set := e.b.huskSet(id, owed)
+	set := orSelf(e.b.store.tree.DeleteSet(id), id)
+	if !recursive && len(set) > 1 {
+		return hierarchy.HasChildren(id, len(set)-1)
+	}
+	if expect != nil && !sameIDs(set, expect) {
+		return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
+	}
+	keep, err := e.b.sealForDelete(set)
+	if err != nil {
+		return err
+	}
 	e.b.atRemoveStage(id, "decided")
-	if set == nil {
-		set = e.b.huskSet(id, owed)
+	if len(keep) == 0 {
+		return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
 	}
-	if set != nil {
-		if !recursive && len(set) > 1 {
-			return hierarchy.HasChildren(id, len(set)-1)
-		}
-		if expect != nil && !sameIDs(set, expect) {
-			return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
-		}
-		return e.b.huskStudied(set, pins, owed)
-	}
-	return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
+	return e.b.huskSealed(set, keep, pins)
 }
 
-func (b *XwalBackend) huskStudied(set []string, pins map[string]string, owed func(string) bool) error {
-	below := make(map[string][]string, len(set))
+func (b *XwalBackend) leavesFirst(set []string) []string {
+	below := make(map[string]int, len(set))
 	for _, t := range set {
-		below[t] = b.store.tree.DeleteSet(t)
-	}
-	keep := map[string]bool{}
-	for _, t := range set {
-		if !huskKind(b.store.trunks.Kind(t)) || !owed(t) {
-			continue
-		}
-		for _, up := range set {
-			if slices.Contains(below[up], t) {
-				keep[up] = true
-			}
-		}
-		keep[t] = true
+		below[t] = len(b.store.tree.DeleteSet(t))
 	}
 	order := slices.Clone(set)
-	slices.SortStableFunc(order, func(a, c string) int { return len(below[a]) - len(below[c]) })
+	slices.SortStableFunc(order, func(a, c string) int { return below[a] - below[c] })
+	return order
+}
+
+func (b *XwalBackend) sealForDelete(set []string) (map[string]bool, error) {
+	keep := map[string]bool{}
+	for _, t := range b.leavesFirst(set) {
+		if !huskKind(b.store.trunks.Kind(t)) {
+			continue
+		}
+		force := false
+		for _, k := range b.store.tree.DeleteSet(t) {
+			force = force || (k != t && keep[k])
+		}
+		husk, err := b.sealDeleted(t, force)
+		if err != nil {
+			return nil, fmt.Errorf("delete %s: %w", t, err)
+		}
+		if husk {
+			keep[t] = true
+		}
+	}
+	return keep, nil
+}
+
+func (b *XwalBackend) sealDeleted(id string, force bool) (bool, error) {
+	f, err := b.form(id)
+	if err != nil {
+		present, perr := b.presentOf(id)
+		return force || perr != nil || studiedIn(present), nil
+	}
+	return f.seal("deleted", func(_, present form.Snapshot) (bool, error) { return force || studiedIn(present), nil })
+}
+
+func (b *XwalBackend) huskSealed(set []string, keep map[string]bool, pins map[string]string) error {
+	order := b.leavesFirst(set)
 	for _, t := range order {
 		if keep[t] {
 			continue

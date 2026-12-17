@@ -114,6 +114,7 @@ type formWrite struct {
 	intent    Intent
 	priv      bool
 	rename    bool
+	sealing   bool
 	origin    Origin
 	present   message.Patch
 	guards    []formguard.Guard
@@ -709,7 +710,7 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 }
 
 func (f *Form) judge(st *formState, w *formWrite) formResult {
-	sealed := f.sealed.Load() && !w.rename
+	sealed := (f.sealed.Load() || form.RuntimeHas(st.snap, TombstoneKey)) && !w.rename && !w.sealing
 	if sealed && (!w.patch.IsIdentity() || w.present.IsIdentity() && w.decide == nil) {
 		return formResult{version: st.version, err: errSealed}
 	}

@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/models"
@@ -176,24 +176,38 @@ func TestAnUnstudiedFormIsUnlinkedAtOnce(t *testing.T) {
 	}
 }
 
-func TestADeleteKeepsTheHuskOfAStudyDeclaredButNotIndexed(t *testing.T) {
-	be, src, w, delivered := studiedUnboundForm(t)
-	if err := be.releaseStudy(src, w); err != nil {
-		t.Fatal(err)
+func TestADeclarationWithoutARegistrationIsIndexedByTheReconcileNotTheDelete(t *testing.T) {
+	for _, reconcile := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reconciled %v", reconcile), func(t *testing.T) {
+			be, src, w, delivered := studiedUnboundForm(t)
+			if err := be.releaseStudy(src, w); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
+				t.Fatal(err)
+			}
+			if reconcile {
+				be.ReconcileStudyIndex()
+			}
+			if err := be.Remove(src, false); err != nil {
+				t.Fatal(err)
+			}
+			_, err := be.Studied(src)
+			if !reconcile {
+				if err == nil {
+					t.Fatal("the delete kept a husk for a declaration it was not to read")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("a declared studier is owed the tail after %d and the death, but the delete unlinked the form: %v", delivered, err)
+			}
+			if _, ok := startOf(be, src, w); !ok {
+				t.Fatal("the delete kept the husk but left the declared studier unpinned")
+			}
+			requireOwed(t, be, src, delivered)
+		})
 	}
-	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
-		t.Fatal(err)
-	}
-	if err := be.Remove(src, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := be.Studied(src); err != nil {
-		t.Fatalf("a declared studier is owed the tail after %d and the death, but the delete unlinked the form: %v", delivered, err)
-	}
-	if _, ok := startOf(be, src, w); !ok {
-		t.Fatal("the delete kept the husk but left the declared studier unpinned")
-	}
-	requireOwed(t, be, src, delivered)
 }
 
 func TestAHuskIsNotMatchedByItsIDPrefix(t *testing.T) {
@@ -418,7 +432,15 @@ func TestAStudyAndADeleteStartedTogetherNeverLeaveAGoneFormDeclared(t *testing.T
 	}
 }
 
-func TestADeleteKeepsAFormWhileAStudierCannotBeRead(t *testing.T) {
+func TestARegistrationKeepsAHuskWhileItsStudierCannotBeRead(t *testing.T) {
+	for _, registered := range []bool{true, false} {
+		t.Run(fmt.Sprintf("registered %v", registered), func(t *testing.T) {
+			unreadableStudierDelete(t, registered)
+		})
+	}
+}
+
+func unreadableStudierDelete(t *testing.T, registered bool) {
 	dir := t.TempDir()
 	be, err := NewXwalBackend(dir, 0)
 	if err != nil {
@@ -438,8 +460,10 @@ func TestADeleteKeepsAFormWhileAStudierCannotBeRead(t *testing.T) {
 	if _, err := be.ApplyForm(w, setPatch(map[string]string{"after": "valid"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := be.releaseStudy(src, w); err != nil {
-		t.Fatal(err)
+	if !registered {
+		if err := be.releaseStudy(src, w); err != nil {
+			t.Fatal(err)
+		}
 	}
 	be.Close()
 	var seg string
@@ -471,8 +495,12 @@ func TestADeleteKeepsAFormWhileAStudierCannotBeRead(t *testing.T) {
 	if err := be2.Remove(src, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := be2.Studied(src); err != nil {
-		t.Fatalf("a declared-unindexed studier whose form cannot be read: the delete unlinked the source (%v); the sweep would have kept its pin", err)
+	_, err = be2.Studied(src)
+	if registered && err != nil {
+		t.Fatalf("a registered studier whose form cannot be read: the delete unlinked the source (%v)", err)
+	}
+	if !registered && err == nil {
+		t.Fatal("a declaration nobody registered kept a husk: the delete read the bound forms")
 	}
 }
 
@@ -495,6 +523,7 @@ func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
 	if _, err := be.declareStudyPaths(w, declare); err != nil {
 		t.Fatal(err)
 	}
+	be.ReconcileStudyIndex()
 	be.CollectHusks()
 	for _, st := range be.store.trunks.Stumps() {
 		if st.Name == legacyLibrettoPrefix+trimSigil(src) {
@@ -504,19 +533,19 @@ func TestALegacyHuskIsKeptForAStudyDeclaredButNotIndexed(t *testing.T) {
 	t.Fatal("a legacy husk a studier declares was collected because the index had no entry")
 }
 
-// landStudyPastItsChecks does what StudyForm does once its entry checks have
-// passed: a study that checked the source while it was live and declares it
-// only now.
+// landStudyPastItsChecks registers, then declares, as StudyForm does once its
+// entry checks have passed: a study that checked the source while it was live
+// and lands only now.
 func landStudyPastItsChecks(t *testing.T, be *XwalBackend, w, src string) {
 	t.Helper()
+	if _, err := be.retainStudy(src, w, 1); err != nil {
+		return
+	}
 	declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
 		form.StudyPath(src):                         json.RawMessage("true"),
 		form.StudyGlobPath(src, form.WholeFormGlob): json.RawMessage("true"),
 	}, nil)
 	if _, err := be.declareStudyPaths(w, declare); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := be.retainStudy(src, w, 1); err != nil {
 		t.Fatal(err)
 	}
 	if be.goneOrGoing(src) {
@@ -571,25 +600,16 @@ func TestAStudyLandingAfterTheCollectorDecidesLeavesNoDanglingStudy(t *testing.T
 	}
 }
 
-func TestADeleteScansTheDeclarationsOutsideTheHierarchyLock(t *testing.T) {
+func TestADeleteDecidesWithoutScanningTheBoundForms(t *testing.T) {
 	be, src, _ := racingStudyDelete(t)
 	h := hierarchy.New(be.HierarchyEngine(), hierarchytest.Open{})
 	scans := 0
-	be.scanningDeclarations = func() {
-		scans++
-		free := make(chan struct{})
-		go h.WithLock(func() error { close(free); return nil })
-		select {
-		case <-free:
-		case <-time.After(2 * time.Second):
-			t.Error("the delete scanned the bound forms while it held the hierarchy lock")
-		}
-	}
+	be.scanningDeclarations = func() { scans++ }
 	if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: src}); err != nil {
 		t.Fatal(err)
 	}
 	be.scanningDeclarations = nil
-	if scans != 1 {
+	if scans != 0 {
 		t.Fatalf("the delete scanned the bound forms %d times", scans)
 	}
 	if _, err := be.Studied(src); err == nil {
@@ -647,8 +667,10 @@ func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
 	if n := be.CollectHusks(); n != 1 {
 		t.Fatalf("collected %d husks, want 1", n)
 	}
-	stale := &owedCheck{b: be, declared: map[string][]string{trimSigil(src): {ws[1]}}}
-	be.collectHusk(src, stale.owed)
+	be.collectHusk(src)
+	if _, err := be.retainStudy(src, ws[1], 1); err == nil {
+		t.Fatal("a register on an unlinked husk was accepted")
+	}
 	if _, err := os.Stat(be.presentPath(src)); !os.IsNotExist(err) {
 		t.Fatalf("a second look at an unlinked husk wrote a study entry for it: %v", err)
 	}
@@ -702,7 +724,7 @@ func corruptBoundForm(t *testing.T, dir string, be *XwalBackend, w string) {
 	}
 }
 
-func TestDeletingTheUnreadableFormLetsDeletesAndTheCollectorGoOn(t *testing.T) {
+func TestAnUnreadableBoundFormKeepsNoHuskAndCanBeDeleted(t *testing.T) {
 	dir := t.TempDir()
 	be, err := NewXwalBackend(dir, 0)
 	if err != nil {
@@ -729,21 +751,17 @@ func TestDeletingTheUnreadableFormLetsDeletesAndTheCollectorGoOn(t *testing.T) {
 	if err := be2.Remove(forms[0], false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := be2.Studied(forms[0]); err != nil {
-		t.Fatalf("while a bound form cannot be read a delete must keep a husk: %v", err)
+	if _, err := be2.Studied(forms[0]); err == nil {
+		t.Fatal("a form nobody registered on was kept as a husk because some bound form cannot be read")
 	}
 	if err := be2.Remove(w, false); err != nil {
 		t.Fatalf("the owner could not delete the unreadable form: %v", err)
-	}
-	be2.CollectHusks()
-	if _, err := be2.Studied(forms[0]); err == nil {
-		t.Fatal("the husk kept while a form could not be read outlived that form's delete")
 	}
 	if err := be2.Remove(forms[1], false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := be2.Studied(forms[1]); err == nil {
-		t.Fatal("a delete after the unreadable form was deleted still kept a husk")
+		t.Fatal("a delete after the unreadable form was deleted kept a husk")
 	}
 }
 
@@ -785,49 +803,6 @@ func TestADeleteThatBorrowsAnotherPrepareStaysGoingWhenThatOneLetsGo(t *testing.
 		t.Fatal(err)
 	}
 	be.removeStage = nil
-	requireNoDanglingStudy(t, be, w, src)
-}
-
-func TestAPanicInADeletesScanLeavesNothingMarked(t *testing.T) {
-	be, src, _ := racingStudyDelete(t)
-	eng := be.HierarchyEngine().(interface{ PrepareRemove(string) func() })
-	be.scanningDeclarations = func() { panic("scan broke") }
-	func() {
-		defer func() { _ = recover() }()
-		eng.PrepareRemove(src)
-	}()
-	be.scanningDeclarations = nil
-	if be.goingNow(src) {
-		t.Fatal("a delete whose scan panicked left the form marked going")
-	}
-}
-
-func TestAStudyLandingJustAfterADeletesScanIsRefused(t *testing.T) {
-	be, src, w := racingStudyDelete(t)
-	landed := false
-	be.declarationsScanned = func() {
-		if landed {
-			return
-		}
-		landed = true
-		declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
-			form.StudyPath(src):                         json.RawMessage("true"),
-			form.StudyGlobPath(src, form.WholeFormGlob): json.RawMessage("true"),
-		}, nil)
-		if _, err := be.declareStudyPaths(w, declare); err != nil {
-			t.Fatal(err)
-		}
-		if be.goneOrGoing(src) {
-			be.withdrawStudy(w, src)
-		}
-	}
-	if err := be.Remove(src, false); err != nil {
-		t.Fatal(err)
-	}
-	be.declarationsScanned = nil
-	if !landed {
-		t.Fatal("the delete never scanned")
-	}
 	requireNoDanglingStudy(t, be, w, src)
 }
 

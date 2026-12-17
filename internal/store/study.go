@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -34,17 +35,33 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if err != nil {
 		return StudyDecl{}, fmt.Errorf("%s: no such form: %w", sourceFormID, err)
 	}
+	added, err := b.retainStudy(sourceFormID, observerID, src.Version)
+	if errors.Is(err, ErrFormSealed) && b.goingNow(sourceFormID) {
+		return StudyDecl{}, fmt.Errorf("%w: %s", ErrSourceGoing, sourceFormID)
+	}
+	if errors.Is(err, ErrFormSealed) {
+		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
+	}
+	if err != nil {
+		return StudyDecl{}, err
+	}
 	set := map[string]json.RawMessage{form.StudyPath(sourceFormID): json.RawMessage("true")}
 	for _, g := range globs {
 		set[form.StudyGlobPath(sourceFormID, g)] = json.RawMessage("true")
 	}
 	decl, err := b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, set, nil))
 	if err != nil {
+		if added {
+			if _, rerr := b.removeStrayEntry(sourceFormID, observerID); rerr != nil {
+				slog.Warn("study: a registration nobody declares left for the sweep", "aria", observerID, "form", sourceFormID, "err", rerr)
+			}
+		}
 		return StudyDecl{}, err
 	}
-	if _, err := b.retainStudy(sourceFormID, observerID, src.Version); err != nil {
-		slog.Warn("study: declared but not indexed; the next sweep indexes it",
-			"aria", observerID, "form", sourceFormID, "err", err)
+	if e, held, err := b.studyEntry(sourceFormID, observerID); err == nil && (!held || e.Dropped) {
+		if _, err := b.retainStudy(sourceFormID, observerID, src.Version); err != nil && !errors.Is(err, ErrFormSealed) {
+			slog.Warn("study: a drop between the register and the declare left the study for the sweep", "aria", observerID, "form", sourceFormID, "err", err)
+		}
 	}
 	if hook := b.studyLanded; hook != nil {
 		hook(observerID, sourceFormID)

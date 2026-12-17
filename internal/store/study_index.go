@@ -99,6 +99,15 @@ func studierEntries(present form.Snapshot) (StudyIndex, error) {
 	return ix, nil
 }
 
+func studiedIn(present form.Snapshot) bool {
+	for path := range present.All() {
+		if strings.HasPrefix(path, studierPrefix) || path == presentUnreadableKey {
+			return true
+		}
+	}
+	return false
+}
+
 func studierAt(present form.Snapshot, studier string) (StudyEntry, bool, error) {
 	ix, err := studierEntries(present)
 	if err != nil {
@@ -223,7 +232,12 @@ func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error 
 	if err := checkIndexIDs(source, studier); err != nil {
 		return err
 	}
-	return b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+	return b.studierWrite(source, func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		if _, held, err := studierAt(present, studier); err != nil {
+			return form.Patch{}, form.Patch{}, err
+		} else if !held && sealedForUnlink(patched) {
+			return form.Patch{}, form.Patch{}, ErrFormSealed
+		}
 		p, err := studierPatch(present, studier, &e)
 		return form.Patch{}, p, err
 	})
@@ -296,8 +310,11 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 	if err := checkIndexIDs(source, studier); err != nil {
 		return false, err
 	}
-	err = b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+	err = b.studierWrite(source, func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
 		added = false
+		if sealedForUnlink(patched) {
+			return form.Patch{}, form.Patch{}, ErrFormSealed
+		}
 		e, held, err := studierAt(present, studier)
 		switch {
 		case err != nil:
@@ -313,7 +330,7 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 		return form.Patch{}, p, err
 	})
 	if errors.Is(err, errSourceGone) {
-		return false, fmt.Errorf("%s: no such form", source)
+		return false, fmt.Errorf("%s: no such form: %w", source, ErrFormSealed)
 	}
 	return added && err == nil, err
 }
@@ -479,7 +496,8 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 }
 
 func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) StudyIndexAudit {
-	want, _ := b.studiersBySource()
+	want, unreadable := b.studiersBySource()
+	b.warnBlind(unreadable)
 	var audit StudyIndexAudit
 	sources := map[string]bool{}
 	for s := range want {

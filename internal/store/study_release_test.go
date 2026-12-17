@@ -192,7 +192,7 @@ func TestAReconcileBetweenDeclareAndIndexLeavesTheStudyPinned(t *testing.T) {
 	requireReadableFrom(t, b, s.f, from)
 }
 
-func TestTheHuskCollectorRepinsAForkTheIndexLost(t *testing.T) {
+func TestTheSettleRepinsAForkTheIndexLostBeforeTheCollectorDecides(t *testing.T) {
 	be, src, w, _ := studiedUnboundForm(t)
 	if err := be.Remove(src, false); err != nil {
 		t.Fatal(err)
@@ -207,11 +207,12 @@ func TestTheHuskCollectorRepinsAForkTheIndexLost(t *testing.T) {
 	if err := be.releaseStudy(src, w); err != nil {
 		t.Fatal(err)
 	}
+	be.ReconcileStudyIndex()
 	if n := be.CollectHusks(); n != 0 {
 		t.Fatalf("the collector unlinked a husk two figaros still declare, with no index entry left")
 	}
 	if _, ok := startOf(be, src, c); !ok {
-		t.Fatal("the collector did not re-pin the declared fork")
+		t.Fatal("the settle did not re-pin the declared fork")
 	}
 }
 

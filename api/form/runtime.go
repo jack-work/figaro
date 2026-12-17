@@ -13,6 +13,7 @@ const (
 	ForkedFromKey       = "runtime.forked_from"
 	StudiesKey          = "runtime.studies"
 	TombstoneKey        = "runtime.tombstone"
+	TombstoneHuskKey    = "runtime.tombstone_husk"
 	CheckpointMarksKey  = "runtime.checkpoint.marks"
 	SuccessionWarnedKey = "runtime.succession_warned"
 	RetiredKey          = "runtime.retired"
