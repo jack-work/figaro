@@ -113,7 +113,6 @@ type formWrite struct {
 	intent    Intent
 	priv      bool
 	rename    bool
-	unsynced  bool
 	origin    Origin
 	present   message.Patch
 	guards    []formguard.Guard
@@ -490,14 +489,6 @@ func (f *Form) applyPrivilegedBy(patch message.Patch, cause string) (uint64, mes
 	return f.Await(context.Background(), t)
 }
 
-func (f *Form) applyDerivedPrivileged(patch message.Patch, ifVersion uint64) (uint64, message.Patch, error) {
-	t, err := f.submit(&formWrite{patch: patch, ifVersion: ifVersion, intent: Ensure, priv: true, unsynced: true})
-	if err != nil {
-		return 0, message.Patch{}, err
-	}
-	return f.Await(context.Background(), t)
-}
-
 func (f *Form) applyRename(patch message.Patch) (uint64, message.Patch, error) {
 	t, err := f.submit(&formWrite{patch: patch, intent: Ensure, priv: true, rename: true})
 	if err != nil {
@@ -603,7 +594,7 @@ func (f *Form) runBatch(batch []*formWrite) {
 		}
 		if record {
 			lastRecord = next.version
-			mustSync = mustSync || !w.unsynced
+			mustSync = true
 			events = append(events, Commit{Version: next.version, Patch: res.applied, Origin: w.origin})
 		}
 	}
