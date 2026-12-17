@@ -1,6 +1,7 @@
 package form
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -148,4 +149,170 @@ func BenchmarkSnapshotDecode(b *testing.B) {
 			}
 		}
 	})
+}
+
+func treeFromJSONByInsertions(raw json.RawMessage) (ptree, error) {
+	if !json.Valid(raw) {
+		var m map[string]json.RawMessage
+		return ptree{}, json.Unmarshal(raw, &m)
+	}
+	p := jsonTree{b: bytes.Clone(raw)}
+	p.space()
+	switch {
+	case p.at('{'):
+		return insertionObject(&p)
+	case bytes.Equal(p.b[p.i:], []byte("null")):
+		return ptree{}, nil
+	}
+	var m map[string]json.RawMessage
+	return ptree{}, json.Unmarshal(raw, &m)
+}
+
+func insertionObject(p *jsonTree) (ptree, error) {
+	var t ptree
+	p.i++
+	p.space()
+	if p.at('}') {
+		p.i++
+		return t, nil
+	}
+	for {
+		p.space()
+		key, err := p.key()
+		if err != nil {
+			return ptree{}, err
+		}
+		p.space()
+		p.i++
+		p.space()
+		if p.at('{') {
+			kids, err := insertionObject(p)
+			if err != nil {
+				return ptree{}, err
+			}
+			t = ptree{root: setEntry(t.root, &node{key: key, kids: kids, branch: true})}
+		} else {
+			start := p.i
+			p.value()
+			t = ptree{root: setEntry(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
+		}
+		p.space()
+		if p.at(',') {
+			p.i++
+			continue
+		}
+		p.i++
+		return t, nil
+	}
+}
+
+func sameShape(a, b *node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.key == b.key && a.branch == b.branch && a.height == b.height && a.size == b.size &&
+		bytes.Equal(a.value.Raw(), b.value.Raw()) &&
+		sameShape(a.kids.root, b.kids.root) && sameShape(a.left, b.left) && sameShape(a.right, b.right)
+}
+
+func balanced(n *node) bool {
+	if n == nil {
+		return true
+	}
+	d := nodeHeight(n.left) - nodeHeight(n.right)
+	return d >= -1 && d <= 1 && n.height == 1+max(nodeHeight(n.left), nodeHeight(n.right)) &&
+		n.size == 1+nodeSize(n.left)+nodeSize(n.right) && balanced(n.left) && balanced(n.right) && balanced(n.kids.root)
+}
+
+func TestDecodedObjectsAreTheTreesTheInsertionsMade(t *testing.T) {
+	cases := []struct {
+		name string
+		json string
+		flat map[string]string
+	}{
+		{"empty object", `{}`, map[string]string{}},
+		{"null", `null`, map[string]string{}},
+		{"sorted keys", `{"a":1,"b":2,"c":3,"d":4,"e":5}`, map[string]string{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5"}},
+		{"reverse keys", `{"e":5,"d":4,"c":3,"b":2,"a":1}`, map[string]string{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5"}},
+		{"duplicate key keeps the last", `{"a":1,"b":2,"a":3}`, map[string]string{"a": "3", "b": "2"}},
+		{"duplicate nested object keeps the last", `{"a":{"x":1},"a":{"y":2}}`, map[string]string{"a.y": "2"}},
+		{"nested", `{"m":{"b":{"c":1},"a":2},"k":"v"}`, map[string]string{"m.b.c": "1", "m.a": "2", "k": `"v"`}},
+		{"escaped and unicode keys", `{"w\"eird":1,"é":2,"\u00e9x":3}`, map[string]string{`w"eird`: "1", "é": "2", "éx": "3"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := treeFromJSON(json.RawMessage(c.json))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _ := treeFromJSONByInsertions(json.RawMessage(c.json))
+			if !sameShape(got.root, want.root) {
+				t.Fatalf("shape differs from the insertion build for %s", c.json)
+			}
+			flat := map[string]string{}
+			for k, v := range (Snapshot{t: got, raw: &rawBox{}}).All() {
+				flat[k] = string(v)
+			}
+			if !maps.Equal(flat, c.flat) {
+				t.Fatalf("reads %v, want %v", flat, c.flat)
+			}
+		})
+	}
+}
+
+func TestDecodedTreesMatchTheInsertionBuildOnRandomDocuments(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	keyset := func(n int) []string {
+		keys := make([]string, n)
+		for i := range keys {
+			keys[i] = fmt.Sprintf("k%03d", rng.Intn(n*2))
+		}
+		return keys
+	}
+	for i := range 4000 {
+		var raw string
+		switch i % 4 {
+		case 0:
+			raw = randomJSON(rng, 6)
+		case 1:
+			keys := keyset(1 + rng.Intn(60))
+			var parts []string
+			for _, k := range keys {
+				parts = append(parts, fmt.Sprintf(`"%s":%s`, k, randomJSON(rng, 2)))
+			}
+			raw = "{" + strings.Join(parts, ",") + "}"
+		case 2:
+			keys := keyset(1 + rng.Intn(60))
+			sort.Strings(keys)
+			var parts []string
+			for _, k := range keys {
+				parts = append(parts, fmt.Sprintf(`"%s":%d`, k, rng.Intn(100)))
+			}
+			raw = "{" + strings.Join(parts, ",") + "}"
+		default:
+			n := 1 + rng.Intn(200)
+			var parts []string
+			for j := range n {
+				parts = append(parts, fmt.Sprintf(`"a%04d":{"id":"x%d","n":%d}`, j, j, j))
+			}
+			if rng.Intn(2) == 0 {
+				rng.Shuffle(len(parts), func(a, b int) { parts[a], parts[b] = parts[b], parts[a] })
+			}
+			raw = "{" + strings.Join(parts, ",") + "}"
+		}
+		got, gotErr := treeFromJSON(json.RawMessage(raw))
+		want, wantErr := treeFromJSONByInsertions(json.RawMessage(raw))
+		if (gotErr != nil) != (wantErr != nil) {
+			t.Fatalf("%s: errors differ: %v vs %v", raw, gotErr, wantErr)
+		}
+		if gotErr != nil {
+			continue
+		}
+		if !sameShape(got.root, want.root) {
+			t.Fatalf("%s: shape differs from the insertion build", raw)
+		}
+		if !balanced(got.root) {
+			t.Fatalf("%s: tree is not a balanced tree with true heights and sizes", raw)
+		}
+	}
 }

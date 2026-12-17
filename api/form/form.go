@@ -498,11 +498,11 @@ func (p *jsonTree) object() (ptree, error) {
 			if err != nil {
 				return ptree{}, err
 			}
-			t = ptree{root: setEntry(t.root, &node{key: key, kids: kids, branch: true})}
+			t = ptree{root: setEntryOwned(t.root, &node{key: key, kids: kids, branch: true})}
 		} else {
 			start := p.i
 			p.value()
-			t = ptree{root: setEntry(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
+			t = ptree{root: setEntryOwned(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
 		}
 		p.space()
 		if p.at(',') {

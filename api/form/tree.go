@@ -80,6 +80,62 @@ func setEntry(n *node, e *node) *node {
 	return &out
 }
 
+func setEntryOwned(n *node, e *node) *node {
+	if n == nil {
+		e.height, e.size = 1, 1
+		return e
+	}
+	switch {
+	case e.key < n.key:
+		n.left = setEntryOwned(n.left, e)
+		return balanceOwned(refreshNode(n))
+	case e.key > n.key:
+		n.right = setEntryOwned(n.right, e)
+		return balanceOwned(refreshNode(n))
+	}
+	n.value, n.kids, n.branch = e.value, e.kids, e.branch
+	return n
+}
+
+func refreshNode(n *node) *node {
+	n.height = 1 + max(nodeHeight(n.left), nodeHeight(n.right))
+	n.size = 1 + nodeSize(n.left) + nodeSize(n.right)
+	return n
+}
+
+func balanceOwned(n *node) *node {
+	factor := nodeHeight(n.left) - nodeHeight(n.right)
+	if factor > 1 {
+		if nodeHeight(n.left.left) < nodeHeight(n.left.right) {
+			n.left = rotateLeftOwned(n.left)
+			refreshNode(n)
+		}
+		return rotateRightOwned(n)
+	}
+	if factor < -1 {
+		if nodeHeight(n.right.right) < nodeHeight(n.right.left) {
+			n.right = rotateRightOwned(n.right)
+			refreshNode(n)
+		}
+		return rotateLeftOwned(n)
+	}
+	return n
+}
+
+func rotateLeftOwned(n *node) *node {
+	r := n.right
+	n.right, r.left = r.left, n
+	refreshNode(n)
+	return refreshNode(r)
+}
+
+func rotateRightOwned(n *node) *node {
+	l := n.left
+	n.left, l.right = l.right, n
+	refreshNode(n)
+	return refreshNode(l)
+}
+
 func cloneWith(n *node, left, right *node) *node {
 	out := *n
 	out.left, out.right = left, right
