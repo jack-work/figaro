@@ -11,6 +11,7 @@ import (
 
 type presentWriteRow struct {
 	set    map[string]string
+	remove []string
 	patch  map[string]string
 	guards []formguard.Guard
 	want   error
@@ -93,6 +94,52 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 			presentOnly: true, seed: map[string]string{"generation": "1"},
 			batch:       []presentWriteRow{{set: map[string]string{"generation": "1"}}},
 			wantPresent: map[string]string{"generation": "1"}, wantPVersion: 1},
+		{name: "a prefix guard with absent holds while no key sits under the prefix",
+			presentOnly: true, seed: map[string]string{"studied": "1", "studierx": "1"},
+			batch:       []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Absent: true}}}},
+			wantPresent: map[string]string{"x": "1"}, wantPVersion: 2},
+		{name: "a prefix guard with absent refuses a key under the prefix, nested or flat",
+			presentOnly: true, seed: map[string]string{"studier.a": `{"from":3,"dropped":true}`},
+			batch:      []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Absent: true}}, want: formguard.ErrGuard}},
+			wantAbsent: []string{"x"}, wantPVersion: 1},
+		{name: "a prefix guard alone refuses while no key sits under the prefix",
+			presentOnly: true, seed: map[string]string{"studied": "1"},
+			batch:      []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true}}, want: formguard.ErrGuard}},
+			wantAbsent: []string{"x"}, wantPVersion: 1},
+		{name: "a prefix guard alone holds for one key under the prefix",
+			presentOnly: true, seed: map[string]string{"studier.a": `{"from":3}`},
+			batch:       []presentWriteRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true}}}},
+			wantPresent: map[string]string{"x": "1"}, wantPVersion: 2},
+		{name: "a prefix guard sees a key removed earlier in the batch as gone",
+			presentOnly: true, seed: map[string]string{"studier.a": `{"from":3}`},
+			batch: []presentWriteRow{
+				{remove: []string{"studier.a"}},
+				{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Absent: true}}},
+			},
+			wantPresent: map[string]string{"x": "1"}, wantAbsent: []string{"studier.a"}, wantPVersion: 2},
+		{name: "a prefix guard sees a key added earlier in the batch",
+			presentOnly: true,
+			batch: []presentWriteRow{
+				{set: map[string]string{"studier.a": `{"from":1}`}},
+				{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Absent: true}}, want: formguard.ErrGuard},
+			},
+			wantPresent: map[string]string{"studier.a": `{"from":1}`}, wantAbsent: []string{"x"}, wantPVersion: 1},
+		{name: "a prefix guard takes only absent: equal or below beside it refuses",
+			presentOnly: true, seed: map[string]string{"studier.a": "1"},
+			batch: []presentWriteRow{
+				{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Equal: json.RawMessage("1")}}, want: formguard.ErrGuard},
+				{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Below: 9}}, want: formguard.ErrGuard},
+			},
+			wantAbsent: []string{"x"}, wantPVersion: 1},
+		{name: "a prefix guard on patched state reads patched keys, not present ones",
+			seed: map[string]string{"studier.a": `{"from":3}`},
+			batch: []presentWriteRow{
+				{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Absent: true}}},
+				{patch: map[string]string{"studier.b": "1"}},
+				{set: map[string]string{"y": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Absent: true}}, want: formguard.ErrGuard},
+				{set: map[string]string{"z": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true}}},
+			},
+			wantPresent: map[string]string{"x": "1", "z": "1"}, wantAbsent: []string{"y"}, wantPVersion: 2},
 		{name: "a present-only form refuses a patched write",
 			presentOnly:  true,
 			batch:        []presentWriteRow{{patch: map[string]string{"name": `"x"`}, want: ErrPresentOnly}},
@@ -119,9 +166,11 @@ func TestPresentStateWritesAsOneBatch(t *testing.T) {
 				}
 			}
 			versionBefore := f.Read().Version
+			start, _ := f.Present()
 			writes := make([]*formWrite, len(tc.batch))
 			for i, row := range tc.batch {
-				writes[i] = &formWrite{patch: presentPatch(row.patch), present: presentPatch(row.set), guards: row.guards}
+				present := form.Merge(presentPatch(row.set), form.Build(start, nil, row.remove))
+				writes[i] = &formWrite{patch: presentPatch(row.patch), present: present, guards: row.guards}
 			}
 			f.runBatch(writes)
 			for i, row := range tc.batch {
