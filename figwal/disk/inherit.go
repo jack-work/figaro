@@ -32,11 +32,6 @@ func (l *Log) holdsInheritedState(first, last uint64) bool {
 	return l.active != nil && l.active.BaseIndex() == l.inherits
 }
 
-type inheritedHeader struct {
-	base   uint64
-	header []byte
-}
-
 func (l *Log) resolveInherited(prev []byte, err error) ([]byte, error) {
 	if err != nil {
 		return nil, err
@@ -50,8 +45,8 @@ func (l *Log) setInherits(base uint64) {
 }
 
 func (l *Log) warmInherited() {
-	base, cached := l.inheritsNow.Load(), l.inherited.Load()
-	if base <= 1 || (cached != nil && cached.base == base) {
+	base := l.inheritsNow.Load()
+	if base <= 1 || l.inherited.Load() != nil {
 		return
 	}
 	l.mu.RLock()
@@ -61,7 +56,7 @@ func (l *Log) warmInherited() {
 		return
 	}
 	if h, err := l.resolveInherited(parent.StateAt(base - 1)); err == nil {
-		l.inherited.Store(&inheritedHeader{base: base, header: h})
+		l.inherited.Store(&h)
 	}
 }
 
@@ -69,8 +64,8 @@ func (l *Log) headerLocked(s *segment.Segment) ([]byte, error) {
 	if !l.inheritsAt(s.BaseIndex()) {
 		return s.Header(), nil
 	}
-	if h := l.inherited.Load(); h != nil && h.base == l.inherits {
-		return h.header, nil
+	if h := l.inherited.Load(); h != nil {
+		return *h, nil
 	}
 	prev, err := l.stateAtLocked(l.inherits - 1)
 	if errors.Is(err, ErrNotFound) && l.parent != nil {
@@ -80,7 +75,7 @@ func (l *Log) headerLocked(s *segment.Segment) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	l.inherited.Store(&inheritedHeader{base: l.inherits, header: h})
+	l.inherited.Store(&h)
 	return h, nil
 }
 
@@ -137,7 +132,10 @@ func (l *Log) inheritDepthLocked(idx uint64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if s == nil || !l.inheritsAt(s.BaseIndex()) {
+	if s == nil {
+		return 0, ErrNotFound
+	}
+	if !l.inheritsAt(s.BaseIndex()) {
 		return 0, nil
 	}
 	d, err := l.inheritDepthLocked(l.inherits - 1)
@@ -205,6 +203,9 @@ func (l *Log) PlanInheritOwnWatermark(same func(a, b []byte) bool) (InheritPlan,
 	plan.count, plan.sealed, full = s.Count(), len(l.sealed), s.Header()
 	l.mu.RUnlock()
 	depth, err := parent.InheritDepth(base - 1)
+	if errors.Is(err, ErrNotFound) {
+		return plan, false, nil
+	}
 	if err != nil || depth >= MaxInheritDepth {
 		return plan, false, err
 	}
@@ -229,7 +230,7 @@ func (l *Log) inheritPlanHolds(plan InheritPlan) bool {
 	if plan.active {
 		return l.active != nil && l.active.Path() == plan.path && l.active.Count() == plan.count
 	}
-	return len(l.sealed) > 0 && l.sealed[0].Path() == plan.path && l.sealed[0].LastIndex()-l.sealed[0].BaseIndex()+1 == plan.count
+	return len(l.sealed) > 0 && l.sealed[0].Path() == plan.path
 }
 
 func (l *Log) InheritOwnWatermark(same func(a, b []byte) bool) (int64, error) {

@@ -69,7 +69,7 @@ type Log struct {
 	absent      bool
 	inherits    uint64
 	inheritsNow atomic.Uint64
-	inherited   atomic.Pointer[inheritedHeader]
+	inherited   atomic.Pointer[[]byte]
 
 	beforeSync func()
 }

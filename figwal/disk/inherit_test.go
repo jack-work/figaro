@@ -605,3 +605,120 @@ func TestAWriteThatRotatesOutOfAnInheritingSegmentResolvesTheParentBeforeItsLock
 		t.Fatal(err)
 	}
 }
+
+func TestAConversionPlannedOnASealedSegmentDeclinesWhenTheLogMovesUnderIt(t *testing.T) {
+	rows := []struct {
+		name string
+		move func(t *testing.T, c *Log, next uint64) uint64
+	}{
+		{"the active segment rotates", func(t *testing.T, c *Log, next uint64) uint64 {
+			segments := len(c.SegmentBaseIndexes())
+			for len(c.SegmentBaseIndexes()) == segments {
+				if err := c.Write(next, u64(next)); err != nil {
+					t.Fatal(err)
+				}
+				next++
+			}
+			return next
+		}},
+		{"the log is cut back into its first segment", func(t *testing.T, c *Log, next uint64) uint64 {
+			if err := c.TruncateFrom(5); err != nil {
+				t.Fatal(err)
+			}
+			for next = 5; next < 9; next++ {
+				if err := c.Write(next, u64(next)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return next
+		}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			var gate atomic.Bool
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			var releaseOnce sync.Once
+			unblock := func() { releaseOnce.Do(func() { close(release) }) }
+			w := &inheritWorld{root: t.TempDir(), byRef: false, fold: func(prev []byte, sealed [][]byte) ([]byte, error) {
+				if sealed == nil && gate.CompareAndSwap(true, false) {
+					close(entered)
+					<-release
+				}
+				return sumFold(prev, sealed)
+			}}
+			defer w.close()
+			defer unblock()
+			root := w.add(t, -1, 0)
+			for i := uint64(1); i <= 3; i++ {
+				if err := w.logs[root].Write(i, u64(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			child := w.add(t, root, 4)
+			next := uint64(4)
+			for ; next < 40; next++ {
+				if err := w.logs[child].Write(next, u64(next)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.byRef = true
+			w.reopen(t)
+			c := w.logs[child]
+			if len(c.SegmentBaseIndexes()) < 3 {
+				t.Fatalf("the fork has %d segments: the sealed path is not under test", len(c.SegmentBaseIndexes()))
+			}
+			gate.Store(true)
+			converted := make(chan error, 1)
+			go func() {
+				_, err := c.InheritOwnWatermark(bytes.Equal)
+				converted <- err
+			}()
+			<-entered
+			next = row.move(t, c, next)
+			unblock()
+			if err := <-converted; err != nil {
+				t.Fatal(err)
+			}
+			if c.InheritingSegment() != 0 {
+				t.Fatal("a conversion planned before the log moved went ahead over it")
+			}
+			want := uint64(6)
+			for i := uint64(4); i < next; i++ {
+				want += i
+			}
+			got, err := c.StateAt(next - 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if deU64(got) != want {
+				t.Fatalf("state at %d is %d, want %d", next-1, deU64(got), want)
+			}
+		})
+	}
+}
+
+func TestAForkPointTheParentNoLongerHoldsIsRefusedWhetherTheForkInheritsByReferenceOrByCopy(t *testing.T) {
+	for _, byRef := range []bool{false, true} {
+		t.Run(fmt.Sprint("byRef=", byRef), func(t *testing.T) {
+			w := &inheritWorld{root: t.TempDir(), byRef: byRef}
+			defer w.close()
+			root := w.add(t, -1, 0)
+			for i := uint64(1); i <= 40; i++ {
+				if err := w.logs[root].Write(i, u64(i)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := w.logs[root].TruncateFront(30); err != nil {
+				t.Fatal(err)
+			}
+			if first := w.logs[root].FirstIndex(); first <= 5 {
+				t.Fatalf("the parent still holds index %d: the fork point is not lost", first)
+			}
+			child := w.add(t, root, 5)
+			if err := w.logs[child].Write(5, u64(5)); err == nil {
+				t.Fatal("a fork was born from a parent that no longer holds its fork point")
+			}
+		})
+	}
+}
