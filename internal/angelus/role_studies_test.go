@@ -3,13 +3,17 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -334,5 +338,77 @@ func TestACastWritesTheHoldersFormOnceForAllTheRolesStudies(t *testing.T) {
 	}
 	if writes := after - before; writes > 2 {
 		t.Fatalf("the holder's form took %d writes for one cast: one for the role and one for all its studies is the most", writes)
+	}
+}
+
+func TestASuccessionCastRacingAGoingFormReappliesTheStudyOnceItSettles(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "role_studies_going.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct {
+		Cases []struct {
+			Name        string `json:"name"`
+			Delete      bool   `json:"delete"`
+			WantStudied bool   `json:"wantStudied"`
+			WantWarned  bool   `json:"wantWarned"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range fx.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			r := newStudyRig(t)
+			pred, succ := r.figaro(t), r.figaro(t)
+			q := r.queue(t)
+			role := r.role(t, map[string]string{q: `null`})
+			r.cast(t, pred, role)
+			type retry struct {
+				applied, warnings []string
+				going             bool
+			}
+			retried := make(chan retry, 16)
+			r.hs.h.studyRetryDelays = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond}
+			r.hs.h.studyRetried = func(_, _ string, applied, warnings []string, going bool) {
+				retried <- retry{applied, warnings, going}
+			}
+			release := r.b.HoldGoing([]string{q})
+			if err := r.hs.h.castSuccessor(context.Background(), succ, role); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(r.studies(t, succ), q) {
+				t.Fatal("the successor took a study of a form that was going")
+			}
+			if c.Delete {
+				if err := hierarchytest.Of(r.b).Remove(q, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			release()
+			var settled retry
+			for {
+				select {
+				case got := <-retried:
+					if got.going {
+						continue
+					}
+					settled = got
+				case <-time.After(5 * time.Second):
+					t.Fatal("the study was never re-applied once the form settled")
+				}
+				break
+			}
+			if got := slices.Contains(r.studies(t, succ), q); got != c.WantStudied {
+				t.Fatalf("successor studies %s: %v, want %v", q, got, c.WantStudied)
+			}
+			named := false
+			for _, w := range settled.warnings {
+				named = named || strings.Contains(w, q)
+			}
+			if named != c.WantWarned {
+				t.Fatalf("warnings %v: names the form %v, want %v", settled.warnings, named, c.WantWarned)
+			}
+		})
 	}
 }

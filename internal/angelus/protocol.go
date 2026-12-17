@@ -450,6 +450,8 @@ type handlers struct {
 	reapedMu           sync.Mutex
 	succ               *successions
 	successionCastHook func(role string) error
+	studyRetryDelays   []time.Duration
+	studyRetried       func(role, holder string, applied, warnings []string, going bool)
 
 	gcOnce      sync.Once
 	gcCollector *gc.Collector

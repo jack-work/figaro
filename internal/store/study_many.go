@@ -45,7 +45,7 @@ func (b *XwalBackend) StudyForms(observerID string, studies []StudySpec) (StudyD
 	if err != nil {
 		return StudyDecl{}, err
 	}
-	var gone []string
+	var gone, going []string
 	for i, s := range studies {
 		if _, err := b.retainStudy(s.Form, observerID, from[i]); err != nil {
 			slog.Warn("study: declared but not indexed; the next sweep indexes it",
@@ -56,13 +56,24 @@ func (b *XwalBackend) StudyForms(observerID string, studies []StudySpec) (StudyD
 		}
 		if b.goneOrGoing(s.Form) {
 			b.withdrawStudy(observerID, s.Form)
-			gone = append(gone, s.Form)
+			if b.goingNow(s.Form) {
+				going = append(going, s.Form)
+			} else {
+				gone = append(gone, s.Form)
+			}
 		}
 	}
-	if len(gone) > 0 {
+	if len(gone)+len(going) > 0 {
 		at, err := b.FormAt(observerID)
 		if err == nil {
 			decl.Studies = studiesOf(at.Snapshot)
+		}
+		if len(going) > 0 {
+			err := fmt.Errorf("%w: %s", ErrSourceGoing, strings.Join(going, ", "))
+			if len(gone) > 0 {
+				err = fmt.Errorf("%w; %s: no such form", err, strings.Join(gone, ", "))
+			}
+			return decl, err
 		}
 		return decl, fmt.Errorf("%s: no such form", strings.Join(gone, ", "))
 	}

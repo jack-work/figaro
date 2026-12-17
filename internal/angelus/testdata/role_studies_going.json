@@ -1,0 +1,6 @@
+{
+  "cases": [
+    {"name": "a move that does not leave: the successor takes the study once the form settles", "delete": false, "wantStudied": true, "wantWarned": false},
+    {"name": "a delete: the study is dropped and the form is named", "delete": true, "wantStudied": false, "wantWarned": true}
+  ]
+}
