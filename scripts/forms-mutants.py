@@ -2,7 +2,7 @@
 import os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEAVY = os.path.expanduser("~/.local/share/king-of-spain/heavy")
+HEAVY = os.environ.get("HEAVY", "")
 
 MUTANTS = [
     ("F1 retention ignores the study floor", "internal/store/retain.go",
@@ -187,7 +187,7 @@ def run(pkgs, pattern):
     build = ["go", "test", "-count=1", "-run", "XXX"] + pkgs.split()
     if subprocess.run(build, cwd=ROOT, env=env, capture_output=True, text=True).returncode != 0:
         return None
-    cmd = [HEAVY, "go", "test", "-count=1", "-run", pattern] + pkgs.split()
+    cmd = ([HEAVY] if HEAVY else []) + ["go", "test", "-count=1", "-run", pattern] + pkgs.split()
     return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True).returncode
 
 rows = []
