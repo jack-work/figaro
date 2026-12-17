@@ -156,6 +156,9 @@ func TestAMigrationKilledMidwayCompletesOnTheNextOpen(t *testing.T) {
 func TestTheReverseMigrationRoundTrips(t *testing.T) {
 	ls := writeLegacyStore(t)
 	be := openStore(t, ls.root)
+	if err := stampGeneration(ls.root, runtimeNamesGeneration); err != nil {
+		t.Fatal(err)
+	}
 	rep, err := be.RevertRuntimeNames()
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +227,9 @@ func TestARefusedNewerStoreNamesTheCommandThatTakesItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	be := openStore(t, ls.root)
+	if err := stampGeneration(ls.root, runtimeNamesGeneration); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := be.RevertRuntimeNames(); err != nil {
 		t.Fatal(err)
 	}
@@ -264,5 +270,40 @@ func TestAFoldedStoreIsAtTheFoldedGeneration(t *testing.T) {
 	openStore(t, root).Close()
 	if g := generationOf(t, root); g != foldedGeneration {
 		t.Fatalf("a store folded at generation %d stayed there", g)
+	}
+}
+
+func TestRevertingRuntimeNamesIsRefusedFromTheKeyedGeneration(t *testing.T) {
+	rows := []struct {
+		name       string
+		generation int
+		refused    bool
+	}{
+		{"a store before keyed studies reverts", runtimeNamesGeneration, false},
+		{"a store at the keyed generation is refused", keyedStudiesGeneration, true},
+		{"a store past the keyed generation is refused", keyedStudiesGeneration + 1, true},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			ls := writeLegacyStore(t)
+			be := openStore(t, ls.root)
+			defer be.Close()
+			if err := stampGeneration(ls.root, row.generation); err != nil {
+				t.Fatal(err)
+			}
+			_, err := be.RevertRuntimeNames()
+			if !row.refused {
+				if err != nil {
+					t.Fatalf("revert: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), ls.root+".prev") {
+				t.Fatalf("revert at generation %d: %v", row.generation, err)
+			}
+			if g := generationOf(t, ls.root); g != row.generation {
+				t.Fatalf("a refused revert moved the generation to %d", g)
+			}
+		})
 	}
 }

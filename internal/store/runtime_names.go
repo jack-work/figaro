@@ -43,7 +43,13 @@ func (b *XwalBackend) migrateRuntimeNamesAtOpen() error {
 
 func (b *XwalBackend) RuntimeNamesAtOpen() RuntimeNamesReport { return b.runtimeNames }
 
+const keyedStudiesGeneration = foldedGeneration
+
 func (b *XwalBackend) RevertRuntimeNames() (RuntimeNamesReport, error) {
+	if f, err := readSchema(b.root); err == nil && f.StoreVersion >= keyedStudiesGeneration {
+		return RuntimeNamesReport{Revert: true}, fmt.Errorf("store %s is generation %d, whose studies are keyed and which this revert does not undo: restore the copy the upgrade kept at %s",
+			b.root, f.StoreVersion, b.liveRoot()+".prev")
+	}
 	rep, err := b.renameRuntimeKeys(form.RevertRuntimeNames)
 	rep.Revert = true
 	if err != nil {
