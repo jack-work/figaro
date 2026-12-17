@@ -204,7 +204,7 @@ func TestAnOlderFigaroRefusesAMigratedStore(t *testing.T) {
 	}
 }
 
-func TestARefusedNewerStoreNamesTheCommandThatTakesItBack(t *testing.T) {
+func TestARefusedNewerStoreNamesTheCopyThatTakesItBack(t *testing.T) {
 	ls := writeLegacyStore(t)
 	openStore(t, ls.root).Close()
 	f, err := readSchema(ls.root)
@@ -219,7 +219,7 @@ func TestARefusedNewerStoreNamesTheCommandThatTakesItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = CheckStoreGeneration(ls.root)
-	if err == nil || !strings.Contains(err.Error(), "--revert") || !strings.Contains(err.Error(), ls.root) {
+	if err == nil || !strings.Contains(err.Error(), ls.root+".prev") {
 		t.Fatalf("refusal %v", err)
 	}
 	f.StoreVersion = runtimeNamesGeneration

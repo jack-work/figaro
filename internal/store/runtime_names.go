@@ -148,7 +148,7 @@ func stampGenerationAt(root string, gen int, live string) error {
 }
 
 func DowngradeCommand(root string) string {
-	return "figaro doctor normalize --from " + root + " --revert (a store whose ui channel is v2 cannot go back that way: restore the copy the upgrade left untouched)"
+	return "restore the copy the upgrade left untouched at " + root + ".prev (figaro doctor normalize --revert refuses a store at generation " + fmt.Sprint(keyedStudiesGeneration) + " or later)"
 }
 
 func (b *XwalBackend) liveRoot() string {
