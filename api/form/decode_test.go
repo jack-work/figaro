@@ -337,3 +337,95 @@ func BenchmarkSnapshotOfKeys(b *testing.B) {
 		}
 	})
 }
+
+func leafOrBranchByCopies(key string, v Value) *node {
+	members, isObj := v.members()
+	if !isObj {
+		return &node{key: key, value: v}
+	}
+	var kids ptree
+	names := make([]string, 0, len(members))
+	for k := range members {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		kids = ptree{root: setEntry(kids.root, leafOrBranchByCopies(k, members[k]))}
+	}
+	return &node{key: key, kids: kids, branch: true}
+}
+
+func setPathByCopies(t ptree, segs []string, v Value) ptree {
+	head := segs[0]
+	if len(segs) == 1 {
+		return ptree{root: setEntry(t.root, leafOrBranchByCopies(head, v))}
+	}
+	var kids ptree
+	if cur := lookupExact(t.root, head); cur != nil && cur.branch {
+		kids = cur.kids
+	}
+	kids = setPathByCopies(kids, segs[1:], v)
+	return ptree{root: setEntry(t.root, &node{key: head, kids: kids, branch: true})}
+}
+
+func fromMapByCopies(m map[string]json.RawMessage) ptree {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var t ptree
+	for _, k := range keys {
+		t = setPathByCopies(t, strings.Split(k, "."), NewValue(append(json.RawMessage(nil), m[k]...)))
+	}
+	return t
+}
+
+func randomFlatKeys(rng *rand.Rand) map[string]json.RawMessage {
+	segs := []string{"a", "b", "c", "arias", "figaro-01", "x y", "é", "", "k0", "k1"}
+	m := map[string]json.RawMessage{}
+	for range rng.Intn(80) {
+		n := 1 + rng.Intn(4)
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = segs[rng.Intn(len(segs))]
+		}
+		m[strings.Join(parts, ".")] = json.RawMessage(randomJSON(rng, 2))
+	}
+	return m
+}
+
+func TestFlatKeysBuildTheTreeTheCopyingBuildMade(t *testing.T) {
+	rng := rand.New(rand.NewSource(21))
+	for i := range 4000 {
+		m := randomFlatKeys(rng)
+		if i%5 == 0 {
+			m = ariasShapedKeys(1 + rng.Intn(120))
+		}
+		got := FromMap(m)
+		want := fromMapByCopies(m)
+		if !sameShape(got.t.root, want.root) {
+			t.Fatalf("case %d: FromMap differs node for node from the copying build for %v", i, m)
+		}
+		if !balanced(got.t.root) {
+			t.Fatalf("case %d: tree is not balanced with true heights and sizes", i)
+		}
+	}
+}
+
+func TestFromMapMeansWhatBuildAndApplyMean(t *testing.T) {
+	rng := rand.New(rand.NewSource(22))
+	for i := range 4000 {
+		m := randomFlatKeys(rng)
+		if i%5 == 0 {
+			m = ariasShapedKeys(1 + rng.Intn(120))
+		}
+		want := Snapshot{}.Apply(Build(Snapshot{}, m, nil))
+		got := FromMap(m)
+		wb, _ := encodeTree(want.t)
+		gb, _ := encodeTree(got.t)
+		if string(wb) != string(gb) {
+			t.Fatalf("case %d: FromMap encodes as\n%s\nbut Build and Apply as\n%s\nfor %v", i, gb, wb, m)
+		}
+	}
+}

@@ -40,7 +40,7 @@ func FromMap(m map[string]json.RawMessage) Snapshot {
 	sort.Strings(keys)
 	var t ptree
 	for _, k := range keys {
-		t = t.setPath(strings.Split(k, "."), NewValue(append(json.RawMessage(nil), m[k]...)))
+		t = t.setPathOwned(strings.Split(k, "."), NewValue(append(json.RawMessage(nil), m[k]...)))
 	}
 	return Snapshot{t: t, raw: &rawBox{}}
 }

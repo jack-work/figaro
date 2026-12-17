@@ -314,6 +314,19 @@ func (t ptree) setPath(segs []string, v Value) ptree {
 	return ptree{root: setEntry(t.root, &node{key: head, kids: kids, branch: true})}
 }
 
+func (t ptree) setPathOwned(segs []string, v Value) ptree {
+	head := segs[0]
+	if len(segs) == 1 {
+		return ptree{root: setEntryOwned(t.root, leafOrBranch(head, v))}
+	}
+	var kids ptree
+	if cur := lookupExact(t.root, head); cur != nil && cur.branch {
+		kids = cur.kids
+	}
+	kids = kids.setPathOwned(segs[1:], v)
+	return ptree{root: setEntryOwned(t.root, &node{key: head, kids: kids, branch: true})}
+}
+
 func (t ptree) deletePath(segs []string) (ptree, bool) {
 	if len(segs) == 0 {
 		return t, false
@@ -402,7 +415,7 @@ func leafOrBranch(key string, v Value) *node {
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		kids = ptree{root: setEntry(kids.root, leafOrBranch(k, members[k]))}
+		kids = ptree{root: setEntryOwned(kids.root, leafOrBranch(k, members[k]))}
 	}
 	return &node{key: key, kids: kids, branch: true}
 }
