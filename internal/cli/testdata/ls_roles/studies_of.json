@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"name": "no studies key", "state": {}, "want": []},
+    {"name": "keyed studies come back sorted", "state": {"runtime.studies.@b": true, "system.study_keys.@b.**.$": true, "runtime.studies.@a": true, "system.study_keys.@a.**.$": true}, "want": ["@a", "@b"]},
+    {"name": "a keyed study with a subtree glob is one study", "state": {"runtime.studies.@a": true, "system.study_keys.@a.queue.**.$": true}, "want": ["@a"]},
+    {"name": "a study with no glob is no study", "state": {"runtime.studies.@a": true}, "want": []},
+    {"name": "an entry that is not true is not a study", "state": {"runtime.studies.@a": true, "system.study_keys.@a.**.$": true, "runtime.studies.@b": false, "system.study_keys.@b.**.$": true}, "want": ["@a"]},
+    {"name": "the old list shape names no study", "state": {"runtime.studies": ["@a"]}, "want": []}
+  ]
+}

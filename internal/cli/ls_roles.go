@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -66,17 +65,7 @@ func plainListing(plain, global *rpc.ListResponse, attended string, studies []st
 	return v
 }
 
-func studiesOf(snap form.Snapshot) []string {
-	raw, ok := form.RuntimeGet(snap, form.StudiesKey)
-	if !ok {
-		return nil
-	}
-	var ids []string
-	if json.Unmarshal(raw, &ids) != nil {
-		return nil
-	}
-	return ids
-}
+func studiesOf(snap form.Snapshot) []string { return form.Studies(snap) }
 
 func pickRoles(figs []rpc.FigaroInfoResponse, attended string, studies []string, all bool) ([]rolePick, int) {
 	byID := make(map[string]rpc.FigaroInfoResponse, len(figs))

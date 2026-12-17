@@ -16,7 +16,7 @@ import (
 func studiedSnap(ids ...string) form.Snapshot {
 	kv := []string{}
 	for _, id := range ids {
-		kv = append(kv, form.StudyPath(id), "true")
+		kv = append(kv, form.StudyPath(id), "true", form.StudyGlobPath(id, form.WholeFormGlob), "true")
 	}
 	return form.FromMap(formKeys(kv...))
 }

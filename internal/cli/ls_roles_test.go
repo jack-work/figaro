@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/stretchr/testify/require"
 )
@@ -101,6 +102,29 @@ func TestPlainListingFixtures(t *testing.T) {
 			if c.Want.RoleCount != nil {
 				require.Equal(t, *c.Want.RoleCount, v.RoleCount, "role count")
 			}
+		})
+	}
+}
+
+func TestStudiesOfFixtures(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("testdata", "ls_roles", "studies_of.json"))
+	require.NoError(t, err)
+	var fx struct {
+		Cases []struct {
+			Name  string                     `json:"name"`
+			State map[string]json.RawMessage `json:"state"`
+			Want  []string                   `json:"want"`
+		} `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &fx))
+	require.NotEmpty(t, fx.Cases)
+	for _, c := range fx.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			got := studiesOf(form.FromMap(c.State))
+			if got == nil {
+				got = []string{}
+			}
+			require.Equal(t, c.Want, got)
 		})
 	}
 }
