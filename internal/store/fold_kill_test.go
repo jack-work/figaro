@@ -262,9 +262,14 @@ func foldedDump(t *testing.T, dir string) string {
 			out = append(out, fmt.Sprintf("ir %s lt=%d sv=%s gone=%s", id, e.LT, sv, sg))
 		}
 	}
+	for _, source := range b.indexedSources() {
+		ix, err := b.StudyIndexOf(source)
+		p, _ := json.Marshal(ix.Studiers)
+		out = append(out, fmt.Sprintf("studiers %s %s %v", source, p, err))
+	}
 	for _, root := range []string{studyIndexRoot(dir), filepath.Join(dir, "_librettos")} {
 		for rel, body := range treeBytes(t, root) {
-			if strings.HasSuffix(rel, ".tmp") {
+			if strings.HasSuffix(rel, ".tmp") || (root == studyIndexRoot(dir) && !strings.Contains(rel, "/")) {
 				continue
 			}
 			out = append(out, fmt.Sprintf("file %s %s", rel, body))

@@ -45,7 +45,7 @@ func shipWhole(t *testing.T, from, to *store.XwalBackend, id, token string) {
 	if err := to.CommitImport(g, digest, out.Metas); err != nil {
 		t.Fatal(err)
 	}
-	if err := from.RemoveMoved(out.Component, token); err != nil {
+	if err := from.RemoveMoved(out.Component, token, from.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -108,11 +108,12 @@ func awayWhileItChanges(t *testing.T) (home, away *store.XwalBackend, src, w str
 	return home, away, src, w
 }
 
-// A studier comes back while a delete of the form it studies runs. Whichever
-// side moves first, the studier is told the death and the change made while
-// it was away.
+// A studier comes back while a delete of the form it studies runs. Back
+// before the seal, it is told the death and the change made while it was
+// away; back after it, its register is refused and it is told the death
+// alone, the limit of a studier that was away when the form died.
 func TestAStudierReturningDuringADeleteIsToldTheDeathAndTheTail(t *testing.T) {
-	for _, stage := range []string{"marked", "decided"} {
+	for stage, wantTail := range map[string]bool{"marked": true, "decided": false} {
 		t.Run(stage, func(t *testing.T) {
 			home, away, src, w := awayWhileItChanges(t)
 			var once sync.Once
@@ -133,8 +134,8 @@ func TestAStudierReturningDuringADeleteIsToldTheDeathAndTheTail(t *testing.T) {
 			if deaths != 1 {
 				t.Fatalf("the returned studier was told the death %d times", deaths)
 			}
-			if !tail {
-				t.Fatal("the change made while the studier was away was never told")
+			if tail != wantTail {
+				t.Fatalf("the change made while the studier was away was told %v, want %v", tail, wantTail)
 			}
 		})
 	}

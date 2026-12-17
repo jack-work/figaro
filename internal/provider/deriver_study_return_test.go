@@ -167,7 +167,7 @@ func TestAStudyEndedAtAMoveIsNotShownDeadWhenItsFormComesBack(t *testing.T) {
 	if err := formdelta.TellMovedAway(&endFailingTeller{XwalBackend: src, failEnd: 1}, a, "node-b"); err == nil {
 		t.Fatal("the fixture's EndStudy did not fail")
 	}
-	if err := src.RemoveMoved(out.Component, "feedf00d"); err != nil {
+	if err := src.RemoveMoved(out.Component, "feedf00d", src.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -176,7 +176,7 @@ func TestAStudyEndedAtAMoveIsNotShownDeadWhenItsFormComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	back := returnShip(t, dst, src, a, "deadbeef")
-	if err := dst.RemoveMoved(back.Component, "deadbeef"); err != nil {
+	if err := dst.RemoveMoved(back.Component, "deadbeef", dst.StudiersOfEach(back.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := src.ApplyForm(a, returnPatch(map[string]string{"home": `"again"`})); err != nil {

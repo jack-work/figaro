@@ -141,7 +141,9 @@ func (b *XwalBackend) forgetMeta(id string) {
 	_ = os.Remove(b.metaPath(id))
 }
 
-func (b *XwalBackend) RemoveMoved(c xwal.Component, token string) error {
+var ErrStudiersChanged = errors.New("move: a studier came after the tells; it is told at the next settle")
+
+func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[string][]string) error {
 	ids := c.TrunkIDs()
 	stump := ""
 	if len(ids) > 0 {
@@ -151,6 +153,11 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string) error {
 	defer b.store.deleting.Unlock()
 	if err := b.store.trunks.ComponentStands(c); err != nil {
 		return err
+	}
+	for _, id := range ids {
+		if err := b.sealMoved(id, told[id]); err != nil {
+			return fmt.Errorf("move %s: %w", id, err)
+		}
 	}
 	b.shiftGoing(ids, 1)
 	defer b.shiftGoing(ids, -1)
@@ -250,4 +257,31 @@ func (b *XwalBackend) SourceLeft(id string) (bool, error) {
 	}
 	raw, ok := snap.Get(form.KeyLibrettoAlive)
 	return ok && string(raw) == "false", nil
+}
+
+func (b *XwalBackend) sealMoved(id string, told []string) error {
+	if !huskKind(b.store.trunks.Kind(id)) {
+		return nil
+	}
+	f, err := b.form(id)
+	if err != nil {
+		return err
+	}
+	tellers := make(map[string]bool, len(told))
+	for _, s := range told {
+		tellers[strings.TrimPrefix(s, "@")] = true
+	}
+	_, err = f.seal("moved", func(_, present form.Snapshot) (bool, error) {
+		ix, err := studierEntries(present)
+		if err != nil {
+			return false, err
+		}
+		for s := range ix.Studiers {
+			if !tellers[s] {
+				return false, fmt.Errorf("%w: %s", ErrStudiersChanged, s)
+			}
+		}
+		return false, nil
+	})
+	return err
 }

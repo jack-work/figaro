@@ -868,19 +868,21 @@ type MoveTeller interface {
 }
 
 func TellMovedAway(b MoveTeller, id, dest string) error {
-	return TellAllMovedAway(b, nil, []string{id}, dest)
+	_, err := TellAllMovedAway(b, nil, []string{id}, dest)
+	return err
 }
 
 type ResidentTeller interface {
 	TellResident(aria, id string) (handled bool, err error)
 }
 
-func TellAllMovedAway(b MoveTeller, resident ResidentTeller, ids []string, dest string) error {
+func TellAllMovedAway(b MoveTeller, resident ResidentTeller, ids []string, dest string) (map[string][]string, error) {
 	var errs error
-	for id, studiers := range b.StudiersOfEach(ids) {
+	told := b.StudiersOfEach(ids)
+	for id, studiers := range told {
 		errs = errors.Join(errs, tellMovedAway(b, resident, id, dest, studiers))
 	}
-	return errs
+	return told, errs
 }
 
 func tellMovedAway(b MoveTeller, resident ResidentTeller, id, dest string, studiers []string) error {

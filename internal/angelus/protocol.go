@@ -425,7 +425,7 @@ func (hs *Handlers) RequireAria(ariaID string) error {
 
 type handlers struct {
 	storeGenerationAs  int
-	tellMovedAway      func(formdelta.MoveTeller, formdelta.ResidentTeller, []string, string) error
+	tellMovedAway      func(formdelta.MoveTeller, formdelta.ResidentTeller, []string, string) (map[string][]string, error)
 	seated             sync.Map
 	handovers          sourceLocks
 	angelus            *Angelus

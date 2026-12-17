@@ -192,12 +192,11 @@ func TestTheOpenFoldsPerStudierEntriesIntoTheSourcesFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			again, err := NewXwalBackend(root, 0)
-			if err != nil {
+			fold := &XwalBackend{root: root}
+			if err := fold.foldStudierSetsAtOpen(); err != nil {
 				t.Fatal(err)
 			}
-			defer again.Close()
-			present, _, err := (&presentFile{path: again.presentPath(bare)}).Load()
+			present, _, err := (&presentFile{path: fold.presentPath(bare)}).Load()
 			if err != nil {
 				t.Fatal(err)
 			}

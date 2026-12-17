@@ -22,7 +22,7 @@ func TestTheLibrettoFoldMovesTheStartCounterForEveryRecordItReads(t *testing.T) 
 	if moved := after - before; moved < int64(2*records+stumps) {
 		t.Fatalf("the fold read %d IR records twice and %d librettos but moved the counter %d", records, stumps, moved)
 	}
-	if stage != "opening the store: folding librettos" {
+	if stage != "opening the store: reconciling folded studier sets" {
 		t.Fatalf("the last stage named is %q", stage)
 	}
 }

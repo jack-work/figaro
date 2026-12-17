@@ -32,7 +32,7 @@ type mover interface {
 	OpenImport(token string) (*xwal.Graft, error)
 	CommitImport(g *xwal.Graft, digest string, metas map[string]json.RawMessage) error
 	AbortImport(g *xwal.Graft) error
-	RemoveMoved(c xwal.Component, token string) error
+	RemoveMoved(c xwal.Component, token string, told map[string][]string) error
 	Moves() *store.Moves
 }
 
@@ -461,12 +461,14 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 	if hold, ok := mv.(goingHolder); ok {
 		defer hold.HoldGoing(ids)()
 	}
+	var told map[string][]string
 	if teller, ok := mv.(formdelta.MoveTeller); ok {
 		tell := h.tellMovedAway
 		if tell == nil {
 			tell = formdelta.TellAllMovedAway
 		}
-		if err := tell(teller, h.residentTeller(), ids, dep.To); err != nil {
+		var err error
+		if told, err = tell(teller, h.residentTeller(), ids, dep.To); err != nil {
 			slog.Warn("move: a studier was not told where the form went; it is told the form is gone at its next record",
 				"to", dep.To, "err", err)
 		}
@@ -474,7 +476,7 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 	if held := h.heldOf(ids); len(held) > 0 {
 		_, err := h.angelus.topology().Under(context.Background(), hierarchy.System,
 			hierarchy.Plan{Op: hierarchy.Depart, Node: held[0], Delete: held},
-			func(hierarchy.Plan) error { return mv.RemoveMoved(dep.Component, dep.Token) })
+			func(hierarchy.Plan) error { return mv.RemoveMoved(dep.Component, dep.Token, told) })
 		if err != nil {
 			return fmt.Errorf("the old home still holds the moved arias: %w", err)
 		}

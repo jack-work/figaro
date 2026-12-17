@@ -191,7 +191,7 @@ func TestAStudierWhoseAgentTookTheTellGetsNoRecordFromTheMove(t *testing.T) {
 	be, src, aria := movedFixture(t)
 	resident := &busyResident{}
 	release := be.HoldGoing([]string{src})
-	err := TellAllMovedAway(be, resident, []string{src}, "node-b")
+	_, err := TellAllMovedAway(be, resident, []string{src}, "node-b")
 	release()
 	if err == nil {
 		t.Fatal("the busy agent's error was lost")

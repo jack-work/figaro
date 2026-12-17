@@ -321,7 +321,9 @@ func (b *XwalBackend) retainLegacyWindow(id string, stamps map[string]studyStamp
 		read = b.readStudyStamps(id)
 	}
 	for _, s := range read.seen {
-		if _, err := b.retainStudy(s.source, id, s.at); err != nil {
+		if _, err := b.retainStudy(s.source, id, s.at); errors.Is(err, ErrFormSealed) {
+			continue
+		} else if err != nil {
 			return err
 		}
 		if !slices.Contains(declared, s.source) {

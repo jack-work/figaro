@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"reflect"
 	"slices"
@@ -170,7 +171,7 @@ func TestABackendMovesAComponentWhole(t *testing.T) {
 		t.Fatalf("ttl on the new home: %+v", entries)
 	}
 
-	if err := src.RemoveMoved(out.Component, "feedf00d"); err != nil {
+	if err := src.RemoveMoved(out.Component, "feedf00d", src.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{a, b} {
@@ -225,7 +226,7 @@ func TestAStudyLandingWhileAFormMovesAwayIsRefused(t *testing.T) {
 			_, studyErr = src.StudyForm(w, a, nil)
 		}
 	}
-	if err := src.RemoveMoved(out.Component, "feedf00d"); err != nil {
+	if err := src.RemoveMoved(out.Component, "feedf00d", src.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 	src.removeStage = nil
@@ -257,7 +258,7 @@ func moveWhole(t *testing.T, from, to *XwalBackend, id, token string) {
 	if err := to.CommitImport(g, digest, out.Metas); err != nil {
 		t.Fatal(err)
 	}
-	if err := from.RemoveMoved(out.Component, token); err != nil {
+	if err := from.RemoveMoved(out.Component, token, from.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -408,7 +409,7 @@ func TestARemovalOfAMovedComponentThatNoLongerStandsBuriesNothing(t *testing.T) 
 	if err := src.Remove(b, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := src.RemoveMoved(out.Component, "feedf00d"); err == nil {
+	if err := src.RemoveMoved(out.Component, "feedf00d", src.StudiersOfEach(out.Component.TrunkIDs())); err == nil {
 		t.Fatal("a removal of a component that lost a node was not refused")
 	}
 	if src.Buried(a) {
@@ -416,5 +417,77 @@ func TestARemovalOfAMovedComponentThatNoLongerStandsBuriesNothing(t *testing.T) 
 	}
 	if _, ok := src.Node(a); !ok {
 		t.Fatalf("a refused removal removed %s", a)
+	}
+}
+
+func TestAMoveSealsOnlyWhileEveryStudierWasTold(t *testing.T) {
+	cases := []struct {
+		name      string
+		before    bool
+		after     bool
+		wantError error
+	}{
+		{name: "no studier: the move seals"},
+		{name: "a studier the tells read: the move seals", before: true},
+		{name: "a studier after the tells: refused to retry, nothing buried", after: true, wantError: ErrStudiersChanged},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src, dst := moveBackend(t), moveBackend(t)
+			outfit, err := src.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{"credo": json.RawMessage(`"figaro"`)}, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := src.CreateConversation(outfit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, err := src.CreateConversation(outfit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			talk(t, src, a, 1, "alpha")
+			if tc.before {
+				if _, err := src.StudyForm(w, a, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := src.ExportComponent(a, "feedf00d")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer out.Close()
+			digest, err := out.Digest()
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err := dst.BeginImport("feedf00d", out.Component)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shipOutbound(t, out, g)
+			if err := dst.CommitImport(g, digest, out.Metas); err != nil {
+				t.Fatal(err)
+			}
+			told := src.StudiersOfEach(out.Component.TrunkIDs())
+			if tc.after {
+				if _, err := src.retainStudy(a, w, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = src.RemoveMoved(out.Component, "feedf00d", told)
+			if !errors.Is(err, tc.wantError) || (tc.wantError == nil && err != nil) {
+				t.Fatalf("err %v, want %v", err, tc.wantError)
+			}
+			_, here := src.Node(a)
+			if here != (tc.wantError != nil) || (here && src.Buried(a)) {
+				t.Fatalf("after the move %s is here %v buried %v", a, here, src.Buried(a))
+			}
+			if tc.wantError != nil {
+				if err := src.RemoveMoved(out.Component, "feedf00d", src.StudiersOfEach(out.Component.TrunkIDs())); err != nil {
+					t.Fatalf("the next settle, telling the newcomer, did not seal: %v", err)
+				}
+			}
+		})
 	}
 }

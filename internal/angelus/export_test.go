@@ -214,8 +214,8 @@ func (hs *Handlers) FanoutDriftForTest() []rpc.FanoutDrift { return hs.h.angelus
 func (hs *Handlers) KeepStoreGenerationForTest(n int) { hs.h.storeGenerationAs = n }
 
 func (hs *Handlers) FailTellingMovedForTest() {
-	hs.h.tellMovedAway = func(formdelta.MoveTeller, formdelta.ResidentTeller, []string, string) error {
-		return errors.New("the studier could not be told")
+	hs.h.tellMovedAway = func(t formdelta.MoveTeller, _ formdelta.ResidentTeller, ids []string, _ string) (map[string][]string, error) {
+		return t.StudiersOfEach(ids), errors.New("the studier could not be told")
 	}
 }
 
@@ -236,7 +236,7 @@ func (hs *Handlers) LetGoForTest(token string) error {
 }
 
 func (hs *Handlers) DuringTellForTest(fn func()) {
-	hs.h.tellMovedAway = func(t formdelta.MoveTeller, r formdelta.ResidentTeller, ids []string, to string) error {
+	hs.h.tellMovedAway = func(t formdelta.MoveTeller, r formdelta.ResidentTeller, ids []string, to string) (map[string][]string, error) {
 		fn()
 		return formdelta.TellAllMovedAway(t, r, ids, to)
 	}

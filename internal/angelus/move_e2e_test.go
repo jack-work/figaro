@@ -899,7 +899,7 @@ func TestALandingInsideALetGoKeepsTheMovesClaim(t *testing.T) {
 	require.NoError(t, err)
 	const token = "00000000000000000000000000000091"
 	out := commitReturnByHand(t, be, bb, b.id, x, token)
-	require.NoError(t, bb.RemoveMoved(out.Component, token))
+	require.NoError(t, bb.RemoveMoved(out.Component, token, bb.StudiersOfEach(out.Component.TrunkIDs())))
 	arrival, ok := be.Moves().Arrival(token)
 	require.True(t, ok)
 	require.NoError(t, be.Moves().Reclaim(arrival))
@@ -946,7 +946,7 @@ func TestAReturnMissingAForkStillHoldsItsOldDeparture(t *testing.T) {
 	before, _ := studyDeaths(t, be, w, x)
 	const token = "00000000000000000000000000000092"
 	out := commitReturnByHand(t, be, bb, b.id, x, token)
-	require.NoError(t, bb.RemoveMoved(out.Component, token))
+	require.NoError(t, bb.RemoveMoved(out.Component, token, bb.StudiersOfEach(out.Component.TrunkIDs())))
 	outDir := a.dir + "/arias/_moves/out"
 	require.NoError(t, os.Chmod(outDir, 0o500))
 	t.Cleanup(func() { os.Chmod(outDir, 0o700) })
