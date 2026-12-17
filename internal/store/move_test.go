@@ -491,3 +491,63 @@ func TestAMoveSealsOnlyWhileEveryStudierWasTold(t *testing.T) {
 		})
 	}
 }
+
+func TestAMoveSealJudgesTheStudiersFoldedAheadOfItInItsBatch(t *testing.T) {
+	cases := []struct {
+		name       string
+		ahead      string
+		wantErr    error
+		wantSealed bool
+	}{
+		{name: "nothing ahead: sealed", wantSealed: true},
+		{name: "a newcomer's register ahead in the same batch: refused to retry", ahead: "register newcomer", wantErr: ErrStudiersChanged},
+		{name: "a told studier's drop ahead: sealed, no retry", ahead: "drop told", wantSealed: true},
+		{name: "a told studier registering again ahead: sealed", ahead: "register told", wantSealed: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			be, err := NewXwalBackend(t.TempDir(), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { be.Close() })
+			src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "moving"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := newWatchers(t, be, 2)
+			if _, err := be.StudyForm(ws[0], src, nil); err != nil {
+				t.Fatal(err)
+			}
+			told := be.StudiersOfEach([]string{src})[src]
+			f, err := be.form(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var added bool
+			var batch []*formWrite
+			switch tc.ahead {
+			case "register newcomer":
+				batch = append(batch, &formWrite{decide: registerDecision(ws[1], 1, &added)})
+			case "register told":
+				batch = append(batch, &formWrite{decide: registerDecision(ws[0], 1, &added)})
+			case "drop told":
+				batch = append(batch, &formWrite{decide: droppedDecision(ws[0], true)})
+			}
+			seal, _ := sealWrite("moved", 0, keptByNoneUntold(told))
+			batch = append(batch, seal)
+			f.runBatch(batch)
+			for _, w := range batch[:len(batch)-1] {
+				if w.result.err != nil {
+					t.Fatalf("the write ahead of the seal: %v", w.result.err)
+				}
+			}
+			if err := seal.result.err; !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
+				t.Fatalf("seal err %v, want %v", err, tc.wantErr)
+			}
+			if f.Tombstoned() != tc.wantSealed {
+				t.Fatalf("sealed %v, want %v", f.Tombstoned(), tc.wantSealed)
+			}
+		})
+	}
+}

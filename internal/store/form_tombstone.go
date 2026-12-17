@@ -74,28 +74,8 @@ func sealedForUnlink(snap form.Snapshot) bool {
 }
 
 func (f *Form) seal(reason string, ifVersion uint64, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
-	why, err := json.Marshal(reason)
-	if err != nil {
-		return false, err
-	}
-	var husk bool
-	t, err := f.submit(&formWrite{priv: true, sealing: true, ifVersion: ifVersion, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
-		if sealed, kept := sealedFor(patched); sealed {
-			husk = kept
-			return form.Patch{}, form.Patch{}, nil
-		}
-		kept, err := keep(patched, present)
-		if err != nil {
-			return form.Patch{}, form.Patch{}, err
-		}
-		husk = kept
-		decided, _ := json.Marshal(husk)
-		p := form.RuntimeSet(patched, map[string]json.RawMessage{TombstoneKey: why, TombstoneHuskKey: decided})
-		if patched.Has(targetAriaKey) {
-			p = form.Merge(p, form.Build(patched, nil, []string{targetAriaKey}))
-		}
-		return p, form.Patch{}, nil
-	}})
+	w, husk := sealWrite(reason, ifVersion, keep)
+	t, err := f.submit(w)
 	if err != nil {
 		return false, err
 	}
@@ -103,7 +83,29 @@ func (f *Form) seal(reason string, ifVersion uint64, keep func(patched, present 
 		return false, err
 	}
 	f.sealed.Store(true)
-	return husk, nil
+	return *husk, nil
+}
+
+func sealWrite(reason string, ifVersion uint64, keep func(patched, present form.Snapshot) (bool, error)) (*formWrite, *bool) {
+	why, _ := json.Marshal(reason)
+	husk := new(bool)
+	return &formWrite{priv: true, sealing: true, ifVersion: ifVersion, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		if sealed, kept := sealedFor(patched); sealed {
+			*husk = kept
+			return form.Patch{}, form.Patch{}, nil
+		}
+		kept, err := keep(patched, present)
+		if err != nil {
+			return form.Patch{}, form.Patch{}, err
+		}
+		*husk = kept
+		decided, _ := json.Marshal(kept)
+		p := form.RuntimeSet(patched, map[string]json.RawMessage{TombstoneKey: why, TombstoneHuskKey: decided})
+		if patched.Has(targetAriaKey) {
+			p = form.Merge(p, form.Build(patched, nil, []string{targetAriaKey}))
+		}
+		return p, form.Patch{}, nil
+	}}, husk
 }
 
 func (f *Form) letHuskGo(studied func(present form.Snapshot) bool) (bool, error) {

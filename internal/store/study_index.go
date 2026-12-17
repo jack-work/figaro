@@ -310,8 +310,16 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 	if err := checkIndexIDs(source, studier); err != nil {
 		return false, err
 	}
-	err = b.studierWrite(source, func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
-		added = false
+	err = b.studierWrite(source, registerDecision(studier, from, &added))
+	if errors.Is(err, errSourceGone) {
+		return false, fmt.Errorf("%s: no such form: %w", source, ErrFormSealed)
+	}
+	return added && err == nil, err
+}
+
+func registerDecision(studier string, from uint64, added *bool) Decision {
+	return func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		*added = false
 		if sealedForUnlink(patched) {
 			return form.Patch{}, form.Patch{}, ErrFormSealed
 		}
@@ -324,19 +332,15 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 		case held:
 			e = StudyEntry{From: min(e.From, from)}
 		default:
-			e, added = StudyEntry{From: from}, true
+			e, *added = StudyEntry{From: from}, true
 		}
 		p, err := studierPatch(present, studier, &e)
 		return form.Patch{}, p, err
-	})
-	if errors.Is(err, errSourceGone) {
-		return false, fmt.Errorf("%s: no such form: %w", source, ErrFormSealed)
 	}
-	return added && err == nil, err
 }
 
-func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) error {
-	err := b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+func droppedDecision(studier string, dropped bool) Decision {
+	return func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
 		e, held, err := studierAt(present, studier)
 		if err != nil || !held || e.Dropped == dropped {
 			return form.Patch{}, form.Patch{}, err
@@ -344,7 +348,11 @@ func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) e
 		e.Dropped = dropped
 		p, err := studierPatch(present, studier, &e)
 		return form.Patch{}, p, err
-	})
+	}
+}
+
+func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) error {
+	err := b.studierWrite(source, droppedDecision(studier, dropped))
 	if errors.Is(err, errSourceGone) {
 		return nil
 	}

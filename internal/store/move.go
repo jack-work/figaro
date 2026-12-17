@@ -267,11 +267,16 @@ func (b *XwalBackend) sealMoved(id string, told []string) error {
 	if err != nil {
 		return err
 	}
+	_, err = f.seal("moved", 0, keptByNoneUntold(told))
+	return err
+}
+
+func keptByNoneUntold(told []string) func(patched, present form.Snapshot) (bool, error) {
 	tellers := make(map[string]bool, len(told))
 	for _, s := range told {
 		tellers[strings.TrimPrefix(s, "@")] = true
 	}
-	_, err = f.seal("moved", 0, func(_, present form.Snapshot) (bool, error) {
+	return func(_, present form.Snapshot) (bool, error) {
 		ix, err := studierEntries(present)
 		if err != nil {
 			return false, err
@@ -282,6 +287,5 @@ func (b *XwalBackend) sealMoved(id string, told []string) error {
 			}
 		}
 		return false, nil
-	})
-	return err
+	}
 }
