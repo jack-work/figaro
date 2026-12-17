@@ -159,7 +159,7 @@ func TestACollectionKilledBeforeItsRecordIsSavedForgetsTheGoneForm(t *testing.T)
 	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: live, BirthVersion: liveVersion}); err != nil {
 		t.Fatal(err)
 	}
-	if err := be.recordDefaultForm(DefaultFormRecord{FormID: gone, BirthVersion: 1, Minted: 1}); err != nil {
+	if err := be.recordDefaultForm(DefaultFormRecord{FormID: gone, BirthVersion: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if got := be.CollectSupersededDefaultForms(); len(got) != 0 {
@@ -345,7 +345,7 @@ func hasDefaultForm(records []DefaultFormRecord, id string) bool {
 	return false
 }
 
-func TestADefaultFormNotYetCurrentIsNotCollected(t *testing.T) {
+func TestADefaultFormNotYetSavedIsNotCollected(t *testing.T) {
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -363,14 +363,16 @@ func TestADefaultFormNotYetCurrentIsNotCollected(t *testing.T) {
 	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: first, BirthVersion: fv}); err != nil {
 		t.Fatal(err)
 	}
-	next, nv := mint()
-	if err := be.recordDefaultForm(DefaultFormRecord{FormID: next, BirthVersion: nv, Minted: time.Now().Add(time.Hour).UnixNano()}); err != nil {
+	second, sv := mint()
+	if err := be.SaveDefaultForm(&DefaultFormRecord{FormID: second, BirthVersion: sv}); err != nil {
 		t.Fatal(err)
 	}
-	if got := be.CollectSupersededDefaultForms(); len(got) != 0 {
-		t.Fatalf("collected %v while a newer default was being saved", got)
+	unsaved, _ := mint()
+	got := be.CollectSupersededDefaultForms()
+	if len(got) != 1 || got[0] != first {
+		t.Fatalf("collected %v, want only %s", got, first)
 	}
-	if _, ok := be.NodeLink(next); !ok {
-		t.Fatalf("%s was collected before it became current", next)
+	if _, ok := be.NodeLink(unsaved); !ok {
+		t.Fatalf("%s was collected before it was saved", unsaved)
 	}
 }

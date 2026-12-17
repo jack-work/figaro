@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/jack-work/figaro/figwal/disk"
 )
@@ -21,7 +20,6 @@ type DefaultFormRecord struct {
 	// the next reload remints rather than propagating the patch to every aria.
 	BirthVersion uint64 `json:"birth_version"`
 	Dirty        bool   `json:"dirty,omitempty"`
-	Minted       int64  `json:"minted,omitempty"`
 	// BundledRoot is the upgrade trigger: a clean pointer is reused without any
 	// comparison, so a binary upgrade replacing the shipped skills must be seen here.
 	BundledRoot string `json:"bundled_root,omitempty"`
@@ -51,9 +49,6 @@ func (b *XwalBackend) SaveDefaultForm(rec *DefaultFormRecord) error {
 	if b.closed.Load() {
 		return ErrClosed
 	}
-	if rec.Minted == 0 {
-		rec.Minted = time.Now().UnixNano()
-	}
 	prior, err := b.LoadDefaultForm()
 	if err != nil {
 		return err
@@ -63,14 +58,14 @@ func (b *XwalBackend) SaveDefaultForm(rec *DefaultFormRecord) error {
 			return err
 		}
 	}
-	if err := b.recordDefaultForm(*rec); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	return b.replaceFile(b.defaultFormPath(), data)
+	if err := b.replaceFile(b.defaultFormPath(), data); err != nil {
+		return err
+	}
+	return b.recordDefaultForm(*rec)
 }
 
 const defaultFormRecordPrefix = "default_form.record."
@@ -129,11 +124,7 @@ func (b *XwalBackend) supersededDefaultForms() ([]DefaultFormRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	current, err := b.LoadDefaultForm()
-	if err != nil || current == nil {
-		return nil, err
-	}
-	var older []DefaultFormRecord
+	var recorded []DefaultFormRecord
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, defaultFormRecordPrefix) || !strings.HasSuffix(name, ".json") {
@@ -144,10 +135,19 @@ func (b *XwalBackend) supersededDefaultForms() ([]DefaultFormRecord, error) {
 			continue
 		}
 		var rec DefaultFormRecord
-		if json.Unmarshal(raw, &rec) != nil || rec.FormID == current.FormID || rec.Minted >= current.Minted {
-			continue
+		if json.Unmarshal(raw, &rec) == nil {
+			recorded = append(recorded, rec)
 		}
-		older = append(older, rec)
+	}
+	current, err := b.LoadDefaultForm()
+	if err != nil || current == nil {
+		return nil, err
+	}
+	var older []DefaultFormRecord
+	for _, rec := range recorded {
+		if rec.FormID != current.FormID {
+			older = append(older, rec)
+		}
 	}
 	return older, nil
 }
