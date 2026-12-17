@@ -114,10 +114,10 @@ func TestTheOnePassDecoderDoesNotHoldTheCallersBuffer(t *testing.T) {
 	}
 }
 
-func BenchmarkSnapshotDecode(b *testing.B) {
+func ariasShapedKeys(rows int) map[string]json.RawMessage {
 	keys := map[string]json.RawMessage{}
 	var places []string
-	for i := range 1339 {
+	for i := range rows {
 		at := fmt.Sprintf("arias.figaro-%04d", i)
 		if i >= 400 {
 			at = places[(i*7)%len(places)] + fmt.Sprintf(".forks.figaro-%04d", i)
@@ -130,6 +130,11 @@ func BenchmarkSnapshotDecode(b *testing.B) {
 			keys[at+"."+k] = json.RawMessage(fmt.Sprint(1796000000000 + i))
 		}
 	}
+	return keys
+}
+
+func BenchmarkSnapshotDecode(b *testing.B) {
+	keys := ariasShapedKeys(1339)
 	raw, _ := json.Marshal(FromMap(keys))
 	b.SetBytes(int64(len(raw)))
 	b.Run("one-pass", func(b *testing.B) {
@@ -315,4 +320,20 @@ func TestDecodedTreesMatchTheInsertionBuildOnRandomDocuments(t *testing.T) {
 			t.Fatalf("%s: tree is not a balanced tree with true heights and sizes", raw)
 		}
 	}
+}
+
+func BenchmarkSnapshotOfKeys(b *testing.B) {
+	keys := ariasShapedKeys(1339)
+	b.Run("build-apply", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = Snapshot{}.Apply(Build(Snapshot{}, keys, nil))
+		}
+	})
+	b.Run("from-map", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = FromMap(keys)
+		}
+	})
 }
