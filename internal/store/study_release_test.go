@@ -268,7 +268,7 @@ func TestAnUnreadableEntryOwedATailKeepsItsPin(t *testing.T) {
 	if _, err := be.DropForm(w, src); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(be.studyEntryPath(src, w), []byte(`{"from": `), 0o600); err != nil {
+	if err := os.WriteFile(be.presentPath(src), []byte(`{"from": `), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	be.ReconcileStudyIndex()
@@ -286,7 +286,7 @@ func TestAReconcileThatCannotWriteCountsNothing(t *testing.T) {
 	if err := be.releaseStudy(src, w); err != nil {
 		t.Fatal(err)
 	}
-	dir := be.studyIndexDir(src)
+	dir := studyIndexRoot(be.root)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestTwoReleasesAtOnceKeepAForksPin(t *testing.T) {
 
 func TestAStudyRepeatedOverAnUnreadableEntryLeavesItForTheSweep(t *testing.T) {
 	be, src, w, _ := studiedUnboundForm(t)
-	path := be.studyEntryPath(src, w)
+	path := be.presentPath(src)
 	garbled := []byte(`{"from": `)
 	if err := os.WriteFile(path, garbled, 0o600); err != nil {
 		t.Fatal(err)
@@ -452,40 +452,5 @@ func TestALastReleaseScansTheBoundFormsOnce(t *testing.T) {
 	}
 	if scans > 1 {
 		t.Fatalf("the last release of a form scanned every bound form %d times", scans)
-	}
-}
-
-func TestAnEntryRemovedWhileTheIndexIsReadIsAbsentNotUnreadable(t *testing.T) {
-	be, err := NewXwalBackend(t.TempDir(), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { be.Close() })
-	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "studied"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws := newWatchers(t, be, 2)
-	for _, w := range ws {
-		if _, err := be.StudyForm(w, src, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gone := trimSigil(ws[0])
-	be.indexListed = func(source string) {
-		if source == src {
-			_ = os.Remove(filepath.Join(be.studyIndexDir(source), gone+".json"))
-		}
-	}
-	ix, err := be.StudyIndexOf(src)
-	be.indexListed = nil
-	if err != nil {
-		t.Fatalf("an entry removed between the listing and its read made the index unreadable: %v", err)
-	}
-	if _, ok := ix.Studiers[gone]; ok {
-		t.Fatal("the removed entry was read back")
-	}
-	if _, ok := ix.Studiers[trimSigil(ws[1])]; !ok {
-		t.Fatal("the other studier's entry was lost")
 	}
 }

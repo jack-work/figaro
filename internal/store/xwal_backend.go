@@ -115,7 +115,6 @@ type XwalBackend struct {
 	going                atomic.Pointer[map[string]int]
 	studyLanded          func(observer, source string)
 	preparedRemoves      sync.Map
-	indexListed          func(source string)
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
 	foldAt               func(point string)
@@ -240,6 +239,7 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 		stage string
 		run   func() error
 	}{
+		{"opening the store: folding studier sets", b.foldStudierSetsAtOpen},
 		{"opening the store: runtime names", b.migrateRuntimeNamesAtOpen},
 		{"opening the store: quotas", b.mirrorQuotasAtOpen},
 		{"opening the store: form migrations", b.runFormMigrationsAtOpen},
@@ -1141,6 +1141,7 @@ func (b *XwalBackend) unlinked(ids []string) {
 		if err := os.Remove(b.metaPath(id)); err != nil && !os.IsNotExist(err) {
 			slog.Warn("tombstone: meta marker not removed", "aria", id, "err", err)
 		}
+		b.forgetPresent(id)
 	}
 }
 

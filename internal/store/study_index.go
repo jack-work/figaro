@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 )
 
@@ -48,25 +49,109 @@ func (b *XwalBackend) studyIndexDir(source string) string {
 }
 
 func (b *XwalBackend) StudiesKeptBy(studier string) []string {
-	sources, err := os.ReadDir(studyIndexRoot(b.root))
-	if err != nil {
-		return nil
-	}
-	name := strings.TrimPrefix(studier, "@") + ".json"
+	bare := strings.TrimPrefix(studier, "@")
 	var kept []string
-	for _, src := range sources {
-		if !src.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(studyIndexRoot(b.root), src.Name(), name)); err == nil {
-			kept = append(kept, sourceID(b, src.Name()))
+	for _, source := range b.indexedSources() {
+		if ix, err := b.StudyIndexOf(source); err == nil {
+			if _, ok := ix.Studiers[bare]; ok {
+				kept = append(kept, sourceID(b, source))
+			}
 		}
 	}
 	return kept
 }
 
-func (b *XwalBackend) studyEntryPath(source, studier string) string {
-	return filepath.Join(b.studyIndexDir(source), strings.TrimPrefix(studier, "@")+".json")
+const (
+	studierPrefix        = "studier."
+	presentUnreadableKey = "unreadable"
+)
+
+func studierKey(studier string) string { return studierPrefix + strings.TrimPrefix(studier, "@") }
+
+func studierSet(present form.Snapshot) (StudyIndex, error) {
+	if raw, ok := present.Get(presentUnreadableKey); ok {
+		return StudyIndex{}, fmt.Errorf("%w: %s", ErrStudyIndexUnreadable, raw)
+	}
+	return studierEntries(present)
+}
+
+func studierEntries(present form.Snapshot) (StudyIndex, error) {
+	ix := StudyIndex{Studiers: map[string]StudyEntry{}}
+	for path, raw := range present.All() {
+		rest, ok := strings.CutPrefix(path, studierPrefix)
+		if !ok {
+			continue
+		}
+		id, field, _ := strings.Cut(rest, ".")
+		e := ix.Studiers[id]
+		var err error
+		switch field {
+		case "from":
+			err = json.Unmarshal(raw, &e.From)
+		case "dropped":
+			err = json.Unmarshal(raw, &e.Dropped)
+		}
+		if err != nil {
+			return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, path, err)
+		}
+		ix.Studiers[id] = e
+	}
+	return ix, nil
+}
+
+func studierAt(present form.Snapshot, studier string) (StudyEntry, bool, error) {
+	ix, err := studierEntries(present)
+	if err != nil {
+		return StudyEntry{}, false, err
+	}
+	e, ok := ix.Studiers[strings.TrimPrefix(studier, "@")]
+	return e, ok, nil
+}
+
+func studierPatch(present form.Snapshot, studier string, e *StudyEntry) (form.Patch, error) {
+	if e == nil {
+		return form.Build(present, nil, []string{studierKey(studier)}), nil
+	}
+	raw, err := json.Marshal(e)
+	if err != nil {
+		return form.Patch{}, err
+	}
+	return form.Build(present, map[string]json.RawMessage{studierKey(studier): raw}, nil), nil
+}
+
+func (b *XwalBackend) presentOf(source string) (form.Snapshot, error) {
+	id := sourceID(b, strings.TrimPrefix(source, "@"))
+	b.mu.Lock()
+	f := b.forms[id]
+	b.mu.Unlock()
+	if f != nil {
+		present, _ := f.Present()
+		return present, nil
+	}
+	present, _, err := (&presentFile{path: b.presentPath(id)}).Load()
+	return present, err
+}
+
+var errSourceGone = errors.New("study index: the source is gone")
+
+func (b *XwalBackend) studiedSource(source string) (string, bool) {
+	if reserved := "@" + strings.TrimPrefix(source, "@"); isReservedForm(reserved) {
+		return reserved, true
+	}
+	return b.liveSource(strings.TrimPrefix(source, "@"))
+}
+
+func (b *XwalBackend) studierWrite(source string, decide Decision) error {
+	id, live := b.studiedSource(source)
+	if !live {
+		return errSourceGone
+	}
+	f, err := b.form(id)
+	if err != nil {
+		return err
+	}
+	_, err = f.ApplyWrite(FormWrite{Decide: decide})
+	return err
 }
 
 func (b *XwalBackend) studyRebasePath(source, studier string) string {
@@ -114,81 +199,57 @@ func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
 	if err := checkIndexIDs(source); err != nil {
 		return StudyIndex{}, err
 	}
-	ix := StudyIndex{Studiers: map[string]StudyEntry{}}
-	dir := b.studyIndexDir(source)
-	ents, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return ix, nil
-	}
+	present, err := b.presentOf(source)
 	if err != nil {
 		return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 	}
-	if hook := b.indexListed; hook != nil {
-		hook(source)
-	}
-	for _, ent := range ents {
-		studier, ok := strings.CutSuffix(ent.Name(), ".json")
-		if !ok {
-			continue
-		}
-		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
-		}
-		ix.Studiers[studier] = e
+	ix, err := studierSet(present)
+	if err != nil {
+		return StudyIndex{}, fmt.Errorf("%s: %w", source, err)
 	}
 	return ix, nil
 }
 
-func readStudyEntry(path string) (StudyEntry, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return StudyEntry{}, err
-	}
-	var e StudyEntry
-	if err := json.Unmarshal(raw, &e); err != nil {
-		return StudyEntry{}, err
-	}
-	return e, nil
-}
-
 func (b *XwalBackend) studyEntry(source, studier string) (StudyEntry, bool, error) {
-	if err := checkIndexIDs(source, studier); err != nil {
+	ix, err := b.StudyIndexOf(source)
+	if err != nil {
 		return StudyEntry{}, false, err
 	}
-	e, err := readStudyEntry(b.studyEntryPath(source, studier))
-	if errors.Is(err, os.ErrNotExist) {
-		return StudyEntry{}, false, nil
-	}
-	return e, err == nil, err
+	e, ok := ix.Studiers[strings.TrimPrefix(studier, "@")]
+	return e, ok, nil
 }
 
 func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error {
 	if err := checkIndexIDs(source, studier); err != nil {
 		return err
 	}
-	return writeJSONSynced(b.studyEntryPath(source, studier), e)
+	return b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		p, err := studierPatch(present, studier, &e)
+		return form.Patch{}, p, err
+	})
 }
 
 func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 	if err := checkIndexIDs(source, studier); err != nil {
 		return err
 	}
-	path := b.studyEntryPath(source, studier)
-	os.Remove(b.studyRebasePath(source, studier))
+	if err := os.Remove(b.studyRebasePath(source, studier)); err == nil {
+		_ = syncDir(b.studyIndexDir(source))
+	}
 	if hook := b.entryRemoving; hook != nil {
 		hook(source, studier)
 	}
-	if err := os.Remove(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
+	err := b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		if _, held, err := studierAt(present, studier); err != nil || !held {
+			return form.Patch{}, form.Patch{}, err
 		}
-		return err
+		p, err := studierPatch(present, studier, nil)
+		return form.Patch{}, p, err
+	})
+	if errors.Is(err, errSourceGone) {
+		return nil
 	}
-	return syncDir(filepath.Dir(path))
+	return err
 }
 
 func writeJSONSynced(path string, v any) error {
@@ -232,16 +293,45 @@ func syncDir(dir string) error {
 }
 
 func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bool, err error) {
-	e, ok, err := b.studyEntry(source, studier)
-	switch {
-	case err != nil:
-		return false, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
-	case ok && !e.Dropped:
-		return false, nil
-	case ok:
-		return false, b.putStudyEntry(source, studier, StudyEntry{From: min(e.From, from)})
+	if err := checkIndexIDs(source, studier); err != nil {
+		return false, err
 	}
-	return true, b.putStudyEntry(source, studier, StudyEntry{From: from})
+	err = b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		added = false
+		e, held, err := studierAt(present, studier)
+		switch {
+		case err != nil:
+			return form.Patch{}, form.Patch{}, err
+		case held && !e.Dropped:
+			return form.Patch{}, form.Patch{}, nil
+		case held:
+			e = StudyEntry{From: min(e.From, from)}
+		default:
+			e, added = StudyEntry{From: from}, true
+		}
+		p, err := studierPatch(present, studier, &e)
+		return form.Patch{}, p, err
+	})
+	if errors.Is(err, errSourceGone) {
+		return false, fmt.Errorf("%s: no such form", source)
+	}
+	return added && err == nil, err
+}
+
+func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) error {
+	err := b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		e, held, err := studierAt(present, studier)
+		if err != nil || !held || e.Dropped == dropped {
+			return form.Patch{}, form.Patch{}, err
+		}
+		e.Dropped = dropped
+		p, err := studierPatch(present, studier, &e)
+		return form.Patch{}, p, err
+	})
+	if errors.Is(err, errSourceGone) {
+		return nil
+	}
+	return err
 }
 
 func (b *XwalBackend) releaseStudy(source, studier string) error {
@@ -252,12 +342,7 @@ func (b *XwalBackend) dropStudy(source, studier string) error {
 	if err := b.MarkStudyRebase(studier, source, false); err != nil {
 		return err
 	}
-	e, ok, err := b.studyEntry(source, studier)
-	if err != nil || !ok || e.Dropped {
-		return err
-	}
-	e.Dropped = true
-	return b.putStudyEntry(source, studier, e)
+	return b.markStudierDropped(source, studier, true)
 }
 
 func (b *XwalBackend) DroppedStudies() map[string][]string {
@@ -282,8 +367,7 @@ func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
 		return err
 	}
 	if b.studierDeclares(studier, source) {
-		e.Dropped = false
-		return b.putStudyEntry(source, studier, e)
+		return b.markStudierDropped(source, studier, false)
 	}
 	if err := b.releasePin(source, studier); err != nil {
 		return err
@@ -421,31 +505,30 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
 		return
 	}
-	dir := b.studyIndexDir(source)
-	ents, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	id, live := b.studiedSource(source)
+	if !live {
+		b.forgetPresent(source)
+		return
+	}
+	present, err := b.presentOf(id)
+	if err != nil {
+		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
+		return
+	}
+	if why, lost := present.Get(presentUnreadableKey); lost {
+		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", string(why))
+	}
+	ix, err := studierEntries(present)
+	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
 		return
 	}
 	held := map[string]bool{}
-	for _, ent := range ents {
-		studier, ok := strings.CutSuffix(ent.Name(), ".json")
-		if !ok || checkIndexIDs(studier) != nil {
+	for studier, e := range ix.Studiers {
+		if checkIndexIDs(studier) != nil {
 			continue
 		}
-		_, isDeclared := declared[studier]
-		e, err := readStudyEntry(filepath.Join(dir, ent.Name()))
-		if err != nil {
-			rebuilt := StudyEntry{From: b.studyStartIn(starts, studier, sourceID(b, source)), Dropped: !isDeclared}
-			if werr := b.putStudyEntry(source, studier, rebuilt); werr != nil {
-				slog.Warn("study index: an unreadable entry not rebuilt", "form", source, "aria", studier, "err", werr)
-			} else {
-				audit.Rebuilt++
-			}
-			held[studier] = true
-			continue
-		}
-		if !isDeclared && !e.Dropped {
+		if _, isDeclared := declared[studier]; !isDeclared && !e.Dropped {
 			removed, err := b.removeStrayEntry(source, studier)
 			if err != nil {
 				slog.Warn("study index: a stray entry not removed", "form", source, "aria", studier, "err", err)
@@ -457,15 +540,22 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		}
 		held[studier] = true
 	}
-	for bare, id := range declared {
+	for bare, studier := range declared {
 		if held[bare] {
 			continue
 		}
-		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStartIn(starts, id, sourceID(b, source))}); err != nil {
-			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", id, "err", err)
+		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStartIn(starts, studier, id)}); err != nil {
+			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", studier, "err", err)
 			continue
 		}
 		audit.Added++
+	}
+}
+
+func (b *XwalBackend) forgetPresent(source string) {
+	path := b.presentPath(strings.TrimPrefix(source, "@"))
+	if err := os.Remove(path); err == nil {
+		_ = syncDir(filepath.Dir(path))
 	}
 }
 
@@ -517,8 +607,8 @@ func (b *XwalBackend) indexedSources() []string {
 	}
 	var out []string
 	for _, e := range ents {
-		if e.IsDir() {
-			out = append(out, e.Name())
+		if source, ok := strings.CutSuffix(e.Name(), ".json"); ok && !e.IsDir() {
+			out = append(out, source)
 		}
 	}
 	return out

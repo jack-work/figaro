@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,14 +43,15 @@ func (p *presentFile) Load() (form.Snapshot, uint64, error) {
 		return form.Snapshot{}, 0, err
 	}
 	var rec presentRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		return form.Snapshot{}, 0, fmt.Errorf("%s: %w", p.path, err)
-	}
 	var snap form.Snapshot
-	if len(rec.Present) > 0 {
-		if err := json.Unmarshal(rec.Present, &snap); err != nil {
-			return form.Snapshot{}, 0, fmt.Errorf("%s: %w", p.path, err)
-		}
+	err = json.Unmarshal(raw, &rec)
+	if err == nil && len(rec.Present) > 0 {
+		err = json.Unmarshal(rec.Present, &snap)
+	}
+	if err != nil {
+		slog.Warn("form present state unreadable: kept as unreadable until rebuilt", "path", p.path, "err", err)
+		why, _ := json.Marshal(err.Error())
+		return form.Snapshot{}.SetPath(presentUnreadableKey, why), 0, nil
 	}
 	return snap, rec.Version, nil
 }
@@ -99,6 +101,10 @@ func (p *presentFile) Commit(version uint64) error {
 
 func (b *XwalBackend) presentPath(id string) string {
 	return filepath.Join(studyIndexRoot(b.root), strings.TrimPrefix(id, "@")+".json")
+}
+
+func (l *compactingStumpLog) PresentStore() PresentStore {
+	return &presentFile{path: filepath.Join(studyIndexRoot(l.store.root), strings.TrimPrefix(l.stump, "@")+".json")}
 }
 
 func (l *xwalFormLog) PresentStore() PresentStore {

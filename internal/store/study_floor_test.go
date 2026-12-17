@@ -65,7 +65,7 @@ func studiedBoardWithoutIndex(t *testing.T, damage func(path string)) (*XwalBack
 	start, _ := startOf(b, id, w)
 	patchBoard(t, b, id, 50, 400)
 	settleCheckpoints(t, b, id)
-	path := b.studyEntryPath(id, w)
+	path := b.presentPath(id)
 	b.Close()
 	damage(path)
 	again, err := NewXwalBackend(dir, 64<<10)

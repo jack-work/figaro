@@ -649,7 +649,7 @@ func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
 	}
 	stale := &owedCheck{b: be, declared: map[string][]string{trimSigil(src): {ws[1]}}}
 	be.collectHusk(src, stale.owed)
-	if _, err := os.Stat(filepath.Join(be.studyIndexDir(src), trimSigil(ws[1])+".json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(be.presentPath(src)); !os.IsNotExist(err) {
 		t.Fatalf("a second look at an unlinked husk wrote a study entry for it: %v", err)
 	}
 }

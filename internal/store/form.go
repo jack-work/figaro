@@ -709,7 +709,8 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 }
 
 func (f *Form) judge(st *formState, w *formWrite) formResult {
-	if f.sealed.Load() && !w.rename {
+	sealed := f.sealed.Load() && !w.rename
+	if sealed && (!w.patch.IsIdentity() || w.present.IsIdentity() && w.decide == nil) {
 		return formResult{version: st.version, err: errSealed}
 	}
 	if w.ifVersion != 0 && st.version != w.ifVersion {
@@ -726,6 +727,9 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 			return formResult{version: st.version, err: err}
 		}
 		patch, present = form.Merge(patch, decided), form.Merge(present, decidedPresent)
+		if sealed && !patch.IsIdentity() {
+			return formResult{version: st.version, err: errSealed}
+		}
 	}
 	if !present.IsIdentity() {
 		res := f.judgePatched(st, w, patch)
