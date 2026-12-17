@@ -123,6 +123,7 @@ type Plan struct {
 	Recursive bool
 	Lift      bool
 	IfVersion Version
+	FormAt    uint64
 	Consent   *Consent
 	Retires   bool
 
@@ -195,7 +196,7 @@ type Engine interface {
 	Placement(id string) (zone string, deadlineMS int64)
 	WriteDrawn(set map[string]string, remove []string) error
 	MoveStorage(id, under string) error
-	Remove(id string, recursive bool, expect []string, pins map[string]string) error
+	Remove(id string, recursive bool, expect []string, pins map[string]string, formAt uint64) error
 }
 
 var (
@@ -1191,7 +1192,7 @@ func (h *Hierarchy) commit(p Plan) (Plan, error) {
 					}
 				}
 			}
-			return h.eng.Remove(p.Node, p.Recursive || p.Op == Sweep || p.Op == Purge, p.Delete, pins)
+			return h.eng.Remove(p.Node, p.Recursive || p.Op == Sweep || p.Op == Purge, p.Delete, pins, p.FormAt)
 		})
 		return p, err
 	}

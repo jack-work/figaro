@@ -190,7 +190,7 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.h.rebuildArias(w)
-	if err := r.backend.HierarchyEngine().Remove(ids[3], false, nil, nil); err != nil {
+	if err := r.backend.HierarchyEngine().Remove(ids[3], false, nil, nil, 0); err != nil {
 		t.Fatal(err)
 	}
 	r.h.rebuildArias(w)

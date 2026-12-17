@@ -1355,7 +1355,11 @@ See ` + "`figaro help outfits`" + ` for the outfit syntax.`,
 				runFormLs(ld, ctx.BoolFlag("json"))
 				return nil
 			case "rm":
-				runKill(ld, "", args[1:], ctx.BoolFlag("recursive"), false, true, "")
+				ifVersion, err := parseIfVersion(ctx.Flag("if-version"))
+				if err != nil {
+					return err
+				}
+				runFormRm(ld, args[1:], ctx.BoolFlag("recursive"), ifVersion)
 				return nil
 			case "set":
 				return runFormSet(ld, ctx.Flag("id"), args[1:])

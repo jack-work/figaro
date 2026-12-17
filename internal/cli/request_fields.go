@@ -32,6 +32,7 @@ var requestFieldCapabilities = map[string]rpc.Capability{
 	"ForkRequest.Fresh":               rpc.CapForkFresh,
 	"ReadRequest.Until":               rpc.CapReadUntil,
 	"QuaRequest.Exact":                rpc.CapLogExact,
+	"KillRequest.IfVersion":           rpc.CapKillIfVer,
 }
 
 type quaer interface {

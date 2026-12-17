@@ -84,6 +84,7 @@ const (
 	CapForkFresh   Capability = "fork.fresh"
 	CapSeat        Capability = "seat"
 	CapPlace       Capability = "place"
+	CapKillIfVer   Capability = "kill.if_version"
 )
 
 // ForkResponse: the parent freezes and keeps its id as a read-only index
@@ -275,6 +276,7 @@ type KillRequest struct {
 	KeepChildren bool   `json:"keep_children,omitempty"`
 	Now          bool   `json:"now,omitempty"`
 	GraceMS      int64  `json:"grace_ms,omitempty"`
+	IfVersion    uint64 `json:"if_version,omitempty"`
 }
 
 type ReapedRestoreRequest struct {

@@ -16,7 +16,7 @@ func (b *XwalBackend) CollectSupersededDefaultForms() []string {
 		n, exists := b.store.Node(id)
 		if exists {
 			v, err := b.FormVersion(id)
-			if err != nil || v != rec.BirthVersion || n.Kind != KindForm || !b.collectUnstudiedAt(id) {
+			if err != nil || v != rec.BirthVersion || n.Kind != KindForm || !b.collectUnstudiedAt(id, rec.BirthVersion) {
 				continue
 			}
 			collected = append(collected, id)

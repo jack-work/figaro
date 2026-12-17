@@ -270,7 +270,7 @@ func (e ttlFakeEngine) MoveStorage(string, string) error { return hierarchy.ErrU
 func (e ttlFakeEngine) WriteDrawn(map[string]string, []string) error {
 	return hierarchy.ErrUnsupported
 }
-func (e ttlFakeEngine) Remove(string, bool, []string, map[string]string) error {
+func (e ttlFakeEngine) Remove(string, bool, []string, map[string]string, uint64) error {
 	return hierarchy.ErrUnsupported
 }
 

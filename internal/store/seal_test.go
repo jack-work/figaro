@@ -1,8 +1,10 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -151,7 +153,7 @@ func TestAnOpenFinishesTheUnlinkTheSealRecorded(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			husk, err := be.sealDeleted(src, false)
+			husk, err := be.sealDeleted(src, false, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,3 +186,73 @@ func TestAnOpenFinishesTheUnlinkTheSealRecorded(t *testing.T) {
 		})
 	}
 }
+
+func TestAConditionalDeleteSealsOnlyAtTheVersionItRead(t *testing.T) {
+	cases := []struct {
+		name     string
+		between  string
+		children int
+		wantErr  error
+		wantHere bool
+		wantHusk bool
+	}{
+		{name: "nothing between the read and the rm: unlinked"},
+		{name: "a patched write between: refused naming the version, nothing sealed",
+			between: "write", wantErr: ErrFormMoved, wantHere: true},
+		{name: "a study between: not refused, the form is kept as a husk",
+			between: "study", wantHere: true, wantHusk: true},
+		{name: "a form with a child: refused, nothing sealed",
+			children: 1, wantErr: errConditionalSet, wantHere: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			be, err := NewXwalBackend(t.TempDir(), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { be.Close() })
+			src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < tc.children; i++ {
+				if _, _, err := be.CreateForm(src, setPatch(map[string]string{"brief": "child"})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read, err := be.FormVersion(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc.between {
+			case "write":
+				if _, err := be.ApplyForm(src, setPatch(map[string]string{"brief": "changed"})); err != nil {
+					t.Fatal(err)
+				}
+			case "study":
+				if _, err := be.StudyForm(newWatchers(t, be, 1)[0], src, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = be.HierarchyEngine().Remove(src, tc.children > 0, nil, nil, read)
+			if tc.wantErr == errConditionalSet {
+				if err == nil || !strings.Contains(err.Error(), "a conditional delete takes one form") {
+					t.Fatalf("err %v, want the one-form refusal", err)
+				}
+			} else if !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
+				t.Fatalf("err %v, want %v", err, tc.wantErr)
+			}
+			_, here := be.store.trunks.Kind(src)
+			if here != tc.wantHere || be.IsHusk(src) != tc.wantHusk {
+				t.Fatalf("here %v husk %v, want here %v husk %v", here, be.IsHusk(src), tc.wantHere, tc.wantHusk)
+			}
+			if tc.wantErr != nil {
+				if f, err := be.form(src); err != nil || f.Tombstoned() {
+					t.Fatalf("a refused conditional delete sealed the form (%v)", err)
+				}
+			}
+		})
+	}
+}
+
+var errConditionalSet = errors.New("a conditional delete takes one form")

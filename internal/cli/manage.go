@@ -893,6 +893,18 @@ func runKill(loaded *config.Loaded, idFlag string, args []string, recursive, kee
 	runKillRequest(loaded, req)
 }
 
+func runFormRm(loaded *config.Loaded, args []string, recursive bool, ifVersion uint64) {
+	if len(args) == 0 {
+		dieUsage("usage: figaro form rm <id> [-r] [--if-version <n>]")
+	}
+	req, err := killRequest(args[0], recursive, false, true, "")
+	if err != nil {
+		dieUsage("form rm: %s", err)
+	}
+	req.IfVersion = ifVersion
+	runKillRequest(loaded, req)
+}
+
 func killRequest(id string, recursive, keep, now bool, when string) (rpc.KillRequest, error) {
 	req := rpc.KillRequest{FigaroID: id, Recursive: recursive, KeepChildren: keep, Now: now}
 	if recursive && keep {
@@ -925,6 +937,9 @@ func runKillRequest(loaded *config.Loaded, req rpc.KillRequest) {
 	WithAngelus(loaded, func(acli *sdk.Angelus) error {
 		ctx, cancel := commandContext()
 		defer cancel()
+		if err := refuseUnknownFields(req); err != nil {
+			die("kill: %s", err)
+		}
 		resp, err := acli.Kill(ctx, req)
 		if err != nil {
 			die("kill: %s", err)

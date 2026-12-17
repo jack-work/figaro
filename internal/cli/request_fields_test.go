@@ -129,3 +129,31 @@ func TestAGatedFieldIsRefusedWhenItIsSetAndTheDaemonLacksIt(t *testing.T) {
 		t.Fatalf("images to a daemon without %s: %v", rpc.CapQuaImages, err)
 	}
 }
+
+// An older daemon drops if_version without a word and removes the form
+// unconditionally, so the rm is refused before it is sent.
+func TestAConditionalRmIsRefusedToADaemonWithoutTheCapability(t *testing.T) {
+	cases := []struct {
+		name    string
+		caps    []rpc.Capability
+		req     rpc.KillRequest
+		refused bool
+	}{
+		{"conditional, daemon reports kill.if_version", []rpc.Capability{rpc.CapKillIfVer}, rpc.KillRequest{FigaroID: "@a", Now: true, IfVersion: 3}, false},
+		{"conditional, daemon reports nothing", nil, rpc.KillRequest{FigaroID: "@a", Now: true, IfVersion: 3}, true},
+		{"unconditional, daemon reports nothing", nil, rpc.KillRequest{FigaroID: "@a", Now: true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetDaemonSeen(t)
+			sawDaemon("the daemon", daemonIdentity{build: "b", release: "0.104.3", protocol: 2, caps: tc.caps}, "a")
+			err := refuseUnknownFields(tc.req)
+			if (err != nil) != tc.refused {
+				t.Fatalf("refuseUnknownFields = %v, refused want %v", err, tc.refused)
+			}
+			if tc.refused && !strings.Contains(err.Error(), string(rpc.CapKillIfVer)) {
+				t.Fatalf("the refusal must name the capability: %v", err)
+			}
+		})
+	}
+}

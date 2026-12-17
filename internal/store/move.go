@@ -271,7 +271,7 @@ func (b *XwalBackend) sealMoved(id string, told []string) error {
 	for _, s := range told {
 		tellers[strings.TrimPrefix(s, "@")] = true
 	}
-	_, err = f.seal("moved", func(_, present form.Snapshot) (bool, error) {
+	_, err = f.seal("moved", 0, func(_, present form.Snapshot) (bool, error) {
 		ix, err := studierEntries(present)
 		if err != nil {
 			return false, err

@@ -56,7 +56,7 @@ func (e treeEngine) WriteDrawn(set map[string]string, remove []string) error {
 	return e.x.Write(set, remove)
 }
 func (e treeEngine) MoveStorage(string, string) error { return hierarchy.ErrStorageRefused }
-func (e treeEngine) Remove(string, bool, []string, map[string]string) error {
+func (e treeEngine) Remove(string, bool, []string, map[string]string, uint64) error {
 	return hierarchy.ErrUnsupported
 }
 

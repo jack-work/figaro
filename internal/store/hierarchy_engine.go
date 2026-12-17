@@ -170,7 +170,7 @@ func (e *hierarchyEngine) prepared(id string) ([]string, bool) {
 	return taken, true
 }
 
-func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string) error {
+func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string, formAt uint64) error {
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
@@ -187,7 +187,10 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if expect != nil && !sameIDs(set, expect) {
 		return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
 	}
-	keep, err := e.b.sealForDelete(set)
+	if formAt != 0 && len(set) > 1 {
+		return fmt.Errorf("delete %s at version %d: a conditional delete takes one form, and this one has %d below it", id, formAt, len(set)-1)
+	}
+	keep, err := e.b.sealForDelete(set, formAt)
 	if err != nil {
 		return err
 	}
@@ -208,7 +211,7 @@ func (b *XwalBackend) leavesFirst(set []string) []string {
 	return order
 }
 
-func (b *XwalBackend) sealForDelete(set []string) (map[string]bool, error) {
+func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]bool, error) {
 	keep := map[string]bool{}
 	for _, t := range b.leavesFirst(set) {
 		if !huskKind(b.store.trunks.Kind(t)) {
@@ -218,7 +221,7 @@ func (b *XwalBackend) sealForDelete(set []string) (map[string]bool, error) {
 		for _, k := range b.store.tree.DeleteSet(t) {
 			force = force || (k != t && keep[k])
 		}
-		husk, err := b.sealDeleted(t, force)
+		husk, err := b.sealDeleted(t, force, formAt)
 		if err != nil {
 			return nil, fmt.Errorf("delete %s: %w", t, err)
 		}
@@ -229,13 +232,16 @@ func (b *XwalBackend) sealForDelete(set []string) (map[string]bool, error) {
 	return keep, nil
 }
 
-func (b *XwalBackend) sealDeleted(id string, force bool) (bool, error) {
+func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, error) {
 	f, err := b.form(id)
+	if err != nil && formAt != 0 {
+		return false, err
+	}
 	if err != nil {
 		present, perr := b.presentOf(id)
 		return force || perr != nil || studiedIn(present), nil
 	}
-	return f.seal("deleted", func(_, present form.Snapshot) (bool, error) { return force || studiedIn(present), nil })
+	return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || studiedIn(present), nil })
 }
 
 func (b *XwalBackend) huskSealed(set []string, keep map[string]bool, pins map[string]string) error {

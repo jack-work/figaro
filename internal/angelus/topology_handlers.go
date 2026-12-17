@@ -1201,6 +1201,9 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if req.Recursive && req.KeepChildren {
 		return nil, fmt.Errorf("kill %s: -r takes its children and --keep-children lifts them; ask for one", req.FigaroID)
 	}
+	if req.IfVersion != 0 && (!req.Now || req.Recursive || req.KeepChildren) {
+		return nil, fmt.Errorf("rm %s --if-version: a conditional rm takes one form, now: a recursive rm would seal the members before the named form's version is judged, and a deferred one would judge it at the purge", req.FigaroID)
+	}
 	by, err := h.angelus.topologyPrincipal(ctx)
 	if err != nil {
 		return nil, err
@@ -1246,8 +1249,13 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, checked.Delete) {
 		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group, checked.Delete)
 	}
+	if req.IfVersion != 0 {
+		if v, err := h.angelus.Backend.FormVersion(req.FigaroID); err == nil && v != req.IfVersion {
+			return nil, fmt.Errorf("rm %s: %w: at version %d, not %d: re-read and retry", req.FigaroID, store.ErrFormMoved, v, req.IfVersion)
+		}
+	}
 	roles := h.angelus.rolesIn(checked.Delete)
-	removed, err := h.removeAria(ctx, by, hierarchy.Plan{Op: hierarchy.Kill, Node: req.FigaroID, Recursive: req.Recursive, Lift: req.KeepChildren, Delete: expect})
+	removed, err := h.removeAria(ctx, by, hierarchy.Plan{Op: hierarchy.Kill, Node: req.FigaroID, Recursive: req.Recursive, Lift: req.KeepChildren, Delete: expect, FormAt: req.IfVersion})
 	if err != nil {
 		return nil, err
 	}

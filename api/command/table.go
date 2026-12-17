@@ -541,6 +541,7 @@ var table = []Command{
 			{Long: "tree", Subwords: []string{"outfit"}, Help: "outfit: print the layer closure and exit; applies nothing"},
 			{Long: "refresh", Subwords: []string{"outfit"}, Help: "outfit: re-read outfits and config from disk"},
 			{Long: "recursive", Subwords: []string{"rm"}, Help: "rm: also remove the form's live branches"},
+			{Long: "if-version", Value: Word, Subwords: []string{"rm"}, Help: "rm: refuse unless the form still stands at this version (state show --version prints it); a form someone studies is kept as a husk"},
 			{Long: "key", Short: "k", Value: Key, Subwords: []string{"log"}, Repeats: true, Help: "log: only changes at, under or over this path; a segment may be *; repeats"},
 			{Long: "since", Value: Word, Subwords: []string{"log"}, Help: "log: a version (records after it) or a time: RFC 3339, 6h, 30d"},
 			{Long: "limit", Short: "n", Value: Count, Subwords: []string{"log"}, Help: "log: only the newest N records"},

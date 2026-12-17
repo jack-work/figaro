@@ -73,13 +73,13 @@ func sealedForUnlink(snap form.Snapshot) bool {
 	return form.RuntimeHas(snap, TombstoneKey) && ok && string(raw) == "false"
 }
 
-func (f *Form) seal(reason string, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
+func (f *Form) seal(reason string, ifVersion uint64, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
 	why, err := json.Marshal(reason)
 	if err != nil {
 		return false, err
 	}
 	var husk bool
-	t, err := f.submit(&formWrite{priv: true, sealing: true, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+	t, err := f.submit(&formWrite{priv: true, sealing: true, ifVersion: ifVersion, decide: func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
 		if sealed, kept := sealedFor(patched); sealed {
 			husk = kept
 			return form.Patch{}, form.Patch{}, nil

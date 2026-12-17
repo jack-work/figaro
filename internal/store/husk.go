@@ -183,7 +183,7 @@ func (b *XwalBackend) atRemoveStage(id, stage string) {
 
 var errStillStudied = errors.New("a studier holds the form")
 
-func (b *XwalBackend) collectUnstudiedAt(id string) bool {
+func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	if len(b.store.tree.DeleteSet(id)) > 1 {
 		return false
 	}
@@ -191,7 +191,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string) bool {
 	if err != nil {
 		return false
 	}
-	if _, err := f.seal("deleted", func(_, present form.Snapshot) (bool, error) {
+	if _, err := f.seal("deleted", version, func(_, present form.Snapshot) (bool, error) {
 		if studiedIn(present) {
 			return false, errStillStudied
 		}

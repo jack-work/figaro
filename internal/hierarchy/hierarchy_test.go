@@ -124,7 +124,7 @@ func (f *fakeEngine) MoveStorage(id, under string) error {
 	return nil
 }
 
-func (f *fakeEngine) Remove(id string, _ bool, expect []string, pins map[string]string) error {
+func (f *fakeEngine) Remove(id string, _ bool, expect []string, pins map[string]string, _ uint64) error {
 	if f.removeErr != nil {
 		return f.removeErr
 	}

@@ -24,7 +24,7 @@ func parseIfVersion(raw string) (uint64, error) {
 	}
 	n, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil || n == 0 {
-		return 0, fmt.Errorf("set: --if-version takes a form version, a positive integer: %q", raw)
+		return 0, fmt.Errorf("--if-version takes a form version, a positive integer: %q", raw)
 	}
 	return n, nil
 }
