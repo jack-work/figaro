@@ -569,7 +569,7 @@ func Run() {
 	})
 	a.Models.Form().OnCommit(func(store.Commit) { go a.PublishModelFacts() })
 	a.Go("model catalog", func() { a.Models.Run(ctx) })
-	go warmRoutes(build, catalogProviders(loaded))
+	warmRoutes(ctx, a, build, catalogProviders(loaded))
 
 	if err := federate(ctx, a, loaded); err != nil {
 		slog.Error("angelus peers", "err", err)
@@ -753,16 +753,21 @@ func webAuthenticator(name, listen, cliEndpoint string, cfg config.AuthzConfig, 
 	return nil, fmt.Errorf("authn %q: want \"upstream\" or \"bearer\"", name)
 }
 
-func warmRoutes(build angelus.ProviderFactory, names []string) {
-	for _, name := range names {
-		p, err := build(name, providerPkg.Knobs{})
-		if err != nil {
-			continue
+func warmRoutes(ctx context.Context, a *angelus.Angelus, build angelus.ProviderFactory, names []string) {
+	a.Go("route warm", func() {
+		for _, name := range names {
+			if ctx.Err() != nil {
+				return
+			}
+			p, err := build(name, providerPkg.Knobs{})
+			if err != nil {
+				continue
+			}
+			if w, ok := p.(interface{ Warm() }); ok {
+				w.Warm()
+			}
 		}
-		if w, ok := p.(interface{ Warm() }); ok {
-			w.Warm()
-		}
-	}
+	})
 }
 
 func catalogProviders(loaded *config.Loaded) []string {
