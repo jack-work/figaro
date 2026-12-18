@@ -67,6 +67,10 @@ func studiedBoardWithoutIndex(t *testing.T, damage func(path string)) (*XwalBack
 	settleCheckpoints(t, b, id)
 	path := b.presentPath(id)
 	b.Close()
+	folded := &presentFile{path: path}
+	if snap, v, err := folded.Load(); err != nil || folded.Reset(snap, v) != nil {
+		t.Fatalf("the present log could not be folded for the fixture: %v", err)
+	}
 	damage(path)
 	again, err := NewXwalBackend(dir, 64<<10)
 	if err != nil {

@@ -154,6 +154,7 @@ type formResult struct {
 	presentVersion uint64
 	present        bool
 	nextPresent    form.Snapshot
+	presentApplied form.Patch
 	applied        message.Patch
 	next           form.Snapshot
 	err            error
@@ -613,10 +614,16 @@ func (f *Form) runBatch(batch []*formWrite) {
 		}
 	}
 
+	var delta form.Patch
 	if published.present != stored.present {
 		folded := *published
 		folded.presentVersion = stored.presentVersion + 1
 		published = &folded
+		for _, w := range batch {
+			if w.result.err == nil && w.result.present {
+				delta = form.Merge(delta, w.result.presentApplied)
+			}
+		}
 	}
 	for _, w := range batch {
 		if w.result.err == nil {
@@ -625,8 +632,13 @@ func (f *Form) runBatch(batch []*formWrite) {
 	}
 	keepPresent := f.presentStore != nil && published.presentVersion != stored.presentVersion
 	if keepPresent {
-		if err := f.presentStore.Stage(published.present, published.presentVersion); err != nil {
+		change := PresentChange{Snapshot: published.present, Version: published.presentVersion, Delta: delta, At: published.version, Unsynced: mustSync}
+		if err := f.presentStore.Stage(change); err != nil {
 			f.reject(batch, events, "form present state", err)
+			return
+		}
+		if err := f.presentStore.Commit(published.presentVersion); err != nil {
+			f.rejectPresent(batch, events, stored, err)
 			return
 		}
 	}
@@ -635,13 +647,11 @@ func (f *Form) runBatch(batch []*formWrite) {
 		err := f.log.SyncThrough(lastRecord)
 		figOtel.RecordSync(context.Background(), time.Since(started), len(events))
 		if err != nil {
+			if keepPresent {
+				f.rejectPresent(batch, events, stored, err)
+				return
+			}
 			f.reject(batch, events, "form sync", err)
-			return
-		}
-	}
-	if keepPresent {
-		if err := f.presentStore.Commit(published.presentVersion); err != nil {
-			f.reject(batch, events, "form present state", err)
 			return
 		}
 	}
@@ -654,6 +664,13 @@ func (f *Form) runBatch(batch []*formWrite) {
 	if lastRecord != 0 {
 		f.maybeCheckpoint()
 	}
+}
+
+func (f *Form) rejectPresent(batch []*formWrite, events []Commit, stored *formState, err error) {
+	if rerr := f.presentStore.Reset(stored.present, stored.presentVersion); rerr != nil {
+		f.failed.Store(&formFailure{err: fmt.Errorf("%w: a batch failed (%v) and its present state could not be taken back: %w", ErrFormUnavailable, err, rerr)})
+	}
+	f.reject(batch, events, "form sync", err)
 }
 
 func (f *Form) reject(batch []*formWrite, events []Commit, what string, err error) {
@@ -706,7 +723,7 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 	next.patches, next.trimmed, next.windowBytes = trimPatches(
 		append(st.patches, VersionedPatch{Version: version, Patch: res.applied}), st.trimmed,
 		st.windowBytes+int64(res.applied.ApproxBytes()))
-	return next, formResult{version: version, applied: res.applied}, true
+	return next, formResult{version: version, applied: res.applied, present: res.present, presentApplied: res.presentApplied}, true
 }
 
 func (f *Form) judge(st *formState, w *formWrite) formResult {
@@ -741,7 +758,7 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 			return formResult{version: st.version, err: ErrReservedFormKey}
 		}
 		nextPresent, applied := st.present.ApplyEffective(present)
-		res.present, res.nextPresent = !applied.IsIdentity(), nextPresent
+		res.present, res.nextPresent, res.presentApplied = !applied.IsIdentity(), nextPresent, applied
 		return res
 	}
 	return f.judgePatched(st, w, patch)

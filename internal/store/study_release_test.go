@@ -295,6 +295,11 @@ func TestAReconcileThatCannotWriteCountsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	sidecar := (&presentFile{path: be.presentPath(src)}).logPath()
+	if err := os.Chmod(sidecar, 0o400); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(sidecar, 0o600) })
 	if audit := be.ReconcileStudyIndex(); audit.Added != 0 {
 		t.Fatalf("a write that failed was counted: %+v", audit)
 	}

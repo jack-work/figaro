@@ -185,10 +185,7 @@ func TestTheOpenFoldsPerStudierEntriesIntoTheSourcesFile(t *testing.T) {
 					set[studierKey(id)] = raw
 				}
 				pf := &presentFile{path: filepath.Join(studyIndexRoot(root), bare+".json")}
-				if err := pf.Stage(form.FromMap(set), 1); err != nil {
-					t.Fatal(err)
-				}
-				if err := pf.Commit(1); err != nil {
+				if err := pf.Reset(form.FromMap(set), 1); err != nil {
 					t.Fatal(err)
 				}
 			}

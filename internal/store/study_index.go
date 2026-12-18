@@ -592,9 +592,13 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 }
 
 func (b *XwalBackend) forgetPresent(source string) {
-	path := b.presentPath(strings.TrimPrefix(source, "@"))
-	if err := os.Remove(path); err == nil {
-		_ = syncDir(filepath.Dir(path))
+	file := &presentFile{path: b.presentPath(strings.TrimPrefix(source, "@"))}
+	removed := false
+	for _, path := range []string{file.path, file.logPath()} {
+		removed = os.Remove(path) == nil || removed
+	}
+	if removed {
+		_ = syncDir(filepath.Dir(file.path))
 	}
 }
 
@@ -646,9 +650,13 @@ func (b *XwalBackend) indexedSources() []string {
 	}
 	var out []string
 	for _, e := range ents {
-		if source, ok := strings.CutSuffix(e.Name(), ".json"); ok && !e.IsDir() {
+		name := strings.TrimSuffix(e.Name(), ".log")
+		if source, ok := strings.CutSuffix(name, ".json"); ok && !e.IsDir() {
 			out = append(out, source)
+		} else if name != e.Name() && !e.IsDir() {
+			out = append(out, name)
 		}
 	}
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }

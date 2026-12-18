@@ -90,11 +90,7 @@ func (b *XwalBackend) foldStudierDir(source string) error {
 		}
 	}
 	if len(keep) > 0 {
-		next := present.Apply(form.Build(present, keep, nil))
-		if err := file.Stage(next, version+1); err != nil {
-			return err
-		}
-		if err := file.Commit(version + 1); err != nil {
+		if err := file.Reset(present.Apply(form.Build(present, keep, nil)), version+1); err != nil {
 			return err
 		}
 	}
