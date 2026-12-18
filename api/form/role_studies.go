@@ -9,6 +9,11 @@ import (
 
 const RoleStudiesKey = "system.role_studies"
 
+const (
+	RolePendingStudyKey    = "runtime.role_studies_pending"
+	RoleUnresolvedStudyKey = "runtime.role_studies_unresolved"
+)
+
 type DeclaredStudy struct {
 	Form  string
 	Whole bool

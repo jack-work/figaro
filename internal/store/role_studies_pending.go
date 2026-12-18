@@ -7,11 +7,6 @@ import (
 	"github.com/jack-work/figaro/api/form"
 )
 
-const (
-	pendingStudyKey    = "runtime.role_studies_pending"
-	unresolvedStudyKey = "runtime.role_studies_unresolved"
-)
-
 type PendingStudy struct {
 	Holder string
 	Role   string
@@ -43,17 +38,17 @@ func (b *XwalBackend) writeHolderKey(holder, path string, value json.RawMessage)
 
 func (b *XwalBackend) MarkRoleStudyPending(holder, role, source string) error {
 	raw, _ := json.Marshal(role)
-	return b.writeHolderKey(holder, pendingStudyKey+"."+source, raw)
+	return b.writeHolderKey(holder, form.RolePendingStudyKey+"."+source, raw)
 }
 
 func (b *XwalBackend) ClearRoleStudyPending(holder, source string) error {
-	_, err := b.ApplyFormPrivileged(holder, form.Build(form.Snapshot{}, nil, []string{pendingStudyKey + "." + source}))
+	_, err := b.ApplyFormPrivileged(holder, form.Build(form.Snapshot{}, nil, []string{form.RolePendingStudyKey + "." + source}))
 	return err
 }
 
 func (b *XwalBackend) SetRoleStudyUnresolved(holder, source, why string) error {
 	raw, _ := json.Marshal(why)
-	return b.writeHolderKey(holder, unresolvedStudyKey+"."+source, raw)
+	return b.writeHolderKey(holder, form.RoleUnresolvedStudyKey+"."+source, raw)
 }
 
 func (b *XwalBackend) RoleStudiesPending(source string) ([]PendingStudy, error) {
@@ -66,7 +61,7 @@ func (b *XwalBackend) RoleStudiesPending(source string) ([]PendingStudy, error) 
 		if err != nil {
 			continue
 		}
-		raw, ok := snap.Get(pendingStudyKey)
+		raw, ok := snap.Get(form.RolePendingStudyKey)
 		if !ok {
 			continue
 		}

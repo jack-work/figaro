@@ -87,7 +87,8 @@ func TestTheNamedKeysCarryTheirWriterClass(t *testing.T) {
 		form.WriterLineage: {form.ScopesKey, form.FanoutMaxChildrenKey, form.FanoutQuotaKey, form.FanoutMintKey, "system.sandbox"},
 		form.WriterRuntime: {form.FailureReasonKey, form.FailureCategoryKey, form.FailureTurnKey, form.FailureAtKey, "system.forked_from", "system.studies", "system.tombstone", "system.checkpoint.marks", "system.succession_warned",
 			form.ForkedFromKey, form.StudiesKey, form.TombstoneKey, form.CheckpointMarksKey, form.SuccessionWarnedKey, form.RetiredKey, "runtime", "runtime.anything.below",
-			form.StudyKeysKey, form.StudyGlobPath("@f", form.WholeFormGlob), form.StudyGlobPath("@f", "queue.**")},
+			form.StudyKeysKey, form.StudyGlobPath("@f", form.WholeFormGlob), form.StudyGlobPath("@f", "queue.**"),
+			form.RolePendingStudyKey, form.RolePendingStudyKey + ".@f", form.RoleUnresolvedStudyKey, form.RoleUnresolvedStudyKey + ".@f"},
 		form.WriterOwner: {form.GrantsKey, "system.provider", "system.model", "system.ttl", "system.retired", "system.retention.mode", "system.methods.pick.key"},
 		form.WriterSelf:  {"system.cwd", "system.cache_control", "system.checkpoint.every_patches", "mantra", "datetime", "system.fanout"},
 	} {
