@@ -118,20 +118,22 @@ func refuseLengthenedLifetime(plan succeedPlan, pred string, board form.Snapshot
 	if caller == "" || plan.ttl <= 0 {
 		return nil
 	}
-	v := board.Lookup(store.SystemTTLKey)
-	if v == nil {
+	raw, ok := board.Get(store.SystemTTLKey)
+	if !ok {
 		return nil
 	}
-	held, err := store.ParseTTL(*v)
-	if err != nil || held <= 0 {
+	held := form.ScalarString(raw)
+	end, _ := store.ParseTTL(store.TTLFromRetirement(createdAt, plan.ttl, now))
+	shortens, err := form.LifetimeShortens(held, store.TTLFromRetirement(createdAt, plan.ttl, now.Add(succeedTimeout)))
+	if err != nil {
+		return fmt.Errorf("%s cannot be checked against the system.ttl %s of %s (%v), and the tools of figaro %s only shorten a lifetime, so that last step would be refused; nothing moved. Have the owner set a valid system.ttl on it first",
+			plan.windowName(), raw, ariaName(pred), err, ariaName(caller))
+	}
+	if shortens {
 		return nil
 	}
-	want, err := store.ParseTTL(store.TTLFromRetirement(createdAt, plan.ttl, now))
-	if err != nil || want <= held {
-		return nil
-	}
-	return fmt.Errorf("%s would end %s %s after its birth, later than its system.ttl %s, and the tools of figaro %s only shorten a lifetime, so that last step would be refused; nothing moved. Retire it within its lifetime with --ttl, or have the owner lengthen its system.ttl first",
-		plan.windowName(), ariaName(pred), shortDuration(want), *v, ariaName(caller))
+	return fmt.Errorf("%s would end %s about %s after its birth, not before its system.ttl %s with %s to spare, and the tools of figaro %s only shorten a lifetime, so that last step would be refused; nothing moved. Retire it within its lifetime with --ttl, or have the owner lengthen its system.ttl first",
+		plan.windowName(), ariaName(pred), shortDuration(end), held, shortDuration(succeedTimeout), ariaName(caller))
 }
 
 func lifetimeRefusal(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, pred *rpc.FigaroInfoResponse) error {
@@ -739,7 +741,7 @@ func runSucceed(plan succeedPlan, asJSON bool) error {
 		return fmt.Errorf("connect angelus: %w", err)
 	}
 	defer acli.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), succeedTimeout)
 	defer cancel()
 	progress := func(s string) {
 		if !asJSON {
@@ -768,11 +770,11 @@ func runSucceed(plan succeedPlan, asJSON bool) error {
 	return nil
 }
 
-const succeedPagerTimeout = 2 * time.Minute
+const succeedTimeout = 2 * time.Minute
 
 func (in *interactiveInput) commandSucceed(args []string) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), succeedPagerTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), succeedTimeout)
 		defer cancel()
 		msg, err := in.succeed(ctx, args)
 		if err != nil {

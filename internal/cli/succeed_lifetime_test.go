@@ -15,13 +15,14 @@ import (
 
 type succeedLifetimeFixture struct {
 	Check []struct {
-		Name     string   `json:"name"`
-		Caller   string   `json:"caller"`
-		PredTTL  *string  `json:"pred_ttl"`
-		Age      string   `json:"age"`
-		Argv     []string `json:"argv"`
-		Refused  bool     `json:"refused"`
-		ErrorHas []string `json:"error_has"`
+		Name     string          `json:"name"`
+		Caller   string          `json:"caller"`
+		PredTTL  *string         `json:"pred_ttl"`
+		PredJSON json.RawMessage `json:"pred_ttl_json"`
+		Age      string          `json:"age"`
+		Argv     []string        `json:"argv"`
+		Refused  bool            `json:"refused"`
+		ErrorHas []string        `json:"error_has"`
 	} `json:"check"`
 	Succeed []struct {
 		Name         string   `json:"name"`
@@ -69,8 +70,11 @@ func TestSucceedLifetimeCheckRows(t *testing.T) {
 			plan, err := succeedArgs(t, append(append([]string{"@r"}, row.Argv...), "--", "go")...)
 			require.NoError(t, err)
 			board := form.Snapshot{}
+			raw := row.PredJSON
 			if row.PredTTL != nil {
-				raw, _ := json.Marshal(*row.PredTTL)
+				raw, _ = json.Marshal(*row.PredTTL)
+			}
+			if raw != nil {
 				board = board.Apply(form.Build(board, map[string]json.RawMessage{store.SystemTTLKey: raw}, nil))
 			}
 			age, err := store.ParseTTL(row.Age)
