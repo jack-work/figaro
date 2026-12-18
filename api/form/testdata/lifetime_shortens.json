@@ -1,0 +1,12 @@
+[
+  {"name": "no lifetime held", "old": "", "next": "10m", "shortens": true},
+  {"name": "endless held", "old": "0", "next": "10m", "shortens": true},
+  {"name": "shorter", "old": "1h", "next": "10m", "shortens": true},
+  {"name": "equal", "old": "1h", "next": "1h0m0s", "shortens": true},
+  {"name": "days against hours", "old": "2d", "next": "47h", "shortens": true},
+  {"name": "longer", "old": "10m", "next": "31h0m0s", "shortens": false},
+  {"name": "to endless", "old": "10m", "next": "0", "shortens": false},
+  {"name": "to nothing", "old": "10m", "next": "", "shortens": false},
+  {"name": "held unparsable", "old": "soon", "next": "10m", "shortens": false, "err": true},
+  {"name": "next unparsable", "old": "1h", "next": "later", "shortens": false, "err": true}
+]

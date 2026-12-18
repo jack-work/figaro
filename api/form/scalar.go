@@ -57,3 +57,15 @@ func ParseLifetime(s string) (time.Duration, error) {
 	}
 	return d, nil
 }
+
+func LifetimeShortens(old, next string) (bool, error) {
+	n, err := ParseLifetime(next)
+	if err != nil || n <= 0 {
+		return false, err
+	}
+	o, err := ParseLifetime(old)
+	if err != nil {
+		return false, err
+	}
+	return o <= 0 || n <= o, nil
+}
