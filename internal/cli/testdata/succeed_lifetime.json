@@ -1,0 +1,19 @@
+{
+  "check": [
+    {"name": "endless holder, own shell", "caller": "self", "pred_ttl": "0", "age": "30h", "argv": ["--linger", "1h"], "refused": false},
+    {"name": "no ttl on the holder, own shell", "caller": "self", "age": "30h", "argv": ["--linger", "1h"], "refused": false},
+    {"name": "ttl past its end, own shell", "caller": "self", "pred_ttl": "10m", "age": "30h", "argv": ["--linger", "1h"], "refused": true, "error_has": ["--linger 1h would end", "31h after its birth", "system.ttl 10m", "only shorten a lifetime", "nothing moved"]},
+    {"name": "linger inside the lifetime, own shell", "caller": "self", "pred_ttl": "48h", "age": "30h", "argv": ["--linger", "1h"], "refused": false},
+    {"name": "linger to the exact end, own shell", "caller": "self", "pred_ttl": "31h", "age": "30h", "argv": ["--linger", "1h"], "refused": false},
+    {"name": "ttl past its end, owner", "caller": "", "pred_ttl": "10m", "age": "30h", "argv": ["--linger", "1h"], "refused": false},
+    {"name": "ttl past its end, another figaro", "caller": "other", "pred_ttl": "10m", "age": "30h", "argv": ["--linger", "1h"], "refused": true, "error_has": ["only shorten a lifetime"]},
+    {"name": "kill writes no lifetime", "caller": "self", "pred_ttl": "10m", "age": "30h", "argv": ["--ttl", "0"], "refused": false}
+  ],
+  "succeed": [
+    {"name": "endless holder lingers from its own shell", "caller": "self", "pred_ttl": "0", "argv": ["--linger", "1h"], "forked": true, "failed_at": "prompt", "successor_ttl": "0"},
+    {"name": "finite holder lingering past its end from its own shell is refused before the fork", "caller": "self", "pred_ttl": "10m", "argv": ["--linger", "1h"], "forked": false, "failed_at": "assert", "error_has": ["--linger 1h would end", "only shorten a lifetime", "nothing moved"]},
+    {"name": "the role's linger is refused the same way", "caller": "self", "pred_ttl": "10m", "role_linger": "1h", "forked": false, "failed_at": "assert", "error_has": ["the role's succession-policy.linger 1h would end"]},
+    {"name": "the owner lingers a finite holder", "caller": "", "pred_ttl": "10m", "argv": ["--linger", "1h"], "forked": true, "failed_at": "prompt", "successor_ttl": "10m", "warning_has": "is born with system.ttl 10m"},
+    {"name": "a finite holder retires from its own shell within its lifetime", "caller": "self", "pred_ttl": "10m", "forked": true, "failed_at": "prompt", "successor_ttl": "10m", "warning_has": "is born with system.ttl 10m"}
+  ]
+}
