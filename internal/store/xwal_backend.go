@@ -41,6 +41,7 @@ type XwalBackend struct {
 	live         string
 	runtimeNames RuntimeNamesReport
 	closed       atomic.Bool
+	goingCleared atomic.Pointer[func(string)]
 	feed         atomic.Pointer[TopologyFeed]
 
 	rolesMu       sync.Mutex

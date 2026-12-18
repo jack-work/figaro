@@ -179,6 +179,13 @@ func (b *XwalBackend) shiftGoing(ids []string, by int) {
 			}
 		}
 		if b.going.CompareAndSwap(old, &next) {
+			if hook := b.goingCleared.Load(); hook != nil && old != nil {
+				for _, id := range ids {
+					if (*old)[id] > 0 && next[id] == 0 {
+						go (*hook)(id)
+					}
+				}
+			}
 			return
 		}
 	}

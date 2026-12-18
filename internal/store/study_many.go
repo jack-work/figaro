@@ -69,7 +69,7 @@ func (b *XwalBackend) StudyForms(observerID string, studies []StudySpec) (StudyD
 			decl.Studies = studiesOf(at.Snapshot)
 		}
 		if len(going) > 0 {
-			err := fmt.Errorf("%w: %s", ErrSourceGoing, strings.Join(going, ", "))
+			err := error(&SourceGoingError{Forms: going})
 			if len(gone) > 0 {
 				err = fmt.Errorf("%w; %s: no such form", err, strings.Join(gone, ", "))
 			}

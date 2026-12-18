@@ -629,8 +629,8 @@ func (h *handlers) logRoleStudies(ctx context.Context, role, holder string) {
 	for _, w := range warnings {
 		slog.Warn("succession: "+w, "role", role, "holder", holder)
 	}
-	if going {
-		h.reapplyRoleStudies(role, holder, 0)
+	if len(going) > 0 {
+		h.holdStudiesUntilSettled(role, holder, going)
 	}
 }
 

@@ -99,6 +99,7 @@ func NewHandlers(cfg ServerConfig) *Handlers {
 	h.pools = pinPoolOutfits(cfg.Config, h.outfitter)
 	h.mintPoolNodes(cfg.Config)
 	h.noticeUpgrade()
+	h.reapplyStudiesWhenGoingClears()
 	h.startNav()
 	h.succ = newSuccessions(h.angelus.SuccessionsPath)
 	h.angelus.successionSweep = h.sweepSuccessions
@@ -450,8 +451,8 @@ type handlers struct {
 	reapedMu           sync.Mutex
 	succ               *successions
 	successionCastHook func(role string) error
-	studyRetryDelays   []time.Duration
-	studyRetried       func(role, holder string, applied, warnings []string, going bool)
+	studiesPending     atomic.Int64
+	studyReapplied     func(role, holder string, applied, warnings []string)
 
 	gcOnce      sync.Once
 	gcCollector *gc.Collector

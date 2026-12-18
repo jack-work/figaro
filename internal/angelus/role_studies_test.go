@@ -341,17 +341,19 @@ func TestACastWritesTheHoldersFormOnceForAllTheRolesStudies(t *testing.T) {
 	}
 }
 
-func TestASuccessionCastRacingAGoingFormReappliesTheStudyOnceItSettles(t *testing.T) {
+func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "role_studies_going.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fx struct {
 		Cases []struct {
-			Name        string `json:"name"`
-			Delete      bool   `json:"delete"`
-			WantStudied bool   `json:"wantStudied"`
-			WantWarned  bool   `json:"wantWarned"`
+			Name           string `json:"name"`
+			LongWait       bool   `json:"longWait"`
+			Delete         bool   `json:"delete"`
+			Restart        bool   `json:"restart"`
+			WantStudied    bool   `json:"wantStudied"`
+			WantUnresolved bool   `json:"wantUnresolved"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
@@ -364,15 +366,8 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyOnceItSettles(t *testin
 			q := r.queue(t)
 			role := r.role(t, map[string]string{q: `null`})
 			r.cast(t, pred, role)
-			type retry struct {
-				applied, warnings []string
-				going             bool
-			}
-			retried := make(chan retry, 16)
-			r.hs.h.studyRetryDelays = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond}
-			r.hs.h.studyRetried = func(_, _ string, applied, warnings []string, going bool) {
-				retried <- retry{applied, warnings, going}
-			}
+			reapplied := make(chan []string, 4)
+			r.hs.h.studyReapplied = func(_, _ string, _, warnings []string) { reapplied <- warnings }
 			release := r.b.HoldGoing([]string{q})
 			if err := r.hs.h.castSuccessor(context.Background(), succ, role); err != nil {
 				t.Fatal(err)
@@ -380,34 +375,51 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyOnceItSettles(t *testin
 			if slices.Contains(r.studies(t, succ), q) {
 				t.Fatal("the successor took a study of a form that was going")
 			}
+			snap, err := r.b.FormState(succ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := snap.Get("runtime.role_studies_pending." + q); !ok {
+				t.Fatal("the holder's form does not record the study waiting for the form to settle")
+			}
+			if c.LongWait {
+				select {
+				case <-reapplied:
+					t.Fatal("the study was reapplied while the form was still going")
+				case <-time.After(300 * time.Millisecond):
+				}
+			}
 			if c.Delete {
 				if err := hierarchytest.Of(r.b).Remove(q, false); err != nil {
 					t.Fatal(err)
 				}
 			}
-			release()
-			var settled retry
-			for {
-				select {
-				case got := <-retried:
-					if got.going {
-						continue
-					}
-					settled = got
-				case <-time.After(5 * time.Second):
-					t.Fatal("the study was never re-applied once the form settled")
-				}
-				break
+			if c.Restart {
+				r.b.SetGoingCleared(nil)
+				r.hs.h.studiesPending.Store(0)
+				release()
+				r.hs.h.reapplyStudiesWhenGoingClears()
+			} else {
+				release()
+			}
+			select {
+			case <-reapplied:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the study was never reapplied once the form settled")
 			}
 			if got := slices.Contains(r.studies(t, succ), q); got != c.WantStudied {
 				t.Fatalf("successor studies %s: %v, want %v", q, got, c.WantStudied)
 			}
-			named := false
-			for _, w := range settled.warnings {
-				named = named || strings.Contains(w, q)
+			snap, err = r.b.FormState(succ)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if named != c.WantWarned {
-				t.Fatalf("warnings %v: names the form %v, want %v", settled.warnings, named, c.WantWarned)
+			if _, ok := snap.Get("runtime.role_studies_pending." + q); ok {
+				t.Fatal("the pending study is still recorded after it was resolved")
+			}
+			why, unresolved := snap.Get("runtime.role_studies_unresolved." + q)
+			if unresolved != c.WantUnresolved || (unresolved && !strings.Contains(string(why), q)) {
+				t.Fatalf("unresolved key %s (%v), want %v naming %s", why, unresolved, c.WantUnresolved, q)
 			}
 		})
 	}

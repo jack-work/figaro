@@ -1,6 +1,8 @@
 {
   "cases": [
-    {"name": "a move that does not leave: the successor takes the study once the form settles", "delete": false, "wantStudied": true, "wantWarned": false},
-    {"name": "a delete: the study is dropped and the form is named", "delete": true, "wantStudied": false, "wantWarned": true}
+    {"name": "a long move that stays: nothing is reapplied while it goes, the study lands when the mark clears", "longWait": true, "delete": false, "restart": false, "wantStudied": true, "wantUnresolved": false},
+    {"name": "an aborted move: the study lands when the mark clears", "longWait": false, "delete": false, "restart": false, "wantStudied": true, "wantUnresolved": false},
+    {"name": "a delete: the study is dropped and the holder's form names the form", "longWait": false, "delete": true, "restart": false, "wantStudied": false, "wantUnresolved": true},
+    {"name": "a restart mid-wait: the daemon's open reapplies what the holder's form records", "longWait": false, "delete": false, "restart": true, "wantStudied": true, "wantUnresolved": false}
   ]
 }

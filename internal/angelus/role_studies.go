@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
@@ -48,21 +47,21 @@ func (h *handlers) applyRoleStudies(ctx context.Context, role, holder string) (a
 	return applied, warnings
 }
 
-func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string) (applied, warnings []string, going bool) {
+func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string) (applied, warnings, going []string) {
 	rsnap, err := h.angelus.Backend.FormState(role)
 	if err != nil {
-		return nil, []string{fmt.Sprintf("%s's declared studies were not applied: %v", role, err)}, false
+		return nil, []string{fmt.Sprintf("%s's declared studies were not applied: %v", role, err)}, nil
 	}
 	declared, err := form.DeclaredStudies(rsnap)
 	if err != nil {
-		return nil, []string{fmt.Sprintf("%s's declared studies were not applied: %v", role, err)}, false
+		return nil, []string{fmt.Sprintf("%s's declared studies were not applied: %v", role, err)}, nil
 	}
 	if len(declared) == 0 {
-		return nil, nil, false
+		return nil, nil, nil
 	}
 	hsnap, err := h.angelus.Backend.FormState(holder)
 	if err != nil {
-		return nil, []string{fmt.Sprintf("%s's declared studies were not applied to %s: %v", role, holder, err)}, false
+		return nil, []string{fmt.Sprintf("%s's declared studies were not applied to %s: %v", role, holder, err)}, nil
 	}
 	held := form.Studies(hsnap)
 	var take []store.StudySpec
@@ -90,10 +89,13 @@ func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string
 		}
 	}
 	if len(take) == 0 {
-		return nil, warnings, false
+		return nil, warnings, nil
 	}
 	if err := h.studyManyAsHolder(holder, take); err != nil {
-		going = errors.Is(err, store.ErrSourceGoing)
+		var sg *store.SourceGoingError
+		if errors.As(err, &sg) {
+			going = sg.Forms
+		}
 		names := make([]string, len(take))
 		for i, s := range take {
 			names[i] = s.Form
@@ -162,34 +164,94 @@ func (h *handlers) castRoleStudies(ctx context.Context, holder string, res any) 
 	if json.Unmarshal(raw, &cast) != nil || cast.RoleID == "" || !cast.Patched {
 		return res
 	}
-	applied, warnings := h.applyRoleStudies(ctx, cast.RoleID, holder)
+	applied, warnings, going := h.applyRoleStudiesOnce(ctx, cast.RoleID, holder)
+	if len(going) > 0 {
+		h.holdStudiesUntilSettled(cast.RoleID, holder, going)
+	}
 	cast.RoleStudies = append(cast.RoleStudies, applied...)
 	cast.Warnings = append(cast.Warnings, warnings...)
 	return cast
 }
 
-var studyRetryDelays = []time.Duration{250 * time.Millisecond, time.Second, 4 * time.Second, 16 * time.Second}
+type pendingStudies interface {
+	MarkRoleStudyPending(holder, role, source string) error
+	ClearRoleStudyPending(holder, source string) error
+	SetRoleStudyUnresolved(holder, source, why string) error
+	RoleStudiesPending(source string) ([]store.PendingStudy, error)
+	SourceGoing(id string) bool
+}
 
-func (h *handlers) reapplyRoleStudies(role, holder string, attempt int) {
-	delays := h.studyRetryDelays
-	if delays == nil {
-		delays = studyRetryDelays
-	}
-	if attempt >= len(delays) {
-		slog.Warn("role studies: a declared form was still being deleted or moved after every retry", "role", role, "holder", holder)
+func (h *handlers) pendingBackend() (pendingStudies, bool) {
+	p, ok := h.angelus.Backend.(pendingStudies)
+	return p, ok
+}
+
+func (h *handlers) holdStudiesUntilSettled(role, holder string, forms []string) {
+	p, ok := h.pendingBackend()
+	if !ok {
 		return
 	}
-	time.AfterFunc(delays[attempt], func() {
-		applied, warnings, going := h.applyRoleStudiesOnce(context.Background(), role, holder)
-		if hook := h.studyRetried; hook != nil {
-			hook(role, holder, applied, warnings, going)
+	for _, f := range forms {
+		if err := p.MarkRoleStudyPending(holder, role, f); err != nil {
+			slog.Warn("role studies: could not record a study waiting for a form to settle", "role", role, "holder", holder, "form", f, "err", err)
+			continue
 		}
-		if going {
-			h.reapplyRoleStudies(role, holder, attempt+1)
-			return
+		h.studiesPending.Add(1)
+		if !p.SourceGoing(f) {
+			h.reapplyPending(f)
 		}
-		for _, w := range warnings {
-			slog.Warn("role studies after the going settled: "+w, "role", role, "holder", holder)
+	}
+}
+
+func (h *handlers) reapplyPending(source string) {
+	p, ok := h.pendingBackend()
+	if !ok || (source != "" && h.studiesPending.Load() <= 0) {
+		return
+	}
+	waiting, err := p.RoleStudiesPending(source)
+	if err != nil {
+		return
+	}
+	remaining := 0
+	for _, w := range waiting {
+		applied, warnings, going := h.applyRoleStudiesOnce(context.Background(), w.Role, w.Holder)
+		if slices.Contains(going, w.Form) || p.SourceGoing(w.Form) {
+			remaining++
+			continue
 		}
-	})
+		var unresolved []string
+		for _, text := range warnings {
+			if strings.Contains(text, w.Form) {
+				unresolved = append(unresolved, text)
+			}
+		}
+		if len(unresolved) > 0 {
+			if err := p.SetRoleStudyUnresolved(w.Holder, w.Form, strings.Join(unresolved, "; ")); err != nil {
+				slog.Warn("role studies: could not tell the holder a study stayed unresolved", "holder", w.Holder, "form", w.Form, "err", err)
+			}
+		}
+		if err := p.ClearRoleStudyPending(w.Holder, w.Form); err != nil {
+			remaining++
+		} else if source != "" {
+			h.studiesPending.Add(-1)
+		}
+		for _, text := range warnings {
+			slog.Warn("role studies after the going settled: "+text, "role", w.Role, "holder", w.Holder)
+		}
+		if hook := h.studyReapplied; hook != nil {
+			hook(w.Role, w.Holder, applied, warnings)
+		}
+	}
+	if source == "" {
+		h.studiesPending.Store(int64(remaining))
+	}
+}
+
+func (h *handlers) reapplyStudiesWhenGoingClears() {
+	b, ok := h.angelus.Backend.(interface{ SetGoingCleared(func(string)) })
+	if !ok {
+		return
+	}
+	b.SetGoingCleared(h.reapplyPending)
+	go h.reapplyPending("")
 }
