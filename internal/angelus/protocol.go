@@ -451,7 +451,7 @@ type handlers struct {
 	reapedMu           sync.Mutex
 	succ               *successions
 	successionCastHook func(role string) error
-	studiesPending     atomic.Int64
+	studyPendingIndex  *store.Form
 	studyReapplied     func(role, holder string, applied, warnings []string)
 
 	gcOnce      sync.Once

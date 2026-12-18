@@ -64,6 +64,7 @@ func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string
 		return nil, []string{fmt.Sprintf("%s's declared studies were not applied to %s: %v", role, holder, err)}, nil
 	}
 	held := form.Studies(hsnap)
+	h.dropSeenUnresolved(holder, hsnap, declared)
 	var take []store.StudySpec
 	var fresh []string
 	for _, d := range declared {
@@ -177,13 +178,50 @@ type pendingStudies interface {
 	MarkRoleStudyPending(holder, role, source string) error
 	ClearRoleStudyPending(holder, source string) error
 	SetRoleStudyUnresolved(holder, source, why string) error
+	ClearRoleStudyUnresolved(holder, source string) error
 	RoleStudiesPending(source string) ([]store.PendingStudy, error)
-	SourceGoing(id string) bool
 }
+
+const pendingIndexRoot = "pending"
 
 func (h *handlers) pendingBackend() (pendingStudies, bool) {
 	p, ok := h.angelus.Backend.(pendingStudies)
 	return p, ok
+}
+
+func (h *handlers) indexPending(source, holder, role string, set bool) {
+	if h.studyPendingIndex == nil {
+		return
+	}
+	path := pendingIndexRoot + "." + source + "." + holder
+	var patch form.Patch
+	if set {
+		raw, _ := json.Marshal(role)
+		patch = form.Build(form.Snapshot{}, map[string]json.RawMessage{path: raw}, nil)
+	} else {
+		patch = form.Build(form.Snapshot{}, nil, []string{path})
+	}
+	_, _, _ = h.studyPendingIndex.ApplyEffect(patch, 0)
+}
+
+func (h *handlers) pendingOn(source string) []store.PendingStudy {
+	if h.studyPendingIndex == nil {
+		return nil
+	}
+	snap, _ := h.studyPendingIndex.Snapshot()
+	raw, ok := snap.Get(pendingIndexRoot + "." + source)
+	if !ok {
+		return nil
+	}
+	var holders map[string]string
+	if json.Unmarshal(raw, &holders) != nil {
+		return nil
+	}
+	var out []store.PendingStudy
+	for holder, role := range holders {
+		out = append(out, store.PendingStudy{Holder: holder, Role: role, Form: source})
+	}
+	return out
 }
 
 func (h *handlers) holdStudiesUntilSettled(role, holder string, forms []string) {
@@ -196,8 +234,8 @@ func (h *handlers) holdStudiesUntilSettled(role, holder string, forms []string) 
 			slog.Warn("role studies: could not record a study waiting for a form to settle", "role", role, "holder", holder, "form", f, "err", err)
 			continue
 		}
-		h.studiesPending.Add(1)
-		if !p.SourceGoing(f) {
+		h.indexPending(f, holder, role, true)
+		if sb, ok := h.angelus.Backend.(interface{ SourceGoing(string) bool }); ok && !sb.SourceGoing(f) {
 			h.reapplyPending(f)
 		}
 	}
@@ -205,18 +243,23 @@ func (h *handlers) holdStudiesUntilSettled(role, holder string, forms []string) 
 
 func (h *handlers) reapplyPending(source string) {
 	p, ok := h.pendingBackend()
-	if !ok || (source != "" && h.studiesPending.Load() <= 0) {
+	if !ok {
 		return
 	}
-	waiting, err := p.RoleStudiesPending(source)
-	if err != nil {
-		return
+	waiting := h.pendingOn(source)
+	if source == "" {
+		listed, err := p.RoleStudiesPending("")
+		if err != nil {
+			return
+		}
+		for _, w := range listed {
+			h.indexPending(w.Form, w.Holder, w.Role, true)
+		}
+		waiting = listed
 	}
-	remaining := 0
 	for _, w := range waiting {
 		applied, warnings, going := h.applyRoleStudiesOnce(context.Background(), w.Role, w.Holder)
-		if slices.Contains(going, w.Form) || p.SourceGoing(w.Form) {
-			remaining++
+		if slices.Contains(going, w.Form) {
 			continue
 		}
 		var unresolved []string
@@ -231,19 +274,15 @@ func (h *handlers) reapplyPending(source string) {
 			}
 		}
 		if err := p.ClearRoleStudyPending(w.Holder, w.Form); err != nil {
-			remaining++
-		} else if source != "" {
-			h.studiesPending.Add(-1)
+			continue
 		}
+		h.indexPending(w.Form, w.Holder, w.Role, false)
 		for _, text := range warnings {
 			slog.Warn("role studies after the going settled: "+text, "role", w.Role, "holder", w.Holder)
 		}
 		if hook := h.studyReapplied; hook != nil {
 			hook(w.Role, w.Holder, applied, warnings)
 		}
-	}
-	if source == "" {
-		h.studiesPending.Store(int64(remaining))
 	}
 }
 
@@ -252,6 +291,29 @@ func (h *handlers) reapplyStudiesWhenGoingClears() {
 	if !ok {
 		return
 	}
+	h.studyPendingIndex = store.NewMemForm()
 	b.SetGoingCleared(h.reapplyPending)
 	go h.reapplyPending("")
+}
+
+func (h *handlers) dropSeenUnresolved(holder string, hsnap form.Snapshot, declared []form.DeclaredStudy) {
+	p, ok := h.pendingBackend()
+	if !ok {
+		return
+	}
+	raw, has := hsnap.Get(form.RoleUnresolvedStudyKey)
+	if !has {
+		return
+	}
+	var seen map[string]json.RawMessage
+	if json.Unmarshal(raw, &seen) != nil {
+		return
+	}
+	for _, d := range declared {
+		if _, ok := seen[d.Form]; ok {
+			if err := p.ClearRoleStudyUnresolved(holder, d.Form); err != nil {
+				slog.Warn("role studies: could not drop an unresolved study the holder has seen", "holder", holder, "form", d.Form, "err", err)
+			}
+		}
+	}
 }

@@ -31,6 +31,11 @@ func (b *XwalBackend) SetGoingCleared(f func(id string)) {
 
 func (b *XwalBackend) SourceGoing(id string) bool { return b.goingNow(id) }
 
+func (b *XwalBackend) ClearRoleStudyUnresolved(holder, source string) error {
+	_, err := b.ApplyFormPrivileged(holder, form.Build(form.Snapshot{}, nil, []string{form.RoleUnresolvedStudyKey + "." + source}))
+	return err
+}
+
 func (b *XwalBackend) writeHolderKey(holder, path string, value json.RawMessage) error {
 	_, err := b.ApplyFormPrivileged(holder, form.Build(form.Snapshot{}, map[string]json.RawMessage{path: value}, nil))
 	return err

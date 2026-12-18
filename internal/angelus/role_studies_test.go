@@ -354,6 +354,7 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 			Restart        bool   `json:"restart"`
 			WantStudied    bool   `json:"wantStudied"`
 			WantUnresolved bool   `json:"wantUnresolved"`
+			Recast         bool   `json:"recast"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
@@ -388,6 +389,17 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 					t.Fatal("the study was reapplied while the form was still going")
 				case <-time.After(300 * time.Millisecond):
 				}
+				r.hs.h.reapplyPending(q)
+				select {
+				case <-reapplied:
+					t.Fatal("a reapply that found the form going again settled the study")
+				default:
+				}
+				if again, err := r.b.FormState(succ); err != nil {
+					t.Fatal(err)
+				} else if _, ok := again.Get("runtime.role_studies_pending." + q); !ok {
+					t.Fatal("a reapply that found the form going again dropped the pending record")
+				}
 			}
 			if c.Delete {
 				if err := hierarchytest.Of(r.b).Remove(q, false); err != nil {
@@ -396,7 +408,6 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 			}
 			if c.Restart {
 				r.b.SetGoingCleared(nil)
-				r.hs.h.studiesPending.Store(0)
 				release()
 				r.hs.h.reapplyStudiesWhenGoingClears()
 			} else {
@@ -420,6 +431,16 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 			why, unresolved := snap.Get("runtime.role_studies_unresolved." + q)
 			if unresolved != c.WantUnresolved || (unresolved && !strings.Contains(string(why), q)) {
 				t.Fatalf("unresolved key %s (%v), want %v naming %s", why, unresolved, c.WantUnresolved, q)
+			}
+			if c.Recast {
+				r.hs.h.applyRoleStudies(context.Background(), role, succ)
+				again, err := r.b.FormState(succ)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := again.Get("runtime.role_studies_unresolved." + q); ok {
+					t.Fatal("the unresolved study is still on the holder's form after the holder's next cast")
+				}
 			}
 		})
 	}
