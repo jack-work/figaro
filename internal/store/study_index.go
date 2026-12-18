@@ -109,23 +109,31 @@ func studiedIn(present form.Snapshot) bool {
 }
 
 func studierAt(present form.Snapshot, studier string) (StudyEntry, bool, error) {
-	ix, err := studierEntries(present)
-	if err != nil {
-		return StudyEntry{}, false, err
+	raw, ok := present.Get(studierKey(studier))
+	if !ok {
+		return StudyEntry{}, false, nil
 	}
-	e, ok := ix.Studiers[strings.TrimPrefix(studier, "@")]
-	return e, ok, nil
+	var e StudyEntry
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return StudyEntry{}, false, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, studierKey(studier), err)
+	}
+	return e, true, nil
 }
 
 func studierPatch(present form.Snapshot, studier string, e *StudyEntry) (form.Patch, error) {
+	key := studierKey(studier)
+	base := form.Snapshot{}
+	if old, ok := present.Get(key); ok {
+		base = base.SetPath(key, old)
+	}
 	if e == nil {
-		return form.Build(present, nil, []string{studierKey(studier)}), nil
+		return form.Build(base.SetPath(studierPrefix+"~", json.RawMessage("0")), nil, []string{key}), nil
 	}
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return form.Patch{}, err
 	}
-	return form.Build(present, map[string]json.RawMessage{studierKey(studier): raw}, nil), nil
+	return form.Build(base, map[string]json.RawMessage{key: raw}, nil), nil
 }
 
 func (b *XwalBackend) presentOf(source string) (form.Snapshot, error) {
@@ -220,12 +228,17 @@ func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
 }
 
 func (b *XwalBackend) studyEntry(source, studier string) (StudyEntry, bool, error) {
-	ix, err := b.StudyIndexOf(source)
-	if err != nil {
+	if err := checkIndexIDs(source); err != nil {
 		return StudyEntry{}, false, err
 	}
-	e, ok := ix.Studiers[strings.TrimPrefix(studier, "@")]
-	return e, ok, nil
+	present, err := b.presentOf(source)
+	if err != nil {
+		return StudyEntry{}, false, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
+	}
+	if why, lost := present.Get(presentUnreadableKey); lost {
+		return StudyEntry{}, false, fmt.Errorf("%w: %s: %s", ErrStudyIndexUnreadable, source, why)
+	}
+	return studierAt(present, studier)
 }
 
 func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error {
