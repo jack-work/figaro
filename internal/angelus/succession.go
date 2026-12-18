@@ -625,6 +625,7 @@ func (h *handlers) castSuccessor(ctx context.Context, successor, role string) er
 }
 
 func (h *handlers) logRoleStudies(ctx context.Context, role, holder string) {
+	h.dropSeenUnresolved(role, holder)
 	_, warnings, going := h.applyRoleStudiesOnce(ctx, role, holder)
 	for _, w := range warnings {
 		slog.Warn("succession: "+w, "role", role, "holder", holder)

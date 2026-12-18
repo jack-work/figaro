@@ -64,7 +64,6 @@ func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string
 		return nil, []string{fmt.Sprintf("%s's declared studies were not applied to %s: %v", role, holder, err)}, nil
 	}
 	held := form.Studies(hsnap)
-	h.dropSeenUnresolved(holder, hsnap, declared)
 	var take []store.StudySpec
 	var fresh []string
 	for _, d := range declared {
@@ -165,6 +164,7 @@ func (h *handlers) castRoleStudies(ctx context.Context, holder string, res any) 
 	if json.Unmarshal(raw, &cast) != nil || cast.RoleID == "" || !cast.Patched {
 		return res
 	}
+	h.dropSeenUnresolved(cast.RoleID, holder)
 	applied, warnings, going := h.applyRoleStudiesOnce(ctx, cast.RoleID, holder)
 	if len(going) > 0 {
 		h.holdStudiesUntilSettled(cast.RoleID, holder, going)
@@ -296,9 +296,21 @@ func (h *handlers) reapplyStudiesWhenGoingClears() {
 	go h.reapplyPending("")
 }
 
-func (h *handlers) dropSeenUnresolved(holder string, hsnap form.Snapshot, declared []form.DeclaredStudy) {
+func (h *handlers) dropSeenUnresolved(role, holder string) {
 	p, ok := h.pendingBackend()
 	if !ok {
+		return
+	}
+	rsnap, err := h.angelus.Backend.FormState(role)
+	if err != nil {
+		return
+	}
+	declared, err := form.DeclaredStudies(rsnap)
+	if err != nil {
+		return
+	}
+	hsnap, err := h.angelus.Backend.FormState(holder)
+	if err != nil {
 		return
 	}
 	raw, has := hsnap.Get(form.RoleUnresolvedStudyKey)

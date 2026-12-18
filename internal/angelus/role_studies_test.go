@@ -433,7 +433,15 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 				t.Fatalf("unresolved key %s (%v), want %v naming %s", why, unresolved, c.WantUnresolved, q)
 			}
 			if c.Recast {
-				r.hs.h.applyRoleStudies(context.Background(), role, succ)
+				r.hs.h.applyRoleStudiesOnce(context.Background(), role, succ)
+				kept, err := r.b.FormState(succ)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := kept.Get("runtime.role_studies_unresolved." + q); !ok {
+					t.Fatal("a reapply the daemon ran dropped the unresolved study before the holder could read it")
+				}
+				r.hs.h.castRoleStudies(context.Background(), succ, rpc.CastResponse{RoleID: role, Patched: true})
 				again, err := r.b.FormState(succ)
 				if err != nil {
 					t.Fatal(err)
