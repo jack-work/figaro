@@ -127,6 +127,7 @@ PromoteRequest.Levels
 ProviderLedgerRequest.Aria
 ProviderLedgerRequest.Limit
 QuaRequest.Form
+QuaRequest.HandsFree
 QuaRequest.Text
 QuaRequest.TraceParent
 QuarantineReleaseRequest.At

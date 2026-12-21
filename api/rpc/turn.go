@@ -26,6 +26,7 @@ type QuaRequest struct {
 	Images      []QuaImage `json:"images,omitempty"`
 	TraceParent string     `json:"traceparent,omitempty"`
 	Exact       bool       `json:"exact,omitempty"`
+	HandsFree   bool       `json:"hands_free,omitempty"`
 }
 
 const (

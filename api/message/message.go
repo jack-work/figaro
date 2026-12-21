@@ -145,6 +145,8 @@ type Content struct {
 
 	Delivery string `json:"delivery,omitempty"`
 
+	HandsFree bool `json:"hands_free,omitempty"`
+
 	Signature string `json:"signature,omitempty"`
 }
 

@@ -1,0 +1,5 @@
+[
+  {"name": "spoken send", "wire": {"text": "what is on today", "hands_free": true}, "hands_free": true, "encodes": "{\"text\":\"what is on today\",\"hands_free\":true}"},
+  {"name": "typed send", "wire": {"text": "what is on today"}, "hands_free": false, "encodes": "{\"text\":\"what is on today\"}"},
+  {"name": "explicit false is omitted", "wire": {"text": "hi", "hands_free": false}, "hands_free": false, "encodes": "{\"text\":\"hi\"}"}
+]
