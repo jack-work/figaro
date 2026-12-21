@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -159,16 +160,25 @@ func (b *XwalBackend) studiedSource(source string) (string, bool) {
 }
 
 func (b *XwalBackend) studierWrite(source string, decide Decision) error {
-	id, live := b.studiedSource(source)
-	if !live {
-		return errSourceGone
-	}
-	f, err := b.form(id)
+	f, t, err := b.submitStudierWrite(source, decide)
 	if err != nil {
 		return err
 	}
-	_, err = f.ApplyWrite(FormWrite{Decide: decide})
+	_, err = f.AwaitWrite(context.Background(), t)
 	return err
+}
+
+func (b *XwalBackend) submitStudierWrite(source string, decide Decision) (*Form, Ticket, error) {
+	id, live := b.studiedSource(source)
+	if !live {
+		return nil, Ticket{}, errSourceGone
+	}
+	f, err := b.form(id)
+	if err != nil {
+		return nil, Ticket{}, err
+	}
+	t, err := f.SubmitWrite(FormWrite{Decide: decide})
+	return f, t, err
 }
 
 func (b *XwalBackend) studyRebasePath(source, studier string) string {
@@ -320,14 +330,35 @@ func syncDir(dir string) error {
 }
 
 func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bool, err error) {
-	if err := checkIndexIDs(source, studier); err != nil {
-		return false, err
+	return b.submitRetain(source, studier, from).await()
+}
+
+type pendingRetain struct {
+	source string
+	form   *Form
+	ticket Ticket
+	added  bool
+	err    error
+}
+
+func (b *XwalBackend) submitRetain(source, studier string, from uint64) *pendingRetain {
+	r := &pendingRetain{source: source}
+	if r.err = checkIndexIDs(source, studier); r.err != nil {
+		return r
 	}
-	err = b.studierWrite(source, registerDecision(studier, from, &added))
+	r.form, r.ticket, r.err = b.submitStudierWrite(source, registerDecision(studier, from, &r.added))
+	return r
+}
+
+func (r *pendingRetain) await() (bool, error) {
+	err := r.err
+	if err == nil {
+		_, err = r.form.AwaitWrite(context.Background(), r.ticket)
+	}
 	if errors.Is(err, errSourceGone) {
-		return false, fmt.Errorf("%s: no such form: %w", source, ErrFormSealed)
+		return false, fmt.Errorf("%s: no such form: %w", r.source, ErrFormSealed)
 	}
-	return added && err == nil, err
+	return r.added && err == nil, err
 }
 
 func registerDecision(studier string, from uint64, added *bool) Decision {
@@ -481,14 +512,18 @@ func (b *XwalBackend) inheritStudies(parent, child string) {
 	if err != nil {
 		return
 	}
+	var asked []*pendingRetain
 	for _, source := range studiesOf(snap) {
 		e, ok, err := b.studyEntry(source, parent)
 		from := e.From
 		if err != nil || !ok {
 			from = b.studyStart(child, source)
 		}
-		if _, err := b.retainStudy(source, child, from); err != nil {
-			slog.Warn("fork: study index not written", "aria", child, "form", source, "err", err)
+		asked = append(asked, b.submitRetain(source, child, from))
+	}
+	for _, r := range asked {
+		if _, err := r.await(); err != nil {
+			slog.Warn("fork: study index not written", "aria", child, "form", r.source, "err", err)
 		}
 	}
 }

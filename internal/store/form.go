@@ -513,14 +513,25 @@ func (f *Form) applyRename(patch message.Patch) (uint64, message.Patch, error) {
 }
 
 func (f *Form) ApplyWrite(in FormWrite) (FormVerdict, error) {
-	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0 || len(in.Guards) > 0 || in.Decide != nil) {
-		return FormVerdict{}, ErrSeqConditional
-	}
-	t, err := f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin, present: in.Present, guards: in.Guards, decide: in.Decide})
+	t, err := f.SubmitWrite(in)
 	if err != nil {
 		return FormVerdict{}, err
 	}
-	version, applied, err := f.Await(context.Background(), t)
+	return f.AwaitWrite(context.Background(), t)
+}
+
+func (f *Form) SubmitWrite(in FormWrite) (Ticket, error) {
+	if in.Origin.Seq > 0 && (in.Intent == Assert || in.IfVersion != 0 || len(in.Guards) > 0 || in.Decide != nil) {
+		return Ticket{}, ErrSeqConditional
+	}
+	return f.submit(&formWrite{patch: in.Patch, ifVersion: in.IfVersion, intent: in.Intent, origin: in.Origin, present: in.Present, guards: in.Guards, decide: in.Decide})
+}
+
+func (f *Form) AwaitWrite(ctx context.Context, t Ticket) (FormVerdict, error) {
+	version, applied, err := f.Await(ctx, t)
+	if t.w == nil {
+		return FormVerdict{}, err
+	}
 	return FormVerdict{Version: version, Applied: applied, Duplicate: t.w.result.duplicate, PresentVersion: t.w.result.presentVersion}, err
 }
 
