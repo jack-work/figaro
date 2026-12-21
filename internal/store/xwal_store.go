@@ -208,6 +208,8 @@ type XwalStore struct {
 
 	syncs   syncers
 	changes changeLog
+
+	unsyncedPresent unsyncedMarks
 }
 
 // xwalTopology is the .from adjacency, the only lineage figwal considers authoritative.

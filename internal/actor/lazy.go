@@ -51,6 +51,13 @@ func (q *Lazy[T]) Submit(v T) error {
 	return nil
 }
 
+func (q *Lazy[T]) Finish(v T) {
+	q.mu.Lock()
+	q.items = append(q.items, v)
+	q.mu.Unlock()
+	q.ensure()
+}
+
 func (q *Lazy[T]) ensure() {
 	for {
 		switch lazyState(q.st.Load()) {

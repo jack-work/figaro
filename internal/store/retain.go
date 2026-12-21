@@ -90,7 +90,7 @@ func (b *XwalBackend) retentionFloor(key string) (floor uint64, skip bool) {
 		}
 		floor = min(floor, kept)
 	}
-	ix, err := b.StudyIndexOf(b.trunkOf(key))
+	ix, err := b.keptStudyIndexOf(b.trunkOf(key))
 	if err != nil {
 		return 0, true
 	}

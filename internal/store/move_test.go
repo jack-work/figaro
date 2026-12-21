@@ -520,6 +520,7 @@ func TestAMoveSealJudgesTheStudiersFoldedAheadOfItInItsBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			told := be.StudiersOfEach([]string{src})[src]
+			be.dropForm(src)
 			f, err := be.form(src)
 			if err != nil {
 				t.Fatal(err)
@@ -536,7 +537,7 @@ func TestAMoveSealJudgesTheStudiersFoldedAheadOfItInItsBatch(t *testing.T) {
 			}
 			seal, _ := sealWrite("moved", 0, keptByNoneUntold(told))
 			batch = append(batch, seal)
-			f.runBatch(batch)
+			runInOneBatch(f, batch)
 			for _, w := range batch[:len(batch)-1] {
 				if w.result.err != nil {
 					t.Fatalf("the write ahead of the seal: %v", w.result.err)

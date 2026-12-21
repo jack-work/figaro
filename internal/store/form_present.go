@@ -20,6 +20,11 @@ func (f *Form) Present() (form.Snapshot, uint64) {
 	return st.present, st.presentVersion
 }
 
+func (f *Form) HeadPresent() (form.Snapshot, uint64) {
+	st := f.head.Load()
+	return st.present, st.presentVersion
+}
+
 func (f *Form) ApplyPresent(patch form.Patch, guards []formguard.Guard) (uint64, error) {
 	verdict, err := f.ApplyWrite(FormWrite{Present: patch, Guards: guards})
 	return verdict.PresentVersion, err

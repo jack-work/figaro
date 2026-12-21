@@ -121,6 +121,7 @@ type XwalBackend struct {
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
 	foldAt               func(point string)
+	wrapPresent          func(*presentFile) PresentStore
 }
 
 type channelCheck struct {

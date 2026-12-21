@@ -36,7 +36,7 @@ func (b *XwalBackend) warnBlind(unreadable []string) {
 }
 
 func (b *XwalBackend) studied(id string) bool {
-	ix, err := b.StudyIndexOf(id)
+	ix, err := b.keptStudyIndexOf(id)
 	if err != nil {
 		return true
 	}

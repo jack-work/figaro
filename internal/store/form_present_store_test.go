@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/actor"
 	"github.com/jack-work/figaro/internal/formguard"
 )
 
@@ -38,13 +40,21 @@ type faultyPresent struct {
 
 func (p *faultyPresent) Load() (form.Snapshot, uint64, error) { return p.inner.Load() }
 
-func (p *faultyPresent) Stage(c PresentChange) error {
+func (p *faultyPresent) Unsynced() bool { return p.inner.Unsynced() }
+
+func (p *faultyPresent) Stage(c PresentChange) (bool, error) {
 	p.stages++
 	if p.failStage {
-		return errors.New("disk full")
+		return false, errors.New("disk full")
 	}
 	return p.inner.Stage(c)
 }
+
+func (p *faultyPresent) Write(version uint64) error { return p.inner.Write(version) }
+
+func (p *faultyPresent) Sync() func() error { return p.inner.Sync() }
+
+func (p *faultyPresent) Synced(err error) { p.inner.Synced(err) }
 
 func (p *faultyPresent) Commit(version uint64) error {
 	if p.failCommit {
@@ -55,6 +65,23 @@ func (p *faultyPresent) Commit(version uint64) error {
 
 func (p *faultyPresent) Reset(snap form.Snapshot, version uint64) error {
 	return p.inner.Reset(snap, version)
+}
+
+// runInOneBatch has the form's own worker run the writes as one batch and
+// waits for every answer. The form must be freshly opened: a batch run beside
+// the worker would be a second drainer.
+func runInOneBatch(f *Form, writes []*formWrite) {
+	first := true
+	f.q = actor.NewLazy(formBatch, FormLingerForTest(), func(batch []*formWrite) {
+		if first {
+			first, batch = false, writes
+		}
+		f.runBatch(batch)
+	})
+	f.q.Submit(writes[0])
+	for _, w := range writes {
+		f.Await(context.Background(), Ticket{w: w})
+	}
 }
 
 type presentRow struct {
@@ -164,7 +191,7 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 				present := form.Build(start, rawValues(row.set), row.remove)
 				writes[i] = &formWrite{patch: presentPatch(row.patch), present: present, guards: row.guards}
 			}
-			f.runBatch(writes)
+			runInOneBatch(f, writes)
 			for i, row := range tc.batch {
 				want := row.want
 				if want == nil {
@@ -234,7 +261,7 @@ func TestThePresentLogIsFoldedAndItsReplayBounded(t *testing.T) {
 				delta := form.Build(snap, map[string]json.RawMessage{key: json.RawMessage(`{"from":1}`)}, nil)
 				snap = snap.Apply(delta)
 				states = append(states, snap)
-				if err := p.Stage(PresentChange{Snapshot: snap, Version: uint64(i), Delta: delta}); err != nil {
+				if _, err := p.Stage(PresentChange{Snapshot: snap, Version: uint64(i), Delta: delta}); err != nil {
 					t.Fatal(err)
 				}
 				if err := p.Commit(uint64(i)); err != nil {
@@ -266,7 +293,7 @@ func TestThePresentLogIsFoldedAndItsReplayBounded(t *testing.T) {
 				key := studierKey("torn-after")
 				delta := form.Build(snap, map[string]json.RawMessage{key: json.RawMessage(`{"from":1}`)}, nil)
 				snap = snap.Apply(delta)
-				if err := q.Stage(PresentChange{Snapshot: snap, Version: uint64(tc.changes + 1), Delta: delta}); err != nil {
+				if _, err := q.Stage(PresentChange{Snapshot: snap, Version: uint64(tc.changes + 1), Delta: delta}); err != nil {
 					t.Fatal(err)
 				}
 				if err := q.Commit(uint64(tc.changes + 1)); err != nil {

@@ -138,15 +138,23 @@ func studierPatch(present form.Snapshot, studier string, e *StudyEntry) (form.Pa
 }
 
 func (b *XwalBackend) presentOf(source string) (form.Snapshot, error) {
+	return b.presentAt(source, (*Form).Present)
+}
+
+func (b *XwalBackend) headPresentOf(source string) (form.Snapshot, error) {
+	return b.presentAt(source, (*Form).HeadPresent)
+}
+
+func (b *XwalBackend) presentAt(source string, view func(*Form) (form.Snapshot, uint64)) (form.Snapshot, error) {
 	id := sourceID(b, strings.TrimPrefix(source, "@"))
 	b.mu.Lock()
 	f := b.forms[id]
 	b.mu.Unlock()
 	if f != nil {
-		present, _ := f.Present()
+		present, _ := view(f)
 		return present, nil
 	}
-	present, _, err := (&presentFile{path: b.presentPath(id)}).Load()
+	present, _, err := loadPresent(b.wrappedPresent(b.store.presentFile(id)))
 	return present, err
 }
 
@@ -223,10 +231,18 @@ func checkIndexIDs(ids ...string) error {
 }
 
 func (b *XwalBackend) StudyIndexOf(source string) (StudyIndex, error) {
+	return b.studyIndexAt(source, b.presentOf)
+}
+
+func (b *XwalBackend) keptStudyIndexOf(source string) (StudyIndex, error) {
+	return b.studyIndexAt(source, b.headPresentOf)
+}
+
+func (b *XwalBackend) studyIndexAt(source string, presentOf func(string) (form.Snapshot, error)) (StudyIndex, error) {
 	if err := checkIndexIDs(source); err != nil {
 		return StudyIndex{}, err
 	}
-	present, err := b.presentOf(source)
+	present, err := presentOf(source)
 	if err != nil {
 		return StudyIndex{}, fmt.Errorf("%w: %s: %w", ErrStudyIndexUnreadable, source, err)
 	}
@@ -276,13 +292,13 @@ func (b *XwalBackend) removeStudyEntry(source, studier string) error {
 	if hook := b.entryRemoving; hook != nil {
 		hook(source, studier)
 	}
-	err := b.studierWrite(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+	err := b.studierWrite(source, b.unlessUnlinking(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
 		if _, held, err := studierAt(present, studier); err != nil || !held {
 			return form.Patch{}, form.Patch{}, err
 		}
 		p, err := studierPatch(present, studier, nil)
 		return form.Patch{}, p, err
-	})
+	}))
 	if errors.Is(err, errSourceGone) {
 		return nil
 	}
@@ -395,8 +411,18 @@ func droppedDecision(studier string, dropped bool) Decision {
 	}
 }
 
+func (b *XwalBackend) unlessUnlinking(source string, decide Decision) Decision {
+	id := sourceID(b, strings.TrimPrefix(source, "@"))
+	return func(patched, present form.Snapshot) (form.Patch, form.Patch, error) {
+		if sealedForUnlink(patched) && b.goingNow(id) {
+			return form.Patch{}, form.Patch{}, nil
+		}
+		return decide(patched, present)
+	}
+}
+
 func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) error {
-	err := b.studierWrite(source, droppedDecision(studier, dropped))
+	err := b.studierWrite(source, b.unlessUnlinking(source, droppedDecision(studier, dropped)))
 	if errors.Is(err, errSourceGone) {
 		return nil
 	}
@@ -584,7 +610,7 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		b.forgetPresent(source)
 		return
 	}
-	present, err := b.presentOf(id)
+	present, err := b.headPresentOf(id)
 	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
 		return
@@ -632,6 +658,7 @@ func (b *XwalBackend) forgetPresent(source string) {
 	for _, path := range []string{file.path, file.logPath()} {
 		removed = os.Remove(path) == nil || removed
 	}
+	b.store.unsyncedPresent.forget(file.path)
 	if removed {
 		_ = syncDir(filepath.Dir(file.path))
 	}

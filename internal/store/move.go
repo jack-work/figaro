@@ -154,13 +154,13 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[strin
 	if err := b.store.trunks.ComponentStands(c); err != nil {
 		return err
 	}
+	b.shiftGoing(ids, 1)
+	defer b.shiftGoing(ids, -1)
 	for _, id := range ids {
 		if err := b.sealMoved(id, told[id]); err != nil {
 			return fmt.Errorf("move %s: %w", id, err)
 		}
 	}
-	b.shiftGoing(ids, 1)
-	defer b.shiftGoing(ids, -1)
 	for _, id := range ids {
 		b.atRemoveStage(id, "moving")
 	}
@@ -195,7 +195,7 @@ func (b *XwalBackend) StudiersOfEach(ids []string) map[string][]string {
 	declared, _ := b.studiersBySource()
 	for _, id := range ids {
 		var of []string
-		if ix, err := b.StudyIndexOf(id); err == nil {
+		if ix, err := b.keptStudyIndexOf(id); err == nil {
 			for s := range ix.Studiers {
 				of = append(of, sourceID(b, s))
 			}

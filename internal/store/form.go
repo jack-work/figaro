@@ -30,6 +30,7 @@ type Form struct {
 	log   FormLog
 	q     *actor.Lazy[*formWrite]
 	state atomic.Pointer[formState]
+	head  atomic.Pointer[formState]
 
 	tick atomic.Pointer[chan struct{}]
 
@@ -49,9 +50,31 @@ type Form struct {
 
 	presentOnly  bool
 	presentStore PresentStore
+	unsynced     unsyncedPresent
 }
 
 type formFailure struct{ err error }
+
+type unsyncedPresent struct {
+	written uint64
+	durable uint64
+	lines   []writtenPresent
+	flight  *presentFlight
+	waiting []*formWrite
+	present form.Snapshot
+	version uint64
+}
+
+type writtenPresent struct {
+	seq     uint64
+	present form.Snapshot
+	version uint64
+}
+
+type presentFlight struct {
+	through uint64
+	done    chan error
+}
 
 type formState struct {
 	snap        form.Snapshot
@@ -121,6 +144,9 @@ type formWrite struct {
 	decide    Decision
 	result    formResult
 	done      atomic.Bool
+	need      uint64
+	landed    *presentFlight
+	drain     bool
 }
 
 type FormWrite struct {
@@ -159,6 +185,7 @@ type formResult struct {
 	next           form.Snapshot
 	err            error
 	duplicate      bool
+	readPresent    bool
 }
 
 type FormLog interface {
@@ -217,13 +244,15 @@ func openFormFrom(log FormLog, st *formState, from uint64) (*Form, error) {
 	}
 	if keeper, ok := log.(presentKeeper); ok {
 		f.presentStore = keeper.PresentStore()
-		present, version, err := f.presentStore.Load()
+		present, version, err := loadPresent(f.presentStore)
 		if err != nil {
 			return nil, fmt.Errorf("form present state: %w", err)
 		}
 		st.present, st.presentVersion = present, version
 	}
 	f.state.Store(st)
+	f.head.Store(st)
+	f.unsynced.present, f.unsynced.version = st.present, st.presentVersion
 	if form.RuntimeHas(st.snap, TombstoneKey) {
 		f.sealed.Store(true)
 	}
@@ -599,6 +628,10 @@ func (f *Form) Close() {
 
 func (f *Form) CloseAndSettle() {
 	f.closed.Store(true)
+	if f.presentStore != nil {
+		f.q.Close()
+		f.q.Finish(&formWrite{drain: true})
+	}
 	f.q.CloseAndSettle()
 	f.ckptGate.Lock()
 	f.ckptGate.Unlock()
@@ -606,9 +639,40 @@ func (f *Form) CloseAndSettle() {
 }
 
 func (f *Form) runBatch(batch []*formWrite) {
-	stored := f.state.Load()
+	writes, drain := f.landFlights(batch)
+	if len(writes) > 0 {
+		f.runWrites(writes)
+	}
+	if drain {
+		f.awaitPresent(f.unsynced.written)
+	}
+}
+
+func (f *Form) landFlights(batch []*formWrite) ([]*formWrite, bool) {
+	if !slices.ContainsFunc(batch, func(w *formWrite) bool { return w.landed != nil || w.drain }) {
+		return batch, false
+	}
+	writes := make([]*formWrite, 0, len(batch))
+	drain := false
+	for _, w := range batch {
+		switch {
+		case w.landed != nil:
+			if f.unsynced.flight == w.landed {
+				f.settleFlight(<-w.landed.done)
+			}
+		case w.drain:
+			drain = true
+		default:
+			writes = append(writes, w)
+		}
+	}
+	return writes, drain
+}
+
+func (f *Form) runWrites(batch []*formWrite) {
+	stored := f.head.Load()
 	published := stored
-	var lastRecord uint64
+	var lastRecord, recordNeed uint64
 	var events []Commit
 	mustSync := false
 
@@ -618,9 +682,16 @@ func (f *Form) runBatch(batch []*formWrite) {
 		if next != nil {
 			published = next
 		}
+		if res.readPresent && f.presentStore != nil {
+			w.need = f.unsynced.written
+			if published.present != stored.present {
+				w.need++
+			}
+		}
 		if record {
 			lastRecord = next.version
 			mustSync = true
+			recordNeed = max(recordNeed, w.need)
 			events = append(events, Commit{Version: next.version, Patch: res.applied, Origin: w.origin})
 		}
 	}
@@ -642,18 +713,14 @@ func (f *Form) runBatch(batch []*formWrite) {
 		}
 	}
 	keepPresent := f.presentStore != nil && published.presentVersion != stored.presentVersion
-	if keepPresent {
-		change := PresentChange{Snapshot: published.present, Version: published.presentVersion, Delta: delta, At: published.version, Unsynced: mustSync}
-		if err := f.presentStore.Stage(change); err != nil {
+	if keepPresent && !f.keepPresent(batch, events, stored, published, delta, mustSync) {
+		return
+	}
+	if mustSync {
+		if err := f.awaitPresent(recordNeed); err != nil {
 			f.reject(batch, events, "form present state", err)
 			return
 		}
-		if err := f.presentStore.Commit(published.presentVersion); err != nil {
-			f.rejectPresent(batch, events, stored, err)
-			return
-		}
-	}
-	if mustSync {
 		started := time.Now()
 		err := f.log.SyncThrough(lastRecord)
 		figOtel.RecordSync(context.Background(), time.Since(started), len(events))
@@ -666,21 +733,152 @@ func (f *Form) runBatch(batch []*formWrite) {
 			return
 		}
 	}
-	if published != stored {
-		f.state.Store(published)
-	}
+	f.setHead(published)
 	f.emit(events)
 	f.publish(events)
-	f.answer(batch)
+	f.answerDurable(batch)
 	if lastRecord != 0 {
 		f.maybeCheckpoint()
 	}
+}
+
+func (f *Form) keepPresent(batch []*formWrite, events []Commit, stored, published *formState, delta form.Patch, mustSync bool) bool {
+	change := PresentChange{Snapshot: published.present, Version: published.presentVersion, Delta: delta, At: published.version, Unsynced: mustSync}
+	folds, err := f.presentStore.Stage(change)
+	if err != nil {
+		f.reject(batch, events, "form present state", err)
+		return false
+	}
+	u := &f.unsynced
+	if !folds && !mustSync {
+		if err := f.presentStore.Write(published.presentVersion); err != nil {
+			f.reject(batch, events, "form present state", err)
+			return false
+		}
+		u.written++
+		u.lines = append(u.lines, writtenPresent{seq: u.written, present: published.present, version: published.presentVersion})
+		if u.flight == nil {
+			f.flyPresent()
+		}
+		return true
+	}
+	if err := f.awaitPresent(u.written); err != nil {
+		f.reject(batch, events, "form present state", err)
+		return false
+	}
+	if err := f.presentStore.Commit(published.presentVersion); err != nil {
+		f.rejectPresent(batch, events, stored, err)
+		return false
+	}
+	u.written++
+	u.durable = u.written
+	u.present, u.version = published.present, published.presentVersion
+	return true
+}
+
+func (f *Form) flyPresent() {
+	fl := &presentFlight{through: f.unsynced.written, done: make(chan error, 1)}
+	sync := f.presentStore.Sync()
+	f.unsynced.flight = fl
+	go func() {
+		err := sync()
+		f.q.Finish(&formWrite{landed: fl})
+		fl.done <- err
+	}()
+}
+
+func (f *Form) awaitPresent(need uint64) error {
+	u := &f.unsynced
+	for u.durable < need && u.durable < u.written {
+		if u.flight == nil {
+			f.flyPresent()
+		}
+		if err := f.settleFlight(<-u.flight.done); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f *Form) settleFlight(err error) error {
+	u := &f.unsynced
+	fl := u.flight
+	u.flight = nil
+	f.presentStore.Synced(err)
+	if err != nil {
+		f.dropUnsyncedPresent(err)
+		return err
+	}
+	u.durable = fl.through
+	n := 0
+	for n < len(u.lines) && u.lines[n].seq <= fl.through {
+		n++
+	}
+	if n > 0 {
+		u.present, u.version = u.lines[n-1].present, u.lines[n-1].version
+		u.lines = slices.Delete(u.lines, 0, n)
+	}
+	f.setHead(f.head.Load())
+	waiting := u.waiting
+	u.waiting = nil
+	f.answerDurable(waiting)
+	if u.written > u.durable {
+		f.flyPresent()
+	}
+	return nil
+}
+
+func (f *Form) dropUnsyncedPresent(err error) {
+	u := &f.unsynced
+	if rerr := f.presentStore.Reset(u.present, u.version); rerr != nil {
+		f.failed.Store(&formFailure{err: fmt.Errorf("%w: a present fsync failed (%v) and the present state could not be taken back: %w", ErrFormUnavailable, err, rerr)})
+	}
+	u.lines, u.durable = nil, u.written
+	rolled := *f.head.Load()
+	rolled.present, rolled.presentVersion = u.present, u.version
+	f.setHead(&rolled)
+	waiting := u.waiting
+	u.waiting = nil
+	for _, w := range waiting {
+		w.result = formResult{err: fmt.Errorf("%w: form present state: %w", ErrFormUnavailable, err)}
+	}
+	f.answer(waiting)
+}
+
+func (f *Form) setHead(head *formState) {
+	f.head.Store(head)
+	u := &f.unsynced
+	if f.presentStore == nil || (head.present == u.present && head.presentVersion == u.version) {
+		f.state.Store(head)
+		return
+	}
+	view := *head
+	view.present, view.presentVersion = u.present, u.version
+	f.state.Store(&view)
+}
+
+func (f *Form) answerDurable(batch []*formWrite) {
+	u := &f.unsynced
+	if !slices.ContainsFunc(batch, func(w *formWrite) bool { return w.need > u.durable }) {
+		f.answer(batch)
+		return
+	}
+	ready := make([]*formWrite, 0, len(batch))
+	for _, w := range batch {
+		if w.need > u.durable {
+			u.waiting = append(u.waiting, w)
+		} else {
+			ready = append(ready, w)
+		}
+	}
+	f.answer(ready)
 }
 
 func (f *Form) rejectPresent(batch []*formWrite, events []Commit, stored *formState, err error) {
 	if rerr := f.presentStore.Reset(stored.present, stored.presentVersion); rerr != nil {
 		f.failed.Store(&formFailure{err: fmt.Errorf("%w: a batch failed (%v) and its present state could not be taken back: %w", ErrFormUnavailable, err, rerr)})
 	}
+	f.unsynced.present, f.unsynced.version = stored.present, stored.presentVersion
 	f.reject(batch, events, "form sync", err)
 }
 
@@ -709,6 +907,7 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 		return nil, formResult{version: st.version, duplicate: true}, false
 	}
 	res = f.judge(st, w)
+	res.readPresent = readsPresent(w)
 	if res.err == nil && res.present {
 		moved := *st
 		moved.present = res.nextPresent
@@ -734,7 +933,11 @@ func (f *Form) reduceOne(st *formState, w *formWrite) (next *formState, res form
 	next.patches, next.trimmed, next.windowBytes = trimPatches(
 		append(st.patches, VersionedPatch{Version: version, Patch: res.applied}), st.trimmed,
 		st.windowBytes+int64(res.applied.ApproxBytes()))
-	return next, formResult{version: version, applied: res.applied, present: res.present, presentApplied: res.presentApplied}, true
+	return next, formResult{version: version, applied: res.applied, present: res.present, presentApplied: res.presentApplied, readPresent: res.readPresent}, true
+}
+
+func readsPresent(w *formWrite) bool {
+	return w.decide != nil || !w.present.IsIdentity() || slices.ContainsFunc(w.guards, func(g formguard.Guard) bool { return g.Present })
 }
 
 func (f *Form) judge(st *formState, w *formWrite) formResult {
@@ -822,6 +1025,9 @@ func (st *formState) answered(o Origin) *formState {
 }
 
 func (f *Form) answer(batch []*formWrite) {
+	if len(batch) == 0 {
+		return
+	}
 	for _, w := range batch {
 		w.done.Store(true)
 	}

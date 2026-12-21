@@ -221,6 +221,30 @@ func TestLazyCloseAndSettleWaitsForTheBatchInFlight(t *testing.T) {
 	}
 }
 
+// Work begun before a close (a form's present fsync) reports back through the
+// queue: a closed queue refuses new writes but must still run what finishes old ones.
+func TestLazyFinishRunsOnAClosedQueue(t *testing.T) {
+	got := make(chan int, 1)
+	q := NewLazy(0, time.Millisecond, func(batch []int) {
+		for _, v := range batch {
+			got <- v
+		}
+	})
+	q.Close()
+	if err := q.Submit(1); err == nil {
+		t.Fatal("Submit accepted after Close")
+	}
+	q.Finish(2)
+	select {
+	case v := <-got:
+		if v != 2 {
+			t.Fatalf("drained %d, want 2", v)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Finish on a closed queue was never drained")
+	}
+}
+
 func TestLazyCloseAndSettleOnAnIdleQueueReturns(t *testing.T) {
 	q := NewLazy(0, time.Millisecond, func([]int) {})
 	done := make(chan struct{})

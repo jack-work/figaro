@@ -8,18 +8,24 @@ import (
 	"fmt"
 	"hash/crc32"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jack-work/figaro/api/form"
 )
 
 type PresentStore interface {
 	Load() (form.Snapshot, uint64, error)
-	Stage(PresentChange) error
+	Unsynced() bool
+	Stage(PresentChange) (folds bool, err error)
 	Commit(uint64) error
+	Write(uint64) error
+	Sync() func() error
+	Synced(error)
 	Reset(form.Snapshot, uint64) error
 }
 
@@ -31,6 +37,19 @@ type PresentChange struct {
 	Unsynced bool
 }
 
+func loadPresent(ps PresentStore) (form.Snapshot, uint64, error) {
+	present, version, err := ps.Load()
+	if err != nil || !ps.Unsynced() {
+		return present, version, err
+	}
+	err = ps.Sync()()
+	ps.Synced(err)
+	if err != nil {
+		return form.Snapshot{}, 0, err
+	}
+	return present, version, nil
+}
+
 type presentKeeper interface {
 	PresentStore() PresentStore
 }
@@ -38,13 +57,19 @@ type presentKeeper interface {
 const presentCompactEvery = 64
 
 type presentFile struct {
-	path    string
-	durable func() uint64
+	path     string
+	durable  func() uint64
+	unsynced *unsyncedMarks
+	inFlight bool
 
-	seq      uint64
-	lines    int
-	validLen int64
-	tailBad  bool
+	seq        uint64
+	lines      int
+	validLen   int64
+	durableLen int64
+	tailBad    bool
+	newLog     bool
+	flightLen  int64
+	flightNew  bool
 
 	staged  uint64
 	line    []byte
@@ -81,6 +106,10 @@ func (p *presentFile) Load() (form.Snapshot, uint64, error) {
 	if err != nil {
 		return form.Snapshot{}, 0, err
 	}
+	if p.unsynced != nil {
+		p.inFlight = p.unsynced.on(p.path)
+		p.newLog = p.inFlight
+	}
 	durable := uint64(0)
 	knowDurable := false
 	r := bufio.NewReader(bytes.NewReader(raw))
@@ -114,8 +143,67 @@ func (p *presentFile) Load() (form.Snapshot, uint64, error) {
 		p.lines++
 		at += int64(len(text))
 	}
-	p.validLen = at
+	p.validLen, p.durableLen = at, at
 	return snap, version, nil
+}
+
+type unsyncedMarks struct {
+	at atomic.Pointer[map[string]*presentFile]
+}
+
+func (m *unsyncedMarks) all() map[string]*presentFile {
+	if at := m.at.Load(); at != nil {
+		return *at
+	}
+	return nil
+}
+
+func (m *unsyncedMarks) on(path string) bool { return m.all()[path] != nil }
+
+func (m *unsyncedMarks) set(path string, writer *presentFile) {
+	m.change(func(now map[string]*presentFile) bool { return now[path] != writer }, func(next map[string]*presentFile) { next[path] = writer })
+}
+
+func (m *unsyncedMarks) clear(path string, writer *presentFile) {
+	m.change(func(now map[string]*presentFile) bool { return now[path] == writer && writer != nil }, func(next map[string]*presentFile) { delete(next, path) })
+}
+
+func (m *unsyncedMarks) forget(path string) {
+	m.change(func(now map[string]*presentFile) bool { return now[path] != nil }, func(next map[string]*presentFile) { delete(next, path) })
+}
+
+func (m *unsyncedMarks) change(needed func(map[string]*presentFile) bool, edit func(map[string]*presentFile)) {
+	for {
+		old := m.at.Load()
+		now := map[string]*presentFile{}
+		if old != nil {
+			now = *old
+		}
+		if !needed(now) {
+			return
+		}
+		next := make(map[string]*presentFile, len(now)+1)
+		maps.Copy(next, now)
+		edit(next)
+		if m.at.CompareAndSwap(old, &next) {
+			return
+		}
+	}
+}
+
+func (p *presentFile) Unsynced() bool { return p.inFlight }
+
+func (p *presentFile) markUnsynced() {
+	if p.unsynced != nil {
+		p.unsynced.set(p.path, p)
+	}
+}
+
+func (p *presentFile) markSynced() {
+	p.inFlight = false
+	if p.unsynced != nil {
+		p.unsynced.clear(p.path, p)
+	}
 }
 
 func (p *presentFile) loadSnapshot() (form.Snapshot, uint64, error) {
@@ -157,23 +245,23 @@ func decodePresentLine(text []byte) (presentLine, bool) {
 	return line, true
 }
 
-func (p *presentFile) Stage(c PresentChange) error {
+func (p *presentFile) Stage(c PresentChange) (bool, error) {
 	p.staged, p.line, p.full = 0, nil, nil
 	if c.Delta.IsIdentity() || (!c.Unsynced && p.lines+1 >= presentCompactEvery) {
 		full, err := p.snapshotBytes(c.Snapshot, c.Version, p.seq+1)
 		if err != nil {
-			return err
+			return false, err
 		}
 		p.full, p.fullSeq = full, p.seq+1
 	} else {
 		body, err := json.Marshal(presentLine{Seq: p.seq + 1, Version: c.Version, At: c.At, Patch: c.Delta})
 		if err != nil {
-			return err
+			return false, err
 		}
 		p.line = fmt.Appendf(nil, "%08x %s\n", crc32.ChecksumIEEE(body), body)
 	}
 	p.staged = c.Version
-	return nil
+	return p.full != nil, nil
 }
 
 func (p *presentFile) snapshotBytes(snap form.Snapshot, version, seq uint64) ([]byte, error) {
@@ -184,19 +272,70 @@ func (p *presentFile) snapshotBytes(snap form.Snapshot, version, seq uint64) ([]
 	return json.Marshal(presentRecord{Seq: seq, Version: version, Present: present})
 }
 
-func (p *presentFile) Commit(version uint64) error {
+func (p *presentFile) takeStaged(version uint64) (full, line []byte, seq uint64, err error) {
 	if p.staged != version {
-		return fmt.Errorf("%s: version %d committed, %d staged", p.path, version, p.staged)
+		return nil, nil, 0, fmt.Errorf("%s: version %d committed, %d staged", p.path, version, p.staged)
 	}
-	p.staged = 0
-	if p.full != nil {
-		full, seq := p.full, p.fullSeq
-		p.full = nil
+	full, line, seq = p.full, p.line, p.fullSeq
+	p.staged, p.full, p.line = 0, nil, nil
+	return full, line, seq, nil
+}
+
+func (p *presentFile) Commit(version uint64) error {
+	full, line, seq, err := p.takeStaged(version)
+	if err != nil {
+		return err
+	}
+	if full != nil {
 		return p.writeSnapshot(full, seq)
 	}
-	line := p.line
-	p.line = nil
+	if err := p.appendLine(line); err != nil {
+		return err
+	}
+	err = p.Sync()()
+	p.Synced(err)
+	return err
+}
+
+func (p *presentFile) Write(version uint64) error {
+	full, line, _, err := p.takeStaged(version)
+	if err != nil {
+		return err
+	}
+	if full != nil {
+		return fmt.Errorf("%s: version %d folds the log, and only Commit writes a fold", p.path, version)
+	}
 	return p.appendLine(line)
+}
+
+func (p *presentFile) Sync() func() error {
+	path, dir, newLog := p.logPath(), filepath.Dir(p.path), p.newLog
+	p.flightLen, p.flightNew, p.newLog = p.validLen, newLog, false
+	return func() error {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		err = f.Sync()
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil && newLog {
+			err = syncDir(dir)
+		}
+		return err
+	}
+}
+
+func (p *presentFile) Synced(err error) {
+	if err == nil {
+		p.durableLen = p.flightLen
+		if p.validLen == p.flightLen {
+			p.markSynced()
+		}
+		return
+	}
+	p.tailBad, p.validLen, p.newLog = true, p.durableLen, p.newLog || p.flightNew
 }
 
 func (p *presentFile) Reset(snap form.Snapshot, version uint64) error {
@@ -238,7 +377,8 @@ func (p *presentFile) writeSnapshot(body []byte, seq uint64) error {
 		p.tailBad = true
 		return err
 	}
-	p.validLen, p.tailBad = 0, false
+	p.validLen, p.durableLen, p.tailBad, p.newLog = 0, 0, false, false
+	p.markSynced()
 	return nil
 }
 
@@ -257,21 +397,17 @@ func (p *presentFile) appendLine(line []byte) error {
 	if err != nil {
 		return err
 	}
-	_, werr := f.Write(line)
-	if werr == nil {
-		werr = f.Sync()
+	if errors.Is(statErr, os.ErrNotExist) {
+		p.newLog = true
 	}
+	p.markUnsynced()
+	_, werr := f.Write(line)
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
 	if werr != nil {
 		p.tailBad = true
 		return werr
-	}
-	if errors.Is(statErr, os.ErrNotExist) {
-		if err := syncDir(filepath.Dir(p.path)); err != nil {
-			return err
-		}
 	}
 	p.seq++
 	p.lines++
@@ -298,12 +434,23 @@ func (b *XwalBackend) presentPath(id string) string {
 	return filepath.Join(studyIndexRoot(b.root), strings.TrimPrefix(id, "@")+".json")
 }
 
-func (l *compactingStumpLog) PresentStore() PresentStore {
-	return &presentFile{path: filepath.Join(studyIndexRoot(l.store.root), strings.TrimPrefix(l.stump, "@")+".json")}
+func (s *XwalStore) presentFile(id string) *presentFile {
+	return &presentFile{path: filepath.Join(studyIndexRoot(s.root), strings.TrimPrefix(id, "@")+".json"), unsynced: &s.unsyncedPresent}
 }
 
+func (l *compactingStumpLog) PresentStore() PresentStore { return l.store.presentFile(l.stump) }
+
 func (l *xwalFormLog) PresentStore() PresentStore {
-	return &presentFile{path: l.backend.presentPath(l.ariaID), durable: l.durableIndex}
+	p := l.backend.store.presentFile(l.ariaID)
+	p.durable = l.durableIndex
+	return l.backend.wrappedPresent(p)
+}
+
+func (b *XwalBackend) wrappedPresent(p *presentFile) PresentStore {
+	if b.wrapPresent != nil {
+		return b.wrapPresent(p)
+	}
+	return p
 }
 
 func (l *xwalFormLog) durableIndex() uint64 {

@@ -39,6 +39,9 @@ func plantCanary(t *testing.T, pf *Form) {
 		t.Fatal("fixture: the parent's form is not resident at its own version")
 	}
 	cp.snap = cp.snap.SetPath(canaryKey, json.RawMessage(canaryPlanted))
+	head := pf.head.Load()
+	cp.present, cp.presentVersion = head.present, head.presentVersion
+	pf.head.Store(cp)
 	pf.state.Store(cp)
 }
 
