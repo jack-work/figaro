@@ -136,7 +136,10 @@
           export GOFLAGS="-mod=vendor" GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=${cgo}
           export SOURCE_DATE_EPOCH=${toString self.lastModified}
         '';
-        goCheck = { name, cgo ? "0", inputs ? [ ], script }: pkgs.runCommand "figaro-${name}" {
+        runCheck = name: attrs: script: pkgs.runCommand name attrs (''
+          ulimit -S -c 0; ulimit -H -c 0
+        '' + script);
+        goCheck = { name, cgo ? "0", inputs ? [ ], script }: runCheck "figaro-${name}" {
           nativeBuildInputs = [ figaro.go ] ++ inputs;
         } ''
           cp -r ${self} src
@@ -149,6 +152,15 @@
           touch $out
         '';
         base = {
+          core-limit = runCheck "figaro-core-limit" { } ''
+            soft=$(ulimit -S -c) hard=$(ulimit -H -c)
+            if [ "$soft" != 0 ] || [ "$hard" != 0 ]; then
+              echo "core limit soft=$soft hard=$hard inside the check, want 0 and 0" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
           unit = goCheck {
             name = "unit";
             inputs = [ pkgs.git pkgs.util-linux pkgs.python3 ];
@@ -176,7 +188,7 @@
             script = "go vet ./...";
           };
 
-          fmt = pkgs.runCommand "figaro-fmt" {
+          fmt = runCheck "figaro-fmt" {
             nativeBuildInputs = [ figaro.go ];
           } ''
             unformatted=$(cd ${self} && gofmt -l .)
@@ -234,7 +246,7 @@
                 echo "${n}: FIGARO_CONFIG_BASE = $got, the caller's base reached a shell with its own config dir" >&2; exit 1
               fi
             '';
-          in pkgs.runCommand "figaro-devshell-isolation" {
+          in runCheck "figaro-devshell-isolation" {
             nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.gnused ];
           } ''
             mkdir -p $TMPDIR/home
@@ -243,7 +255,7 @@
             touch $out
           '';
 
-          compat = pkgs.runCommand "figaro-compat" {
+          compat = runCheck "figaro-compat" {
             nativeBuildInputs = [ figaro.go pkgs.bash pkgs.coreutils pkgs.gnugrep pkgs.gnused ];
           } ''
             cp -r ${self} src
@@ -373,6 +385,7 @@
           };
           vendorHash = "sha256-AZx9tPzsPvjc5kpmiBa6eYKtrw0hczYi0sbcd/lkiiA=";
           subPackages = [ "cmd/benchstat" ];
+          preCheck = "ulimit -S -c 0; ulimit -H -c 0";
         };
 
         # Each override knob is an attribute on a profile. A null
