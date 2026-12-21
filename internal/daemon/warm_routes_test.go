@@ -34,11 +34,14 @@ type closeWatchedBackend struct {
 	*store.XwalBackend
 	log               *eventLog
 	closed, abandoned atomic.Bool
+	closeTook         atomic.Int64
 }
 
 func (b *closeWatchedBackend) Close() error {
 	b.log.add("store closing")
 	b.closed.Store(true)
+	start := time.Now()
+	defer func() { b.closeTook.Store(int64(time.Since(start))) }()
 	return b.XwalBackend.Close()
 }
 
@@ -136,6 +139,7 @@ func TestTheStopWaitsForARouteWarmWithinItsBudget(t *testing.T) {
 				if got := log.snapshot(); len(got) > 0 {
 					t.Fatalf("the stop went on to %q while a warm build was in flight within its budget", got)
 				}
+				let := time.Now()
 				if row.buildEnds {
 					close(buildEnd)
 				} else {
@@ -147,6 +151,7 @@ func TestTheStopWaitsForARouteWarmWithinItsBudget(t *testing.T) {
 				case <-time.After(10 * time.Second):
 					t.Fatal("the stop did not return")
 				}
+				t.Logf("the stop returned %s after the warm let it go, the store's close %s of that", time.Since(let), time.Duration(backend.closeTook.Load()))
 			case row.stopFirst:
 				a.Shutdown(0)
 			default:
