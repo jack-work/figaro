@@ -21,13 +21,15 @@ func RecordRoute(s form.Snapshot, p form.Patch) form.Patch {
 	if !touchesSubject(p) {
 		return p
 	}
+	return StampRoute(s, p)
+}
+
+func StampRoute(s form.Snapshot, p form.Patch) form.Patch {
 	after := s.Apply(p)
 	want := Route(Subject(after))
 	var have []string
-	if raw, ok := after.Get(form.RouteKey); ok {
-		if json.Unmarshal(raw, &have) != nil {
-			have = nil
-		}
+	if raw, ok := after.Get(form.RouteKey); ok && json.Unmarshal(raw, &have) != nil {
+		have = nil
 	}
 	if slices.Equal(want, have) {
 		return p

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/figwal/disk"
 )
 
@@ -46,7 +47,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 				if lerr != nil {
 					return message.Patch{}, fmt.Errorf("%w: %w", ErrParentUnreadable, lerr)
 				}
-				return withOwnRoute(live, form.Merge(residentAuthority(form.Snapshot{}, false, live), birth)), nil
+				return models.StampRoute(live, form.Merge(residentAuthority(form.Snapshot{}, false, live), birth)), nil
 			}
 			if err != nil {
 				return message.Patch{}, fmt.Errorf("%w: the inherited form: %w", ErrParentUnreadable, err)
@@ -55,7 +56,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 			if err != nil {
 				return message.Patch{}, err
 			}
-			return withOwnRoute(was, form.Merge(patch, held)), nil
+			return models.StampRoute(was, form.Merge(patch, held)), nil
 		}
 	}
 }
