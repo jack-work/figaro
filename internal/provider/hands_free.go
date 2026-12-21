@@ -53,10 +53,24 @@ func SpokenTail(log arialog.Log[message.Message]) bool {
 }
 
 func SpokenTurn(newestFirst iter.Seq[message.Message]) bool {
+	var (
+		turn    uint64
+		opener  message.Message
+		started bool
+	)
 	for m := range newestFirst {
 		if m.Role != message.RoleInput {
 			continue
 		}
+		if !started {
+			turn, started = m.TurnID, true
+		} else if newTurn(m, turn, opener) {
+			if !onlyResumes(opener) {
+				return false
+			}
+			turn = m.TurnID
+		}
+		opener = m
 		for i := len(m.Content) - 1; i >= 0; i-- {
 			c := m.Content[i]
 			if c.Type != message.ContentProse || c.Text == "" {
@@ -69,11 +83,15 @@ func SpokenTurn(newestFirst iter.Seq[message.Message]) bool {
 				return false
 			}
 		}
-		if turns.Opens(m) && !onlyResumes(m) {
-			return false
-		}
 	}
 	return false
+}
+
+func newTurn(m message.Message, turn uint64, opener message.Message) bool {
+	if turn != 0 && m.TurnID != 0 {
+		return m.TurnID != turn
+	}
+	return turns.Opens(opener)
 }
 
 func speaker(c message.Content) bool {
@@ -85,12 +103,17 @@ func speaker(c message.Content) bool {
 }
 
 func onlyResumes(m message.Message) bool {
+	resumes := 0
 	for _, c := range m.Content {
-		if c.Type == message.ContentProse && c.Text != "" && c.Sender != message.ResumeSender {
+		if c.Type != message.ContentProse || c.Text == "" {
+			continue
+		}
+		if c.Sender != message.ResumeSender {
 			return false
 		}
+		resumes++
 	}
-	return true
+	return resumes == 1
 }
 
 func MapTailRow(rows RowSeq, f func(json.RawMessage) json.RawMessage) RowSeq {

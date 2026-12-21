@@ -11,7 +11,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -28,7 +29,8 @@
       "text": "run the tests",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 0,
@@ -51,7 +53,8 @@
       "text": "and eggs",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -74,7 +77,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -91,7 +95,8 @@
       "text": "run the tests",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -104,7 +109,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -115,7 +121,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -127,7 +134,8 @@
       "principal": "user:1000"
      }
     ],
-    "steering": true
+    "steering": true,
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -145,7 +153,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -154,7 +163,8 @@
       "type": "prose",
       "text": "the dentist"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -164,7 +174,8 @@
       "text": "move it to friday",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 2
    }
   ],
   "labels": 1,
@@ -182,7 +193,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -195,7 +207,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -206,7 +219,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -219,7 +233,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -230,7 +245,8 @@
       "tool_name": "bash",
       "text": "file_2.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -248,7 +264,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -257,7 +274,8 @@
       "type": "prose",
       "text": "the dentist"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -267,7 +285,8 @@
       "text": "child: summarise",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 2
    }
   ],
   "labels": 1,
@@ -285,7 +304,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -298,7 +318,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -309,7 +330,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -320,7 +342,8 @@
       "sender": "0123456789abcdef0123456789abcdef"
      }
     ],
-    "steering": true
+    "steering": true,
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -338,7 +361,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -351,7 +375,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -362,7 +387,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -374,7 +400,8 @@
       "delivery": "m1"
      }
     ],
-    "steering": true
+    "steering": true,
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -392,7 +419,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -401,7 +429,8 @@
       "type": "prose",
       "text": "the dentist"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -411,7 +440,8 @@
       "text": "a child failed",
       "sender": "0123456789abcdef0123456789abcdef"
      }
-    ]
+    ],
+    "turn_id": 2
    }
   ],
   "labels": 1,
@@ -429,7 +459,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -438,7 +469,8 @@
       "type": "prose",
       "text": "the dentist"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -448,7 +480,8 @@
       "text": "hand over now",
       "sender": "figaro"
      }
-    ]
+    ],
+    "turn_id": 2
    }
   ],
   "labels": 1,
@@ -466,7 +499,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -479,7 +513,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "system.interrupt",
@@ -489,7 +524,8 @@
       "tool_call_id": "call_1",
       "tool_name": "bash"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -499,7 +535,8 @@
       "text": "the daemon restarted; continue",
       "sender": "angelus"
      }
-    ]
+    ],
+    "turn_id": 2
    }
   ],
   "labels": 1,
@@ -516,7 +553,8 @@
       "text": "<system-reminder name=\"hands-free\">\nspoken\n</system-reminder> run it",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    }
   ],
   "labels": 0,
@@ -534,7 +572,8 @@
       "hands_free": true,
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -547,7 +586,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -558,7 +598,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -569,7 +610,8 @@
       "principal": "user:1000"
      }
     ],
-    "steering": true
+    "steering": true,
+    "turn_id": 1
    }
   ],
   "labels": 1,
@@ -586,7 +628,8 @@
       "text": "list the files",
       "principal": "user:1000"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "output",
@@ -599,7 +642,8 @@
        "command": "ls"
       }
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -610,7 +654,8 @@
       "tool_name": "bash",
       "text": "file_1.txt"
      }
-    ]
+    ],
+    "turn_id": 1
    },
    {
     "role": "input",
@@ -622,10 +667,176 @@
       "principal": "user:1000"
      }
     ],
-    "steering": true
+    "steering": true,
+    "turn_id": 1
    }
   ],
   "labels": 1,
   "guidance": true
+ },
+ {
+  "name": "A7 image-only typed turn after a spoken turn",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "what's next",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "the dentist"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "image",
+      "mime_type": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": false
+ },
+ {
+  "name": "A9 A10 fork child whose first prompt is image-only",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "what's next",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "the dentist"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "text": "file_1.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "done"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "image",
+      "mime_type": "image/png",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": false
+ },
+ {
+  "name": "A13 two resume notices are not a resume opener",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "list the files",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "continue",
+      "sender": "angelus"
+     },
+     {
+      "type": "prose",
+      "text": "continue",
+      "sender": "angelus"
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": false
  }
 ]
