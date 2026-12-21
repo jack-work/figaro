@@ -96,8 +96,8 @@ func ensureAngelus() {
 	if err := boot.SpawnRefusal(os.Getenv); err != nil {
 		die("%s", err)
 	}
-	h := MustHush()
 	refuseSelfSpawn(exe)
+	h := MustHush()
 
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "_FIGARO_DAEMON=1")
