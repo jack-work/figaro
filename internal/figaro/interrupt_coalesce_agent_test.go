@@ -193,14 +193,17 @@ func TestHandsFreeReachesTheLogTheQueueAndTheDrain(t *testing.T) {
 	require.NoError(t, a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "spoken", HandsFree: true}, ""))
 	a.Interrupt()
 	a.SubmitPrompt(rpc.QuaRequest{Text: "typed"})
+	require.NoError(t, a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "from a peer", HandsFree: true}, "0123456789abcdef0123456789abcdef"))
 
 	_, queued := a.QueuedPrompts(false)
-	require.Len(t, queued, 2)
+	require.Len(t, queued, 3)
 	assert.True(t, queued[0].HandsFree)
 	assert.False(t, queued[1].HandsFree)
+	assert.False(t, queued[2].HandsFree, "a figaro's send is never spoken")
 
 	resp := a.Hangup(rpc.QueueClear)
-	require.Len(t, resp.Queue, 2)
+	require.Len(t, resp.Queue, 3)
 	assert.True(t, resp.Queue[0].HandsFree)
 	assert.False(t, resp.Queue[1].HandsFree)
+	assert.False(t, resp.Queue[2].HandsFree)
 }

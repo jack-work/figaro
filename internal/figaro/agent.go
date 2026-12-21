@@ -651,7 +651,7 @@ func (a *Agent) quaEvent(ctx context.Context, req rpc.QuaRequest, sender, princi
 		evt.traces = []string{req.TraceParent}
 	}
 	if req.Text != "" || evt.entry {
-		evt.segments = []promptSegment{{sender: sender, principal: principal, text: req.Text, handsFree: req.HandsFree}}
+		evt.segments = []promptSegment{{sender: sender, principal: principal, text: req.Text, handsFree: req.HandsFree && !provider.FigaroSender(sender)}}
 	}
 	return evt, nil
 }

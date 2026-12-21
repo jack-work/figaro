@@ -28,3 +28,8 @@ func figaroSender(sender string) (bare, body string, ok bool) {
 	body = strings.TrimPrefix(bare, "@")
 	return bare, body, rpc.IsHexID(bare) && len(body) >= rpc.OldIDLen
 }
+
+func FigaroSender(sender string) bool {
+	_, _, ok := figaroSender(sender)
+	return ok
+}

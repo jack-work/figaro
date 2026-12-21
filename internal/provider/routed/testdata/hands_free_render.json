@@ -791,6 +791,63 @@
   "guidance": false
  },
  {
+  "name": "A11 a figaro's hands_free steering in a typed turn",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "list the files",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "text": "file_1.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "status from a peer",
+      "sender": "0123456789abcdef0123456789abcdef",
+      "hands_free": true
+     }
+    ],
+    "steering": true,
+    "turn_id": 1
+   }
+  ],
+  "labels": 0,
+  "guidance": false
+ },
+ {
   "name": "A13 two resume notices are not a resume opener",
   "log": [
    {

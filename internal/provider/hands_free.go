@@ -12,7 +12,7 @@ import (
 const HandsFreeStyle = "Answer the latest spoken request first in one or two short sentences. If work will take time, say what you’re checking, then do it. Delegate independent slow parts when useful. Accept corrections immediately. Give one short progress update only when it helps. Don’t read code, links or tool output aloud unless asked. Distinguish started from finished."
 
 func HandsFreeLabel(c message.Content) string {
-	if !c.HandsFree || c.Text == "" {
+	if !c.HandsFree || c.Text == "" || !speaker(c) {
 		return ""
 	}
 	return Reminder("hands-free", "spoken")
@@ -73,15 +73,10 @@ func SpokenTurn(newestFirst iter.Seq[message.Message]) bool {
 		opener = m
 		for i := len(m.Content) - 1; i >= 0; i-- {
 			c := m.Content[i]
-			if c.Type != message.ContentProse || c.Text == "" {
+			if c.Type != message.ContentProse || c.Text == "" || !speaker(c) {
 				continue
 			}
-			if c.HandsFree {
-				return true
-			}
-			if speaker(c) {
-				return false
-			}
+			return c.HandsFree
 		}
 	}
 	return false
@@ -98,8 +93,7 @@ func speaker(c message.Content) bool {
 	if c.Delivery != "" || c.Sender == message.ResumeSender || c.Sender == message.SuccessionSender {
 		return false
 	}
-	_, _, figaro := figaroSender(c.Sender)
-	return !figaro
+	return !FigaroSender(c.Sender)
 }
 
 func onlyResumes(m message.Message) bool {
