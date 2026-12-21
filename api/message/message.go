@@ -209,12 +209,12 @@ func TextContent(text string) Content {
 	return Content{Type: ContentProse, Text: text}
 }
 
-// SenderText with an empty sender serializes byte-identically to TextContent.
 const (
 	ResumeSender     = "angelus"
 	SuccessionSender = "figaro"
 )
 
+// SenderText with an empty sender serializes byte-identically to TextContent.
 func SenderText(sender, text string) Content {
 	return Content{Type: ContentProse, Text: text, Sender: sender}
 }
