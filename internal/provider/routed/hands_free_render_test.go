@@ -43,12 +43,14 @@ type handsFreeWire struct {
 	name, field string
 	conf        string
 	direct      bool
+	send        bool
 	marks       bool
 	blocks      bool
 }
 
 var handsFreeWires = []handsFreeWire{
 	{name: "anthropic", field: "messages", direct: true, marks: true, blocks: true},
+	{name: "anthropic-send", field: "messages", direct: true, send: true, marks: true, blocks: true},
 	{name: "messages", field: "messages", conf: `default="messages"`, blocks: true},
 	{name: "chat", field: "messages", conf: `default="chat"`},
 	{name: "chat-blocks", field: "messages", conf: `default="chat"`, marks: true},
@@ -294,17 +296,29 @@ func renderHandsFree(t *testing.T, wire handsFreeWire, log []message.Message) []
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = a.SendWithTransport(context.Background(), in, &captureBus{}, false,
-			func(_ context.Context, rb *provider.RequestBody, _ http.Header) (*http.Response, error) {
-				req, _ := http.NewRequest("POST", "http://x", nil)
-				rb.Attach(req)
-				raw, err := io.ReadAll(req.Body)
-				if err != nil {
-					return nil, err
-				}
+		if wire.send {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
 				capture(raw)
-				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
-			})
+				w.Header().Set("Content-Type", "text/event-stream")
+			}))
+			defer srv.Close()
+			a.Route.BaseURL = srv.URL
+			a.HTTPClient = srv.Client()
+			_ = a.Send(context.Background(), in, &captureBus{})
+		} else {
+			_ = a.SendWithTransport(context.Background(), in, &captureBus{}, false,
+				func(_ context.Context, rb *provider.RequestBody, _ http.Header) (*http.Response, error) {
+					req, _ := http.NewRequest("POST", "http://x", nil)
+					rb.Attach(req)
+					raw, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					capture(raw)
+					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(""))}, nil
+				})
+		}
 	} else {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
