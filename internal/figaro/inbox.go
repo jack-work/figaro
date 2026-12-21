@@ -47,6 +47,8 @@ type QueueItem struct {
 	Merged []uint64
 	Into   uint64
 	Turn   uint64
+
+	HandsFree bool
 }
 
 type InboxSnapshot struct {
@@ -117,7 +119,7 @@ func (b *Inbox) Project() InboxSnapshot {
 		snap.Order = append(snap.Order, e.id)
 		snap.Items = append(snap.Items, QueueItem{
 			ID: e.id, Text: e.text, Sender: senderOf(e), State: rpc.QueueStateQueued,
-			At: e.at, Merged: e.merged,
+			At: e.at, Merged: e.merged, HandsFree: spoken(e),
 		})
 		for _, m := range e.merged {
 			snap.Items = append(snap.Items, QueueItem{

@@ -1,6 +1,7 @@
 package figaro_test
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/jack-work/figaro/api/message"
 	"testing"
@@ -170,4 +171,36 @@ func TestHangup_ClearWorksWithNoTurnRunning(t *testing.T) {
 	require.True(t, resp.OK)
 	assert.True(t, resp.Cleared)
 	assert.Empty(t, resp.Queue)
+}
+
+// A18 and A1: hands_free reaches the IR, the queue view and a drained payload, and only for the spoken send.
+func TestHandsFreeReachesTheLogTheQueueAndTheDrain(t *testing.T) {
+	a, prov, done := newQueuedAgent(t, "hands-free-1")
+	defer done()
+
+	require.NoError(t, a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "what's next", HandsFree: true}, ""))
+	require.Eventually(t, prov.blocked, 2*time.Second, 10*time.Millisecond)
+	var opened []message.Content
+	for _, m := range a.Context() {
+		if m.Role == message.RoleInput {
+			opened = m.Content
+		}
+	}
+	require.Len(t, opened, 1)
+	assert.Equal(t, "what's next", opened[0].Text, "stored text is what was sent")
+	assert.True(t, opened[0].HandsFree)
+
+	require.NoError(t, a.SubmitPromptFrom(context.Background(), rpc.QuaRequest{Text: "spoken", HandsFree: true}, ""))
+	a.Interrupt()
+	a.SubmitPrompt(rpc.QuaRequest{Text: "typed"})
+
+	_, queued := a.QueuedPrompts(false)
+	require.Len(t, queued, 2)
+	assert.True(t, queued[0].HandsFree)
+	assert.False(t, queued[1].HandsFree)
+
+	resp := a.Hangup(rpc.QueueClear)
+	require.Len(t, resp.Queue, 2)
+	assert.True(t, resp.Queue[0].HandsFree)
+	assert.False(t, resp.Queue[1].HandsFree)
 }
