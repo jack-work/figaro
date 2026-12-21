@@ -10,7 +10,11 @@ import (
 )
 
 func (b *XwalBackend) withForkRoute(parent string, atMainLT uint64, patch message.Patch) message.Patch {
-	born := b.formAtTheCut(parent, atMainLT).Apply(patch)
+	return withOwnRoute(b.formAtTheCut(parent, atMainLT), patch)
+}
+
+func withOwnRoute(base form.Snapshot, patch message.Patch) message.Patch {
+	born := base.Apply(patch)
 	want := models.Route(models.Subject(born))
 	var have []string
 	if raw, ok := born.Get(form.RouteKey); ok && json.Unmarshal(raw, &have) != nil {

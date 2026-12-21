@@ -46,7 +46,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 				if lerr != nil {
 					return message.Patch{}, fmt.Errorf("%w: %w", ErrParentUnreadable, lerr)
 				}
-				return form.Merge(residentAuthority(form.Snapshot{}, false, live), birth), nil
+				return withOwnRoute(live, form.Merge(residentAuthority(form.Snapshot{}, false, live), birth)), nil
 			}
 			if err != nil {
 				return message.Patch{}, fmt.Errorf("%w: the inherited form: %w", ErrParentUnreadable, err)
@@ -55,7 +55,7 @@ func (b *XwalBackend) writtenAtBirth(parent string, lift authorityLift, bound fu
 			if err != nil {
 				return message.Patch{}, err
 			}
-			return form.Merge(patch, held), nil
+			return withOwnRoute(was, form.Merge(patch, held)), nil
 		}
 	}
 }
