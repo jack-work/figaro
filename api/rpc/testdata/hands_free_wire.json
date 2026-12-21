@@ -1,5 +1,7 @@
 [
-  {"name": "spoken send", "wire": {"text": "what is on today", "hands_free": true}, "hands_free": true, "encodes": "{\"text\":\"what is on today\",\"hands_free\":true}"},
-  {"name": "typed send", "wire": {"text": "what is on today"}, "hands_free": false, "encodes": "{\"text\":\"what is on today\"}"},
-  {"name": "explicit false is omitted", "wire": {"text": "hi", "hands_free": false}, "hands_free": false, "encodes": "{\"text\":\"hi\"}"}
+  {"type": "QuaRequest", "name": "spoken send", "wire": {"text": "what is on today", "hands_free": true}, "hands_free": true, "encodes": "{\"text\":\"what is on today\",\"hands_free\":true}"},
+  {"type": "QuaRequest", "name": "typed send", "wire": {"text": "what is on today"}, "hands_free": false, "encodes": "{\"text\":\"what is on today\"}"},
+  {"type": "QuaRequest", "name": "explicit false is omitted", "wire": {"text": "hi", "hands_free": false}, "hands_free": false, "encodes": "{\"text\":\"hi\"}"},
+  {"type": "QueuedPrompt", "name": "spoken drained item keeps hands_free", "wire": {"id": 3, "text": "spoken", "hands_free": true}, "hands_free": true, "encodes": "{\"id\":3,\"text\":\"spoken\",\"hands_free\":true}"},
+  {"type": "QueuedPrompt", "name": "typed drained item encodes as before", "wire": {"id": 4, "text": "typed"}, "hands_free": false, "encodes": "{\"id\":4,\"text\":\"typed\"}"}
 ]
