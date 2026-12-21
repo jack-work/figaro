@@ -12,7 +12,7 @@ func FuzzSanitizeLabel(f *testing.F) {
 	for _, seed := range []string{
 		"", " ", "Jack", "aria 76062b18", "aria aria x", "ARIA 1",
 		"a\nb", "\x1b[31mred", "\x00", strings.Repeat("z", 500),
-		"aria\u00a076", "  aria   spaced  ", "\taria 1",
+		"aria\u00a076", "  aria   spaced  ", "\taria 1", "angelus", "aria Figaro",
 	} {
 		f.Add(seed)
 	}
@@ -40,6 +40,10 @@ func FuzzSanitizeLabel(f *testing.F) {
 		// Idempotent: sanitizing happens on the way out and on the way in.
 		if again := SanitizeLabel(got); again != got {
 			t.Fatalf("not idempotent: %q -> %q -> %q", in, got, again)
+		}
+
+		if strings.EqualFold(got, "angelus") || strings.EqualFold(got, "figaro") {
+			t.Fatalf("label speaks as the daemon: %q -> %q", in, got)
 		}
 
 		if got != strings.TrimSpace(got) {

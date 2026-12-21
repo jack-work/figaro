@@ -3,6 +3,7 @@ package rpc
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jack-work/figaro/api/message"
 	"os"
 	"strings"
 	"unicode"
@@ -70,6 +71,9 @@ func SanitizeLabel(s string) string {
 	}
 	if utf8.RuneCountInString(s) > MaxCallerLabelLen {
 		s = strings.TrimSpace(string([]rune(s)[:MaxCallerLabelLen]))
+	}
+	if strings.EqualFold(s, message.ResumeSender) || strings.EqualFold(s, message.SuccessionSender) {
+		return ""
 	}
 	return s
 }
