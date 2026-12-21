@@ -13,12 +13,31 @@ import (
 	"github.com/jack-work/figaro/internal/store"
 )
 
+type eventLog struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (l *eventLog) add(e string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.events = append(l.events, e)
+}
+
+func (l *eventLog) snapshot() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.events)
+}
+
 type closeWatchedBackend struct {
 	*store.XwalBackend
+	log               *eventLog
 	closed, abandoned atomic.Bool
 }
 
 func (b *closeWatchedBackend) Close() error {
+	b.log.add("store closing")
 	b.closed.Store(true)
 	return b.XwalBackend.Close()
 }
@@ -30,75 +49,103 @@ func (b *closeWatchedBackend) Abandon() error {
 
 const testWarmStopBudget = 300 * time.Millisecond
 
+// How long a stop that wrongly skips the warm gets to show it by closing the
+// store. Only a broken stop is timed by this; a correct one waits on events.
+const stopSkipsTheWarmWithin = 100 * time.Millisecond
+
 // Building a provider can start the embedded hush agent (copilot resolves its
 // token while building), and the daemon claims the agent when that start
 // finishes. The stop waits for a warm build in flight, so the claim lands
-// before the daemon exits, but only for the warm's stop budget: a build that
-// outlasts the shutdown join would leave the store abandoned with its unclean
-// mark. Once the daemon is stopping, the warm starts no further builds.
+// before the store closes, but only until the warm's stop budget runs out: a
+// build that outlasts the shutdown join would leave the store abandoned with
+// its unclean mark. Once the daemon is stopping, the warm starts no further
+// builds. The budget runs on a clock the test fires, so no row depends on how
+// fast the machine is.
 var warmRouteRows = []struct {
-	name        string
-	providers   []string
-	stopDuring  string
-	buildTakes  time.Duration
-	stopFirst   bool
-	wantBuilt   []string
-	wantStopAt  time.Duration
-	wantStopMax time.Duration
+	name       string
+	providers  []string
+	stopDuring string
+	buildEnds  bool
+	stopFirst  bool
+	wantEvents []string
 }{
-	{name: "the daemon is serving", providers: []string{"copilot", "anthropic"}, wantBuilt: []string{"copilot", "anthropic"}},
-	{name: "the daemon stops during a build that ends within the budget", providers: []string{"copilot", "anthropic"}, stopDuring: "copilot", buildTakes: testWarmStopBudget / 2, wantBuilt: []string{"copilot"}, wantStopAt: testWarmStopBudget / 2, wantStopMax: testWarmStopBudget},
-	{name: "the daemon stops during a build slower than the budget", providers: []string{"copilot", "anthropic"}, stopDuring: "copilot", buildTakes: time.Hour, wantBuilt: nil, wantStopAt: testWarmStopBudget, wantStopMax: 3 * testWarmStopBudget},
-	{name: "the daemon stopped before the warm", providers: []string{"copilot", "anthropic"}, stopFirst: true, wantBuilt: nil},
+	{name: "the daemon is serving", providers: []string{"copilot", "anthropic"}, wantEvents: []string{"built copilot", "built anthropic", "store closing"}},
+	{name: "the daemon stops during a build that ends within the budget", providers: []string{"copilot", "anthropic"}, stopDuring: "copilot", buildEnds: true, wantEvents: []string{"built copilot", "store closing"}},
+	{name: "the daemon stops during a build slower than the budget", providers: []string{"copilot", "anthropic"}, stopDuring: "copilot", wantEvents: []string{"budget ran out", "store closing"}},
+	{name: "the daemon stopped before the warm", providers: []string{"copilot", "anthropic"}, stopFirst: true, wantEvents: []string{"store closing"}},
 }
 
 func TestTheStopWaitsForARouteWarmWithinItsBudget(t *testing.T) {
 	for _, row := range warmRouteRows {
 		t.Run(row.name, func(t *testing.T) {
-			backend := &closeWatchedBackend{XwalBackend: store.NewTestBackend(t)}
+			log := &eventLog{}
+			backend := &closeWatchedBackend{XwalBackend: store.NewTestBackend(t), log: log}
 			a := angelus.New(angelus.Config{RuntimeDir: t.TempDir(), Backend: backend})
 			ctx := a.ServingContext(context.Background())
 			if row.stopFirst {
 				a.Stop()
 			}
 
-			var mu sync.Mutex
-			var built []string
+			armed := make(chan time.Duration, 1)
+			budgetOut := make(chan time.Time)
+			after := func(d time.Duration) <-chan time.Time {
+				armed <- d
+				return budgetOut
+			}
 			inBuild := make(chan struct{})
+			buildEnd := make(chan struct{})
 			release := make(chan struct{})
 			t.Cleanup(func() { close(release) })
 			allBuilt := make(chan struct{})
+			var builds atomic.Int32
 			build := func(name string, _ providerPkg.Knobs) (providerPkg.Provider, error) {
 				if name == row.stopDuring {
 					close(inBuild)
 					select {
-					case <-time.After(row.buildTakes):
+					case <-buildEnd:
 					case <-release:
 						return nil, nil
 					}
 				}
-				mu.Lock()
-				defer mu.Unlock()
-				built = append(built, name)
-				if len(built) == len(row.providers) {
+				log.add("built " + name)
+				if int(builds.Add(1)) == len(row.providers) {
 					close(allBuilt)
 				}
 				return nil, nil
 			}
 
-			warmRoutes(ctx, a, build, row.providers, testWarmStopBudget)
+			warmRoutes(ctx, a, build, row.providers, testWarmStopBudget, after)
 
 			switch {
 			case row.stopDuring != "":
 				<-inBuild
-				start := time.Now()
-				a.Shutdown(0)
-				took := time.Since(start)
-				if took < row.wantStopAt*9/10 {
-					t.Fatalf("the stop returned after %s, before the warm build or its budget (%s)", took, row.wantStopAt)
+				stopped := make(chan struct{})
+				go func() {
+					defer close(stopped)
+					a.Shutdown(0)
+				}()
+				select {
+				case d := <-armed:
+					if d != testWarmStopBudget {
+						t.Fatalf("the stop armed a budget of %s, want %s", d, testWarmStopBudget)
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatal("the stop never armed the warm's budget")
 				}
-				if took > row.wantStopMax {
-					t.Fatalf("the stop took %s, past %s", took, row.wantStopMax)
+				time.Sleep(stopSkipsTheWarmWithin)
+				if got := log.snapshot(); len(got) > 0 {
+					t.Fatalf("the stop went on to %q while a warm build was in flight within its budget", got)
+				}
+				if row.buildEnds {
+					close(buildEnd)
+				} else {
+					log.add("budget ran out")
+					close(budgetOut)
+				}
+				select {
+				case <-stopped:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the stop did not return")
 				}
 			case row.stopFirst:
 				a.Shutdown(0)
@@ -114,10 +161,8 @@ func TestTheStopWaitsForARouteWarmWithinItsBudget(t *testing.T) {
 			if backend.abandoned.Load() || !backend.closed.Load() {
 				t.Fatalf("store closed=%v abandoned=%v, want a clean close", backend.closed.Load(), backend.abandoned.Load())
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			if !slices.Equal(built, row.wantBuilt) {
-				t.Fatalf("built %q when the stop returned, want %q", built, row.wantBuilt)
+			if got := log.snapshot(); !slices.Equal(got, row.wantEvents) {
+				t.Fatalf("events %q, want %q", got, row.wantEvents)
 			}
 		})
 	}

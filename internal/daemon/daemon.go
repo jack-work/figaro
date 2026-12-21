@@ -569,7 +569,7 @@ func Run() {
 	})
 	a.Models.Form().OnCommit(func(store.Commit) { go a.PublishModelFacts() })
 	a.Go("model catalog", func() { a.Models.Run(ctx) })
-	warmRoutes(ctx, a, build, catalogProviders(loaded), warmStopBudget)
+	warmRoutes(ctx, a, build, catalogProviders(loaded), warmStopBudget, time.After)
 
 	if err := federate(ctx, a, loaded); err != nil {
 		slog.Error("angelus peers", "err", err)
@@ -755,7 +755,7 @@ func webAuthenticator(name, listen, cliEndpoint string, cfg config.AuthzConfig, 
 
 const warmStopBudget = 4 * time.Second
 
-func warmRoutes(ctx context.Context, a *angelus.Angelus, build angelus.ProviderFactory, names []string, stopBudget time.Duration) {
+func warmRoutes(ctx context.Context, a *angelus.Angelus, build angelus.ProviderFactory, names []string, stopBudget time.Duration, after func(time.Duration) <-chan time.Time) {
 	built := make(chan struct{})
 	go func() {
 		defer close(built)
@@ -772,20 +772,18 @@ func warmRoutes(ctx context.Context, a *angelus.Angelus, build angelus.ProviderF
 			}
 		}
 	}()
-	a.Go("route warm", func() { awaitWarmWithinStopBudget(ctx, built, stopBudget) })
+	a.Go("route warm", func() { awaitWarmWithinStopBudget(ctx, built, stopBudget, after) })
 }
 
-func awaitWarmWithinStopBudget(ctx context.Context, built <-chan struct{}, budget time.Duration) {
+func awaitWarmWithinStopBudget(ctx context.Context, built <-chan struct{}, budget time.Duration, after func(time.Duration) <-chan time.Time) {
 	select {
 	case <-built:
 		return
 	case <-ctx.Done():
 	}
-	t := time.NewTimer(budget)
-	defer t.Stop()
 	select {
 	case <-built:
-	case <-t.C:
+	case <-after(budget):
 		slog.Warn("route warm: a provider build outlasted the stop budget; the stop no longer waits for it", "budget", budget.String())
 	}
 }
