@@ -895,5 +895,39 @@
   ],
   "labels": 1,
   "guidance": false
+ },
+ {
+  "name": "A16 A20 A21 a spoken ten-tool turn then a typed turn",
+  "loop": {
+   "calls": 10,
+   "bytes": 8192
+  },
+  "next": [
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "all listed"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "thanks, now the tests",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": true,
+  "max_miss_ratio": 0.05,
+  "tail_contains": "ffffffffffffffffffffffffffffffff"
  }
 ]
