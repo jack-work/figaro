@@ -136,6 +136,7 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 				if r := provider.SenderReminder(c.Sender); r != "" && c.Text != "" {
 					text = joinText(text, r)
 				}
+				text = joinText(text, provider.HandsFreeLabel(c))
 				text = joinText(text, provider.Prose(c.Text))
 				spoke = spoke || c.Text != ""
 			case message.ContentToolResult:
@@ -404,4 +405,38 @@ func countCacheMarkers(req chatRequest) int {
 		}
 	}
 	return n
+}
+
+func guideTail(req *chatRequest, text string) {
+	n := len(req.Messages)
+	if n == 0 {
+		return
+	}
+	m := rowChat(req.Messages[n-1])
+	if m.Role != "user" && m.Role != "tool" {
+		return
+	}
+	var body string
+	if json.Unmarshal(m.Content, &body) == nil {
+		raw, err := json.Marshal(joinText(body, text))
+		if err != nil {
+			return
+		}
+		m.Content = raw
+	} else {
+		var parts []contentPart
+		if json.Unmarshal(m.Content, &parts) != nil {
+			return
+		}
+		raw, err := json.Marshal(append(parts, contentPart{Type: "text", Text: text}))
+		if err != nil {
+			return
+		}
+		m.Content = raw
+	}
+	guided, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	req.Messages[n-1] = guided
 }

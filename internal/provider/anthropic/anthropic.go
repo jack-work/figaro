@@ -632,6 +632,9 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 				if r := provider.SenderReminder(c.Sender); r != "" && c.Text != "" {
 					blocks = append(blocks, nativeBlock{Type: "text", Text: r})
 				}
+				if l := provider.HandsFreeLabel(c); l != "" {
+					blocks = append(blocks, nativeBlock{Type: "text", Text: l})
+				}
 				blocks = append(blocks, nativeBlock{Type: "text", Text: provider.Prose(c.Text)})
 			case message.ContentImage:
 				if _, claimed := toolImages[c.ToolCallID]; claimed && c.ToolCallID != "" {
@@ -968,6 +971,9 @@ func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provide
 	if err != nil {
 		return err
 	}
+	if provider.SpokenTail(in.FigLog) {
+		projected = guideTailSeq(projected, provider.HandsFreeGuidance())
+	}
 
 	ctx, settle := provider.WatchFirstByte(ctx, provider.FirstByteTimeout(in.Snapshot))
 	defer func() { err = provider.NameStreamCut(settle(err), providerName) }()
@@ -1090,6 +1096,9 @@ func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput
 	req, rows, err := a.projectRequest(src, in.Snapshot, in.Tools, in.MaxTokens, oauth, model)
 	if err != nil {
 		return err
+	}
+	if provider.SpokenTail(in.FigLog) {
+		rows = guideTailSeq(rows, provider.HandsFreeGuidance())
 	}
 	label := a.TransportLabel
 	if label == "" {

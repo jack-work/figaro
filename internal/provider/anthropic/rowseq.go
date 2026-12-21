@@ -274,3 +274,72 @@ func markRowsSeq(in provider.RowSeq, tail *cacheControl, tags map[uint64]*cacheC
 		}
 	}
 }
+
+func guideTailSeq(in provider.RowSeq, text string) provider.RowSeq {
+	return func(yield func(json.RawMessage, uint64) bool) {
+		var held []json.RawMessage
+		var lts []uint64
+		for row, lt := range in {
+			if len(held) == 2 {
+				if !yield(held[0], lts[0]) {
+					return
+				}
+				held, lts = held[1:], lts[1:]
+			}
+			held, lts = append(held, row), append(lts, lt)
+		}
+		if len(held) == 0 {
+			return
+		}
+		n := len(held) - 1
+		guided, orphan := guideRow(held[n], text)
+		held[n] = guided
+		if orphan != nil && n > 0 {
+			markRowTail(&held[n-1], orphan)
+		}
+		for i := range held {
+			if !yield(held[i], lts[i]) {
+				return
+			}
+		}
+	}
+}
+
+func guideRow(row json.RawMessage, text string) (json.RawMessage, *cacheControl) {
+	m := rowMessage(row)
+	if m.Role != "user" || len(m.Content) == 0 {
+		return row, nil
+	}
+	for i, b := range m.Content {
+		if b.Type != "tool_result" {
+			continue
+		}
+		var inner []nativeBlock
+		if raw, err := json.Marshal(b.Content); err == nil && json.Unmarshal(raw, &inner) == nil {
+			m.Content[i].Content = inner
+		}
+	}
+	before := len(m.Content)
+	m.Content = placeReminders(m.Content, text)
+	var orphan *cacheControl
+	if len(m.Content) == before {
+		k := len(m.Content) - 1
+		for k >= 0 && m.Content[k].Type != "tool_result" {
+			k--
+		}
+		if k >= 0 && m.Content[k].CacheControl != nil {
+			cc := m.Content[k].CacheControl
+			m.Content[k].CacheControl = nil
+			if k > 0 {
+				m.Content[k-1].CacheControl = cc
+			} else {
+				orphan = cc
+			}
+		}
+	}
+	guided, err := json.Marshal(m)
+	if err != nil {
+		return row, nil
+	}
+	return guided, orphan
+}

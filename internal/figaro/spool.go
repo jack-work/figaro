@@ -27,7 +27,7 @@ const ResumeNotice = "continue: the daemon restarted mid-turn. The last tool res
 
 var ErrStopping = errors.New(rpc.DaemonStopping + ": send again once it is back")
 
-const resumeSender = "angelus"
+const resumeSender = message.ResumeSender
 
 const spoolSlowWarn = time.Second
 

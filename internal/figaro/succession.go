@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/store"
 )
 
-const successionSender = "figaro"
+const successionSender = message.SuccessionSender
 
 type TurnEnd struct {
 	ID         string
