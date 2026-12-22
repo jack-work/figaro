@@ -30,6 +30,7 @@ const (
 	cooldownProbeClaim = 20 * time.Second
 	cooldownFirstRetry = 20 * time.Second
 	cooldownLastRetry  = 10 * time.Minute
+	cooldownKeepPast   = 7 * 24 * time.Hour
 )
 
 type CooldownError struct {
@@ -324,7 +325,7 @@ func (c *tokenCooldown) records(key string) (records map[int64]string, readable 
 		return nil, os.IsNotExist(err)
 	}
 	records = map[int64]string{}
-	horizon := c.now().Add(cooldownCeiling + cooldownSlack)
+	horizon, stale := c.now().Add(cooldownCeiling+cooldownSlack), c.now().Add(-cooldownKeepPast)
 	for _, e := range entries {
 		name := cooldownName.FindStringSubmatch(e.Name())
 		if name == nil {
@@ -333,7 +334,7 @@ func (c *tokenCooldown) records(key string) (records map[int64]string, readable 
 		path := filepath.Join(c.dir, e.Name())
 		secs, err := strconv.ParseInt(name[2], 10, 64)
 		switch {
-		case err != nil || time.Unix(secs, 0).After(horizon):
+		case err != nil || time.Unix(secs, 0).After(horizon) || time.Unix(secs, 0).Before(stale):
 			c.discard(path)
 		case name[1] == cooldownFile(key):
 			records[secs] = path

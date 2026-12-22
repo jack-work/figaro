@@ -666,6 +666,8 @@ func TestOnlyRecordsAreEverRemoved(t *testing.T) {
 		other + "." + secs(time.Hour):              true,
 		other + "." + secs(48*time.Hour):           false,
 		other + ".99999999999999999999999":         false,
+		other + "." + secs(-7*24*time.Hour):        true,
+		other + "." + secs(-7*24*time.Hour-1e9):    false,
 		other + "." + secs(48*time.Hour) + ".note": true,
 		other:                          true,
 		"README." + secs(48*time.Hour): true,
