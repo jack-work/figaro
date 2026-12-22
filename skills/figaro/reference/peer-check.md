@@ -87,3 +87,19 @@ holding shells after a restart) are adopted: their processes move to
 per-tool cap until its shells exit. In this layout any caller inside the
 unit that belongs to no figaro and is not the daemon is refused: never taken
 for the owner.
+
+## Out of memory: a tool goes before the daemon
+
+On Linux, with or without `[tools.cgroup]`, every tool raises its own
+`oom_score_adj` to the daemon's plus 300 (at most 1000) before its command
+runs, and what it starts inherits that. At the unit's `MemoryMax` the kernel
+then takes a tool first while any tool process is left, unless the daemon
+holds about 30 percent of the limit more than the largest tool. Two things
+get past this:
+
+- a program may lower its own score again, without privilege;
+- files in `/dev/shm` that no process holds stay charged to the unit, and
+  killing tools does not free them. Remove what you leave there.
+
+`systemd-run --scope` and a daemon or hush agent started from a tool inherit
+the score too; a `systemd-run` service does not.
