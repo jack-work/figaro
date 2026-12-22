@@ -42,7 +42,7 @@ type CooldownError struct {
 }
 
 func (e *CooldownError) Error() string {
-	at := e.NextTry.Format("2006-01-02 15:04:05")
+	at := e.NextTry.Format("2006-01-02 15:04:05 MST")
 	switch {
 	case e.Probing:
 		return fmt.Sprintf("token endpoint %s is being retried now after a rate limit; next try at %s", e.Endpoint, at)

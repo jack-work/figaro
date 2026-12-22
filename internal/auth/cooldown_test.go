@@ -750,7 +750,7 @@ func TestTheLogNamesTheRecordToDelete(t *testing.T) {
 func TestTheCooldownErrorNamesTheNextTryAndAsksForNoSignIn(t *testing.T) {
 	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
 	_, err := w.cred("a@x").Resolve()
-	assert.ErrorContains(t, err, w.srv.URL+"/x is rate limiting this host; next try at "+worldStart.Add(1933*time.Second+testSlack).Format("2006-01-02 15:04:05"))
+	assert.ErrorContains(t, err, w.srv.URL+"/x is rate limiting this host; next try at "+worldStart.Add(1933*time.Second+testSlack).Format("2006-01-02 15:04:05 MST"))
 	_, signIn := SignInNeeded(err)
 	assert.False(t, signIn)
 }
