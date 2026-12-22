@@ -500,13 +500,14 @@ func TestAClockSetBackLeavesNoWaitLongerThanItsCeiling(t *testing.T) {
 	const year = 365 * 24 * time.Hour
 	ahead := worldStart.Add(year)
 	for name, tc := range map[string]struct {
-		state cooldownState
-		most  time.Duration
+		state   cooldownState
+		most    time.Duration
+		records int
 	}{
-		"a limit":             {cooldownState{until: ahead.Add(time.Hour)}, cooldownCeiling + cooldownSlack},
-		"a limit on disk":     {cooldownState{until: ahead.Add(time.Hour), recorded: true}, cooldownCeiling + cooldownSlack},
-		"a wait after a miss": {cooldownState{until: worldStart, retryAt: ahead.Add(time.Minute), misses: 3}, cooldownLastRetry},
-		"another's probe":     {cooldownState{until: worldStart, probeExpires: ahead.Add(time.Second)}, cooldownProbeClaim},
+		"a limit":             {cooldownState{until: ahead.Add(time.Hour)}, cooldownCeiling + cooldownSlack, 1},
+		"a limit on disk":     {cooldownState{until: ahead.Add(time.Hour), recorded: true}, cooldownCeiling + cooldownSlack, 1},
+		"a wait after a miss": {cooldownState{until: worldStart, retryAt: ahead.Add(time.Minute), misses: 3}, cooldownLastRetry, 0},
+		"another's probe":     {cooldownState{until: worldStart, probeExpires: ahead.Add(time.Second)}, cooldownProbeClaim, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
@@ -517,6 +518,7 @@ func TestAClockSetBackLeavesNoWaitLongerThanItsCeiling(t *testing.T) {
 				var cooling *CooldownError
 				require.ErrorAs(t, err, &cooling, "at %s", at)
 				require.False(t, cooling.NextTry.After(worldStart.Add(tc.most)), "at %s: next try %s", at, cooling.NextTry)
+				require.Len(t, w.records(), tc.records, "a day's wait must have a record to delete")
 			}
 			w.elapsed.Store(int64(tc.most))
 			_, err := w.cred("a@x").Resolve()
@@ -638,9 +640,13 @@ func TestDeletingTheRecordEndsAWaitBetweenProbesToo(t *testing.T) {
 }
 
 func TestAShorterLimitAfterADeletionStillHolds(t *testing.T) {
-	for name, tc := range map[string]struct{ closer func(w *cooldownWorld) }{
-		"met by this process": {func(w *cooldownWorld) { w.wantCooling("b@x") }},
-		"met by another process": {func(w *cooldownWorld) {
+	for name, tc := range map[string]struct {
+		left   time.Duration
+		closer func(w *cooldownWorld)
+	}{
+		"met by this process":                       {0, func(w *cooldownWorld) { w.wantCooling("b@x") }},
+		"met by this process, an older record left": {30 * time.Minute, func(w *cooldownWorld) { w.wantCooling("b@x") }},
+		"met by another process": {0, func(w *cooldownWorld) {
 			here := tokenEndpoints
 			w.restart()
 			w.wantCooling("b@x")
@@ -650,7 +656,12 @@ func TestAShorterLimitAfterADeletionStillHolds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, unavailable}})
 			w.wantCooling("a@x")
-			require.NoError(t, os.Remove(w.records()[0]))
+			newest := w.records()[0]
+			if tc.left != 0 {
+				_, err := tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(tc.left))
+				require.NoError(t, err)
+			}
+			require.NoError(t, os.Remove(newest))
 			tokenEndpoints.current(w.srv.URL+"/x", tokenEndpoints.held(w.srv.URL+"/x"))
 			tc.closer(w)
 			w.wantCooling("c@x")
@@ -700,6 +711,16 @@ func TestARecordIsNeverWrittenThroughALink(t *testing.T) {
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
 	assert.Equal(t, "mine", string(got))
+}
+
+func TestALinkIsNotReadAsARecord(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
+	path, err := tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(path, path+".moved"))
+	require.NoError(t, os.Symlink(path+".moved", path))
+	_, err = w.cred("a@x").Resolve()
+	assert.NoError(t, err)
 }
 
 func TestTwoProcessesMayWriteTheSameRecord(t *testing.T) {
