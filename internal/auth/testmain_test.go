@@ -1,16 +1,24 @@
 package auth
 
 import (
+	"log"
 	"os"
 	"runtime"
 	"testing"
 
 	"github.com/jack-work/figaro/internal/testfence"
 	"github.com/jack-work/figaro/internal/testreap"
+	"github.com/jack-work/hush/managed"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestMain(m *testing.M) {
+	if managed.IsAgentChild() {
+		if err := managed.RunAgentChild(); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	}
 	reap := testreap.Start()
 	testfence.Install()
 	os.Exit(reap.Check(m.Run()))
