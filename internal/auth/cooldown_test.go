@@ -494,6 +494,35 @@ func TestAnAnswerFromBeforeTheLimitOpensNothing(t *testing.T) {
 	assert.Equal(t, 2, w.count("x"))
 }
 
+func TestAClockSetBackLeavesNoWaitLongerThanItsCeiling(t *testing.T) {
+	const year = 365 * 24 * time.Hour
+	ahead := worldStart.Add(year)
+	for name, tc := range map[string]struct {
+		state cooldownState
+		most  time.Duration
+	}{
+		"a limit":             {cooldownState{until: ahead.Add(time.Hour)}, cooldownCeiling + cooldownSlack},
+		"a limit on disk":     {cooldownState{until: ahead.Add(time.Hour), recorded: true}, cooldownCeiling + cooldownSlack},
+		"a wait after a miss": {cooldownState{until: worldStart, retryAt: ahead.Add(time.Minute), misses: 3}, cooldownLastRetry},
+		"another's probe":     {cooldownState{until: worldStart, probeExpires: ahead.Add(time.Second)}, cooldownProbeClaim},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
+			closeEndpoint(t, w.srv.URL+"/x", tc.state)
+			for _, at := range []time.Duration{0, tc.most / 2, tc.most - time.Second} {
+				w.elapsed.Store(int64(at))
+				_, err := w.cred("a@x").Resolve()
+				var cooling *CooldownError
+				require.ErrorAs(t, err, &cooling, "at %s", at)
+				require.False(t, cooling.NextTry.After(worldStart.Add(tc.most)), "at %s: next try %s", at, cooling.NextTry)
+			}
+			w.elapsed.Store(int64(tc.most))
+			_, err := w.cred("a@x").Resolve()
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestAShorterWaitNeverReplacesALongerOne(t *testing.T) {
 	u, err := url.Parse("https://idp.example/token")
 	require.NoError(t, err)

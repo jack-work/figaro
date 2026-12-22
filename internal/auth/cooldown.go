@@ -83,6 +83,26 @@ func (st *cooldownState) closed(key string, now time.Time) *CooldownError {
 	return nil
 }
 
+func (st *cooldownState) boundedAt(now time.Time) *cooldownState {
+	if st == nil || st.open {
+		return st
+	}
+	bounded := *st
+	if horizon := now.Add(cooldownCeiling + cooldownSlack); bounded.until.After(horizon) {
+		bounded.until, bounded.recorded = horizon.Truncate(time.Second), false
+	}
+	if horizon := now.Add(cooldownLastRetry); bounded.retryAt.After(horizon) {
+		bounded.retryAt = horizon
+	}
+	if horizon := now.Add(cooldownProbeClaim); bounded.probeExpires.After(horizon) {
+		bounded.probeExpires = horizon
+	}
+	if bounded == *st {
+		return st
+	}
+	return &bounded
+}
+
 type cooldownTicket struct {
 	key   string
 	held  *atomic.Pointer[cooldownState]
@@ -183,14 +203,21 @@ func (c *tokenCooldown) shut(t cooldownTicket, until time.Time, status int) erro
 			break
 		}
 	}
-	path, err := c.record(t.key, until)
-	if err != nil {
-		slog.Warn("token endpoint cooldown is held in memory only", "endpoint", t.key, "err", err)
-	} else if path != "" {
-		t.held.CompareAndSwap(shut, &cooldownState{until: until, recorded: true})
-	}
+	path := c.keep(t.key, t.held, shut)
 	slog.Warn("token endpoint is rate limiting; no token request leaves until then, or until the record is deleted", "endpoint", t.key, "status", status, "until", until, "record", path)
 	return &CooldownError{Endpoint: t.key, NextTry: until}
+}
+
+func (c *tokenCooldown) keep(key string, held *atomic.Pointer[cooldownState], st *cooldownState) string {
+	path, err := c.record(key, st.until)
+	if err != nil {
+		slog.Warn("token endpoint cooldown is held in memory only", "endpoint", key, "err", err)
+	} else if path != "" {
+		kept := *st
+		kept.recorded = true
+		held.CompareAndSwap(st, &kept)
+	}
+	return path
 }
 
 func (c *tokenCooldown) reopen(t cooldownTicket) {
@@ -219,6 +246,12 @@ func (c *tokenCooldown) held(key string) *atomic.Pointer[cooldownState] {
 func (c *tokenCooldown) current(key string, held *atomic.Pointer[cooldownState]) *cooldownState {
 	for {
 		st := held.Load()
+		if bounded := st.boundedAt(c.now()); bounded != st {
+			if held.CompareAndSwap(st, bounded) && !bounded.until.Equal(st.until) {
+				c.keep(key, held, bounded)
+			}
+			continue
+		}
 		records, readable := c.records(key)
 		if !readable {
 			return st
