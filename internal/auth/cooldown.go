@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -60,7 +61,7 @@ type tokenCooldown struct {
 	dir       string
 	now       func() time.Time
 	slack     func() time.Duration
-	write     func(path string, data []byte, mode os.FileMode) error
+	write     func(path string, data []byte) error
 	endpoints sync.Map
 }
 
@@ -119,7 +120,7 @@ func newTokenCooldown(dir string) *tokenCooldown {
 	return &tokenCooldown{
 		dir:   dir,
 		now:   time.Now,
-		write: os.WriteFile,
+		write: writeNewFile,
 		slack: func() time.Duration { return time.Second + rand.N(cooldownSlack-time.Second) },
 	}
 }
@@ -285,7 +286,39 @@ func (c *tokenCooldown) record(key string, until time.Time) (string, error) {
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return path, err
 	}
-	return path, c.write(path, []byte(key+"\n"), 0o600)
+	if _, err := c.usable(); err != nil {
+		return path, err
+	}
+	err := c.write(path, []byte(key+"\n"))
+	if errors.Is(err, fs.ErrExist) {
+		if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode().IsRegular() {
+			return path, nil
+		}
+	}
+	return path, err
+}
+
+func (c *tokenCooldown) usable() (exists bool, err error) {
+	fi, err := os.Lstat(c.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, ownPrivateDir(c.dir, fi)
+}
+
+func writeNewFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func latestDeadline(records map[int64]string) time.Time {
@@ -320,15 +353,18 @@ func (c *tokenCooldown) records(key string) (records map[int64]string, readable 
 	if c.dir == "" {
 		return nil, false
 	}
+	if exists, err := c.usable(); err != nil || !exists {
+		return nil, err == nil
+	}
 	entries, err := os.ReadDir(c.dir)
 	if err != nil {
-		return nil, os.IsNotExist(err)
+		return nil, errors.Is(err, fs.ErrNotExist)
 	}
 	records = map[int64]string{}
 	horizon, stale := c.now().Add(cooldownCeiling+cooldownSlack), c.now().Add(-cooldownKeepPast)
 	for _, e := range entries {
 		name := cooldownName.FindStringSubmatch(e.Name())
-		if name == nil {
+		if name == nil || !e.Type().IsRegular() {
 			continue
 		}
 		path := filepath.Join(c.dir, e.Name())

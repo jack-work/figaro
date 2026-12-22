@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -579,7 +580,7 @@ func TestDeletingTheRecordEndsTheWait(t *testing.T) {
 		"the record is still there":      {want: "cooling"},
 		"the record was never written": {
 			before: func(w *cooldownWorld) {
-				tokenEndpoints.write = func(string, []byte, os.FileMode) error { return errors.New("disk full") }
+				tokenEndpoints.write = func(string, []byte) error { return errors.New("disk full") }
 			},
 			want: "cooling",
 		},
@@ -593,9 +594,9 @@ func TestDeletingTheRecordEndsTheWait(t *testing.T) {
 		"between closing and writing": {
 			before: func(w *cooldownWorld) {
 				write := tokenEndpoints.write
-				tokenEndpoints.write = func(path string, data []byte, mode os.FileMode) error {
+				tokenEndpoints.write = func(path string, data []byte) error {
 					w.wantCooling("b@x")
-					return write(path, data, mode)
+					return write(path, data)
 				}
 			},
 			want: "cooling",
@@ -656,6 +657,57 @@ func TestAShorterLimitAfterADeletionStillHolds(t *testing.T) {
 			assert.Equal(t, 2, w.count("x"))
 		})
 	}
+}
+
+func TestADirectoryThatIsNotOursAloneIsNotTrusted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes and symlinks are unix")
+	}
+	for name, spoil := range map[string]func(t *testing.T, dir string){
+		"others can enter": func(t *testing.T, dir string) { require.NoError(t, os.Chmod(dir, 0o750)) },
+		"a symlink": func(t *testing.T, dir string) {
+			require.NoError(t, os.Rename(dir, dir+".real"))
+			require.NoError(t, os.Symlink(dir+".real", dir))
+		},
+		"a file": func(t *testing.T, dir string) {
+			require.NoError(t, os.RemoveAll(dir))
+			require.NoError(t, os.WriteFile(dir, nil, 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints, limits1933}})
+			_, err := tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(time.Hour))
+			require.NoError(t, err)
+			spoil(t, w.dir)
+			_, err = w.cred("a@x").Resolve()
+			require.NoError(t, err, "a record there was believed")
+			w.wantCooling("b@x")
+			w.wantCooling("c@x")
+			require.Equal(t, 2, w.count("x"), "memory holds what may not be written")
+		})
+	}
+}
+
+func TestARecordIsNeverWrittenThroughALink(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, mints}})
+	target := filepath.Join(t.TempDir(), "victim")
+	require.NoError(t, os.WriteFile(target, []byte("mine"), 0o600))
+	require.NoError(t, os.MkdirAll(w.dir, 0o700))
+	until := worldStart.Add(1933*time.Second + testSlack).Unix()
+	require.NoError(t, os.Symlink(target, filepath.Join(w.dir, fmt.Sprintf("%s.%d", cooldownFile(w.srv.URL+"/x"), until))))
+	w.wantCooling("a@x")
+	w.wantCooling("b@x")
+	got, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, "mine", string(got))
+}
+
+func TestTwoProcessesMayWriteTheSameRecord(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
+	_, err := tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(1933*time.Second+testSlack))
+	require.NoError(t, err)
+	_, err = tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(1933*time.Second+testSlack))
+	assert.NoError(t, err)
 }
 
 func TestOnlyRecordsAreEverRemoved(t *testing.T) {
