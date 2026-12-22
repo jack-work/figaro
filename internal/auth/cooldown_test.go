@@ -27,13 +27,15 @@ const testSlack = 5 * time.Second
 type tokenAnswer struct {
 	status     int
 	retryAfter string
+	location   string
+	body       string
 	drop       bool
 	hold       chan struct{}
 }
 
 var (
 	mints       = tokenAnswer{status: http.StatusOK}
-	refuses     = tokenAnswer{status: http.StatusUnauthorized}
+	refuses     = tokenAnswer{status: http.StatusUnauthorized, body: `{"error":"invalid_client"}`}
 	breaks      = tokenAnswer{status: http.StatusBadGateway}
 	drops       = tokenAnswer{drop: true}
 	limits1933  = tokenAnswer{status: http.StatusTooManyRequests, retryAfter: "1933"}
@@ -82,8 +84,13 @@ func newCooldownWorld(t *testing.T, answers map[string][]tokenAnswer) *cooldownW
 		if a.retryAfter != "" {
 			rw.Header().Set("Retry-After", a.retryAfter)
 		}
+		if a.location != "" {
+			rw.Header().Set("Location", a.location)
+		}
 		rw.WriteHeader(a.status)
-		if a.status == http.StatusOK {
+		if a.body != "" {
+			fmt.Fprint(rw, a.body)
+		} else if a.status == http.StatusOK {
 			fmt.Fprintf(rw, `{"access_token":"tok-%d","token_type":"bearer","expires_in":300}`, n+1)
 		}
 	}))
@@ -118,6 +125,8 @@ func outcome(err error) string {
 		return "token"
 	case errors.As(err, &cooling) && cooling.Probing:
 		return "probing"
+	case errors.As(err, &cooling) && cooling.Unanswered:
+		return "unanswered"
 	case errors.As(err, &cooling):
 		return "cooling"
 	}
@@ -130,6 +139,17 @@ type cooldownStep struct {
 	who     string
 	want    string
 	sent    map[string]int
+}
+
+func unansweredFor(from time.Duration, sent int, waits ...int) []cooldownStep {
+	var steps []cooldownStep
+	for _, secs := range waits {
+		from += time.Duration(secs) * time.Second
+		steps = append(steps, cooldownStep{at: from - 1, who: "b@x", want: "unanswered", sent: map[string]int{"x": sent}})
+		sent++
+		steps = append(steps, cooldownStep{at: from, who: "a@x", want: "error", sent: map[string]int{"x": sent}})
+	}
+	return steps
 }
 
 func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
@@ -192,16 +212,21 @@ func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
 				{at: wait + testSlack, who: "b@x", want: "token", sent: map[string]int{"x": 3}},
 			},
 		},
-		"a probe that dies holds its claim and no longer": {
-			answers: map[string][]tokenAnswer{"x": {limits1933, drops, breaks, mints}},
-			steps: []cooldownStep{
+		"probes that open nothing wait 20 s, doubling to 10 min, until an answer or a new limit": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, drops, breaks, breaks, breaks, breaks, breaks, breaks, limits1933, breaks, mints, limits1933, breaks, mints}},
+			steps: append(append([]cooldownStep{
 				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
 				{at: wait + testSlack, who: "a@x", want: "error", sent: map[string]int{"x": 2}},
-				{at: wait + testSlack + cooldownProbeClaim - 1, who: "b@x", want: "probing", sent: map[string]int{"x": 2}},
-				{at: wait + testSlack + cooldownProbeClaim, who: "b@x", want: "error", sent: map[string]int{"x": 3}},
-				{at: wait + testSlack + cooldownProbeClaim, who: "c@x", want: "probing", sent: map[string]int{"x": 3}},
-				{at: wait + testSlack + 2*cooldownProbeClaim, who: "a@x", want: "token", sent: map[string]int{"x": 4}},
 			},
+				unansweredFor(wait+testSlack, 2, 20, 40, 80, 160, 320, 600)...),
+				cooldownStep{at: wait + testSlack + 1820*time.Second, who: "a@x", want: "cooling", sent: map[string]int{"x": 9}},
+				cooldownStep{at: 2*(wait+testSlack) + 1820*time.Second, who: "a@x", want: "error", sent: map[string]int{"x": 10}},
+				cooldownStep{at: 2*(wait+testSlack) + 1840*time.Second - 1, who: "b@x", want: "unanswered", sent: map[string]int{"x": 10}},
+				cooldownStep{at: 2*(wait+testSlack) + 1840*time.Second, who: "b@x", want: "token", sent: map[string]int{"x": 11}},
+				cooldownStep{at: 2*(wait+testSlack) + 1840*time.Second, who: "a@x", want: "cooling", sent: map[string]int{"x": 12}},
+				cooldownStep{at: 3*(wait+testSlack) + 1840*time.Second, who: "a@x", want: "error", sent: map[string]int{"x": 13}},
+				cooldownStep{at: 3*(wait+testSlack) + 1860*time.Second, who: "a@x", want: "token", sent: map[string]int{"x": 14}},
+			),
 		},
 		"a 503 with Retry-After holds, a bad gateway does not": {
 			answers: map[string][]tokenAnswer{"x": {unavailable}, "y": {breaks, mints}},
@@ -238,6 +263,101 @@ func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOnlyTheEndpointsOwnAnswerOpensIt(t *testing.T) {
+	const page = "<html>sign in</html>"
+	for name, tc := range map[string]struct {
+		probe tokenAnswer
+		opens bool
+	}{
+		"200":                               {mints, true},
+		"400 with an OAuth error":           {tokenAnswer{status: 400, body: `{"error":"invalid_grant","error_description":"x"}`}, true},
+		"401 with an OAuth error":           {refuses, true},
+		"400 that is a page":                {tokenAnswer{status: 400, body: page}, false},
+		"401 that is a page":                {tokenAnswer{status: 401, body: page}, false},
+		"401 with no body":                  {tokenAnswer{status: 401}, false},
+		"401 whose error is empty":          {tokenAnswer{status: 401, body: `{"error":""}`}, false},
+		"401 whose error is not a string":   {tokenAnswer{status: 401, body: `{"error":{"code":401}}`}, false},
+		"401 with JSON that names no error": {tokenAnswer{status: 401, body: `{"message":"no"}`}, false},
+		"302 to nowhere":                    {tokenAnswer{status: 302}, false},
+		"302 to a page that answers 200":    {tokenAnswer{status: 302, location: "/page"}, false},
+		"403 with an OAuth error":           {tokenAnswer{status: 403, body: `{"error":"access_denied"}`}, false},
+		"404":                               {tokenAnswer{status: 404, body: page}, false},
+		"500 with an OAuth error":           {tokenAnswer{status: 500, body: `{"error":"server_error"}`}, false},
+		"502":                               {breaks, false},
+		"a dropped connection":              {drops, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, map[string][]tokenAnswer{
+				"x":    {limits1933, tc.probe, mints},
+				"page": {{status: 200, body: page}},
+			})
+			_, err := w.cred("a@x").Resolve()
+			require.Equal(t, "cooling", outcome(err))
+			w.elapsed.Store(int64(1933*time.Second + testSlack))
+			_, _ = w.cred("a@x").Resolve()
+			require.Equal(t, 2, w.count("x"))
+
+			want, sent := "unanswered", 2
+			if tc.opens {
+				want, sent = "token", 3
+			}
+			_, err = w.cred("b@x").Resolve()
+			assert.Equal(t, want, outcome(err), "%v", err)
+			assert.Equal(t, sent, w.count("x"))
+
+			w.elapsed.Add(int64(20 * time.Second))
+			_, err = w.cred("c@x").Resolve()
+			assert.NoError(t, err, "the next probe goes 20 s later")
+			assert.Equal(t, sent+1, w.count("x"))
+		})
+	}
+}
+
+func TestAProbeThatNeverComesBackHoldsItsClaimForTwentySeconds(t *testing.T) {
+	release := make(chan struct{})
+	late := mints
+	late.hold = release
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, late, limits1933}})
+	lost, next := w.cred("lost@x"), w.cred("next@x")
+	_, err := lost.Resolve()
+	require.Equal(t, "cooling", outcome(err))
+	due := int64(1933*time.Second + testSlack)
+	w.elapsed.Store(due)
+	came := make(chan error, 1)
+	go func() { _, err := lost.Resolve(); came <- err }()
+	for w.count("x") < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	w.elapsed.Store(due + int64(20*time.Second) - 1)
+	_, err = next.Resolve()
+	assert.Equal(t, "probing", outcome(err), "%v", err)
+	w.elapsed.Store(due + int64(20*time.Second))
+	_, err = next.Resolve()
+	assert.Equal(t, "cooling", outcome(err), "%v", err)
+	require.Equal(t, 3, w.count("x"))
+
+	close(release)
+	require.NoError(t, <-came)
+	for _, when := range []string{"at once", "after a restart"} {
+		_, err = w.cred("other@x").Resolve()
+		assert.Equal(t, "cooling", outcome(err), "a late answer opened a newer limit %s", when)
+		w.restart()
+	}
+	assert.Equal(t, 3, w.count("x"))
+}
+
+func TestAProbeLeavesItsAnswerForTheCallerToRead(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {
+		{status: 400, body: `{"error":"slow_down","interval":42}`},
+	}})
+	endpoint := w.srv.URL + "/x"
+	closeEndpoint(t, endpoint, cooldownState{until: worldStart})
+	_, next, err := pollDeviceToken(DeviceCodeConfig{ClientID: "c", TokenURL: endpoint}, "code", time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, 42*time.Second, next)
+	assert.NoError(t, tokenEndpoints.check(endpoint))
 }
 
 func resolveTogether(creds []*ClientCredentials) []error {

@@ -1,11 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -24,18 +27,24 @@ const (
 	cooldownCeiling    = 24 * time.Hour
 	cooldownSlack      = 30 * time.Second
 	cooldownProbeClaim = 20 * time.Second
+	cooldownFirstRetry = 20 * time.Second
+	cooldownLastRetry  = 10 * time.Minute
 )
 
 type CooldownError struct {
-	Endpoint string
-	NextTry  time.Time
-	Probing  bool
+	Endpoint   string
+	NextTry    time.Time
+	Probing    bool
+	Unanswered bool
 }
 
 func (e *CooldownError) Error() string {
 	at := e.NextTry.Format("2006-01-02 15:04:05")
-	if e.Probing {
+	switch {
+	case e.Probing:
 		return fmt.Sprintf("token endpoint %s is being retried now after a rate limit; next try at %s", e.Endpoint, at)
+	case e.Unanswered:
+		return fmt.Sprintf("token endpoint %s has not answered since its rate limit ended; next try at %s", e.Endpoint, at)
 	}
 	return fmt.Sprintf("token endpoint %s is rate limiting this host; next try at %s", e.Endpoint, at)
 }
@@ -55,7 +64,21 @@ type tokenCooldown struct {
 type cooldownState struct {
 	until        time.Time
 	probeExpires time.Time
+	retryAt      time.Time
+	misses       int
 	open         bool
+}
+
+func (st *cooldownState) closed(key string, now time.Time) *CooldownError {
+	switch {
+	case st == nil || st.open:
+		return nil
+	case now.Before(st.until):
+		return &CooldownError{Endpoint: key, NextTry: st.until}
+	case now.Before(st.retryAt):
+		return &CooldownError{Endpoint: key, NextTry: st.retryAt, Unanswered: true}
+	}
+	return nil
 }
 
 type cooldownTicket struct {
@@ -83,6 +106,7 @@ func (c *tokenCooldown) do(client *http.Client, req *http.Request) (*http.Respon
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		c.missed(ticket)
 		return nil, err
 	}
 	now := c.now()
@@ -90,8 +114,10 @@ func (c *tokenCooldown) do(client *http.Client, req *http.Request) (*http.Respon
 		resp.Body.Close()
 		return nil, c.shut(ticket, now.Add(wait+c.slack()), resp.StatusCode)
 	}
-	if resp.StatusCode < http.StatusInternalServerError {
+	if ticket.probe != nil && endpointAnswers(resp) {
 		c.reopen(ticket)
+	} else {
+		c.missed(ticket)
 	}
 	return resp, nil
 }
@@ -102,8 +128,8 @@ func (c *tokenCooldown) check(endpoint string) error {
 		return err
 	}
 	key := cooldownKey(u)
-	if st := c.current(key, c.held(key)); st != nil && !st.open && c.now().Before(st.until) {
-		return &CooldownError{Endpoint: key, NextTry: st.until}
+	if closed := c.current(key, c.held(key)).closed(key, c.now()); closed != nil {
+		return closed
 	}
 	return nil
 }
@@ -126,15 +152,16 @@ func (c *tokenCooldown) admit(u *url.URL) (cooldownTicket, error) {
 	held := c.held(key)
 	for {
 		st, now := c.current(key, held), c.now()
-		switch {
-		case st == nil || st.open:
+		if st == nil || st.open {
 			return cooldownTicket{key: key, held: held}, nil
-		case now.Before(st.until):
-			return cooldownTicket{}, &CooldownError{Endpoint: key, NextTry: st.until}
-		case now.Before(st.probeExpires):
+		}
+		if closed := st.closed(key, now); closed != nil {
+			return cooldownTicket{}, closed
+		}
+		if now.Before(st.probeExpires) {
 			return cooldownTicket{}, &CooldownError{Endpoint: key, NextTry: st.probeExpires, Probing: true}
 		}
-		probe := &cooldownState{until: st.until, probeExpires: now.Add(cooldownProbeClaim)}
+		probe := &cooldownState{until: st.until, probeExpires: now.Add(cooldownProbeClaim), misses: st.misses}
 		if held.CompareAndSwap(st, probe) {
 			return cooldownTicket{key: key, held: held, probe: probe}, nil
 		}
@@ -160,13 +187,21 @@ func (c *tokenCooldown) shut(t cooldownTicket, until time.Time, status int) erro
 }
 
 func (c *tokenCooldown) reopen(t cooldownTicket) {
+	if t.held.CompareAndSwap(t.probe, &cooldownState{until: t.probe.until, open: true}) {
+		slog.Info("token endpoint answers again", "endpoint", t.key)
+		c.forget(t.key, t.probe.until)
+	}
+}
+
+func (c *tokenCooldown) missed(t cooldownTicket) {
 	if t.probe == nil {
 		return
 	}
-	if t.held.CompareAndSwap(t.probe, &cooldownState{until: t.probe.until, open: true}) {
-		slog.Info("token endpoint answers again", "endpoint", t.key)
+	wait := cooldownFirstRetry
+	for range t.probe.misses {
+		wait = min(2*wait, cooldownLastRetry)
 	}
-	c.forget(t.key, t.probe.until)
+	t.held.CompareAndSwap(t.probe, &cooldownState{until: t.probe.until, retryAt: c.now().Add(wait), misses: t.probe.misses + 1})
 }
 
 func (c *tokenCooldown) held(key string) *atomic.Pointer[cooldownState] {
@@ -253,6 +288,29 @@ func cooldownKey(u *url.URL) string {
 func cooldownFile(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:8])
+}
+
+func endpointAnswers(resp *http.Response) bool {
+	if resp.Request != nil && resp.Request.Response != nil {
+		return false
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true
+	case http.StatusBadRequest, http.StatusUnauthorized:
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(raw), resp.Body), Closer: resp.Body}
+		var refusal struct {
+			Error string `json:"error"`
+		}
+		return json.Unmarshal(raw, &refusal) == nil && refusal.Error != ""
+	}
+	return false
+}
+
+type replayedBody struct {
+	io.Reader
+	io.Closer
 }
 
 func rateLimit(resp *http.Response, now time.Time) (time.Duration, bool) {
