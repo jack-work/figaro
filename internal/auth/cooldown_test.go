@@ -138,6 +138,7 @@ func outcome(err error) string {
 type cooldownStep struct {
 	at      time.Duration
 	restart bool
+	plant   time.Duration
 	who     string
 	want    string
 	sent    map[string]int
@@ -171,6 +172,20 @@ func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
 				{at: wait, who: "b@x", want: "cooling", sent: map[string]int{"x": 1}},
 				{at: wait + testSlack, who: "c@x", want: "token", sent: map[string]int{"x": 2}},
 				{at: wait + testSlack, who: "a@x", want: "token", sent: map[string]int{"x": 3}},
+			},
+		},
+		"a record another process left holds, up to a day ahead": {
+			answers: map[string][]tokenAnswer{"x": {mints}},
+			steps: []cooldownStep{
+				{plant: 23 * time.Hour, who: "a@x", want: "cooling", sent: map[string]int{"x": 0}},
+				{at: 23*time.Hour - 1, who: "a@x", want: "cooling", sent: map[string]int{"x": 0}},
+				{at: 23 * time.Hour, who: "a@x", want: "token", sent: map[string]int{"x": 1}},
+			},
+		},
+		"a record further ahead than any endpoint may ask for is ignored": {
+			answers: map[string][]tokenAnswer{"x": {mints}},
+			steps: []cooldownStep{
+				{plant: 48 * time.Hour, who: "a@x", want: "token", sent: map[string]int{"x": 1}},
 			},
 		},
 		"another issuer is not held": {
@@ -256,6 +271,10 @@ func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
 				w.elapsed.Store(int64(s.at))
 				if s.restart {
 					w.restart()
+				}
+				if s.plant != 0 {
+					_, err := tokenEndpoints.record(w.srv.URL+"/x", worldStart.Add(s.plant))
+					require.NoError(t, err)
 				}
 				_, err := w.cred(s.who).Resolve()
 				require.Equal(t, s.want, outcome(err), "step %d: %s at %s: %v", i, s.who, s.at, err)
@@ -505,15 +524,6 @@ func TestAShorterWaitNeverReplacesALongerOne(t *testing.T) {
 			assert.True(t, cooling.NextTry.Equal(long), "next try %s", cooling.NextTry)
 		})
 	}
-}
-
-func TestACooldownRecordPastTheCeilingIsIgnored(t *testing.T) {
-	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
-	key := w.srv.URL + "/x"
-	_, err := tokenEndpoints.record(key, worldStart.Add(48*time.Hour))
-	require.NoError(t, err)
-	_, err = w.cred("a@x").Resolve()
-	assert.NoError(t, err)
 }
 
 func (w *cooldownWorld) records() []string {
