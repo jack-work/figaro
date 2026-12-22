@@ -58,6 +58,7 @@ type tokenCooldown struct {
 	dir       string
 	now       func() time.Time
 	slack     func() time.Duration
+	write     func(path string, data []byte, mode os.FileMode) error
 	endpoints sync.Map
 }
 
@@ -66,6 +67,7 @@ type cooldownState struct {
 	probeExpires time.Time
 	retryAt      time.Time
 	misses       int
+	recorded     bool
 	open         bool
 }
 
@@ -95,6 +97,7 @@ func newTokenCooldown(dir string) *tokenCooldown {
 	return &tokenCooldown{
 		dir:   dir,
 		now:   time.Now,
+		write: os.WriteFile,
 		slack: func() time.Duration { return time.Second + rand.N(cooldownSlack-time.Second) },
 	}
 }
@@ -161,7 +164,7 @@ func (c *tokenCooldown) admit(u *url.URL) (cooldownTicket, error) {
 		if now.Before(st.probeExpires) {
 			return cooldownTicket{}, &CooldownError{Endpoint: key, NextTry: st.probeExpires, Probing: true}
 		}
-		probe := &cooldownState{until: st.until, probeExpires: now.Add(cooldownProbeClaim), misses: st.misses}
+		probe := &cooldownState{until: st.until, probeExpires: now.Add(cooldownProbeClaim), misses: st.misses, recorded: st.recorded}
 		if held.CompareAndSwap(st, probe) {
 			return cooldownTicket{key: key, held: held, probe: probe}, nil
 		}
@@ -170,19 +173,23 @@ func (c *tokenCooldown) admit(u *url.URL) (cooldownTicket, error) {
 
 func (c *tokenCooldown) shut(t cooldownTicket, until time.Time, status int) error {
 	until = until.Truncate(time.Second)
+	shut := &cooldownState{until: until}
 	for {
 		st := t.held.Load()
-		if st != nil && !st.until.Before(until) {
+		if st != nil && !st.open && !st.until.Before(until) {
 			return &CooldownError{Endpoint: t.key, NextTry: st.until}
 		}
-		if t.held.CompareAndSwap(st, &cooldownState{until: until}) {
+		if t.held.CompareAndSwap(st, shut) {
 			break
 		}
 	}
-	slog.Warn("token endpoint is rate limiting; no token request leaves until then", "endpoint", t.key, "status", status, "until", until)
-	if err := c.record(t.key, until); err != nil {
+	path, err := c.record(t.key, until)
+	if err != nil {
 		slog.Warn("token endpoint cooldown is held in memory only", "endpoint", t.key, "err", err)
+	} else if path != "" {
+		t.held.CompareAndSwap(shut, &cooldownState{until: until, recorded: true})
 	}
+	slog.Warn("token endpoint is rate limiting; no token request leaves until then, or until the record is deleted", "endpoint", t.key, "status", status, "until", until, "record", path)
 	return &CooldownError{Endpoint: t.key, NextTry: until}
 }
 
@@ -201,7 +208,7 @@ func (c *tokenCooldown) missed(t cooldownTicket) {
 	for range t.probe.misses {
 		wait = min(2*wait, cooldownLastRetry)
 	}
-	t.held.CompareAndSwap(t.probe, &cooldownState{until: t.probe.until, retryAt: c.now().Add(wait), misses: t.probe.misses + 1})
+	t.held.CompareAndSwap(t.probe, &cooldownState{until: t.probe.until, retryAt: c.now().Add(wait), misses: t.probe.misses + 1, recorded: t.probe.recorded})
 }
 
 func (c *tokenCooldown) held(key string) *atomic.Pointer[cooldownState] {
@@ -212,33 +219,45 @@ func (c *tokenCooldown) held(key string) *atomic.Pointer[cooldownState] {
 func (c *tokenCooldown) current(key string, held *atomic.Pointer[cooldownState]) *cooldownState {
 	for {
 		st := held.Load()
-		recorded := c.recorded(key)
-		if recorded.IsZero() || (st != nil && !st.until.Before(recorded)) {
+		records, readable := c.records(key)
+		if !readable {
 			return st
 		}
-		next := &cooldownState{until: recorded}
+		latest, cleared := c.latest(records), false
+		next := &cooldownState{until: latest, recorded: true}
+		if st != nil && !latest.After(st.until) {
+			if _, kept := records[st.until.Unix()]; kept || st.open || !st.recorded {
+				return st
+			}
+			next, cleared = &cooldownState{until: latest, open: true}, true
+		} else if latest.IsZero() {
+			return st
+		}
 		if held.CompareAndSwap(st, next) {
+			if cleared {
+				slog.Info("token endpoint cooldown was cleared: its record is gone", "endpoint", key)
+			}
 			return next
 		}
 	}
 }
 
-func (c *tokenCooldown) record(key string, until time.Time) error {
+func (c *tokenCooldown) record(key string, until time.Time) (string, error) {
 	if c.dir == "" {
-		return nil
+		return "", nil
 	}
+	path := filepath.Join(c.dir, cooldownFile(key)+"."+strconv.FormatInt(until.Unix(), 10))
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		return err
+		return path, err
 	}
-	name := cooldownFile(key) + "." + strconv.FormatInt(until.Unix(), 10)
-	return os.WriteFile(filepath.Join(c.dir, name), []byte(key+"\n"), 0o600)
+	return path, c.write(path, []byte(key+"\n"), 0o600)
 }
 
-func (c *tokenCooldown) recorded(key string) time.Time {
+func (c *tokenCooldown) latest(records map[int64]string) time.Time {
 	var latest time.Time
 	horizon := c.now().Add(cooldownCeiling + cooldownSlack)
-	for _, until := range c.deadlines(key) {
-		if until.After(latest) && !until.After(horizon) {
+	for secs := range records {
+		if until := time.Unix(secs, 0); until.After(latest) && !until.After(horizon) {
 			latest = until
 		}
 	}
@@ -246,8 +265,9 @@ func (c *tokenCooldown) recorded(key string) time.Time {
 }
 
 func (c *tokenCooldown) forget(key string, probed time.Time) {
-	for path, until := range c.deadlines(key) {
-		if until.After(probed) {
+	records, _ := c.records(key)
+	for secs, path := range records {
+		if secs > probed.Unix() {
 			continue
 		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -256,22 +276,25 @@ func (c *tokenCooldown) forget(key string, probed time.Time) {
 	}
 }
 
-func (c *tokenCooldown) deadlines(key string) map[string]time.Time {
+func (c *tokenCooldown) records(key string) (records map[int64]string, readable bool) {
 	if c.dir == "" {
-		return nil
+		return nil, false
 	}
-	entries, _ := os.ReadDir(c.dir)
-	out := map[string]time.Time{}
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return nil, os.IsNotExist(err)
+	}
+	records = map[int64]string{}
 	for _, e := range entries {
 		file, deadline, _ := strings.Cut(e.Name(), ".")
 		if file != cooldownFile(key) {
 			continue
 		}
 		if secs, err := strconv.ParseInt(deadline, 10, 64); err == nil {
-			out[filepath.Join(c.dir, e.Name())] = time.Unix(secs, 0)
+			records[secs] = filepath.Join(c.dir, e.Name())
 		}
 	}
-	return out
+	return records, true
 }
 
 func cooldownKey(u *url.URL) string {
@@ -300,10 +323,39 @@ func endpointAnswers(resp *http.Response) bool {
 	case http.StatusBadRequest, http.StatusUnauthorized:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body = &replayedBody{Reader: io.MultiReader(bytes.NewReader(raw), resp.Body), Closer: resp.Body}
-		var refusal struct {
-			Error string `json:"error"`
+		return refusalOpens(raw)
+	}
+	return false
+}
+
+var nestedRefusals = map[string]bool{
+	"invalid_request": true, "invalid_client": true, "invalid_grant": true, "unauthorized_client": true,
+	"unsupported_grant_type": true, "invalid_scope": true, "access_denied": true,
+	"unsupported_response_type": true, "server_error": true,
+	"authorization_pending": true, "slow_down": true, "expired_token": true,
+	"authentication_error": true, "invalid_request_error": true, "permission_error": true,
+}
+
+func refusalOpens(body []byte) bool {
+	var refusal struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(body, &refusal) != nil {
+		return false
+	}
+	var code string
+	if json.Unmarshal(refusal.Error, &code) == nil {
+		return code != "" && code != "temporarily_unavailable"
+	}
+	var nested map[string]json.RawMessage
+	if json.Unmarshal(refusal.Error, &nested) != nil {
+		return false
+	}
+	for _, field := range []string{"type", "code"} {
+		var code string
+		if json.Unmarshal(nested[field], &code) == nil && nestedRefusals[code] {
+			return true
 		}
-		return json.Unmarshal(raw, &refusal) == nil && refusal.Error != ""
 	}
 	return false
 }

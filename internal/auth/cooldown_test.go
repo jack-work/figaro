@@ -1,12 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -279,6 +281,21 @@ func TestOnlyTheEndpointsOwnAnswerOpensIt(t *testing.T) {
 		"401 with no body":                  {tokenAnswer{status: 401}, false},
 		"401 whose error is empty":          {tokenAnswer{status: 401, body: `{"error":""}`}, false},
 		"401 whose error is not a string":   {tokenAnswer{status: 401, body: `{"error":{"code":401}}`}, false},
+		"401 whose error is null":           {tokenAnswer{status: 401, body: `{"error":null}`}, false},
+		"400 slow_down":                     {tokenAnswer{status: 400, body: `{"error":"slow_down"}`}, true},
+		"400 temporarily_unavailable":       {tokenAnswer{status: 400, body: `{"error":"temporarily_unavailable"}`}, false},
+		"400 nested OAuth type":             {tokenAnswer{status: 400, body: `{"error":{"type":"invalid_grant","message":"x"}}`}, true},
+		"400 nested device code":            {tokenAnswer{status: 400, body: `{"error":{"type":"error","code":"expired_token"}}`}, true},
+		"400 nested unavailable":            {tokenAnswer{status: 400, body: `{"error":{"code":"temporarily_unavailable"}}`}, false},
+		"400 nested code of its own":        {tokenAnswer{status: 400, body: `{"error":{"type":"gateway_error"}}`}, false},
+		"401 nested authentication_error":   {tokenAnswer{status: 401, body: `{"type":"error","error":{"type":"authentication_error","message":"x"}}`}, true},
+		"400 nested invalid_request_error":  {tokenAnswer{status: 400, body: `{"type":"error","error":{"type":"invalid_request_error","message":"x"}}`}, true},
+		"400 nested permission_error":       {tokenAnswer{status: 400, body: `{"type":"error","error":{"type":"permission_error","message":"x"}}`}, true},
+		"403 nested permission_error":       {tokenAnswer{status: 403, body: `{"type":"error","error":{"type":"permission_error","message":"x"}}`}, false},
+		"400 nested overloaded_error":       {tokenAnswer{status: 400, body: `{"type":"error","error":{"type":"overloaded_error","message":"x"}}`}, false},
+		"400 nested rate_limit_error":       {tokenAnswer{status: 400, body: `{"type":"error","error":{"type":"rate_limit_error","message":"x"}}`}, false},
+		"400 nested api_error":              {tokenAnswer{status: 400, body: `{"type":"error","error":{"type":"api_error","message":"x"}}`}, false},
+		"400 nested message only":           {tokenAnswer{status: 400, body: `{"error":{"message":"invalid_grant"}}`}, false},
 		"401 with JSON that names no error": {tokenAnswer{status: 401, body: `{"message":"no"}`}, false},
 		"302 to nowhere":                    {tokenAnswer{status: 302}, false},
 		"302 to a page that answers 200":    {tokenAnswer{status: 302, location: "/page"}, false},
@@ -493,9 +510,123 @@ func TestAShorterWaitNeverReplacesALongerOne(t *testing.T) {
 func TestACooldownRecordPastTheCeilingIsIgnored(t *testing.T) {
 	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
 	key := w.srv.URL + "/x"
-	require.NoError(t, tokenEndpoints.record(key, worldStart.Add(48*time.Hour)))
-	_, err := w.cred("a@x").Resolve()
+	_, err := tokenEndpoints.record(key, worldStart.Add(48*time.Hour))
+	require.NoError(t, err)
+	_, err = w.cred("a@x").Resolve()
 	assert.NoError(t, err)
+}
+
+func (w *cooldownWorld) records() []string {
+	w.t.Helper()
+	paths, err := filepath.Glob(filepath.Join(w.dir, "*"))
+	require.NoError(w.t, err)
+	return paths
+}
+
+func TestDeletingTheRecordEndsTheWait(t *testing.T) {
+	deleteRecords := func(w *cooldownWorld) {
+		require.Len(w.t, w.records(), 1)
+		require.NoError(w.t, os.Remove(w.records()[0]))
+	}
+	for name, tc := range map[string]struct {
+		before func(w *cooldownWorld)
+		after  func(w *cooldownWorld)
+		want   string
+	}{
+		"the record is deleted":          {after: deleteRecords, want: "token"},
+		"the whole directory is deleted": {after: func(w *cooldownWorld) { require.NoError(w.t, os.RemoveAll(w.dir)) }, want: "token"},
+		"a record another process wrote": {after: func(w *cooldownWorld) { w.restart(); w.wantCooling("b@x"); deleteRecords(w) }, want: "token"},
+		"the record is still there":      {want: "cooling"},
+		"the record was never written": {
+			before: func(w *cooldownWorld) {
+				tokenEndpoints.write = func(string, []byte, os.FileMode) error { return errors.New("disk full") }
+			},
+			want: "cooling",
+		},
+		"the directory cannot be read": {
+			after: func(w *cooldownWorld) {
+				require.NoError(w.t, os.RemoveAll(w.dir))
+				require.NoError(w.t, os.WriteFile(w.dir, nil, 0o600))
+			},
+			want: "cooling",
+		},
+		"between closing and writing": {
+			before: func(w *cooldownWorld) {
+				write := tokenEndpoints.write
+				tokenEndpoints.write = func(path string, data []byte, mode os.FileMode) error {
+					w.wantCooling("b@x")
+					return write(path, data, mode)
+				}
+			},
+			want: "cooling",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, mints}})
+			w.cred("b@x")
+			if tc.before != nil {
+				tc.before(w)
+			}
+			w.wantCooling("a@x")
+			if tc.after != nil {
+				tc.after(w)
+			}
+			_, err := w.cred("c@x").Resolve()
+			assert.Equal(t, tc.want, outcome(err), "%v", err)
+		})
+	}
+}
+
+func (w *cooldownWorld) wantCooling(who string) {
+	w.t.Helper()
+	_, err := w.cred(who).Resolve()
+	require.Equal(w.t, "cooling", outcome(err), "%s: %v", who, err)
+}
+
+func TestDeletingTheRecordEndsAWaitBetweenProbesToo(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, breaks, mints}})
+	w.wantCooling("a@x")
+	w.elapsed.Store(int64(1933*time.Second + testSlack))
+	_, err := w.cred("a@x").Resolve()
+	require.Equal(t, "error", outcome(err))
+	_, err = w.cred("b@x").Resolve()
+	require.Equal(t, "unanswered", outcome(err))
+	require.NoError(t, os.Remove(w.records()[0]))
+	_, err = w.cred("b@x").Resolve()
+	assert.NoError(t, err)
+}
+
+func TestAShorterLimitAfterADeletionStillHolds(t *testing.T) {
+	for name, tc := range map[string]struct{ closer func(w *cooldownWorld) }{
+		"met by this process": {func(w *cooldownWorld) { w.wantCooling("b@x") }},
+		"met by another process": {func(w *cooldownWorld) {
+			here := tokenEndpoints
+			w.restart()
+			w.wantCooling("b@x")
+			tokenEndpoints = here
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, unavailable}})
+			w.wantCooling("a@x")
+			require.NoError(t, os.Remove(w.records()[0]))
+			tokenEndpoints.current(w.srv.URL+"/x", tokenEndpoints.held(w.srv.URL+"/x"))
+			tc.closer(w)
+			w.wantCooling("c@x")
+			assert.Equal(t, 2, w.count("x"))
+		})
+	}
+}
+
+func TestTheLogNamesTheRecordToDelete(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
+	w.wantCooling("a@x")
+	require.Len(t, w.records(), 1)
+	assert.Contains(t, log.String(), "record="+w.records()[0])
 }
 
 func TestTheCooldownErrorNamesTheNextTryAndAsksForNoSignIn(t *testing.T) {
