@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,6 +37,9 @@ type DevicePrompt struct {
 }
 
 func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (DeviceTokens, error) {
+	if err := tokenEndpoints.check(cfg.TokenURL); err != nil {
+		return DeviceTokens{}, fmt.Errorf("%s: %w", cfg.ProviderName, err)
+	}
 	form := url.Values{"client_id": {cfg.ClientID}}
 	if cfg.Scope != "" {
 		form.Set("scope", cfg.Scope)
@@ -88,6 +92,12 @@ func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (Devi
 			return DeviceTokens{}, fmt.Errorf("device code expired (user did not authorize in time)")
 		}
 		token, next, err := pollDeviceToken(cfg, device.DeviceCode, interval)
+		var cooling *CooldownError
+		if errors.As(err, &cooling) && cooling.NextTry.Before(deadline) {
+			c.Note(cooling.Error())
+			interval = max(time.Until(cooling.NextTry), interval)
+			continue
+		}
 		if err != nil {
 			return DeviceTokens{}, err
 		}
@@ -99,11 +109,15 @@ func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (Devi
 }
 
 func pollDeviceToken(cfg DeviceCodeConfig, deviceCode string, interval time.Duration) (DeviceTokens, time.Duration, error) {
-	resp, err := postDeviceForm(cfg, cfg.TokenURL, url.Values{
+	req, err := newDeviceRequest(cfg, cfg.TokenURL, url.Values{
 		"client_id":   {cfg.ClientID},
 		"device_code": {deviceCode},
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 	})
+	if err != nil {
+		return DeviceTokens{}, interval, err
+	}
+	resp, err := tokenEndpoints.do(http.DefaultClient, req)
 	if err != nil {
 		return DeviceTokens{}, interval, fmt.Errorf("poll token: %w", err)
 	}
@@ -141,6 +155,14 @@ func pollDeviceToken(cfg DeviceCodeConfig, deviceCode string, interval time.Dura
 }
 
 func postDeviceForm(cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Response, error) {
+	req, err := newDeviceRequest(cfg, endpoint, form)
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(req)
+}
+
+func newDeviceRequest(cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Request, error) {
 	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
@@ -151,5 +173,5 @@ func postDeviceForm(cfg DeviceCodeConfig, endpoint string, form url.Values) (*ht
 	for k, v := range cfg.Headers {
 		req.Header.Set(k, v)
 	}
-	return http.DefaultClient.Do(req)
+	return req, nil
 }

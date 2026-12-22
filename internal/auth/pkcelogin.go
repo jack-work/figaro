@@ -87,6 +87,9 @@ func loginPKCEWithOpen(ctx context.Context, cfg PKCEConfig, open func(string) bo
 	if err := cfg.validate(); err != nil {
 		return DeviceTokens{}, err
 	}
+	if err := tokenEndpoints.check(cfg.TokenURL); err != nil {
+		return DeviceTokens{}, fmt.Errorf("%s: %w", cfg.ProviderName, err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -167,6 +170,9 @@ func loginPKCEWithOpen(ctx context.Context, cfg PKCEConfig, open func(string) bo
 		form.Set("client_secret", secret)
 	}
 	tr, err := requestTokenContext(ctx, oauthClient(), cfg.TokenURL, cfg.ClientID, form, nil)
+	if tokenEndpoints.outwaitProbe(ctx, err) {
+		tr, err = requestTokenContext(ctx, oauthClient(), cfg.TokenURL, cfg.ClientID, form, nil)
+	}
 	if err != nil {
 		return DeviceTokens{}, fmt.Errorf("%s: %w", cfg.ProviderName, err)
 	}

@@ -323,6 +323,9 @@ func (o *OAuth) tryResolveConfidential() (string, bool, error) {
 		return o.conf.access, true, nil
 	}
 	tok, err := o.refreshConfidentialLocked(path)
+	if coolingDown(err) && o.conf.access != "" && time.Now().Before(o.conf.expiresAt) {
+		return o.conf.access, true, nil
+	}
 	return tok, true, err
 }
 
@@ -411,7 +414,7 @@ func mintRefreshWithSecret(ctx context.Context, client *http.Client, endpoint, c
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", UserAgent)
-	resp, err := client.Do(req)
+	resp, err := tokenEndpoints.do(client, req)
 	if err != nil {
 		return tokenResponse{}, false, fmt.Errorf("client %s: token request: %w", clientID, err)
 	}
@@ -421,7 +424,7 @@ func mintRefreshWithSecret(ctx context.Context, client *http.Client, endpoint, c
 		return tokenResponse{}, false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		permanent := resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests
+		permanent := resp.StatusCode >= 400 && resp.StatusCode < 500
 		return tokenResponse{}, permanent, fmt.Errorf("client %s: token endpoint: HTTP %d", clientID, resp.StatusCode)
 	}
 	var out struct {

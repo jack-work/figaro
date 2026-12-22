@@ -21,6 +21,9 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 	if err := validateHTTPSTokenEndpoint(cfg.TokenURL); err != nil {
 		return fmt.Errorf("token endpoint: %w", err)
 	}
+	if err := tokenEndpoints.check(cfg.TokenURL); err != nil {
+		return err
+	}
 
 	pkce, err := GeneratePKCE()
 	if err != nil {
@@ -85,7 +88,10 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", UserAgent)
 
-	resp, err := oauthClient().Do(req)
+	resp, err := tokenEndpoints.do(oauthClient(), req)
+	if tokenEndpoints.outwaitProbe(ctx, err) {
+		resp, err = tokenEndpoints.do(oauthClient(), req)
+	}
 	if err != nil {
 		return fmt.Errorf("token exchange: %w", err)
 	}

@@ -17,20 +17,24 @@ const tokenSkew = 60 * time.Second
 type tokenCache struct {
 	mu      sync.Mutex
 	token   string
+	renew   time.Time
 	expires time.Time
 }
 
 func (c *tokenCache) resolve(now time.Time, mint func() (string, time.Duration, error)) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.token != "" && now.Before(c.expires) {
+	if c.token != "" && now.Before(c.renew) {
 		return c.token, nil
 	}
 	tok, ttl, err := mint()
 	if err != nil {
+		if coolingDown(err) && c.token != "" && now.Before(c.expires) {
+			return c.token, nil
+		}
 		return "", err
 	}
-	c.token, c.expires = tok, now.Add(ttl-min(tokenSkew, ttl/2))
+	c.token, c.renew, c.expires = tok, now.Add(ttl-min(tokenSkew, ttl/2)), now.Add(ttl)
 	return tok, nil
 }
 
@@ -38,7 +42,7 @@ func (c *tokenCache) invalidate(token string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.token == token {
-		c.token, c.expires = "", time.Time{}
+		c.token, c.renew, c.expires = "", time.Time{}, time.Time{}
 	}
 }
 
@@ -100,7 +104,7 @@ func requestTokenContext(ctx context.Context, client *http.Client, endpoint, cli
 	if authorize != nil {
 		authorize(req)
 	}
-	resp, err := client.Do(req)
+	resp, err := tokenEndpoints.do(client, req)
 	if err != nil {
 		return tokenResponse{}, fmt.Errorf("client %s: token request: %w", clientID, err)
 	}

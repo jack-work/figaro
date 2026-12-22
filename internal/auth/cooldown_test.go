@@ -1,0 +1,571 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testSlack = 5 * time.Second
+
+type tokenAnswer struct {
+	status     int
+	retryAfter string
+	drop       bool
+	hold       chan struct{}
+}
+
+var (
+	mints       = tokenAnswer{status: http.StatusOK}
+	refuses     = tokenAnswer{status: http.StatusUnauthorized}
+	breaks      = tokenAnswer{status: http.StatusBadGateway}
+	drops       = tokenAnswer{drop: true}
+	limits1933  = tokenAnswer{status: http.StatusTooManyRequests, retryAfter: "1933"}
+	limitsBare  = tokenAnswer{status: http.StatusTooManyRequests}
+	unavailable = tokenAnswer{status: http.StatusServiceUnavailable, retryAfter: "60"}
+)
+
+type cooldownWorld struct {
+	t       *testing.T
+	srv     *httptest.Server
+	dir     string
+	elapsed atomic.Int64
+	mu      sync.Mutex
+	answers map[string][]tokenAnswer
+	sent    map[string]int
+	creds   map[string]*ClientCredentials
+}
+
+var worldStart = time.Unix(1_700_000_000, 0)
+
+func (w *cooldownWorld) now() time.Time { return worldStart.Add(time.Duration(w.elapsed.Load())) }
+
+func (w *cooldownWorld) count(endpoint string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sent[endpoint]
+}
+
+func newCooldownWorld(t *testing.T, answers map[string][]tokenAnswer) *cooldownWorld {
+	t.Helper()
+	w := &cooldownWorld{t: t, dir: filepath.Join(t.TempDir(), "token-cooldown"), answers: answers, sent: map[string]int{}, creds: map[string]*ClientCredentials{}}
+	w.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		endpoint := strings.TrimPrefix(r.URL.Path, "/")
+		w.mu.Lock()
+		script := w.answers[endpoint]
+		n := w.sent[endpoint]
+		w.sent[endpoint]++
+		w.mu.Unlock()
+		a := script[min(n, len(script)-1)]
+		if a.hold != nil {
+			<-a.hold
+		}
+		if a.drop {
+			panic(http.ErrAbortHandler)
+		}
+		if a.retryAfter != "" {
+			rw.Header().Set("Retry-After", a.retryAfter)
+		}
+		rw.WriteHeader(a.status)
+		if a.status == http.StatusOK {
+			fmt.Fprintf(rw, `{"access_token":"tok-%d","token_type":"bearer","expires_in":300}`, n+1)
+		}
+	}))
+	t.Cleanup(w.srv.Close)
+	before := tokenEndpoints
+	t.Cleanup(func() { tokenEndpoints = before })
+	w.restart()
+	return w
+}
+
+func (w *cooldownWorld) restart() {
+	tokenEndpoints = newTokenCooldown(w.dir)
+	tokenEndpoints.now = w.now
+	tokenEndpoints.slack = func() time.Duration { return testSlack }
+	clear(w.creds)
+}
+
+func (w *cooldownWorld) cred(who string) *ClientCredentials {
+	if c, ok := w.creds[who]; ok {
+		return c
+	}
+	name, endpoint, _ := strings.Cut(who, "@")
+	c := &ClientCredentials{TokenURL: w.srv.URL + "/" + endpoint, ClientID: name, Secret: secretFile(w.t), Now: w.now}
+	w.creds[who] = c
+	return c
+}
+
+func outcome(err error) string {
+	var cooling *CooldownError
+	switch {
+	case err == nil:
+		return "token"
+	case errors.As(err, &cooling) && cooling.Probing:
+		return "probing"
+	case errors.As(err, &cooling):
+		return "cooling"
+	}
+	return "error"
+}
+
+type cooldownStep struct {
+	at      time.Duration
+	restart bool
+	who     string
+	want    string
+	sent    map[string]int
+}
+
+func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
+	const wait = 1933 * time.Second
+	for name, tc := range map[string]struct {
+		answers map[string][]tokenAnswer
+		steps   []cooldownStep
+	}{
+		"three credentials and a restart send one request before the deadline and one probe after it": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, mints}},
+			steps: []cooldownStep{
+				{at: 0, who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: 0, who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: time.Minute, who: "b@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: 10 * time.Minute, restart: true, who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: 10 * time.Minute, who: "c@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait, who: "b@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait + testSlack, who: "c@x", want: "token", sent: map[string]int{"x": 2}},
+				{at: wait + testSlack, who: "a@x", want: "token", sent: map[string]int{"x": 3}},
+			},
+		},
+		"another issuer is not held": {
+			answers: map[string][]tokenAnswer{"x": {limits1933}, "y": {mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{who: "a@y", want: "token", sent: map[string]int{"x": 1, "y": 1}},
+			},
+		},
+		"a 429 that names no wait holds for ten minutes": {
+			answers: map[string][]tokenAnswer{"x": {limitsBare, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: 10 * time.Minute, who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: 10*time.Minute + testSlack, who: "a@x", want: "token", sent: map[string]int{"x": 2}},
+			},
+		},
+		"a probe that is limited again closes the endpoint again, across a restart": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, limits1933, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait + testSlack, who: "a@x", want: "cooling", sent: map[string]int{"x": 2}},
+				{at: wait + 2*testSlack, restart: true, who: "b@x", want: "cooling", sent: map[string]int{"x": 2}},
+				{at: 2 * (wait + testSlack), who: "b@x", want: "token", sent: map[string]int{"x": 3}},
+			},
+		},
+		"an endpoint that opened stays open after a restart": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, mints, breaks, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait + testSlack, who: "a@x", want: "token", sent: map[string]int{"x": 2}},
+				{at: wait + testSlack, restart: true, who: "a@x", want: "error", sent: map[string]int{"x": 3}},
+				{at: wait + testSlack, who: "b@x", want: "token", sent: map[string]int{"x": 4}},
+			},
+		},
+		"a refused probe still answers, so the next credential goes": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, refuses, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait + testSlack, who: "a@x", want: "error", sent: map[string]int{"x": 2}},
+				{at: wait + testSlack, who: "b@x", want: "token", sent: map[string]int{"x": 3}},
+			},
+		},
+		"a probe that dies holds its claim and no longer": {
+			answers: map[string][]tokenAnswer{"x": {limits1933, drops, breaks, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{at: wait + testSlack, who: "a@x", want: "error", sent: map[string]int{"x": 2}},
+				{at: wait + testSlack + cooldownProbeClaim - 1, who: "b@x", want: "probing", sent: map[string]int{"x": 2}},
+				{at: wait + testSlack + cooldownProbeClaim, who: "b@x", want: "error", sent: map[string]int{"x": 3}},
+				{at: wait + testSlack + cooldownProbeClaim, who: "c@x", want: "probing", sent: map[string]int{"x": 3}},
+				{at: wait + testSlack + 2*cooldownProbeClaim, who: "a@x", want: "token", sent: map[string]int{"x": 4}},
+			},
+		},
+		"a 503 with Retry-After holds, a bad gateway does not": {
+			answers: map[string][]tokenAnswer{"x": {unavailable}, "y": {breaks, mints}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{who: "b@x", want: "cooling", sent: map[string]int{"x": 1}},
+				{who: "a@y", want: "error", sent: map[string]int{"x": 1, "y": 1}},
+				{who: "a@y", want: "token", sent: map[string]int{"x": 1, "y": 2}},
+			},
+		},
+		"a live token is served through a cooldown until it really expires": {
+			answers: map[string][]tokenAnswer{"x": {mints, limits1933}},
+			steps: []cooldownStep{
+				{who: "a@x", want: "token", sent: map[string]int{"x": 1}},
+				{at: time.Minute, who: "b@x", want: "cooling", sent: map[string]int{"x": 2}},
+				{at: 2 * time.Minute, who: "a@x", want: "token", sent: map[string]int{"x": 2}},
+				{at: 299 * time.Second, who: "a@x", want: "token", sent: map[string]int{"x": 2}},
+				{at: 300 * time.Second, who: "a@x", want: "cooling", sent: map[string]int{"x": 2}},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCooldownWorld(t, tc.answers)
+			for i, s := range tc.steps {
+				w.elapsed.Store(int64(s.at))
+				if s.restart {
+					w.restart()
+				}
+				_, err := w.cred(s.who).Resolve()
+				require.Equal(t, s.want, outcome(err), "step %d: %s at %s: %v", i, s.who, s.at, err)
+				for endpoint, n := range s.sent {
+					require.Equal(t, n, w.count(endpoint), "step %d: requests at %s", i, endpoint)
+				}
+			}
+		})
+	}
+}
+
+func resolveTogether(creds []*ClientCredentials) []error {
+	errs := make([]error, len(creds))
+	var wg sync.WaitGroup
+	for i, c := range creds {
+		wg.Go(func() { _, errs[i] = c.Resolve() })
+	}
+	wg.Wait()
+	return errs
+}
+
+func TestABurstOnOneCredentialSendsOneRequest(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
+	burst := make([]*ClientCredentials, 16)
+	for i := range burst {
+		burst[i] = w.cred("rou2@x")
+	}
+	for _, err := range resolveTogether(burst) {
+		assert.Equal(t, "cooling", outcome(err))
+	}
+	assert.Equal(t, 1, w.count("x"))
+}
+
+// The limit of a cooldown nobody waits on: credentials already in flight when
+// the first 429 arrives are not called back. They cost one request each, once.
+func TestCredentialsAlreadyInFlightCostOneRequestEachAndNoMore(t *testing.T) {
+	const n = 8
+	release := make(chan struct{})
+	held := limits1933
+	held.hold = release
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {held}})
+	creds := make([]*ClientCredentials, n)
+	for i := range creds {
+		creds[i] = w.cred(fmt.Sprintf("c%d@x", i))
+	}
+	go func() {
+		for w.count("x") < n {
+			time.Sleep(time.Millisecond)
+		}
+		close(release)
+	}()
+	for _, err := range resolveTogether(creds) {
+		assert.Equal(t, "cooling", outcome(err))
+	}
+	require.Equal(t, n, w.count("x"))
+	resolveTogether(creds)
+	assert.Equal(t, n, w.count("x"), "nothing more leaves before the deadline")
+}
+
+func TestOnlyTheProbeLeavesUntilItIsAnswered(t *testing.T) {
+	release := make(chan struct{})
+	probe := mints
+	probe.hold = release
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933, probe, mints}})
+	others := make([]*ClientCredentials, 8)
+	for i := range others {
+		others[i] = w.cred(fmt.Sprintf("c%d@x", i))
+	}
+	first := w.cred("first@x")
+	_, err := first.Resolve()
+	require.Equal(t, "cooling", outcome(err))
+
+	w.elapsed.Store(int64(1933*time.Second + testSlack))
+	probed := make(chan error, 1)
+	go func() { _, err := first.Resolve(); probed <- err }()
+	for w.count("x") < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	for _, err := range resolveTogether(others) {
+		assert.Equal(t, "probing", outcome(err))
+	}
+	assert.Equal(t, 2, w.count("x"))
+	close(release)
+	require.NoError(t, <-probed)
+	for _, err := range resolveTogether(others) {
+		assert.NoError(t, err)
+	}
+}
+
+func TestAnAnswerFromBeforeTheLimitOpensNothing(t *testing.T) {
+	release := make(chan struct{})
+	early := mints
+	early.hold = release
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {early, limits1933}})
+	slow, limited := w.cred("slow@x"), w.cred("limited@x")
+	answered := make(chan error, 1)
+	go func() { _, err := slow.Resolve(); answered <- err }()
+	for w.count("x") < 1 {
+		time.Sleep(time.Millisecond)
+	}
+	_, err := limited.Resolve()
+	require.Equal(t, "cooling", outcome(err))
+	close(release)
+	require.NoError(t, <-answered)
+	_, err = limited.Resolve()
+	assert.Equal(t, "cooling", outcome(err))
+	assert.Equal(t, 2, w.count("x"))
+}
+
+func TestAShorterWaitNeverReplacesALongerOne(t *testing.T) {
+	u, err := url.Parse("https://idp.example/token")
+	require.NoError(t, err)
+	long, short := worldStart.Add(time.Hour), worldStart.Add(time.Minute)
+	for _, tc := range []struct {
+		name          string
+		kept, restart bool
+	}{
+		{name: "in memory"},
+		{name: "after a restart", kept: true, restart: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newCooldownWorld(t, nil)
+			if !tc.kept {
+				tokenEndpoints.dir = ""
+			}
+			first, err := tokenEndpoints.admit(u)
+			require.NoError(t, err)
+			second, err := tokenEndpoints.admit(u)
+			require.NoError(t, err)
+			require.Error(t, tokenEndpoints.shut(first, long, http.StatusTooManyRequests))
+			require.Error(t, tokenEndpoints.shut(second, short, http.StatusTooManyRequests))
+			if tc.restart {
+				w.restart()
+			}
+			var cooling *CooldownError
+			require.ErrorAs(t, tokenEndpoints.check(u.String()), &cooling)
+			assert.True(t, cooling.NextTry.Equal(long), "next try %s", cooling.NextTry)
+		})
+	}
+}
+
+func TestACooldownRecordPastTheCeilingIsIgnored(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
+	key := w.srv.URL + "/x"
+	require.NoError(t, tokenEndpoints.record(key, worldStart.Add(48*time.Hour)))
+	_, err := w.cred("a@x").Resolve()
+	assert.NoError(t, err)
+}
+
+func TestTheCooldownErrorNamesTheNextTryAndAsksForNoSignIn(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
+	_, err := w.cred("a@x").Resolve()
+	assert.ErrorContains(t, err, w.srv.URL+"/x is rate limiting this host; next try at "+worldStart.Add(1933*time.Second+testSlack).Format("2006-01-02 15:04:05"))
+	_, signIn := SignInNeeded(err)
+	assert.False(t, signIn)
+}
+
+func TestRetryAfterIsReadInFullUpToADay(t *testing.T) {
+	for header, want := range map[string]struct {
+		wait  time.Duration
+		given bool
+	}{
+		"1933":                    {1933 * time.Second, true},
+		" 7 ":                     {7 * time.Second, true},
+		"86401":                   {24 * time.Hour, true},
+		"99999999999999999999999": {24 * time.Hour, true},
+		"0":                       {},
+		"-5":                      {},
+		"":                        {},
+		"soon":                    {},
+		worldStart.Add(1933 * time.Second).UTC().Format(http.TimeFormat): {1933 * time.Second, true},
+		worldStart.Add(48 * time.Hour).UTC().Format(http.TimeFormat):     {24 * time.Hour, true},
+		worldStart.Add(-time.Hour).UTC().Format(http.TimeFormat):         {},
+	} {
+		wait, given := retryAfter(header, worldStart)
+		assert.Equal(t, want.given, given, header)
+		if given {
+			assert.Equal(t, want.wait, wait, header)
+		}
+	}
+}
+
+func TestOneEndpointHasOneKey(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Auth.Example.com:443/api/token": "https://auth.example.com/api/token",
+		"https://auth.example.com/api/token?x=1": "https://auth.example.com/api/token",
+		"https://auth.example.com:8443/api":      "https://auth.example.com:8443/api",
+		"http://[::1]:80/token":                  "http://[::1]/token",
+	} {
+		u, err := url.Parse(raw)
+		require.NoError(t, err)
+		assert.Equal(t, want, cooldownKey(u))
+	}
+}
+
+func closeEndpoint(t *testing.T, endpoint string, st cooldownState) {
+	t.Helper()
+	u, err := url.Parse(endpoint)
+	require.NoError(t, err)
+	tokenEndpoints.held(cooldownKey(u)).Store(&st)
+}
+
+func TestALoginStopsBeforeTheBrowserWhileTheEndpointCools(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"device": {mints}})
+	const endpoint = "https://idp.example/token"
+	closeEndpoint(t, endpoint, cooldownState{until: worldStart.Add(time.Hour)})
+
+	opened := false
+	_, err := loginPKCE(context.Background(), PKCEConfig{ProviderName: "p", ClientID: "c", AuthorizeURL: "https://idp.example/authorize", TokenURL: endpoint},
+		func(string) { opened = true }, time.Second, quiet{})
+	assert.Equal(t, "cooling", outcome(err), "%v", err)
+	assert.False(t, opened)
+
+	_, err = LoginDeviceCode(context.Background(), DeviceCodeConfig{ProviderName: "p", ClientID: "c", DeviceURL: w.srv.URL + "/device", TokenURL: endpoint}, quiet{})
+	assert.Equal(t, "cooling", outcome(err), "%v", err)
+	assert.Zero(t, w.count("device"))
+}
+
+func TestACodeExchangeWaitsOutAnotherCallersProbe(t *testing.T) {
+	newCooldownWorld(t, nil)
+	tokenEndpoints.now = time.Now
+	p := newPKCEIdP(t)
+	cfg := p.config(t)
+	follow := p.browser(t, codeFor)
+	var claimEnds time.Time
+	_, err := loginPKCE(context.Background(), cfg, func(u string) {
+		claimEnds = time.Now().Add(500 * time.Millisecond)
+		closeEndpoint(t, cfg.TokenURL, cooldownState{until: time.Now().Add(-time.Second), probeExpires: claimEnds})
+		follow(u)
+	}, 5*time.Second, quiet{})
+	require.NoError(t, err)
+	assert.False(t, time.Now().Before(claimEnds), "the exchange left while another caller held the probe")
+}
+
+func TestThePastedCodeLoginMindsTheCooldown(t *testing.T) {
+	for name, tc := range map[string]struct {
+		before, atPaste func(now time.Time) cooldownState
+		want            string
+		asked           bool
+		exchanges       int
+	}{
+		"closed before it starts": {
+			before: func(now time.Time) cooldownState { return cooldownState{until: now.Add(time.Hour)} },
+			want:   "cooling",
+		},
+		"another caller probes when the code is pasted": {
+			atPaste: func(now time.Time) cooldownState {
+				return cooldownState{until: now.Add(-time.Second), probeExpires: now.Add(300 * time.Millisecond)}
+			},
+			want: "token", asked: true, exchanges: 1,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			newCooldownWorld(t, nil)
+			tokenEndpoints.now = time.Now
+			f := newFakeTokenEndpoint(t)
+			if tc.before != nil {
+				closeEndpoint(t, f.config().TokenURL, tc.before(time.Now()))
+			}
+			asked := false
+			err := Login(context.Background(), fakeHushAgent(t, `{"ok":true}`), f.config(), &pasteConsole{paste: func(q url.Values) string {
+				asked = true
+				closeEndpoint(t, f.config().TokenURL, tc.atPaste(time.Now()))
+				return "the-code#" + q.Get("state")
+			}})
+			assert.Equal(t, tc.want, outcome(err), "%v", err)
+			assert.Equal(t, tc.asked, asked)
+			assert.Len(t, f.exchanges(), tc.exchanges)
+		})
+	}
+}
+
+func TestADevicePollThatIsLimitedClosesTheEndpointForEveryone(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
+	_, _, err := pollDeviceToken(DeviceCodeConfig{ClientID: "c", TokenURL: w.srv.URL + "/x"}, "code", time.Second)
+	assert.Equal(t, "cooling", outcome(err), "%v", err)
+	_, err = w.cred("a@x").Resolve()
+	assert.Equal(t, "cooling", outcome(err))
+	assert.Equal(t, 1, w.count("x"))
+}
+
+func TestAConfidentialLoginServesItsLiveTokenThroughACooldown(t *testing.T) {
+	newCooldownWorld(t, nil)
+	closeEndpoint(t, "https://issuer.example/token", cooldownState{until: worldStart.Add(time.Hour)})
+	stateDir := t.TempDir()
+	o := &OAuth{Hush: fakeSealingHush(t), Name: "gw", StateDir: stateDir}
+	path, err := confidentialPath(stateDir, "gw")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	writeConfidential(t, path, "live")
+	_, _, err = o.tryResolveConfidential()
+	require.NoError(t, err)
+
+	o.conf.issuedAt = time.Now().Add(-time.Hour)
+	o.conf.expiresAt = time.Now().Add(tokenSkew / 2)
+	tok, _, err := o.tryResolveConfidential()
+	require.NoError(t, err)
+	assert.Equal(t, "live", tok)
+
+	o.conf.expiresAt = time.Now()
+	_, _, err = o.tryResolveConfidential()
+	assert.Equal(t, "cooling", outcome(err), "%v", err)
+}
+
+// Every request that leaves this package is listed here, so a new way to reach
+// a token endpoint cannot go around the cooldown unnoticed.
+func TestEveryTokenRequestGoesThroughTheCooldown(t *testing.T) {
+	outside := map[string]string{
+		"cooldown.go":   "the cooldown itself",
+		"credsocket.go": "the local credential socket",
+		"device.go":     "the device authorization endpoint",
+		"meta.go":       "an API key mint, not a token endpoint",
+		"oidc.go":       "discovery",
+	}
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	sends := map[string]int{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		require.NoError(t, err)
+		f, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
+		require.NoError(t, err)
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if ok && (sel.Sel.Name == "Do" || sel.Sel.Name == "PostForm" || sel.Sel.Name == "Post" || sel.Sel.Name == "RoundTrip") {
+				if once, ok := sel.X.(*ast.SelectorExpr); !ok || !strings.HasSuffix(once.Sel.Name, "Once") {
+					sends[name]++
+				}
+			}
+			return true
+		})
+	}
+	for name, n := range sends {
+		assert.Contains(t, outside, name, "%s sends %d requests outside tokenEndpoints", name, n)
+		assert.Equal(t, 1, n, "%s sends once outside tokenEndpoints", name)
+	}
+}
