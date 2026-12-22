@@ -207,15 +207,26 @@ func TestMovingALiveAriaIntoABoxThatRefusesItsProviderStopsItsTurns(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	hear := func() (turnEnds, func()) {
+		live, ok := r.a.Registry.Get(id.FigaroID).(*figaro.Agent)
+		if !ok {
+			t.Fatal("the aria is not resident")
+		}
+		ends := make(turnEnds, 4)
+		return ends, live.Subscribe(ends)
+	}
+	first, unhear := hear()
 	ranIn(t, b.turn(t, id.FigaroID), judge.ws)
+	select {
+	case <-first:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the first turn did not end")
+	}
+	unhear()
 	b.move(t, id.FigaroID, "alpha")
 
-	live, ok := r.a.Registry.Get(id.FigaroID).(*figaro.Agent)
-	if !ok {
-		t.Fatal("the aria is not resident")
-	}
-	ends := make(turnEnds, 4)
-	defer live.Subscribe(ends)()
+	ends, unhear := hear()
+	defer unhear()
 	if _, err := r.h[rpc.MethodQua](asOwner(), withAria(t, id.FigaroID, rpc.QuaRequest{Text: "go"})); err != nil {
 		t.Fatal(err)
 	}
