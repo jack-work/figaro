@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -256,7 +257,7 @@ func (c *tokenCooldown) current(key string, held *atomic.Pointer[cooldownState])
 		if !readable {
 			return st
 		}
-		latest, cleared := c.latest(records), false
+		latest, cleared := latestDeadline(records), false
 		next := &cooldownState{until: latest, recorded: true}
 		if st != nil && !latest.After(st.until) {
 			if _, kept := records[st.until.Unix()]; kept || st.open || !st.recorded {
@@ -286,11 +287,10 @@ func (c *tokenCooldown) record(key string, until time.Time) (string, error) {
 	return path, c.write(path, []byte(key+"\n"), 0o600)
 }
 
-func (c *tokenCooldown) latest(records map[int64]string) time.Time {
+func latestDeadline(records map[int64]string) time.Time {
 	var latest time.Time
-	horizon := c.now().Add(cooldownCeiling + cooldownSlack)
 	for secs := range records {
-		if until := time.Unix(secs, 0); until.After(latest) && !until.After(horizon) {
+		if until := time.Unix(secs, 0); until.After(latest) {
 			latest = until
 		}
 	}
@@ -303,11 +303,17 @@ func (c *tokenCooldown) forget(key string, probed time.Time) {
 		if secs > probed.Unix() {
 			continue
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			slog.Warn("token endpoint cooldown record stays", "path", path, "err", err)
-		}
+		c.discard(path)
 	}
 }
+
+func (c *tokenCooldown) discard(path string) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		slog.Warn("token endpoint cooldown record stays", "path", path, "err", err)
+	}
+}
+
+var cooldownName = regexp.MustCompile(`^([0-9a-f]{16})\.([0-9]+)$`)
 
 func (c *tokenCooldown) records(key string) (records map[int64]string, readable bool) {
 	if c.dir == "" {
@@ -318,13 +324,19 @@ func (c *tokenCooldown) records(key string) (records map[int64]string, readable 
 		return nil, os.IsNotExist(err)
 	}
 	records = map[int64]string{}
+	horizon := c.now().Add(cooldownCeiling + cooldownSlack)
 	for _, e := range entries {
-		file, deadline, _ := strings.Cut(e.Name(), ".")
-		if file != cooldownFile(key) {
+		name := cooldownName.FindStringSubmatch(e.Name())
+		if name == nil {
 			continue
 		}
-		if secs, err := strconv.ParseInt(deadline, 10, 64); err == nil {
-			records[secs] = filepath.Join(c.dir, e.Name())
+		path := filepath.Join(c.dir, e.Name())
+		secs, err := strconv.ParseInt(name[2], 10, 64)
+		switch {
+		case err != nil || time.Unix(secs, 0).After(horizon):
+			c.discard(path)
+		case name[1] == cooldownFile(key):
+			records[secs] = path
 		}
 	}
 	return records, true

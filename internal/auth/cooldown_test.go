@@ -182,10 +182,11 @@ func TestATokenEndpointsRateLimitIsHonoured(t *testing.T) {
 				{at: 23 * time.Hour, who: "a@x", want: "token", sent: map[string]int{"x": 1}},
 			},
 		},
-		"a record further ahead than any endpoint may ask for is ignored": {
+		"a record further ahead than any endpoint may ask for is removed, and never ripens": {
 			answers: map[string][]tokenAnswer{"x": {mints}},
 			steps: []cooldownStep{
 				{plant: 48 * time.Hour, who: "a@x", want: "token", sent: map[string]int{"x": 1}},
+				{at: 47 * time.Hour, restart: true, who: "a@x", want: "token", sent: map[string]int{"x": 2}},
 			},
 		},
 		"another issuer is not held": {
@@ -654,6 +655,30 @@ func TestAShorterLimitAfterADeletionStillHolds(t *testing.T) {
 			w.wantCooling("c@x")
 			assert.Equal(t, 2, w.count("x"))
 		})
+	}
+}
+
+func TestOnlyRecordsAreEverRemoved(t *testing.T) {
+	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {mints}})
+	secs := func(d time.Duration) string { return fmt.Sprint(worldStart.Add(d).Unix()) }
+	other := cooldownFile("https://other.example/token")
+	files := map[string]bool{
+		other + "." + secs(time.Hour):              true,
+		other + "." + secs(48*time.Hour):           false,
+		other + ".99999999999999999999999":         false,
+		other + "." + secs(48*time.Hour) + ".note": true,
+		other:                          true,
+		"README." + secs(48*time.Hour): true,
+	}
+	require.NoError(t, os.MkdirAll(w.dir, 0o700))
+	for name := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(w.dir, name), nil, 0o600))
+	}
+	_, err := w.cred("a@x").Resolve()
+	require.NoError(t, err)
+	for name, stays := range files {
+		_, err := os.Lstat(filepath.Join(w.dir, name))
+		assert.Equal(t, stays, err == nil, name)
 	}
 }
 
