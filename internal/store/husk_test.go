@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -429,6 +430,95 @@ func TestAStudyAndADeleteStartedTogetherNeverLeaveAGoneFormDeclared(t *testing.T
 	}
 	if lost > 0 {
 		t.Fatalf("%d of %d studies raced by a delete succeeded on a form the delete unlinked", lost, n)
+	}
+}
+
+// The race above, held still: the delete buries the source as a husk, which
+// closes its form, while the refused study's drop waits in that form's queue.
+func TestARefusedStudyIsWithdrawnThoughTheHuskClosesTheFormUnderItsDrop(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	f, err := be.form(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var armed atomic.Bool
+	queued, release := make(chan struct{}), make(chan struct{})
+	drainThrough(f, func(batch []*formWrite) {
+		if slices.ContainsFunc(batch, func(w *formWrite) bool { return w.decide != nil }) && armed.CompareAndSwap(true, false) {
+			close(queued)
+			<-release
+		}
+	})
+	var going []string
+	be.studyLanded = func(string, string) {
+		going = be.markRemoving(src)
+		if husk, err := be.sealDeleted(src, false, 0); err != nil || !husk {
+			t.Errorf("sealed husk %v, err %v", husk, err)
+		}
+		armed.Store(true)
+	}
+	refused := make(chan error, 1)
+	go func() {
+		_, err := be.StudyForm(w, src, nil)
+		refused <- err
+	}()
+	<-queued
+	be.buryAsHusk(src)
+	close(release)
+	if err := <-refused; !errors.Is(err, ErrSourceGoing) {
+		t.Fatalf("the study of a form being deleted: %v, want ErrSourceGoing", err)
+	}
+	be.unmarkRemoving(going)
+	if snap, err := be.FormState(w); err != nil || slices.Contains(studiesOf(snap), src) {
+		t.Fatalf("the refused study left its declaration (%v)", err)
+	}
+	if _, indexed := startOf(be, src, w); indexed {
+		t.Fatal("the refused study left its index entry")
+	}
+	be.CollectHusks()
+	if _, here := be.store.trunks.Kind(src); here {
+		t.Fatal("the husk nobody studies was not collected")
+	}
+}
+
+// The other half of the same withdraw: the source is unlinked after the drop
+// found it live and before its form opened.
+func TestADropWhoseSourceIsUnlinkedAsItsFormOpensStillEndsTheStudy(t *testing.T) {
+	be := moveBackend(t)
+	src, _, w := movingPair(t, be)
+	c, err := be.Component(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.dropForm(src)
+	be.forgetReadable(src)
+	check, unlinked := be.checkChannel, false
+	be.checkChannel = func(node, channel string) error {
+		if node == src && !unlinked {
+			unlinked = true
+			if _, err := be.store.trunks.RemoveComponent(c, "feedf00d"); err != nil {
+				t.Error(err)
+			}
+		}
+		return check(node, channel)
+	}
+	if _, err := be.DropForm(w, src); err != nil {
+		t.Fatalf("the drop: %v", err)
+	}
+	if !unlinked {
+		t.Fatal("the drop did not open the source's form")
+	}
+	if snap, err := be.FormState(w); err != nil || slices.Contains(studiesOf(snap), src) {
+		t.Fatalf("the studier still declares a form that is gone (%v)", err)
 	}
 }
 

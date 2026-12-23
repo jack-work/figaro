@@ -270,6 +270,14 @@ MUTANTS = [
      "\t\tif m.at.CompareAndSwap(old, &next) {\n\t\t\treturn\n\t\t}\n",
      "\t\tm.at.Store(&next)\n\t\treturn\n",
      "./internal/store", "UnsyncedMarksOfMany"),
+    ("DM25 a studier write refused by a closed form is not asked again", "internal/store/study_index.go",
+     "\t\tif !errors.Is(err, ErrFormClosed) {\n\t\t\treturn err\n\t\t}\n",
+     "\t\treturn err\n",
+     "./internal/store", "WithdrawnThoughTheHuskCloses"),
+    ("DM28 a source unlinked as its form opens fails the drop", "internal/store/study_index.go",
+     "\t\tif _, live := b.studiedSource(source); !live {\n\t\t\terr = errSourceGone\n\t\t}\n",
+     "",
+     "./internal/store", "UnlinkedAsItsFormOpens"),
 ]
 
 

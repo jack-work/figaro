@@ -168,12 +168,15 @@ func (b *XwalBackend) studiedSource(source string) (string, bool) {
 }
 
 func (b *XwalBackend) studierWrite(source string, decide Decision) error {
-	f, t, err := b.submitStudierWrite(source, decide)
-	if err != nil {
-		return err
+	for {
+		f, t, err := b.submitStudierWrite(source, decide)
+		if err == nil {
+			_, err = f.AwaitWrite(context.Background(), t)
+		}
+		if !errors.Is(err, ErrFormClosed) {
+			return err
+		}
 	}
-	_, err = f.AwaitWrite(context.Background(), t)
-	return err
 }
 
 func (b *XwalBackend) submitStudierWrite(source string, decide Decision) (*Form, Ticket, error) {
@@ -183,6 +186,9 @@ func (b *XwalBackend) submitStudierWrite(source string, decide Decision) (*Form,
 	}
 	f, err := b.form(id)
 	if err != nil {
+		if _, live := b.studiedSource(source); !live {
+			err = errSourceGone
+		}
 		return nil, Ticket{}, err
 	}
 	t, err := f.SubmitWrite(FormWrite{Decide: decide})
