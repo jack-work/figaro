@@ -99,6 +99,7 @@ type Move struct {
 	WithinLineage  bool
 	FromBelow      bool
 	ToReceiver     bool
+	ToFigaro       bool
 	Home           bool
 	Lift           bool
 }
@@ -662,7 +663,7 @@ func (h *Hierarchy) annotate(moves []Move) {
 		}
 		if n, ok := h.eng.Node(m.To); ok {
 			m.ToOwner = n.Owner
-			m.ToReceiver = n.Aria || n.Form
+			m.ToReceiver, m.ToFigaro = n.Aria || n.Form, n.Aria
 		}
 		up, _ := h.eng.Stored(m.Node)
 		m.Home = m.To != "" && m.To == up
@@ -1131,18 +1132,15 @@ func (h *Hierarchy) home(id string, doomed map[string]bool) string {
 }
 
 func (h *Hierarchy) fits(id, under string) bool {
-	if under == "" {
-		return true
-	}
-	if n, ok := h.eng.Node(under); !ok || !n.Aria {
-		return true
-	}
-	return Fits(h.eng.Placement, id, under)
+	return Move{Node: id, To: under, ToFigaro: h.isAria(under)}.Fits(h.eng.Placement)
 }
 
-func Fits(placement func(string) (string, int64), id, under string) bool {
-	zone, deadline := placement(id)
-	uz, ud := placement(under)
+func (m Move) Fits(placement func(string) (string, int64)) bool {
+	if !m.ToFigaro {
+		return true
+	}
+	zone, deadline := placement(m.Node)
+	uz, ud := placement(m.To)
 	if uz != zone {
 		return false
 	}

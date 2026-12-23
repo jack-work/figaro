@@ -92,9 +92,13 @@ func TestTheOwnersStorageMoveUnderAForeignMinterIsDrawnOnly(t *testing.T) {
 func TestARehomeIntoAnotherSandboxIsRefused(t *testing.T) {
 	g := topologyGuard(t, setOnlyPolicy)
 	p := hierarchy.Plan{Op: hierarchy.Purge, Node: "z", Delete: []string{"z"},
-		Moves: []hierarchy.Move{{Node: "o", From: "z", To: "box-1", Tree: hierarchy.Drawn, Rehome: true}}}
+		Moves: []hierarchy.Move{{Node: "o", From: "z", To: "box-1", ToFigaro: true, Tree: hierarchy.Drawn, Rehome: true}}}
 	if _, err := g.Check(context.Background(), hierarchy.System, p); err == nil {
 		t.Fatal("a re-home under a node in another sandbox passed the guard")
+	}
+	p.Moves[0].ToFigaro = false
+	if err := g.rehomes(p); err != nil {
+		t.Fatalf("a home at the top is held to a sandbox that no outfit and no form has: %v", err)
 	}
 }
 
