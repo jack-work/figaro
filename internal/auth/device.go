@@ -34,6 +34,28 @@ type DevicePrompt struct {
 	UserCode        string
 	VerificationURI string
 	Prefilled       bool
+	Stops           time.Time
+}
+
+const (
+	deviceSignInLimit = 10 * time.Minute
+	devicePollTimeout = 15 * time.Second
+	deviceSlowDown    = 5 * time.Second
+)
+
+var devicePollSteps = []time.Duration{10 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second}
+
+var errDeviceSignInStopped = errors.New("the sign-in was not approved in time and has stopped; start it again to get a new code")
+
+func deviceSignInLife(expiresIn int) time.Duration {
+	if expiresIn <= 0 || expiresIn > int(deviceSignInLimit/time.Second) {
+		return deviceSignInLimit
+	}
+	return time.Duration(expiresIn) * time.Second
+}
+
+func minutesLeft(stops time.Time) int {
+	return int((time.Until(stops) + time.Minute - 1) / time.Minute)
 }
 
 func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (DeviceTokens, error) {
@@ -44,7 +66,7 @@ func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (Devi
 	if cfg.Scope != "" {
 		form.Set("scope", cfg.Scope)
 	}
-	resp, err := postDeviceForm(cfg, cfg.DeviceURL, form)
+	resp, err := postDeviceForm(ctx, cfg, cfg.DeviceURL, form)
 	if err != nil {
 		return DeviceTokens{}, fmt.Errorf("device code request: %w", err)
 	}
@@ -68,7 +90,11 @@ func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (Devi
 		return DeviceTokens{}, fmt.Errorf("device code response is missing device_code or user_code")
 	}
 
-	p := DevicePrompt{UserCode: device.UserCode, VerificationURI: device.VerificationURI}
+	p := DevicePrompt{
+		UserCode:        device.UserCode,
+		VerificationURI: device.VerificationURI,
+		Stops:           time.Now().Add(deviceSignInLife(device.ExpiresIn)),
+	}
 	if device.VerificationURIComplete != "" {
 		p.VerificationURI = device.VerificationURIComplete
 		p.Prefilled = true
@@ -76,40 +102,61 @@ func LoginDeviceCode(ctx context.Context, cfg DeviceCodeConfig, c Console) (Devi
 	showDevicePrompt(c, p)
 	c.Open(p.VerificationURI)
 
-	interval := max(time.Duration(device.Interval)*time.Second, 5*time.Second)
-	expiresIn := device.ExpiresIn
-	if expiresIn <= 0 {
-		expiresIn = 900
+	return awaitDeviceApproval(ctx, cfg, c, device.DeviceCode, time.Duration(device.Interval)*time.Second, p.Stops)
+}
+
+func awaitDeviceApproval(ctx context.Context, cfg DeviceCodeConfig, c Console, deviceCode string, interval time.Duration, stops time.Time) (DeviceTokens, error) {
+	polling, cancel := context.WithDeadline(ctx, stops)
+	defer cancel()
+	ended := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return errDeviceSignInStopped
 	}
-	deadline := time.Now().Add(time.Duration(expiresIn) * time.Second)
-	for {
+	var cooling *CooldownError
+	shown := minutesLeft(stops)
+	for asked := 0; ; asked++ {
+		interval = max(interval, devicePollSteps[min(asked, len(devicePollSteps)-1)])
+		wait := interval
+		if cooling != nil {
+			wait = max(wait, time.Until(cooling.NextTry))
+		}
+		if !time.Now().Add(wait).Before(stops) {
+			return DeviceTokens{}, errDeviceSignInStopped
+		}
 		select {
-		case <-ctx.Done():
-			return DeviceTokens{}, ctx.Err()
-		case <-time.After(interval):
+		case <-polling.Done():
+			return DeviceTokens{}, ended()
+		case <-time.After(wait):
 		}
-		if time.Now().After(deadline) {
-			return DeviceTokens{}, fmt.Errorf("device code expired (user did not authorize in time)")
-		}
-		token, next, err := pollDeviceToken(cfg, device.DeviceCode, interval)
-		var cooling *CooldownError
-		if errors.As(err, &cooling) && cooling.NextTry.Before(deadline) {
-			c.Note(cooling.Error())
-			interval = max(time.Until(cooling.NextTry), interval)
-			continue
-		}
-		if err != nil {
-			return DeviceTokens{}, err
-		}
-		if token.AccessToken != "" {
+		asking, answered := context.WithTimeout(polling, devicePollTimeout)
+		token, next, err := pollDeviceToken(asking, cfg, deviceCode, interval)
+		answered()
+		cooling = nil
+		switch {
+		case token.AccessToken != "":
 			return token, nil
+		case errors.As(err, &cooling) && cooling.NextTry.Before(stops):
+			c.Note(cooling.Error())
+		case polling.Err() != nil:
+			return DeviceTokens{}, ended()
+		case errors.Is(err, context.DeadlineExceeded):
+			interval += deviceSlowDown
+		case err != nil:
+			return DeviceTokens{}, err
+		default:
+			interval = next
 		}
-		interval = next
+		if left := minutesLeft(stops); left < shown {
+			c.Note(fmt.Sprintf("Still waiting for approval: %d min left", left))
+			shown = left
+		}
 	}
 }
 
-func pollDeviceToken(cfg DeviceCodeConfig, deviceCode string, interval time.Duration) (DeviceTokens, time.Duration, error) {
-	req, err := newDeviceRequest(cfg, cfg.TokenURL, url.Values{
+func pollDeviceToken(ctx context.Context, cfg DeviceCodeConfig, deviceCode string, interval time.Duration) (DeviceTokens, time.Duration, error) {
+	req, err := newDeviceRequest(ctx, cfg, cfg.TokenURL, url.Values{
 		"client_id":   {cfg.ClientID},
 		"device_code": {deviceCode},
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
@@ -141,10 +188,9 @@ func pollDeviceToken(cfg DeviceCodeConfig, deviceCode string, interval time.Dura
 	case "authorization_pending":
 		return DeviceTokens{}, interval, nil
 	case "slow_down":
-		if raw.Interval > 0 {
-			return DeviceTokens{}, time.Duration(raw.Interval) * time.Second, nil
-		}
-		return DeviceTokens{}, interval + 5*time.Second, nil
+		return DeviceTokens{}, max(time.Duration(raw.Interval)*time.Second, interval+deviceSlowDown), nil
+	case "expired_token":
+		return DeviceTokens{}, interval, errDeviceSignInStopped
 	case "":
 		return DeviceTokens{}, interval, fmt.Errorf("device flow: HTTP %d with neither a token nor an error", resp.StatusCode)
 	}
@@ -154,16 +200,16 @@ func pollDeviceToken(cfg DeviceCodeConfig, deviceCode string, interval time.Dura
 	return DeviceTokens{}, interval, fmt.Errorf("device flow error: %q", raw.Error)
 }
 
-func postDeviceForm(cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Response, error) {
-	req, err := newDeviceRequest(cfg, endpoint, form)
+func postDeviceForm(ctx context.Context, cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Response, error) {
+	req, err := newDeviceRequest(ctx, cfg, endpoint, form)
 	if err != nil {
 		return nil, err
 	}
 	return http.DefaultClient.Do(req)
 }
 
-func newDeviceRequest(cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Request, error) {
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+func newDeviceRequest(ctx context.Context, cfg DeviceCodeConfig, endpoint string, form url.Values) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}

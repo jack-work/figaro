@@ -392,7 +392,7 @@ func TestAProbeLeavesItsAnswerForTheCallerToRead(t *testing.T) {
 	}})
 	endpoint := w.srv.URL + "/x"
 	closeEndpoint(t, endpoint, cooldownState{until: worldStart})
-	_, next, err := pollDeviceToken(DeviceCodeConfig{ClientID: "c", TokenURL: endpoint}, "code", time.Second)
+	_, next, err := pollDeviceToken(context.Background(), DeviceCodeConfig{ClientID: "c", TokenURL: endpoint}, "code", time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, 42*time.Second, next)
 	assert.NoError(t, tokenEndpoints.check(endpoint))
@@ -893,7 +893,7 @@ func TestThePastedCodeLoginMindsTheCooldown(t *testing.T) {
 
 func TestADevicePollThatIsLimitedClosesTheEndpointForEveryone(t *testing.T) {
 	w := newCooldownWorld(t, map[string][]tokenAnswer{"x": {limits1933}})
-	_, _, err := pollDeviceToken(DeviceCodeConfig{ClientID: "c", TokenURL: w.srv.URL + "/x"}, "code", time.Second)
+	_, _, err := pollDeviceToken(context.Background(), DeviceCodeConfig{ClientID: "c", TokenURL: w.srv.URL + "/x"}, "code", time.Second)
 	assert.Equal(t, "cooling", outcome(err), "%v", err)
 	_, err = w.cred("a@x").Resolve()
 	assert.Equal(t, "cooling", outcome(err))
