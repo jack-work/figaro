@@ -176,13 +176,16 @@ func paginate(turns []Turn, at Anchor, dir Direction, budget int, bound Anchor) 
 		return Page{}
 	}
 
-	spent, end, entered := 0, start, -1
+	spent, end, entered := 0, start, start.turn
 	for c, ok := start, true; ok; c, ok = step(turns, c, dir) {
 		if outside(c) {
 			break
 		}
 		sz := unitSize(turns[c.turn], c.node)
 		if c.turn != entered {
+			if entered == start.turn {
+				sz += turnHeadSize(turns[start.turn])
+			}
 			sz += turnHeadSize(turns[c.turn])
 			entered = c.turn
 		}

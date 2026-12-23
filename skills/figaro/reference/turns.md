@@ -192,6 +192,12 @@ budget: measured over 127 turns in 40 real figaros at width 100, turns run media
 221 rows, p90 3043, max 7988: so a fixed node count could mean 40 bytes or
 400 KB.
 
+A turn's head, its question and its form deltas, is sent again on every page
+that holds a part of the turn. The head of the turn a page starts in does not
+count while the page stays inside that turn: it is sent in any case. A page that
+goes on into another turn fits the budget with all its heads. So only a page
+inside one turn can be larger than the budget, by that turn's head.
+
 Node granularity is safe **only because tool output is already clamped** to
 `composeBashCap = 200` lines (`internal/compose/compose.go:44`), with the full
 text left in the canonical IR. Without that clamp we would need sub-node paging.
