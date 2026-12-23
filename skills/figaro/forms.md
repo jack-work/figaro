@@ -90,7 +90,7 @@ inherits it. One key, a few lines, and no figaro has to be told twice.
 - `fig bind null` mints a **naked figaro** that fails its first *turn*
   (not its mint) until you `fig set` a provider in: which works while
   it sleeps: patches to dormant figaros never wake them.
-- `fig outfit reload` flags the default form; the next `fig new` re-reads
+- `fig outfit reload` and `fig state outfit --refresh` flag the default form; the next `fig new` re-reads
   the outfit files and remints only if they changed (or the form was
   hand-patched). There is deliberately **no** `outfit write`: the files
   are one-way sources of truth.

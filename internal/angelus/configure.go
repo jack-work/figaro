@@ -146,6 +146,9 @@ func (h *handlers) applyOutfitChange(defaultOutfit string, resp rpc.ConfigureRes
 	}
 	ofit := h.outfitter
 	h.configMu.Unlock()
+	if _, err := h.flagDefaultForm(); err != nil {
+		return nil, fmt.Errorf("configure: the change is written, but the default form is not flagged for it: %w", err)
+	}
 	ofit.Warm(next.Config.DefaultOutfit)
 	idx, err := next.OutfitIndex()
 	if err != nil {
@@ -245,6 +248,9 @@ func (h *handlers) refresh(resp rpc.ConfigureResponse) (interface{}, error) {
 				slog.Error("troupe policy: issuers not taken up", "err", err)
 			}
 		}
+	}
+	if _, err := h.flagDefaultForm(); err != nil {
+		return nil, fmt.Errorf("configure: the config is reloaded, but the default form is not flagged for it: %w", err)
 	}
 	resp.Refused = outfitRefusalsWire(idx)
 	return resp, nil

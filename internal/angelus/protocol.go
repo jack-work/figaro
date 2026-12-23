@@ -64,9 +64,7 @@ func (h *handlers) noticeUpgrade() {
 		return
 	}
 	was := rec.BundledRoot
-	rec.BundledRoot = root
-	rec.Dirty = true
-	if err := b.SaveDefaultForm(rec); err != nil {
+	if _, err := h.flagDefaultForm(); err != nil {
 		slog.Warn("default form: could not record the bundled skills root", "err", err)
 		return
 	}

@@ -92,6 +92,7 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 			if err := backend.SaveDefaultForm(rec); err != nil {
 				return "", err
 			}
+			h.flagDefaultFormIfReloadedSince(hash)
 			return rec.FormID, nil
 		}
 	}
@@ -107,27 +108,53 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 	}
 	slog.Info("default form minted", "form", id, "outfit", outfitName, "hash", hash)
 	go collectSupersededDefaultForms(backend)
+	h.flagDefaultFormIfReloadedSince(hash)
 	return id, nil
 }
 
-// outfitReload flags the default form for recomputation on the next `fig new`; it reads no files.
+func (h *handlers) flagDefaultForm() (*store.DefaultFormRecord, error) {
+	backend := h.angelus.Backend
+	if backend == nil {
+		return nil, nil
+	}
+	rec, err := backend.LoadDefaultForm()
+	if err != nil || rec == nil {
+		return nil, err
+	}
+	rec.Dirty = true
+	rec.BundledRoot = outfit.BundledSkillsRoot()
+	if err := backend.SaveDefaultForm(rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+func (h *handlers) flagDefaultFormIfReloadedSince(hash string) {
+	loaded, _ := h.settings()
+	if patch, err := h.dressDefault(); err == nil {
+		now, err := store.ContentVersion(birthPatch(patch, loaded.Config.DefaultOutfit, ""))
+		if err == nil && now == hash {
+			return
+		}
+	}
+	if _, err := h.flagDefaultForm(); err != nil {
+		slog.Error("default form: the outfits were reloaded during a birth and the form is not flagged for it", "err", err)
+	}
+}
+
 func (h *handlers) outfitReload(ctx context.Context, params json.RawMessage) (interface{}, error) {
 	if _, ofit := h.settings(); ofit != nil {
 		ofit.Reload()
 	}
-	if err := h.reloadPolicy(); err != nil {
+	rec, err := h.flagDefaultForm()
+	if err != nil {
 		return nil, err
 	}
-	rec, err := h.angelus.Backend.LoadDefaultForm()
-	if err != nil {
+	if err := h.reloadPolicy(); err != nil {
 		return nil, err
 	}
 	if rec == nil {
 		return rpc.OutfitReloadResponse{}, nil
-	}
-	rec.Dirty = true
-	if err := h.angelus.Backend.SaveDefaultForm(rec); err != nil {
-		return nil, err
 	}
 	return rpc.OutfitReloadResponse{Flagged: true, FormID: rec.FormID}, nil
 }

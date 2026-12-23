@@ -1,0 +1,63 @@
+{
+  "before": {
+    "config.toml": "default_outfit = \"house\"\n[authz]\npolicy = \"policy.toml\"\n",
+    "policy.toml": "[roles.owner]\npermissions = [\"*:*\"]\n[[bind]]\nrole = \"owner\"\nprincipals = [\"user:SELF\"]\n",
+    "outfits/house.toml": "[system]\nprovider = \"old-provider\"\nmodel = \"old-model\"\n",
+    "outfits/other.toml": "[system]\nprovider = \"other-provider\"\nmodel = \"other-model\"\n"
+  },
+  "births": [
+    {
+      "name": "an edited default, then a refresh",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "configure": {"refresh": true},
+      "want": {"parent": "new", "route": ["new-provider", "new-model"]}
+    },
+    {
+      "name": "an edited default, then an outfit reload",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "outfit_reload": true,
+      "want": {"parent": "new", "route": ["new-provider", "new-model"]}
+    },
+    {
+      "name": "an edited default, then an outfit reload whose policy is refused",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n", "policy.toml": "not a policy"},
+      "outfit_reload": true,
+      "refused": true,
+      "want": {"parent": "new", "route": ["new-provider", "new-model"]}
+    },
+    {
+      "name": "another outfit made the default",
+      "configure": {"default_outfit": "other"},
+      "want": {"parent": "new", "route": ["other-provider", "other-model"]}
+    },
+    {
+      "name": "an edited default, then an outfit written beside it",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "configure": {"outfit": "fresh", "body": "[system]\nprovider = \"fresh-provider\"\n"},
+      "want": {"parent": "new", "route": ["new-provider", "new-model"]}
+    },
+    {
+      "name": "unchanged files, then a refresh",
+      "configure": {"refresh": true},
+      "want": {"parent": "shared", "route": ["old-provider", "old-model"]}
+    },
+    {
+      "name": "unchanged files, then an outfit reload",
+      "outfit_reload": true,
+      "want": {"parent": "shared", "route": ["old-provider", "old-model"]}
+    },
+    {
+      "name": "a named outfit while the default is edited and refreshed",
+      "outfits": ["other"],
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "configure": {"refresh": true},
+      "want": {"parent": "shared", "route": ["other-provider", "other-model"]}
+    }
+  ],
+  "folds": [
+    {"name": "a first mint from the files as they are", "record": "none", "fold": "current", "want_flag": false},
+    {"name": "a first mint from files reloaded since the fold", "record": "none", "fold": "before the reload", "want_flag": true},
+    {"name": "a flagged form compared with the files as they are", "record": "flagged", "fold": "current", "want_flag": false},
+    {"name": "a flagged form compared with files reloaded since the fold", "record": "flagged", "fold": "before the reload", "want_flag": true}
+  ]
+}
