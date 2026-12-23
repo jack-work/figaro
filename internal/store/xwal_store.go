@@ -1149,9 +1149,17 @@ func (s *XwalStore) Node(id string) (NodeView, bool) {
 // removeLocked is the unlink; stump collection is deferred because it depends
 // on where the survivors end up.
 func (s *XwalStore) removeLocked(id string, recursive bool) error {
+	return s.removeNode(id, func() error { return s.trunks.Remove(id, recursive) })
+}
+
+func (s *XwalStore) removeDecided(id string, decided []string) error {
+	return s.removeNode(id, func() error { return s.trunks.RemoveExactly(id, decided) })
+}
+
+func (s *XwalStore) removeNode(id string, remove func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.trunks.Remove(id, recursive); err != nil {
+	if err := remove(); err != nil {
 		return err
 	}
 	s.syncs.forget(id)
@@ -1276,10 +1284,23 @@ func (s *XwalStore) DeleteSet(id string) []string { return s.tree.DeleteSet(id) 
 // the presentation hierarchy is normalized, which is always without the
 // trunk capability.
 func (s *XwalStore) deleteOrphans(id string) []string {
+	return s.boundaryOf(s.tree.DeleteSet(id))
+}
+
+func (s *XwalStore) boundaryOf(taken []string) []string {
 	if s.tree.Normalized() {
 		return nil
 	}
-	return topo.Boundary(s.TopologyAdjacency(), s.tree.DeleteSet(id))
+	at := s.TopologyAdjacency()
+	depth := map[string]int{}
+	orphans := topo.Boundary(at, taken)
+	for _, id := range orphans {
+		for up, ok := at.From(id); ok && up != ""; up, ok = at.From(up) {
+			depth[id]++
+		}
+	}
+	slices.SortStableFunc(orphans, func(a, b string) int { return depth[b] - depth[a] })
+	return orphans
 }
 
 // LastTS never wakes an agent: it opens a store handle, not a figaro. Zero

@@ -160,11 +160,12 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[strin
 	}
 	b.store.deleting.Lock()
 	defer b.store.deleting.Unlock()
+	b.shiftGoing(ids, 1)
+	defer b.shiftGoing(ids, -1)
+	defer b.store.trunks.BarBirths(ids)()
 	if err := b.store.trunks.ComponentStands(c); err != nil {
 		return err
 	}
-	b.shiftGoing(ids, 1)
-	defer b.shiftGoing(ids, -1)
 	for _, id := range ids {
 		if err := b.sealMoved(id, told[id]); err != nil {
 			return fmt.Errorf("move %s: %w", id, err)

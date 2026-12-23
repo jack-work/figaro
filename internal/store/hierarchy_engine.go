@@ -175,20 +175,26 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		return ErrClosed
 	}
 	marked := e.b.markRemoving(id)
-	defer e.b.unmarkRemoving(marked)
+	defer func() { e.b.unmarkRemoving(marked) }()
+	bar := &birthBar{store: e.s()}
+	defer bar.lift()
 	if taken, ok := e.prepared(id); ok && expect == nil {
 		expect = taken
 	}
 	e.b.atRemoveStage(id, "marked")
-	set := orSelf(e.b.store.tree.DeleteSet(id), id)
-	if !recursive && len(set) > 1 {
-		return hierarchy.HasChildren(id, len(set)-1)
+	decided, err := bar.decide(id, recursive, expect, pins)
+	if err != nil {
+		return err
 	}
-	if expect != nil && !sameIDs(set, expect) {
-		return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, set, expect)
-	}
+	set := decided.taken
+	late := without(set, marked)
+	e.b.shiftGoing(late, 1)
+	marked = append(marked, late...)
 	if formAt != 0 && len(set) > 1 {
 		return fmt.Errorf("delete %s at version %d: a conditional delete takes one form, and this one has %d below it", id, formAt, len(set)-1)
+	}
+	if err := e.s().carryFor(decided); err != nil {
+		return err
 	}
 	keep, err := e.b.sealForDelete(set, formAt)
 	if err != nil {
@@ -196,9 +202,9 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	}
 	e.b.atRemoveStage(id, "decided")
 	if len(keep) == 0 {
-		return e.s().removeLeaf(id, recursive, expect, pins, e.b.bury, e.b.unlinked)
+		return e.s().carryOutRemoval(decided, e.b.bury, e.b.unlinked)
 	}
-	return e.b.huskSealed(set, keep, pins)
+	return e.b.huskSealed(decided, keep)
 }
 
 func (b *XwalBackend) leavesFirst(set []string) []string {
@@ -247,13 +253,13 @@ func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, e
 	return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || b.mayBeStudied(id)(present), nil })
 }
 
-func (b *XwalBackend) huskSealed(set []string, keep map[string]bool, pins map[string]string) error {
-	order := b.leavesFirst(set)
+func (b *XwalBackend) huskSealed(decided removal, keep map[string]bool) error {
+	order := b.leavesFirst(decided.taken)
 	for _, t := range order {
 		if keep[t] {
 			continue
 		}
-		if err := b.store.removeLeaf(t, false, nil, pins, b.bury, b.unlinked); err != nil {
+		if err := b.store.carryOutRemoval(b.store.memberOf(decided, t), b.bury, b.unlinked); err != nil {
 			return fmt.Errorf("delete %s beside a studied husk: %w", t, err)
 		}
 	}
@@ -311,57 +317,137 @@ func (s *XwalStore) carryOut(ids []string) error {
 	return (*carry)(ids)
 }
 
-func (s *XwalStore) removeLeaf(id string, recursive bool, expect []string, pins map[string]string, bury, unlinked func([]string)) error {
-	s.deleting.Lock()
-	defer s.deleting.Unlock()
-	// Refuse before touching anything: the boundary repair rewrites surviving arias.
-	taken := s.tree.DeleteSet(id)
+type birthBar struct {
+	store *XwalStore
+	taken []string
+	lifts []func()
+}
+
+func (b *birthBar) over(ids []string) {
+	b.lifts = append(b.lifts, b.store.trunks.BarBirths(ids))
+	b.taken = append(b.taken, ids...)
+}
+
+func (b *birthBar) lift() {
+	for _, lift := range b.lifts {
+		lift()
+	}
+}
+
+func (b *birthBar) decide(id string, recursive bool, expect []string, pins map[string]string) (removal, error) {
+	b.over([]string{id})
+	for {
+		r, err := b.store.decideRemoval(id, recursive, expect, pins)
+		if err != nil {
+			return removal{}, err
+		}
+		late := without(r.taken, b.taken)
+		if len(late) == 0 {
+			return r, nil
+		}
+		b.over(late)
+	}
+}
+
+func without(ids, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(drop, id) })
+}
+
+type removal struct {
+	id      string
+	taken   []string
+	orphans []string
+	homes   map[string]string
+}
+
+func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, pins map[string]string) (removal, error) {
+	taken := orSelf(s.tree.DeleteSet(id), id)
 	if !recursive && len(taken) > 1 {
-		return hierarchy.HasChildren(id, len(taken)-1)
+		return removal{}, hierarchy.HasChildren(id, len(taken)-1)
 	}
-	if expect != nil && !sameIDs(orSelf(taken, id), expect) {
-		return fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, taken, expect)
+	if expect != nil && !sameIDs(taken, expect) {
+		return removal{}, fmt.Errorf("%w: %q takes %v, decided on %v", ErrDeleteSetChanged, id, taken, expect)
 	}
-	taken = orSelf(taken, id)
-	stumps := map[string]bool{}
 	s.mu.Lock()
 	for _, t := range taken {
 		if _, ok := s.trunks.Kind(t); !ok {
 			s.mu.Unlock()
-			return fmt.Errorf("%w: %q would take %s, which the store does not hold", ErrDeleteSetChanged, id, t)
+			return removal{}, fmt.Errorf("%w: %q would take %s, which the store does not hold", ErrDeleteSetChanged, id, t)
 		}
 	}
 	s.mu.Unlock()
-	if err := s.carryOut(s.deleteOrphans(id)); err != nil {
-		return fmt.Errorf("delete %s: %w", id, err)
+	r := removal{id: id, taken: taken, orphans: s.boundaryOf(taken), homes: map[string]string{}}
+	doomed := make(map[string]bool, len(taken))
+	for _, t := range taken {
+		doomed[t] = true
 	}
+	stranded := slices.Clone(r.orphans)
+	for child, up := range s.tree.Edges() {
+		if !doomed[child] && doomed[up] {
+			stranded = append(stranded, child)
+		}
+	}
+	for _, child := range stranded {
+		home, ok := pins[child]
+		if !ok {
+			return removal{}, fmt.Errorf("%w: %q strands %s, which the plan does not re-home", ErrDeleteSetChanged, id, child)
+		}
+		r.homes[child] = home
+	}
+	return r, nil
+}
+
+func (s *XwalStore) memberOf(r removal, member string) removal {
+	m := removal{id: member, taken: []string{member}, homes: map[string]string{}}
+	for _, id := range s.boundaryOf(m.taken) {
+		home, survives := r.homes[id]
+		if survives {
+			m.homes[id] = home
+		}
+		if survives || slices.Contains(r.taken, id) {
+			m.orphans = append(m.orphans, id)
+		}
+	}
+	for child, up := range s.tree.Edges() {
+		if home, ok := r.homes[child]; ok && up == member {
+			m.homes[child] = home
+		}
+	}
+	return m
+}
+
+func (s *XwalStore) removeLeaf(id string, recursive bool, expect []string, pins map[string]string, bury, unlinked func([]string)) error {
+	bar := &birthBar{store: s}
+	defer bar.lift()
+	r, err := bar.decide(id, recursive, expect, pins)
+	if err != nil {
+		return err
+	}
+	if err := s.carryFor(r); err != nil {
+		return err
+	}
+	return s.carryOutRemoval(r, bury, unlinked)
+}
+
+func (s *XwalStore) carryFor(r removal) error {
+	if err := s.carryOut(r.orphans); err != nil {
+		return fmt.Errorf("delete %s: %w", r.id, err)
+	}
+	return nil
+}
+
+func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) error {
+	s.deleting.Lock()
+	defer s.deleting.Unlock()
+	id, taken, homes := r.id, r.taken, r.homes
+	stumps := map[string]bool{}
 	if bury != nil {
 		bury(taken)
 	}
 	// Repair the boundary first: every survivor reading its history through
 	// the delete set absorbs that prefix. Only then unlink, so a crash between
 	// the two leaves survivors reading through directories still present.
-	homes := map[string]string{}
-	doomed := make(map[string]bool, len(taken))
-	for _, t := range taken {
-		doomed[t] = true
-	}
-	for child, up := range s.tree.Edges() {
-		if doomed[child] || !doomed[up] {
-			continue
-		}
-		home, ok := pins[child]
-		if !ok {
-			return fmt.Errorf("%w: %q strands %s, which the plan does not re-home", ErrDeleteSetChanged, id, child)
-		}
-		homes[child] = home
-	}
-	for _, orphan := range s.deleteOrphans(id) {
-		home, ok := pins[orphan]
-		if !ok {
-			return fmt.Errorf("%w: %q strands %s, which the plan does not re-home", ErrDeleteSetChanged, id, orphan)
-		}
-		homes[orphan] = home
+	for _, orphan := range r.orphans {
 		// Boundary speaks in aria ids; Detach addresses the node directory.
 		node, ok := s.trunks.HeadNode(orphan)
 		if !ok {
@@ -379,8 +465,10 @@ func (s *XwalStore) removeLeaf(id string, recursive bool, expect []string, pins 
 			stumps[st] = true
 		}
 	}
-	if err := s.removeLocked(id, recursive); err != nil {
-		return err
+	if _, here := s.trunks.Kind(id); here {
+		if err := s.removeDecided(id, taken); err != nil {
+			return err
+		}
 	}
 	if err := s.removeEach(taken); err != nil {
 		return err
@@ -431,7 +519,7 @@ func (s *XwalStore) removeEach(taken []string) error {
 		if _, ok := s.trunks.Kind(t); !ok {
 			continue
 		}
-		if err := s.trunks.Remove(t, true); err != nil {
+		if err := s.trunks.RemoveExactly(t, taken); err != nil {
 			return fmt.Errorf("remove %s: %w", t, err)
 		}
 		s.syncs.forget(t)

@@ -84,7 +84,10 @@ func (b *XwalBackend) collectHusk(id string) bool {
 }
 
 func (b *XwalBackend) collectUnused(id string) bool {
-	if len(b.store.tree.DeleteSet(id)) > 1 {
+	bar := &birthBar{store: b.store}
+	defer bar.lift()
+	decided, err := bar.decide(id, false, nil, nil)
+	if err != nil {
 		return false
 	}
 	f, err := b.form(id)
@@ -101,7 +104,7 @@ func (b *XwalBackend) collectUnused(id string) bool {
 	b.dropHandle(id)
 	b.forgetReadable(id)
 	b.dropForm(id)
-	if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+	if err := b.store.carryOutRemoval(decided, nil, b.unlinked); err != nil {
 		slog.Warn("husk: not collected", "form", id, "err", err)
 		return false
 	}
@@ -178,7 +181,10 @@ func (b *XwalBackend) atRemoveStage(id, stage string) {
 var errStillStudied = errors.New("a studier holds the form")
 
 func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
-	if len(b.store.tree.DeleteSet(id)) > 1 {
+	bar := &birthBar{store: b.store}
+	defer bar.lift()
+	decided, err := bar.decide(id, false, nil, nil)
+	if err != nil {
 		return false
 	}
 	f, err := b.form(id)
@@ -196,8 +202,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	b.atRemoveStage(id, "decided")
 	b.dropHandle(id)
 	b.forgetReadable(id)
-	b.bury([]string{id})
-	if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+	if err := b.store.carryOutRemoval(decided, b.bury, b.unlinked); err != nil {
 		slog.Warn("default form: not collected", "form", id, "err", err)
 		return false
 	}
