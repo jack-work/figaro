@@ -1,0 +1,238 @@
+[
+ {"name": "nothing changes",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "another credo",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another credo, then a restart",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"restart": true, "prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another credo twice",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"set": {"system.credo": "you are a third"}, "refused": 1, "prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "fourth"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another credo after a turn stopped with its tool call open",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "stopped"], "thinking": 0},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "go on"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another credo on a pinned route", "pinned": true,
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 3},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "fourth"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another tool text",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"tool_text": "runs a command, slowly", "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another tool text in the middle of a tool loop",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool"], "thinking": 0},
+   {"tool_text": "runs a command, slowly", "refused": 1, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "another tool text in the middle of a tool loop on a pinned route", "pinned": true,
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool"], "thinking": 0},
+   {"tool_text": "runs a command, slowly", "refused": 1, "answers": ["tool"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 1}
+  ]},
+ {"name": "a tool more",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"add_tool": "read", "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "the login is another kind of token", "only": "direct",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"token": "sk-ant-oat-invented", "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "a fork at the head",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"fork": "two", "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "and the parent"}, "answers": ["tool", "end"], "thinking": 4},
+   {"on": "two", "prompt": {"text": "the fork again"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "a fork at an earlier turn",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"prompt": {"text": "second"}, "answers": ["tool", "end"], "thinking": 4},
+   {"fork": "two", "fork_at": 6, "prompt": {"text": "from the first turn"}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "and the parent"}, "answers": ["tool", "end"], "thinking": 6},
+   {"on": "two", "prompt": {"text": "the fork again"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "a fork with another credo",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"fork": "two", "set": {"system.credo": "you are a child"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"on": "two", "prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3},
+   {"prompt": {"text": "and the parent"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "the parent of a fork gets another credo",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"fork": "two", "prompt": {"text": "the fork"}, "answers": ["tool", "end"], "thinking": 4},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"on": "two", "prompt": {"text": "the fork again"}, "answers": ["tool", "end"], "thinking": 3},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "the parent gets another credo while a fork has its tool call open",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"fork": "two", "prompt": {"text": "the fork"}, "answers": ["tool"], "thinking": 3},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"on": "two", "answers": ["tool", "end"], "thinking": 2}
+  ]},
+ {"name": "a fork made after its parent lost its thinking",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.credo": "you are someone else"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"fork": "two", "prompt": {"text": "the fork"}, "answers": ["tool", "end"], "thinking": 3},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "a succession that starts empty",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"fresh": "two", "set": {"system.credo": "you are the next one"}, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1}
+  ]},
+ {"name": "mantra, notes and skills change",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"mantra": "second task", "note": "mind the gap"}, "says": ["second task", "mind the gap"], "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "a studied form changes between turns and in a turn",
+  "steps": [
+   {"study": "first draft", "says": ["first draft"], "prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"study": "second draft", "study_in_turn": "third draft", "says": ["second draft", "third draft"], "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "the effort changes between turns",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.thinking_effort": "low"}, "says": ["\"output_config\":{\"effort\":\"low\"}"], "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "the effort changes in a turn",
+  "steps": [
+   {"set_in_turn": {"system.thinking_effort": "low"}, "says": ["\"output_config\":{\"effort\":\"low\"}"], "prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "a turn is stopped with its tool call open",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "stopped"], "thinking": 0},
+   {"prompt": {"text": "go on"}, "answers": ["tool", "end"], "thinking": 2},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "a restart in a tool loop",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool"], "thinking": 0},
+   {"restart": true, "answers": ["tool", "end"], "thinking": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "an answer is cut by the stream and the turn goes on",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "cut"], "thinking": 4},
+   {"prompt": {"text": "the stream was cut", "sender": "angelus"}, "answers": ["tool", "end"], "thinking": 5},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 7}
+  ]},
+ {"name": "the rows are derived again",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"rebuild": true, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "Opus 5.5 to 5.6",
+  "steps": [
+   {"set": {"system.model": "claude-opus-5-5"}, "prompt": {"text": "list the files"}, "answers": ["tool", "end"], "thinking": 1},
+   {"set": {"system.model": "claude-opus-5-6"}, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 3},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 5}
+  ]},
+ {"name": "Opus 5.6 to Sonnet 5.6",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.model": "claude-sonnet-5-6"}, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "to a model without effort messages and back",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool", "tool", "end"], "thinking": 2},
+   {"set": {"system.model": "claude-opus-4-7"}, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4},
+   {"set": {"system.model": "claude-opus-5-6"}, "prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "more images than the model takes", "only": "routed", "max_images": 1,
+  "steps": [
+   {"image": 8, "prompt": {"text": "what is this"}, "answers": ["end"], "thinking": 0},
+   {"image": 8, "refused": 1, "prompt": {"text": "and this"}, "answers": ["end"], "thinking": 0},
+   {"image": 8, "refused": 1, "prompt": {"text": "and this one"}, "answers": ["end"], "thinking": 0}
+  ]},
+ {"name": "a request over the byte limit shrinks the old image at every round", "shrinks": true,
+  "steps": [
+   {"image": 400, "result_bytes": 200000, "set": {"system.max_request_bytes": 500000}, "prompt": {"text": "what is this"}, "answers": ["tool"], "thinking": 0},
+   {"result_bytes": 200000, "refused": 1, "answers": ["tool"], "thinking": 0},
+   {"refused": 1, "answers": ["end"], "thinking": 0}
+  ]},
+ {"name": "an empty text block before the thinking",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["blank"], "thinking": 0},
+   {"refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]},
+ {"name": "a tool loop in a spoken turn",
+  "steps": [
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "tool", "end"], "thinking": 2, "refused": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "a typed turn after a spoken one, then a spoken one",
+  "steps": [
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["end"], "thinking": 0},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"prompt": {"text": "and the docs", "hands_free": true}, "answers": ["tool", "end"], "thinking": 4},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
+  ]},
+ {"name": "a spoken word in a typed turn",
+  "steps": [
+   {"prompt": {"text": "list the files"}, "answers": ["tool"], "thinking": 0},
+   {"steering": true, "prompt": {"text": "no, the other folder", "hands_free": true}, "answers": ["tool", "end"], "thinking": 2, "refused": 2},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "a typed word in a spoken turn",
+  "steps": [
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool"], "thinking": 0},
+   {"steering": true, "prompt": {"text": "no, the other folder"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "a spoken turn is stopped and resumed",
+  "steps": [
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "stopped"], "thinking": 0},
+   {"prompt": {"text": "the daemon restarted", "sender": "angelus"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
+  ]},
+ {"name": "spoken words stored without the guidance, by 0.104.7 to 0.104.9",
+  "steps": [
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "end"], "thinking": 1, "refused": 2},
+   {"drop_guidance": true, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
+   {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
+  ]}
+]
