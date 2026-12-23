@@ -489,7 +489,7 @@ func (l *Log) Read(idx uint64) ([]byte, error) {
 func (l *Log) FirstIndex() uint64 {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	if l.parent != nil {
+	if l.parent != nil && l.forkBase > 1 {
 		if first := l.parent.FirstIndex(); first != 0 {
 			return first
 		}
