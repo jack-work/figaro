@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 )
@@ -25,6 +26,19 @@ func NewRequestBody(fn BodyFunc, streamed bool) (*RequestBody, error) {
 }
 
 func (b *RequestBody) Attach(req *http.Request) {
+	ctx := req.Context()
+	if cut := context.Cause(ctx); cut != nil {
+		pr, pw := io.Pipe()
+		_ = pw.CloseWithError(cut)
+		req.Body = pr
+		req.GetBody = nil
+		req.ContentLength = -1
+		return
+	}
+	a := attemptOf(ctx)
+	if a != nil {
+		a.started.Store(true)
+	}
 	if b.fn == nil {
 		req.Body = io.NopCloser(bytes.NewReader(b.buffer))
 		req.ContentLength = int64(len(b.buffer))
@@ -36,12 +50,38 @@ func (b *RequestBody) Attach(req *http.Request) {
 	}
 	body := func() io.ReadCloser {
 		pr, pw := io.Pipe()
-		go func() { _ = pw.CloseWithError(b.fn(pw)) }()
+		release := context.AfterFunc(ctx, func() { _ = pw.CloseWithError(context.Cause(ctx)) })
+		if a != nil {
+			a.bodies.Add(1)
+		}
+		go func() {
+			if a != nil {
+				defer a.bodies.Done()
+			}
+			defer release()
+			err := b.fn(untilCut{ctx: ctx, w: pw})
+			if cut := context.Cause(ctx); cut != nil {
+				err = cut
+			}
+			_ = pw.CloseWithError(err)
+		}()
 		return pr
 	}
 	req.Body = body()
 	req.GetBody = func() (io.ReadCloser, error) { return body(), nil }
 	req.ContentLength = -1
+}
+
+type untilCut struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (u untilCut) Write(p []byte) (int, error) {
+	if cut := context.Cause(u.ctx); cut != nil {
+		return 0, cut
+	}
+	return u.w.Write(p)
 }
 
 func (b *RequestBody) Len() int {

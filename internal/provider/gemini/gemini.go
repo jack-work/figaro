@@ -267,7 +267,13 @@ func (p *Provider) generativeModels(ctx context.Context, reader *catalog.Reader)
 	return out, nil
 }
 
-func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
+func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+		return p.send(ctx, in, bus)
+	})
+}
+
+func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
 		ctx = wirelog.WithLogging(ctx, in.AriaID, *dir)
@@ -527,7 +533,7 @@ func (p *Provider) invalidateIfStale(s arialog.Log[[]json.RawMessage]) bool {
 
 func (p *Provider) catchUp(ctx context.Context, figLog arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage],
 	bound provider.Form, studies map[string]provider.Form) (provider.RowSeq, error) {
-	if _, err := provider.CatchUp(provider.CatchUpConfig{
+	seq, err := provider.RequestRows(provider.CatchUpConfig{
 		Context:     ctx,
 		Log:         figLog,
 		Translator:  rows,
@@ -536,6 +542,7 @@ func (p *Provider) catchUp(ctx context.Context, figLog arialog.Log[message.Messa
 		Phase:       provider.TracePhases(ctx),
 		Fingerprint: p.Fingerprint(),
 		Provider:    p.Name(),
+		Channel:     p.CacheNamespace,
 		Encode:      p.encode,
 		ReportEncodeError: func(lt uint64, err error) {
 			slog.Warn("gemini encode failed", "lt", lt, "err", err)
@@ -544,14 +551,11 @@ func (p *Provider) catchUp(ctx context.Context, figLog arialog.Log[message.Messa
 			slog.Warn("gemini write row failed", "lt", lt, "err", err)
 		},
 		ReportStopped: provider.LogCatchUpStopped(p.Name()),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("gemini catch up: %w", err)
 	}
-	to, ok := provider.TranslationTail(rows)
-	if !ok {
-		return nil, nil
-	}
-	return provider.TranslationRows(rows, to), nil
+	return seq, nil
 }
 
 var (

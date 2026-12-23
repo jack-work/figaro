@@ -175,6 +175,12 @@ func (p *Provider) Fingerprint() string {
 }
 
 func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+		return p.send(ctx, in, bus)
+	})
+}
+
+func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
 		ctx = wirelog.WithLogging(ctx, in.AriaID, *dir)
 	}
@@ -551,7 +557,7 @@ func (p *Provider) inputFor(ctx context.Context, in provider.SendInput) ([]json.
 	}
 	templates := p.templatesForEncoding()
 
-	if _, err := provider.CatchUp(provider.CatchUpConfig{
+	seq, err := provider.RequestRows(provider.CatchUpConfig{
 		Context:     ctx,
 		Phase:       provider.TracePhases(ctx),
 		Log:         in.FigLog,
@@ -560,6 +566,7 @@ func (p *Provider) inputFor(ctx context.Context, in provider.SendInput) ([]json.
 		Studies:     in.Studies,
 		Fingerprint: p.Fingerprint(),
 		Provider:    p.Namespace(),
+		Channel:     p.Namespace(),
 		Encode: func(msg message.Message, snap form.Snapshot) ([]json.RawMessage, error) {
 			return encodeEntry(msg, snap, templates)
 		},
@@ -567,19 +574,12 @@ func (p *Provider) inputFor(ctx context.Context, in provider.SendInput) ([]json.
 			slog.Error("responses write row", "aria", in.AriaID, "lt", lt, "err", err)
 		},
 		ReportStopped: provider.LogCatchUpStopped(p.Namespace()),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("responses catch up: %w", err)
 	}
-
-	to, ok := provider.TranslationTail(rows)
-	if !ok {
-		return nil, nil
-	}
-	var input []json.RawMessage
-	for row := range provider.TranslationRows(rows, to) {
-		input = append(input, row)
-	}
-	return input, nil
+	input, _ := provider.CollectRows(seq)
+	return input, context.Cause(ctx)
 }
 
 func (p *Provider) templatesForEncoding() *template.Template {

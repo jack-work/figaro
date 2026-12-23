@@ -108,7 +108,7 @@ Recv → runTurn → round: Provider.Send (own goroutine) → bus → drain goro
                     └── tools start as their calls complete in the stream
 ```
 
-Each round hands `Provider.Send` a `SendInput` (the IR log, form snapshot and accessors, tools) and runs it on its own goroutine. The provider reports deltas, ready tool calls and the finished assistant (`PushFigaro`) on a bus that the drain goroutine reads, so every append happens there. Translator rows are written on append (`internal/store/translate_on_append.go`) and on catch-up (`provider.CatchUp`); `Send` streams them into the request body (`provider.TranslationRows`) and writes none. An interrupt does not queue: `Hangup` cancels the turn's context and sets `a.interrupted`, which suppresses stragglers.
+Each round hands `Provider.Send` a `SendInput` (the IR log, form snapshot and accessors, tools) and runs it on its own goroutine. The provider reports deltas, ready tool calls and the finished assistant (`PushFigaro`) on a bus that the drain goroutine reads, so every append happens there. Translator rows are written on append (`internal/store/translate_on_append.go`) and on catch-up (`provider.CatchUp`); `Send` streams them into the request body (`provider.RequestRows`), which writes none; when a row is gone the body breaks off and `provider.SendWhole` starts the attempt again from catch-up. An interrupt does not queue: `Hangup` cancels the turn's context and sets `a.interrupted`, which suppresses stragglers.
 
 ## Durability and the ack contract
 

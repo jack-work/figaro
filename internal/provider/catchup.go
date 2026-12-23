@@ -23,6 +23,7 @@ type CatchUpConfig struct {
 	Studies     map[string]Form
 	Fingerprint string
 	Provider    string
+	Channel     string
 	Encode      func(message.Message, form.Snapshot) ([]json.RawMessage, error)
 	BatchBytes  int
 
@@ -309,36 +310,6 @@ func firstGap(cfg CatchUpConfig, watermark uint64) (gap, cut uint64, found bool)
 		return false
 	})
 	return gap, cut, found
-}
-
-func TranslationRows(rows arialog.Log[[]json.RawMessage], to uint64) RowSeq {
-	return func(yield func(json.RawMessage, uint64) bool) {
-		if rows == nil {
-			return
-		}
-		arialog.Scan(rows, 0, to, func(e arialog.Entry[[]json.RawMessage]) bool {
-			for _, raw := range e.Payload {
-				if len(raw) == 0 {
-					continue
-				}
-				if !yield(raw, e.FigaroLT) {
-					return false
-				}
-			}
-			return true
-		})
-	}
-}
-
-func TranslationTail(rows arialog.Log[[]json.RawMessage]) (uint64, bool) {
-	if rows == nil {
-		return 0, false
-	}
-	tail, ok := rows.PeekTail()
-	if !ok {
-		return 0, false
-	}
-	return tail.LT, true
 }
 
 func carriesBlocks(msg message.Message) bool { return msg.Role == message.RoleInput }

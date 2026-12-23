@@ -934,7 +934,13 @@ func countCacheMarkers(req nativeRequest) int {
 	return n
 }
 
-func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
+func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+		return a.send(ctx, in, bus)
+	})
+}
+
+func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if a.SendFigaroID {
 		ctx = provider.WithFigaroID(ctx, in.AriaID)
@@ -1074,7 +1080,13 @@ func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 
 type TransportFn func(ctx context.Context, body *provider.RequestBody, header http.Header) (*http.Response, error)
 
-func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) (err error) {
+func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) error {
+	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+		return a.sendWithTransport(ctx, in, bus, oauth, fn)
+	})
+}
+
+func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
 		ctx = wirelog.WithLogging(ctx, in.AriaID, *dir)
@@ -1191,7 +1203,7 @@ func (a *Anthropic) resolveModel(snap form.Snapshot) string {
 }
 
 func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage], form provider.Form, studies map[string]provider.Form) (provider.RowSeq, error) {
-	if _, err := provider.CatchUp(provider.CatchUpConfig{
+	seq, err := provider.RequestRows(provider.CatchUpConfig{
 		Context:     ctx,
 		Log:         figLog,
 		Translator:  rows,
@@ -1199,6 +1211,7 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 		Studies:     studies,
 		Fingerprint: a.Fingerprint(),
 		Provider:    a.Name(),
+		Channel:     a.CacheNamespace,
 		Encode:      a.encode,
 		Phase:       provider.TracePhases(ctx),
 		ReportEncodeError: func(lt uint64, err error) {
@@ -1208,14 +1221,11 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 			slog.Error("anthropic write row", "flt", lt, "err", err)
 		},
 		ReportStopped: provider.LogCatchUpStopped(a.Name()),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("anthropic catch up: %w", err)
 	}
-	to, ok := provider.TranslationTail(rows)
-	if !ok {
-		return nil, nil
-	}
-	return provider.TranslationRows(rows, to), nil
+	return seq, nil
 }
 
 const sseReadTimeout = 5 * time.Minute

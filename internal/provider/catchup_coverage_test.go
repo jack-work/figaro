@@ -90,7 +90,7 @@ func TestEmptyEncodesOwnEmptyRows(t *testing.T) {
 			t.Fatalf("row %d: payload=%d hash=%q, want an empty stamped row", r.FigaroLT, len(r.Payload), r.FigaroHash)
 		}
 	}
-	for range TranslationRows(rows, 0) {
+	for range rowsAsSent(rows) {
 		t.Fatal("an empty row reached the send path")
 	}
 
@@ -155,5 +155,18 @@ func TestAnEmptyRowCommitsNoCursor(t *testing.T) {
 	}
 	if got := strings.Join(rendered[2], " "); got != "k3 k4 k5 k6" {
 		t.Fatalf("the empty entry's window did not ride the next row: got %q, all %v", got, rendered)
+	}
+}
+
+func rowsAsSent(rows arialog.Log[[]json.RawMessage]) RowSeq {
+	return func(yield func(json.RawMessage, uint64) bool) {
+		arialog.Scan(rows, 0, 0, func(e arialog.Entry[[]json.RawMessage]) bool {
+			for _, raw := range e.Payload {
+				if len(raw) > 0 && !yield(raw, e.FigaroLT) {
+					return false
+				}
+			}
+			return true
+		})
 	}
 }
