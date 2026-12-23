@@ -101,7 +101,6 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 	}
 	if err := backend.SaveDefaultForm(&store.DefaultFormRecord{
 		FormID: id, BirthHash: hash, BirthVersion: version,
-		BundledRoot: outfit.BundledSkillsRoot(),
 	}); err != nil {
 		return "", err
 	}
@@ -121,7 +120,6 @@ func (h *handlers) flagDefaultForm() (*store.DefaultFormRecord, error) {
 		return nil, err
 	}
 	rec.Dirty = true
-	rec.BundledRoot = outfit.BundledSkillsRoot()
 	if err := backend.SaveDefaultForm(rec); err != nil {
 		return nil, err
 	}

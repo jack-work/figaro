@@ -140,3 +140,44 @@ func TestAFlagWrittenOverANewFormLeavesItsFigaroAParent(t *testing.T) {
 		t.Fatalf("record %+v (%v), want %s and clean", rec, err, next)
 	}
 }
+
+// A default form that was deleted while somebody studies it is still in the
+// store, as a husk that takes no birth. The next figaro is born under a new
+// one, as it is when the old one is gone altogether.
+func TestADefaultFormThatWasDeletedIsMintedAgain(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	ensure := func() string {
+		t.Helper()
+		body := form.Build(form.Snapshot{}, map[string]json.RawMessage{"system.model": json.RawMessage(`"m"`)}, nil)
+		id, err := hs.h.ensureDefaultForm(b, body, "d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	first := ensure()
+	if again := ensure(); again != first {
+		t.Fatalf("a default form nobody touched was minted again: %s, then %s", first, again)
+	}
+	studier, err := b.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.StudyForm(studier, first, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.h.RemoveAria(first, false); err != nil {
+		t.Fatal(err)
+	}
+	if !b.IsHusk(first) {
+		t.Fatal("the fixture has no husk")
+	}
+	next := ensure()
+	if next == first {
+		t.Fatal("the deleted default form is still the default form")
+	}
+	birth := form.Build(form.Snapshot{}, map[string]json.RawMessage{"mantra": json.RawMessage(`"next"`)}, nil)
+	if _, _, err := b.ForkWith(next, 0, birth); err != nil {
+		t.Fatalf("a birth under the default form: %v", err)
+	}
+}

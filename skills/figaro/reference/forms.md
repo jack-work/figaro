@@ -135,7 +135,7 @@ cache; that reuse is deliberately load-bearing.
 
 **`fig outfit reload`** flags the default form dirty and reads nothing.
 `fig state outfit --refresh` and an outfit or default written through the
-daemon flag it too. The compute lands on the next `fig new`: unchanged files and an
+daemon flag it too, and so does every daemon start. The compute lands on the next `fig new`: unchanged files and an
 untouched form no-op, a moved file hash remints, and a hand-patched
 default form remints too: the lifecycle refuses to propagate an ad-hoc
 patch to every future figaro. There is deliberately **no `outfit write`**:

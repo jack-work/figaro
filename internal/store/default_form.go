@@ -12,17 +12,10 @@ import (
 // DefaultFormRecord points at the unbound form `fig new` binds from, with what
 // it was born from so the reload lifecycle can decide when a fresh one is due.
 type DefaultFormRecord struct {
-	FormID string `json:"form_id"`
-	// BirthHash is compared against the outfit files only when Dirty: reload
-	// sets the flag, the compute happens on the next `fig new`.
-	BirthHash string `json:"birth_hash"`
-	// BirthVersion: a live version past it means the form was patched by hand;
-	// the next reload remints rather than propagating the patch to every aria.
+	FormID       string `json:"form_id"`
+	BirthHash    string `json:"birth_hash"`
 	BirthVersion uint64 `json:"birth_version"`
 	Dirty        bool   `json:"dirty,omitempty"`
-	// BundledRoot is the upgrade trigger: a clean pointer is reused without any
-	// comparison, so a binary upgrade replacing the shipped skills must be seen here.
-	BundledRoot string `json:"bundled_root,omitempty"`
 }
 
 func (b *XwalBackend) defaultFormPath() string {

@@ -49,31 +49,7 @@ type Handlers struct {
 	h   *handlers
 }
 
-// noticeUpgrade flags the default form when the binary's bundled skills have moved.
-func (h *handlers) noticeUpgrade() {
-	b := h.angelus.Backend
-	if b == nil {
-		return
-	}
-	rec, err := b.LoadDefaultForm()
-	if err != nil || rec == nil {
-		return
-	}
-	root := outfit.BundledSkillsRoot()
-	if rec.BundledRoot == root {
-		return
-	}
-	was := rec.BundledRoot
-	if _, err := h.flagDefaultForm(); err != nil {
-		slog.Warn("default form: could not record the bundled skills root", "err", err)
-		return
-	}
-	slog.Info("bundled skills moved: the default form will be recomputed on the next new",
-		"was", was, "now", root, "form", rec.FormID)
-}
-
 func NewHandlers(cfg ServerConfig) *Handlers {
-	// Before any outfit is folded and before noticeUpgrade reads the bundled root.
 	if cfg.Config != nil {
 		outfit.SetBundledSkills(cfg.Config.BundledSkills())
 	}
@@ -96,7 +72,9 @@ func NewHandlers(cfg ServerConfig) *Handlers {
 	}
 	h.pools = pinPoolOutfits(cfg.Config, h.outfitter)
 	h.mintPoolNodes(cfg.Config)
-	h.noticeUpgrade()
+	if _, err := h.flagDefaultForm(); err != nil {
+		slog.Warn("default form: not flagged at start, so an outfit edited while the daemon was down is not seen", "err", err)
+	}
 	h.reapplyStudiesWhenGoingClears()
 	h.startNav()
 	h.succ = newSuccessions(h.angelus.SuccessionsPath)

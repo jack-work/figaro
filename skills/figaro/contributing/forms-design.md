@@ -261,30 +261,28 @@ Three properties, each load-bearing:
 The warnings go to the daemon log, which nobody reads. There is a
 `TODO(notifications)` at the site: they belong in a verb a human can run.
 
-## 8b. The default form, and what an upgrade does to it
+## 8b. The default form, and when it is compared with the files
 
 `fig new` reuses one default form, and that reuse IS the prompt cache: every
 figaro minted from the same node shares its rendered prefix. So the pointer is
-reused with NO comparison while it is clean, and `fig outfit reload` is a
-flag rather than a computation.
+reused with NO comparison while it is clean.
 
-That cheapness has one hole, and it is the shipped skills. An upgrade
-replaces the first-party skill the binary carries (it is embedded, unpacked to
-a content-hashed directory under the state dir, and the loader merges it OVER
-a user's copy of the same name), but nothing in the store changed, so a clean
-pointer would go on minting figaros wearing the skills of the build you
-replaced, until somebody happened to run `fig outfit reload`.
+Two things flag it: a reload of the outfits (`fig outfit reload`, `fig state
+outfit --refresh`, an outfit or a default written through the daemon), and a
+daemon START, because outfits edited while no daemon ran were seen by nobody.
+A start also covers an upgrade that replaces the shipped skills: the binary
+unpacks them to a directory named by the CONTENT HASH of the embedded tree,
+and the skill paths on the form carry that name.
 
-The default-form record therefore carries the BUNDLED ROOT it was minted
-against. That root is named by the CONTENT HASH of the embedded tree, so it
-moves exactly when a skill changed; a daemon booting with a different one
-marks the record dirty. It only sets the flag: whether anything is reminted is
-still decided by the birth-hash comparison, so a build whose skills are
-byte-identical keeps the same form and the same cache.
+The flag only asks for a comparison and folds nothing. The next `fig new`
+compares the birth hash with the files: unchanged files keep the same form and
+the same cache, a build whose skills are byte-identical included.
 
-Two consequences to know:
+Consequences to know:
 
-- The DAEMON MUST RESTART for any of this. It is the daemon that reads the
+- A default form patched BY HAND is replaced at the next `new` after a flag,
+  so a restart drops the patch. Put it in the outfit file instead.
+- A new build's skills need a DAEMON RESTART. It is the daemon that reads the
   skills, and an old daemon holds the old ones. The build-identity guard
   already forces the restart, because a new CLI refuses to pair with a daemon
   of another build.
@@ -319,8 +317,9 @@ said out loud.
 7. Recency comes from figwal, not from a sidecar.
 8. Observation is derived at translate time and never stored in the
    observer's records.
-9. The default form is reused while clean, and an upgrade that moves the
-   bundled skills marks it for recomputation.
+9. The default form is reused while clean. A reload of the outfits and a
+   daemon start flag it for comparison, and it is replaced only when the
+   files moved or it was patched by hand.
 10. A form patch read answers a bounded question at bounded cost: the store
     returns a view, never a copy of the history.
 11. An incantation is decoration on a fact. A malformed one costs its phrase

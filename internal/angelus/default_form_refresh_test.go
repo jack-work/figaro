@@ -25,6 +25,7 @@ type birthCase struct {
 	Configure    *rpc.ConfigureRequest `json:"configure"`
 	OutfitReload bool                  `json:"outfit_reload"`
 	Refused      bool                  `json:"refused"`
+	Restart      bool                  `json:"restart"`
 	AwaitFold    string                `json:"await_fold"`
 	Patch        map[string]string     `json:"patch"`
 	HandPatch    map[string]string     `json:"hand_patch"`
@@ -103,6 +104,11 @@ func TestABirthFollowsTheDefaultOutfitAsReloaded(t *testing.T) {
 			if c.HandPatch != nil {
 				_, err = a.Backend.ApplyForm(firstParent, *rawPatch(c.HandPatch))
 				require.NoError(t, err)
+			}
+			if c.Restart {
+				acli.Close()
+				a.Shutdown(0)
+				a, acli, ctx, _ = daemonWithProvider(t, dir, nil, nil, recording)
 			}
 			if c.Configure != nil {
 				_, err = acli.Configure(ctx, *c.Configure)

@@ -70,6 +70,23 @@
       "name": "a default form left without a provider by hand",
       "hand_patch": {"system.provider": "\"\""},
       "want": {"birth": "has no system.provider"}
+    },
+    {
+      "name": "unchanged files, then a restart",
+      "restart": true,
+      "want": {"parent": "shared", "route": ["old-provider", "old-model"]}
+    },
+    {
+      "name": "an edited default, then a restart",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "restart": true,
+      "want": {"parent": "new", "route": ["new-provider", "new-model"]}
+    },
+    {
+      "name": "a default form patched by hand, then a restart",
+      "hand_patch": {"sneaky": "true"},
+      "restart": true,
+      "want": {"parent": "new", "route": ["old-provider", "old-model"]}
     }
   ],
   "folds": [
