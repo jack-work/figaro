@@ -366,13 +366,14 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 			}
 			return nil
 		},
-		AriaID:    a.id,
-		FigLog:    a.figLog,
-		Snapshot:  snap,
-		Form:      a.formAccessor(),
-		Studies:   a.studyAccessors(),
-		Tools:     a.toolDefs(snap),
-		MaxTokens: a.formInt("system.max_tokens"),
+		AriaID:     a.id,
+		FigLog:     a.figLog,
+		Snapshot:   snap,
+		Form:       a.formAccessor(),
+		Studies:    a.studyAccessors(),
+		Tools:      a.toolDefs(snap),
+		MaxTokens:  a.formInt("system.max_tokens"),
+		RowsMemory: a.rowsMemory,
 	}
 	sendDone := make(chan error, 1)
 	started := time.Now()

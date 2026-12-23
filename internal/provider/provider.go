@@ -74,6 +74,7 @@ type SendInput struct {
 	Studies      map[string]Form
 	Tools        []Tool
 	MaxTokens    int
+	RowsMemory   *RowsMemory
 
 	TextOnly string
 	Images   ImageLimits

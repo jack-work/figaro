@@ -1,10 +1,5 @@
 package provider
 
-import (
-	"sync"
-	"sync/atomic"
-)
-
 type ThinkingRefused struct {
 	Err error
 }
@@ -26,13 +21,4 @@ func refusedAdvice(leftOut bool, kept error) string {
 		return refusedWayOut
 	}
 	return refusedAskAgain
-}
-
-type refusalCounts struct{ of sync.Map }
-
-var thinkingRefusals refusalCounts
-
-func (c *refusalCounts) add(aria string) int64 {
-	n, _ := c.of.LoadOrStore(aria, new(atomic.Int64))
-	return n.(*atomic.Int64).Add(1)
 }

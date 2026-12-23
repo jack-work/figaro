@@ -143,6 +143,7 @@ type Agent struct {
 	journal *journal
 	// turnFirstLT is the LT of the record that opened the current turn; zero between turns.
 	turnFirstLT uint64
+	rowsMemory  *provider.RowsMemory
 	streamCuts  int
 	lengthCuts  int
 	backend     store.Backend // nil = ephemeral
@@ -275,6 +276,7 @@ func NewAgent(cfg Config) *Agent {
 		agentSince:  now,
 		wokeBy:      cfg.WokeBy,
 		spool:       cfg.Spool,
+		rowsMemory:  &provider.RowsMemory{},
 		cancel:      cancel,
 		done:        make(chan struct{}),
 	}
@@ -968,6 +970,7 @@ func (a *Agent) runWithRecovery(ctx context.Context) {
 		default:
 		}
 
+		a.rowsMemory = &provider.RowsMemory{}
 		a.mu.Lock()
 		a.figLog = a.newLog()
 		a.journal = a.newJournal(a.figLog)

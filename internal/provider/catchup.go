@@ -106,7 +106,9 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			return stats, err
 		}
 		if stats.RepairedAt == 0 {
-			spentRebuilds.hold(cfg, seen)
+			if seen.unread == 0 {
+				cfg.memory().brake(cfg.channel(), seen.off)
+			}
 			slog.Warn("fewer translator rows than records, and every record that reads has its row; nothing is cleared",
 				"provider", cfg.Provider, "rows", seen.have, "off", seen.off, "watermark", watermark)
 		} else {
@@ -142,7 +144,7 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 	if stats.RepairedAt != 0 && watermark == 0 {
 		defer func() {
 			if err == nil {
-				spentRebuilds.spend(cfg)
+				brakeIfStillOff(cfg)
 			}
 		}()
 	}

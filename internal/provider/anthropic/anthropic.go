@@ -941,7 +941,7 @@ func countCacheMarkers(req nativeRequest) int {
 }
 
 func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
-	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
 		return a.send(ctx, in, bus)
 	})
 }
@@ -1084,7 +1084,7 @@ func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 type TransportFn func(ctx context.Context, body *provider.RequestBody, header http.Header) (*http.Response, error)
 
 func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) error {
-	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
 		return a.sendWithTransport(ctx, in, bus, oauth, fn)
 	})
 }

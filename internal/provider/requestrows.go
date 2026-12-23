@@ -28,6 +28,7 @@ type rowsAttemptKey struct{}
 
 type rowsAttempt struct {
 	aria    string
+	memory  *RowsMemory
 	rebuild rowsWrong
 	sent    CatchUpConfig
 	cleared bool
@@ -44,14 +45,17 @@ func attemptOf(ctx context.Context) *rowsAttempt {
 	return a
 }
 
-func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Context, Bus) error) error {
+func SendWhole(ctx context.Context, ariaID string, memory *RowsMemory, bus Bus, send func(context.Context, Bus) error) error {
+	if memory == nil {
+		memory = &RowsMemory{}
+	}
 	rebuild := rowsWhole
 	for n := 1; ; n++ {
 		if rebuild == rowsWhole && n == mostRowAttempts {
 			rebuild = rowsUnread
 		}
 		last := rebuild != rowsWhole
-		a := &rowsAttempt{aria: ariaID, rebuild: rebuild}
+		a := &rowsAttempt{aria: ariaID, memory: memory, rebuild: rebuild}
 		heard := &WatchBus{Bus: bus}
 		lost, err := a.run(ctx, heard, send)
 		var refused *ThinkingRefused
@@ -72,7 +76,7 @@ func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Co
 			kept = a.clearRows()
 		}
 		if refused != nil {
-			refusals := thinkingRefusals.add(ariaID)
+			refusals := memory.countRefusal()
 			if !again || a.cleared {
 				slog.Error("the turn fails: the provider refused the earlier thinking of the figaro",
 					"aria", ariaID, "refusals", refusals, "attempts", n, "err", err)
@@ -109,7 +113,7 @@ func (a *rowsAttempt) clearRows() error {
 		slog.Error("the translation rows are not cleared; the next turn that fails on them tries again", "aria", a.aria, "err", err)
 		return err
 	}
-	spentRebuilds.forget(a.sent)
+	a.memory.releaseBrake(a.sent.channel())
 	return nil
 }
 

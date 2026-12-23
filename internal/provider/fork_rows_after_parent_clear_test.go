@@ -26,6 +26,7 @@ type rowsRig struct {
 	be       *store.XwalBackend
 	encoded  int
 	attempts int
+	memories map[string]*provider.RowsMemory
 }
 
 func newRowsRig(t *testing.T) *rowsRig {
@@ -43,6 +44,14 @@ func (r *rowsRig) open() {
 		r.t.Fatal(err)
 	}
 	r.be = be
+	r.memories = map[string]*provider.RowsMemory{}
+}
+
+func (r *rowsRig) memory(aria string) *provider.RowsMemory {
+	if r.memories[aria] == nil {
+		r.memories[aria] = &provider.RowsMemory{}
+	}
+	return r.memories[aria]
 }
 
 func (r *rowsRig) restarted() {
@@ -142,7 +151,7 @@ func (r *rowsRig) asksWhile(aria, model string, stopAfter int, between func()) (
 	}
 	r.encoded, r.attempts = 0, 0
 	var out []string
-	err := provider.SendWhole(ctx, aria, deafBus{}, func(ctx context.Context, _ provider.Bus) error {
+	err := provider.SendWhole(ctx, aria, r.memory(aria), deafBus{}, func(ctx context.Context, _ provider.Bus) error {
 		r.attempts++
 		out = nil
 		if _, _, err := provider.ClearStaleTranslationCache(r.rows(aria), model); err != nil {
@@ -506,7 +515,7 @@ func TestAParentThatClearsInsideItsForksRepairTakesNothingFromTheRequest(t *test
 
 	cleared := false
 	var got []string
-	err := provider.SendWhole(context.Background(), fork, deafBus{}, func(ctx context.Context, _ provider.Bus) error {
+	err := provider.SendWhole(context.Background(), fork, r.memory(fork), deafBus{}, func(ctx context.Context, _ provider.Bus) error {
 		got = nil
 		seq, err := provider.RequestRows(r.config(ctx, fork, "a", func() {
 			if !cleared {
@@ -567,7 +576,7 @@ func TestAStuckBodyDoesNotHoldUpTheClearOfTheNextAttempt(t *testing.T) {
 			guard.Stop()
 		}
 	}()
-	err := provider.SendWhole(context.Background(), fork, deafBus{}, func(ctx context.Context, _ provider.Bus) error {
+	err := provider.SendWhole(context.Background(), fork, r.memory(fork), deafBus{}, func(ctx context.Context, _ provider.Bus) error {
 		attempts++
 		seq, err := provider.RequestRows(r.config(ctx, fork, "a", nil))
 		if err != nil {
@@ -642,7 +651,7 @@ func (l surplusUnseen) Len() int { return l.Log.Len() - 1 }
 func (r *rowsRig) isRefusedOnAPinnedRoute(aria string) {
 	r.t.Helper()
 	bound := errors.New("bound to a different conversation")
-	err := provider.SendWhole(provider.WithSingleAttempt(context.Background()), aria, deafBus{}, func(ctx context.Context, _ provider.Bus) error {
+	err := provider.SendWhole(provider.WithSingleAttempt(context.Background()), aria, r.memory(aria), deafBus{}, func(ctx context.Context, _ provider.Bus) error {
 		seq, err := provider.RequestRows(r.config(ctx, aria, "a", nil))
 		if err != nil {
 			return err

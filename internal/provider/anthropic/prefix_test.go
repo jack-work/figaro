@@ -269,6 +269,7 @@ type prefixFigaro struct {
 	tools   []provider.Tool
 	lts     []uint64
 	openIDs []string
+	memory  provider.RowsMemory
 }
 
 func (f *prefixFigaro) Resolve() (string, error) { return f.token, nil }
@@ -487,7 +488,7 @@ func (r *prefixRig) send(f *prefixFigaro) error {
 	in := provider.SendInput{
 		AriaID: f.id, FigLog: r.log(f), Snapshot: r.bound(f), MaxTokens: 64, Tools: f.tools,
 		Form: figaro.BoundFormAccessorFor(r.be, f.id), Studies: figaro.StudyAccessorsFor(r.be, f.id),
-		Images: provider.ImageLimits{MaxCount: r.act.MaxImages},
+		Images: provider.ImageLimits{MaxCount: r.act.MaxImages}, RowsMemory: &f.memory,
 	}
 	ctx := context.Background()
 	if r.act.Pinned {
@@ -532,6 +533,9 @@ func (r *prefixRig) change(step prefixStep) *prefixFigaro {
 			r.t.Fatal(err)
 		}
 		r.open()
+		for _, awake := range r.figaros {
+			awake.memory = provider.RowsMemory{}
+		}
 	}
 	if step.Rebuild {
 		if err := r.rows(f).Clear(); err != nil {

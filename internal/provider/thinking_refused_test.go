@@ -85,10 +85,10 @@ func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 			if !tc.newborn {
 				rows.MemLog = rowsBeforeTheTurn(t, log)
 			}
-			aria := ariaOfThisRun(t)
+			memory := &RowsMemory{}
 			turn := func(answers []string) error {
 				sent = 0
-				return SendWhole(ctx, aria, quietBus{}, func(ctx context.Context, bus Bus) error {
+				return SendWhole(ctx, "aria", memory, quietBus{}, func(ctx context.Context, bus Bus) error {
 					sent++
 					cfg := catchUpTestConfig(log, rows)
 					cfg.Context, cfg.Provider, cfg.Channel = ctx, "test", "channel"
@@ -162,42 +162,44 @@ func TestARefusedFigaroIsHealedByTheTurnsAfter(t *testing.T) {
 		{"the Clear fails once", false, 1, false, []string{"the channel cut timed out", "", ""}, []int{1, 2, 1}, 1},
 		{"the Clear fails once on a pinned route", true, 1, false, []string{"could not be dropped this time", refusedAskAgain, ""}, []int{1, 1, 1}, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			if tc.pinned {
-				ctx = WithSingleAttempt(ctx)
-			}
-			log, aria, clears := fiveRecords(t), ariaOfThisRun(t), 0
-			rows := &clearsCounted{MemLog: rowsBeforeTheTurn(t, log), clears: &clears, fails: tc.clearFails}
-			for n, says := range tc.turns {
-				sent := 0
-				err := SendWhole(ctx, aria, quietBus{}, func(ctx context.Context, _ Bus) error {
-					cfg := catchUpTestConfig(log, rows)
-					cfg.Context, cfg.Provider, cfg.Channel = ctx, "test", "channel"
-					seq, err := RequestRows(cfg)
-					if err != nil {
-						return err
-					}
-					sent++
-					if _, err := readBody(ctx, seq, true); err != nil {
-						return err
-					}
-					if tc.always || clears == 0 {
-						return &ThinkingRefused{Err: errBoundElsewhere}
-					}
-					return nil
-				})
-				if says == "" && err != nil || says != "" && (err == nil || !strings.Contains(err.Error(), says)) {
-					t.Errorf("turn %d ends with %v, want %q", n+1, err, says)
+		for _, asleep := range []bool{false, true} {
+			t.Run(tc.name+", "+whetherAsleep(asleep), func(t *testing.T) {
+				ctx := context.Background()
+				if tc.pinned {
+					ctx = WithSingleAttempt(ctx)
 				}
-				if sent != tc.requests[n] {
-					t.Errorf("turn %d sent %d requests, want %d", n+1, sent, tc.requests[n])
+				log, memory, clears := fiveRecords(t), memoryOfEachTurn(asleep), 0
+				rows := &clearsCounted{MemLog: rowsBeforeTheTurn(t, log), clears: &clears, fails: tc.clearFails}
+				for n, says := range tc.turns {
+					sent := 0
+					err := SendWhole(ctx, "aria", memory(), quietBus{}, func(ctx context.Context, _ Bus) error {
+						cfg := catchUpTestConfig(log, rows)
+						cfg.Context, cfg.Provider, cfg.Channel = ctx, "test", "channel"
+						seq, err := RequestRows(cfg)
+						if err != nil {
+							return err
+						}
+						sent++
+						if _, err := readBody(ctx, seq, true); err != nil {
+							return err
+						}
+						if tc.always || clears == 0 {
+							return &ThinkingRefused{Err: errBoundElsewhere}
+						}
+						return nil
+					})
+					if says == "" && err != nil || says != "" && (err == nil || !strings.Contains(err.Error(), says)) {
+						t.Errorf("turn %d ends with %v, want %q", n+1, err, says)
+					}
+					if sent != tc.requests[n] {
+						t.Errorf("turn %d sent %d requests, want %d", n+1, sent, tc.requests[n])
+					}
 				}
-			}
-			if clears != tc.clears {
-				t.Errorf("%d clears, want %d", clears, tc.clears)
-			}
-		})
+				if clears != tc.clears {
+					t.Errorf("%d clears, want %d", clears, tc.clears)
+				}
+			})
+		}
 	}
 }
 
@@ -206,7 +208,7 @@ func TestARefusedFigaroIsHealedByTheTurnsAfter(t *testing.T) {
 func TestTheRefusedBodyIsDoneBeforeTheRowsAreCleared(t *testing.T) {
 	attempts, reading := 0, make(chan struct{})
 	done := false
-	err := SendWhole(context.Background(), ariaOfThisRun(t), quietBus{}, func(ctx context.Context, _ Bus) error {
+	err := SendWhole(context.Background(), "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 		if attempts++; attempts == 2 {
 			if !done {
 				t.Error("the second attempt began while the first body was still written")
@@ -265,7 +267,7 @@ func TestAPinnedTurnClearsNoRowsUnderItsOwnBody(t *testing.T) {
 					t.Error("the rows were cleared while the body was still written")
 				}
 			}}
-			err := SendWhole(ctx, ariaOfThisRun(t), quietBus{}, func(ctx context.Context, _ Bus) error {
+			err := SendWhole(ctx, "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 				cfg := catchUpTestConfig(log, rows)
 				cfg.Context, cfg.Provider = ctx, "test"
 				if _, err := RequestRows(cfg); err != nil {
@@ -311,10 +313,10 @@ func TestTheLogCountsTheRefusalsOfOneFigaro(t *testing.T) {
 	before := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	t.Cleanup(func() { slog.SetDefault(before) })
-	often, once := ariaOfThisRun(t), ariaOfThisRun(t)
-	for _, aria := range []string{often, often, once, often} {
+	memories := map[string]*RowsMemory{"often": {}, "once": {}}
+	for _, aria := range []string{"often", "often", "once", "often"} {
 		attempts := 0
-		if err := SendWhole(context.Background(), aria, quietBus{}, func(context.Context, Bus) error {
+		if err := SendWhole(context.Background(), aria, memories[aria], quietBus{}, func(context.Context, Bus) error {
 			if attempts++; attempts == 1 {
 				return &ThinkingRefused{Err: errBoundElsewhere}
 			}
@@ -323,7 +325,7 @@ func TestTheLogCountsTheRefusalsOfOneFigaro(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for aria, want := range map[string]int{often: 3, once: 1} {
+	for aria, want := range map[string]int{"often": 3, "once": 1} {
 		if n := strings.Count(logged.String(), "aria="+aria+" "); n != want || !strings.Contains(logged.String(), fmt.Sprintf("aria=%s refusals=%d ", aria, want)) {
 			t.Errorf("%d lines for a figaro refused %d times:\n%s", n, want, logged.String())
 		}

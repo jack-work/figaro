@@ -28,14 +28,26 @@ func (l rowDropper) ScanRange(from, to uint64, yield func(arialog.Entry[[]json.R
 	})
 }
 
-func attemptContext(aria string) context.Context {
+func attemptContext(memory *RowsMemory) context.Context {
 	ctx, cancel := context.WithCancelCause(context.Background())
-	return context.WithValue(ctx, rowsAttemptKey{}, &rowsAttempt{aria: aria, lost: cancel})
+	return context.WithValue(ctx, rowsAttemptKey{}, &rowsAttempt{aria: "aria", memory: memory, lost: cancel})
 }
 
-// The brake and the pinned losses live as long as the process: a second run of
-// a test must not meet what the first one left.
-func ariaOfThisRun(t *testing.T) string { t.Helper(); return t.TempDir() }
+// What an agent hands to its turns: one memory while it is awake, and a new
+// one for each waking.
+func memoryOfEachTurn(asleep bool) func() *RowsMemory {
+	kept := &RowsMemory{}
+	return func() *RowsMemory {
+		if asleep {
+			return &RowsMemory{}
+		}
+		return kept
+	}
+}
+
+func whetherAsleep(asleep bool) string {
+	return map[bool]string{false: "awake", true: "asleep after each turn"}[asleep]
+}
 
 type quietBus struct{ Bus }
 
@@ -78,7 +90,7 @@ func TestARowThatStaysMissingFailsTheTurn(t *testing.T) {
 		log := fiveRecords(t)
 		rows := rowDropper{MemLog: arialog.NewMemLog[[]json.RawMessage](), drop: 3}
 		attempts := 0
-		err := SendWhole(context.Background(), "aria", quietBus{}, func(ctx context.Context, _ Bus) error {
+		err := SendWhole(context.Background(), "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 			attempts++
 			cfg := catchUpTestConfig(log, rows)
 			cfg.Context, cfg.Provider = ctx, "test"
@@ -105,7 +117,7 @@ func TestARowThatStaysMissingFailsTheTurn(t *testing.T) {
 // Whoever reads the body when it breaks off, or after, is told of the lost
 // row: another error would pass for an answer and end the turn at once.
 func TestARowThatIsLostIsWhatTheReaderSees(t *testing.T) {
-	ctx := attemptContext("aria")
+	ctx := attemptContext(&RowsMemory{})
 	body, err := NewRequestBody(func(w io.Writer) error {
 		for {
 			if _, err := io.WriteString(w, "x"); err != nil {
@@ -152,7 +164,7 @@ func TestARowThatIsCountedButDoesNotReadIsDerivedAgain(t *testing.T) {
 	drop, cleared, attempts := uint64(3), 0, 0
 	rows := unreadUntilCleared{MemLog: arialog.NewMemLog[[]json.RawMessage](), drop: &drop, cleared: &cleared}
 	var sent int
-	if err := SendWhole(context.Background(), "aria", quietBus{}, func(ctx context.Context, _ Bus) error {
+	if err := SendWhole(context.Background(), "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 		attempts++
 		cfg := catchUpTestConfig(log, rows)
 		cfg.Context, cfg.Provider = ctx, "test"
@@ -174,12 +186,18 @@ func TestARowThatIsCountedButDoesNotReadIsDerivedAgain(t *testing.T) {
 // A pinned attempt that began a request is not run again, so its turn may fail
 // on such a row. That turn clears the rows, and the next one derives them.
 func TestARowThatDoesNotReadOnAPinnedRouteIsDerivedByTheNextTurn(t *testing.T) {
+	for _, asleep := range []bool{false, true} {
+		t.Run(whetherAsleep(asleep), func(t *testing.T) { aRowThatDoesNotReadOnAPinnedRoute(t, asleep) })
+	}
+}
+
+func aRowThatDoesNotReadOnAPinnedRoute(t *testing.T, asleep bool) {
 	log := fiveRecords(t)
 	drop, cleared := uint64(3), 0
 	rows := unreadUntilCleared{MemLog: arialog.NewMemLog[[]json.RawMessage](), drop: &drop, cleared: &cleared}
-	aria := ariaOfThisRun(t)
+	memory := memoryOfEachTurn(asleep)
 	turn := func() (sent string, err error) {
-		err = SendWhole(WithSingleAttempt(context.Background()), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		err = SendWhole(WithSingleAttempt(context.Background()), "aria", memory(), quietBus{}, func(ctx context.Context, _ Bus) error {
 			cfg := catchUpTestConfig(log, rows)
 			cfg.Context, cfg.Provider = ctx, "test"
 			seq, err := RequestRows(cfg)
@@ -213,7 +231,7 @@ func TestACancelInTheWaitForTheFirstBodyEndsTheTurn(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	attempts := 0
-	err := SendWhole(ctx, ariaOfThisRun(t), quietBus{}, func(attempt context.Context, _ Bus) error {
+	err := SendWhole(ctx, "aria", nil, quietBus{}, func(attempt context.Context, _ Bus) error {
 		attempts++
 		req, err := http.NewRequestWithContext(attempt, http.MethodPost, "http://127.0.0.1/", nil)
 		if err != nil {
@@ -262,7 +280,7 @@ func TestTwoLooksThatDifferAskAgain(t *testing.T) {
 	}
 	first := &mem.Read()[0].Payload[0]
 	looks, attempts, sent := 0, 0, 0
-	err := SendWhole(context.Background(), ariaOfThisRun(t), quietBus{}, func(ctx context.Context, _ Bus) error {
+	err := SendWhole(context.Background(), "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 		attempts++
 		cfg := catchUpTestConfig(log, looksThatDiffer{MemLog: mem, looks: &looks})
 		cfg.Context, cfg.Provider = ctx, "test"
@@ -316,11 +334,11 @@ func TestAModelSwitchOverAChannelThatOpensLateSendsNoOldRow(t *testing.T) {
 	if _, err := CatchUp(old); err != nil {
 		t.Fatal(err)
 	}
-	opens, aria := 0, ariaOfThisRun(t)
+	opens, memory := 0, &RowsMemory{}
 	for turn := range 3 {
 		appendProjectionMessage(t, log, "new")
 		var got []json.RawMessage
-		err := SendWhole(context.Background(), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		err := SendWhole(context.Background(), "aria", memory, quietBus{}, func(ctx context.Context, _ Bus) error {
 			got = nil
 			rows := opensLate{MemLog: mem, opens: &opens}
 			if _, _, err := ClearStaleTranslationCache(rows, "new"); err != nil {
@@ -390,7 +408,7 @@ func TestWhenALostRowAsksAgain(t *testing.T) {
 				ctx = WithSingleAttempt(ctx)
 			}
 			attempts := 0
-			err := SendWhole(ctx, "aria", quietBus{}, func(ctx context.Context, bus Bus) error {
+			err := SendWhole(ctx, "aria", nil, quietBus{}, func(ctx context.Context, bus Bus) error {
 				attempts++
 				return tc.send(ctx, cancel, bus)
 			})
@@ -404,7 +422,7 @@ func TestWhenALostRowAsksAgain(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 		defer cancel()
 		attempts := 0
-		err := SendWhole(ctx, "aria", quietBus{}, func(ctx context.Context, _ Bus) error {
+		err := SendWhole(ctx, "aria", nil, quietBus{}, func(ctx context.Context, _ Bus) error {
 			attempts++
 			<-ctx.Done()
 			_ = lose(ctx)
@@ -503,7 +521,7 @@ func TestOneFailedReadOfTheFirstRecordClearsNothing(t *testing.T) {
 	hides, scans, drop, cleared := false, 0, uint64(0), 0
 	log := firstRecordHides{MemLog: mem, hides: &hides, scans: &scans}
 	rows := unreadUntilCleared{MemLog: arialog.NewMemLog[[]json.RawMessage](), drop: &drop, cleared: &cleared}
-	aria := ariaOfThisRun(t)
+	memory := &RowsMemory{}
 	for _, turn := range []struct {
 		name            string
 		hides, says     bool
@@ -520,7 +538,7 @@ func TestOneFailedReadOfTheFirstRecordClearsNothing(t *testing.T) {
 			appendProjectionMessage(t, mem, turn.name)
 		}
 		encoded, sent := 0, 0
-		if err := SendWhole(context.Background(), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		if err := SendWhole(context.Background(), "aria", memory, quietBus{}, func(ctx context.Context, _ Bus) error {
 			cfg := catchUpTestConfig(log, rows)
 			inner := cfg.Encode
 			cfg.Context, cfg.Provider = ctx, "test"
@@ -556,11 +574,11 @@ func TestClearedRowsAreNotHeldByTheBrake(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendProjectionMessage(t, mem, "one")
-	hides, scans, aria := false, 0, ariaOfThisRun(t)
+	hides, scans, memory := false, 0, &RowsMemory{}
 	log := firstRecordHides{MemLog: mem, hides: &hides, scans: &scans}
 	rows := arialog.NewMemLog[[]json.RawMessage]()
 	turn := func(answer error) (sent int, err error) {
-		err = SendWhole(WithSingleAttempt(context.Background()), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		err = SendWhole(WithSingleAttempt(context.Background()), "aria", memory, quietBus{}, func(ctx context.Context, _ Bus) error {
 			cfg := catchUpTestConfig(log, rows)
 			cfg.Context, cfg.Provider = ctx, "test"
 			seq, err := RequestRows(cfg)
@@ -612,10 +630,10 @@ func (l newRecordHides) TailAfter(lt uint64) (out []arialog.Entry[message.Messag
 func TestOneFailedReadOfANewRecordIsMadeGoodByTheNextTurn(t *testing.T) {
 	mem, hidden := fiveRecords(t), uint64(0)
 	log := newRecordHides{MemLog: mem, hidden: &hidden}
-	rows, aria := arialog.NewMemLog[[]json.RawMessage](), ariaOfThisRun(t)
+	rows, memory := arialog.NewMemLog[[]json.RawMessage](), &RowsMemory{}
 	turn := func() (sent int) {
 		t.Helper()
-		if err := SendWhole(context.Background(), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		if err := SendWhole(context.Background(), "aria", memory, quietBus{}, func(ctx context.Context, _ Bus) error {
 			cfg := catchUpTestConfig(log, rows)
 			cfg.Context, cfg.Provider = ctx, "test"
 			seq, err := RequestRows(cfg)
@@ -646,11 +664,11 @@ func TestOneFailedReadOfANewRecordIsMadeGoodByTheNextTurn(t *testing.T) {
 func TestACountOffForOneTurnChangesNoRequest(t *testing.T) {
 	log := fiveRecords(t)
 	mem := arialog.NewMemLog[[]json.RawMessage]()
-	aria := ariaOfThisRun(t)
+	memory := &RowsMemory{}
 	for turn, by := range []int{-1, 0, 0} {
 		appendProjectionMessage(t, log, "body")
 		var sent int
-		if err := SendWhole(context.Background(), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+		if err := SendWhole(context.Background(), "aria", memory, quietBus{}, func(ctx context.Context, _ Bus) error {
 			cfg := catchUpTestConfig(log, miscounted{MemLog: mem, by: by})
 			cfg.Context, cfg.Provider = ctx, "test"
 			seq, err := RequestRows(cfg)
@@ -676,29 +694,57 @@ type miscounted struct {
 
 func (l miscounted) Len() int { return l.MemLog.Len() + l.by }
 
-// A count that a rebuild does not put right costs one rebuild, not one a turn.
+// A count that a rebuild does not put right costs one rebuild for each time
+// the figaro is awake, not one a turn.
 func TestACountThatStaysWrongIsRebuiltOnce(t *testing.T) {
-	log := arialog.NewMemLog[message.Message]()
-	rows := miscounted{MemLog: arialog.NewMemLog[[]json.RawMessage](), by: 2}
-	ctx := attemptContext(ariaOfThisRun(t))
-	var rebuilt int
-	for turn := range 4 {
-		appendProjectionMessage(t, log, "body "+strconv.Itoa(turn))
-		cfg := catchUpTestConfig(log, rows)
-		cfg.Context, cfg.Provider = ctx, "test"
-		stats, err := CatchUp(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if stats.RepairedAt != 0 {
-			rebuilt++
-		}
-		if got := rows.MemLog.Len(); got != turn+1 {
-			t.Fatalf("turn %d: %d rows, want %d", turn, got, turn+1)
-		}
+	for _, asleep := range []bool{false, true} {
+		t.Run(whetherAsleep(asleep), func(t *testing.T) {
+			log := arialog.NewMemLog[message.Message]()
+			rows := miscounted{MemLog: arialog.NewMemLog[[]json.RawMessage](), by: 2}
+			memory := memoryOfEachTurn(asleep)
+			var rebuilt int
+			for turn := range 4 {
+				appendProjectionMessage(t, log, "body "+strconv.Itoa(turn))
+				cfg := catchUpTestConfig(log, rows)
+				cfg.Context, cfg.Provider = attemptContext(memory()), "test"
+				stats, err := CatchUp(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if stats.RepairedAt != 0 {
+					rebuilt++
+				}
+				if got := rows.MemLog.Len(); got != turn+1 {
+					t.Fatalf("turn %d: %d rows, want %d", turn, got, turn+1)
+				}
+			}
+			if want := map[bool]int{false: 1, true: 4}[asleep]; rebuilt != want {
+				t.Fatalf("rebuilt %d times over four turns, want %d", rebuilt, want)
+			}
+		})
 	}
-	if rebuilt != 1 {
-		t.Fatalf("rebuilt %d times over four turns, want once", rebuilt)
+}
+
+// Two figaros on the same channel, off by the same number: the brake of the
+// one does not stop the rebuild of the other.
+func TestTheBrakeOfOneFigaroDoesNotHoldAnother(t *testing.T) {
+	for _, figaro := range []string{"one", "two"} {
+		memory := &RowsMemory{}
+		log, rows := fiveRecords(t), miscounted{MemLog: arialog.NewMemLog[[]json.RawMessage](), by: 2}
+		for turn, want := range []bool{true, false} {
+			var stats CatchUpStats
+			if err := SendWhole(context.Background(), figaro, memory, quietBus{}, func(ctx context.Context, _ Bus) (err error) {
+				cfg := catchUpTestConfig(log, rows)
+				cfg.Context, cfg.Provider = ctx, "test"
+				stats, err = CatchUp(cfg)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if rebuilt := stats.RepairedAt != 0; rebuilt != want {
+				t.Errorf("figaro %s, turn %d: rebuilt %v, want %v", figaro, turn+1, rebuilt, want)
+			}
+		}
 	}
 }
 
@@ -707,7 +753,7 @@ func TestACountThatStaysWrongIsRebuiltOnce(t *testing.T) {
 func TestARightCountReleasesTheBrake(t *testing.T) {
 	log := arialog.NewMemLog[message.Message]()
 	mem := arialog.NewMemLog[[]json.RawMessage]()
-	ctx := attemptContext(ariaOfThisRun(t))
+	ctx := attemptContext(&RowsMemory{})
 	turn := func(by int) bool {
 		t.Helper()
 		appendProjectionMessage(t, log, "body")

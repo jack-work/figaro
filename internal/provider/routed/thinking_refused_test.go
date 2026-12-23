@@ -25,6 +25,16 @@ const thinkingRefusal = `{"type":"error","error":{"type":"invalid_request_error"
 // An auto route may send one request a turn. The refused turn fails, asks no
 // other route and says what to do; the next one leaves the thinking out.
 func TestAnAutoRouteLosesOneTurnToRefusedThinking(t *testing.T) {
+	kept := &provider.RowsMemory{}
+	t.Run("awake", func(t *testing.T) {
+		anAutoRouteAfterRefusedThinking(t, func() *provider.RowsMemory { return kept })
+	})
+	t.Run("asleep after each turn", func(t *testing.T) {
+		anAutoRouteAfterRefusedThinking(t, func() *provider.RowsMemory { return &provider.RowsMemory{} })
+	})
+}
+
+func anAutoRouteAfterRefusedThinking(t *testing.T, memory func() *provider.RowsMemory) {
 	raw, err := os.ReadFile("testdata/runtime-auto.json")
 	require.NoError(t, err)
 	var fixture struct {
@@ -81,7 +91,7 @@ func TestAnAutoRouteLosesOneTurnToRefusedThinking(t *testing.T) {
 
 	turn := func(text string) error {
 		say(message.RoleInput, text, "")
-		return p.Send(context.Background(), provider.SendInput{AriaID: id, FigLog: log, MaxTokens: 64,
+		return p.Send(context.Background(), provider.SendInput{AriaID: id, FigLog: log, MaxTokens: 64, RowsMemory: memory(),
 			Snapshot: form.FromMap(map[string]json.RawMessage{"system.model": json.RawMessage(`"fable-sol@auto"`)})}, &captureBus{})
 	}
 	err = turn("three")

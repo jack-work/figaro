@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"sync"
 
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/arialog"
@@ -63,8 +62,8 @@ func lookAtRows(cfg CatchUpConfig) (l rowsLook, err error) {
 	case !rows.Meets:
 		l.wrong = rowsUnjoined
 	case off == 0:
-		spentRebuilds.forget(cfg)
-	case spentRebuilds.on(cfg, off):
+		cfg.memory().releaseBrake(cfg.channel())
+	case cfg.memory().braked(cfg.channel(), off):
 	case off < 0:
 		l.wrong = rowsShort
 	default:
@@ -104,44 +103,9 @@ func judgeRows(cfg CatchUpConfig) (rowsLook, error) {
 	return again, err
 }
 
-type rebuildBrake struct{ off sync.Map }
-
-var spentRebuilds rebuildBrake
-
-type rowsKey struct{ aria, channel string }
-
-func rowsKeyOf(cfg CatchUpConfig) (rowsKey, bool) {
+func brakeIfStillOff(cfg CatchUpConfig) {
 	a := attemptOf(cfg.Context)
 	if a == nil {
-		return rowsKey{}, false
-	}
-	return rowsKey{a.aria, cfg.channel()}, true
-}
-
-func (b *rebuildBrake) on(cfg CatchUpConfig, off int) bool {
-	k, ok := rowsKeyOf(cfg)
-	if !ok {
-		return false
-	}
-	spent, held := b.off.Load(k)
-	return held && spent == off
-}
-
-func (b *rebuildBrake) hold(cfg CatchUpConfig, l rowsLook) {
-	if k, ok := rowsKeyOf(cfg); ok && l.unread == 0 {
-		b.off.Store(k, l.off)
-	}
-}
-
-func (b *rebuildBrake) forget(cfg CatchUpConfig) {
-	if k, ok := rowsKeyOf(cfg); ok {
-		b.off.Delete(k)
-	}
-}
-
-func (b *rebuildBrake) spend(cfg CatchUpConfig) {
-	k, ok := rowsKeyOf(cfg)
-	if !ok {
 		return
 	}
 	rows, err := arialog.ExtentOf(cfg.Translator)
@@ -152,7 +116,7 @@ func (b *rebuildBrake) spend(cfg CatchUpConfig) {
 	if rows.Rows == owed {
 		return
 	}
-	b.off.Store(k, rows.Rows-owed)
+	a.memory.brake(cfg.channel(), rows.Rows-owed)
 	slog.Error("translation rows are still off after a rebuild; they are sent as they are and not rebuilt again",
-		"aria", k.aria, "channel", k.channel, "rows", rows.Rows, "records", owed)
+		"aria", a.aria, "channel", cfg.channel(), "rows", rows.Rows, "records", owed)
 }

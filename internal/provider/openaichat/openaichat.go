@@ -159,7 +159,7 @@ func (p *Provider) authorize(req *http.Request, token string) {
 }
 
 func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
-	return provider.SendWhole(ctx, in.AriaID, bus, func(ctx context.Context, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
 		return p.send(ctx, in, bus)
 	})
 }
