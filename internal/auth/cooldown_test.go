@@ -349,6 +349,7 @@ func TestOnlyTheEndpointsOwnAnswerOpensIt(t *testing.T) {
 			_, err = w.cred("c@x").Resolve()
 			assert.NoError(t, err, "the next probe goes 20 s later")
 			assert.Equal(t, sent+1, w.count("x"))
+			assert.Zero(t, w.count("page"))
 		})
 	}
 }

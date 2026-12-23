@@ -358,9 +358,9 @@ func (o *OAuth) refreshConfidentialLocked(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("oauth refresh for %q: %w", o.Name, err)
 	}
-	tr, permanent, err := mintRefreshWithSecret(context.Background(), oauthClient(), o.conf.tokenURL, o.conf.clientID, secret, o.conf.refresh)
+	tr, permanent, err := mintRefreshWithSecret(context.Background(), oidcHTTP, o.conf.tokenURL, o.conf.clientID, secret, o.conf.refresh)
 	if err != nil && permanent && o.conf.prevRefresh != "" {
-		if retryTR, retryPerm, retryErr := mintRefreshWithSecret(context.Background(), oauthClient(), o.conf.tokenURL, o.conf.clientID, secret, o.conf.prevRefresh); retryErr == nil {
+		if retryTR, retryPerm, retryErr := mintRefreshWithSecret(context.Background(), oidcHTTP, o.conf.tokenURL, o.conf.clientID, secret, o.conf.prevRefresh); retryErr == nil {
 			tr, permanent, err = retryTR, false, nil
 		} else {
 			permanent = retryPerm

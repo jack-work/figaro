@@ -88,9 +88,9 @@ func Login(ctx context.Context, hushClient *hush.Client, cfg OAuthConfig, c Cons
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", UserAgent)
 
-	resp, err := tokenEndpoints.do(oauthClient(), req)
+	resp, err := tokenEndpoints.do(oidcHTTP, req)
 	if tokenEndpoints.outwaitProbe(ctx, err) {
-		resp, err = tokenEndpoints.do(oauthClient(), req)
+		resp, err = tokenEndpoints.do(oidcHTTP, req)
 	}
 	if err != nil {
 		return fmt.Errorf("token exchange: %w", err)

@@ -130,10 +130,17 @@ func (c *tokenCooldown) do(client *http.Client, req *http.Request) (*http.Respon
 	if err != nil {
 		return nil, err
 	}
-	resp, err := client.Do(req)
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := direct.Do(req)
 	if err != nil {
 		c.missed(ticket)
 		return nil, err
+	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		c.missed(ticket)
+		resp.Body.Close()
+		return nil, fmt.Errorf("token endpoint %s answered HTTP %d, a redirect, which is not followed", ticket.key, resp.StatusCode)
 	}
 	now := c.now()
 	if wait, limited := rateLimit(resp, now); limited {
@@ -396,9 +403,6 @@ func cooldownFile(key string) string {
 }
 
 func endpointAnswers(resp *http.Response) bool {
-	if resp.Request != nil && resp.Request.Response != nil {
-		return false
-	}
 	switch resp.StatusCode {
 	case http.StatusOK:
 		return true
