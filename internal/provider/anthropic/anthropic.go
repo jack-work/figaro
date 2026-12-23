@@ -663,6 +663,7 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 		reminders := append(patchBlocks, provider.StudyReminderTexts(msg, bound)...)
 		reminders = append(reminders, provider.ForkReminderTexts(msg, bound)...)
 		blocks = placeReminders(blocks, provider.JoinReminders(reminders))
+		blocks = placeReminders(blocks, provider.HandsFreeGuidance(msg))
 		if len(blocks) == 0 {
 			return nativeMessage{}, false
 		}
@@ -977,9 +978,6 @@ func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provide
 	if err != nil {
 		return err
 	}
-	if provider.SpokenTail(in.FigLog) {
-		projected = guideTailSeq(projected, provider.HandsFreeGuidance())
-	}
 
 	ctx, settle := provider.WatchFirstByte(ctx, provider.FirstByteTimeout(in.Snapshot))
 	defer func() { err = provider.NameStreamCut(settle(err), providerName) }()
@@ -1108,9 +1106,6 @@ func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput
 	req, rows, err := a.projectRequest(src, in.Snapshot, in.Tools, in.MaxTokens, oauth, model)
 	if err != nil {
 		return err
-	}
-	if provider.SpokenTail(in.FigLog) {
-		rows = guideTailSeq(rows, provider.HandsFreeGuidance())
 	}
 	label := a.TransportLabel
 	if label == "" {

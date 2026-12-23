@@ -187,9 +187,6 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if err != nil {
 		return err
 	}
-	if provider.SpokenTail(in.FigLog) {
-		guideTail(&req, provider.HandsFreeGuidance())
-	}
 	fitted, err := provider.ShapeRequest(p.Route.Name, provider.SliceRows(req.Messages, nil), in, p.Route.MaxRequestBytes, provider.ChatImages, func(r provider.RowSeq) provider.BodyFunc {
 		q := req
 		q.Messages, _ = provider.CollectRows(r)

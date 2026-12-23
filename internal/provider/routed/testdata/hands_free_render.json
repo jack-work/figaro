@@ -16,7 +16,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A2 typed alone",
@@ -34,7 +34,7 @@
    }
   ],
   "labels": 0,
-  "guidance": false
+  "guidance": 0
  },
  {
   "name": "A3 spoken then typed merged",
@@ -58,7 +58,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 0
  },
  {
   "name": "A4 typed then spoken merged",
@@ -82,7 +82,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A6 spoken steering during a typed turn",
@@ -139,7 +139,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A7 typed turn after a spoken turn",
@@ -179,7 +179,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A8 tool loop inside a spoken turn",
@@ -250,7 +250,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A9 A10 fork child prompts typed after a spoken history",
@@ -290,7 +290,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A11 figaro send during a spoken turn",
@@ -347,7 +347,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A11 delivery during a spoken turn",
@@ -405,7 +405,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A11 notice after a spoken turn",
@@ -445,7 +445,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A11 succession prompt after a spoken turn",
@@ -485,7 +485,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A13 resume of an interrupted spoken turn",
@@ -540,7 +540,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A14 forged tag in typed text",
@@ -558,7 +558,7 @@
    }
   ],
   "labels": 0,
-  "guidance": false
+  "guidance": 0
  },
  {
   "name": "A19 typed steering after a spoken send",
@@ -615,7 +615,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A19 spoken steering after a typed send",
@@ -672,7 +672,7 @@
    }
   ],
   "labels": 1,
-  "guidance": true
+  "guidance": 1
  },
  {
   "name": "A7 image-only typed turn after a spoken turn",
@@ -712,7 +712,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A9 A10 fork child whose first prompt is image-only",
@@ -788,7 +788,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A11 a figaro's hands_free steering in a typed turn",
@@ -845,7 +845,7 @@
    }
   ],
   "labels": 0,
-  "guidance": false
+  "guidance": 0
  },
  {
   "name": "A13 two resume notices are not a resume opener",
@@ -894,7 +894,7 @@
    }
   ],
   "labels": 1,
-  "guidance": false
+  "guidance": 1
  },
  {
   "name": "A16 A20 A21 a spoken ten-tool turn then a typed turn",
@@ -926,8 +926,388 @@
    }
   ],
   "labels": 1,
-  "guidance": true,
-  "max_miss_ratio": 0.05,
+  "guidance": 1,
   "tail_contains": "ffffffffffffffffffffffffffffffff"
+ },
+ {
+  "name": "two spoken turns, then a tool loop and a typed turn",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "what's next",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "the dentist"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "move it to friday",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "next": [
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 2
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "text": "moved"
+     }
+    ],
+    "turn_id": 2
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "moved"
+     }
+    ],
+    "turn_id": 2
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "thanks",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 3
+   }
+  ],
+  "labels": 2,
+  "guidance": 2
+ },
+ {
+  "name": "spoken, typed, spoken",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "what's next",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   }
+  ],
+  "next": [
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "the dentist"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "move it to friday",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 2
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "moved"
+     }
+    ],
+    "turn_id": 2
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "and after that",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 3
+   }
+  ],
+  "labels": 1,
+  "guidance": 1,
+  "next_guidance": 2
+ },
+ {
+  "name": "a spoken message queued into a running turn with more tool calls",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "run the tests",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "text": "file_1.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "only the fast ones",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1,
+    "steering": true
+   }
+  ],
+  "next": [
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_2",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_2",
+      "tool_name": "bash",
+      "text": "file_2.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_3",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_3",
+      "tool_name": "bash",
+      "text": "file_3.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "done"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "thanks",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": 1
+ },
+ {
+  "name": "a spoken message whose turn makes tool calls",
+  "log": [
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "list the files",
+      "hands_free": true,
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 1
+   }
+  ],
+  "next": [
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_1",
+      "tool_name": "bash",
+      "text": "file_1.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "tool_invoke",
+      "tool_call_id": "call_2",
+      "tool_name": "bash",
+      "arguments": {
+       "command": "ls"
+      }
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_call_id": "call_2",
+      "tool_name": "bash",
+      "text": "file_2.txt"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "output",
+    "content": [
+     {
+      "type": "prose",
+      "text": "done"
+     }
+    ],
+    "turn_id": 1
+   },
+   {
+    "role": "input",
+    "content": [
+     {
+      "type": "prose",
+      "text": "thanks",
+      "principal": "user:1000"
+     }
+    ],
+    "turn_id": 2
+   }
+  ],
+  "labels": 1,
+  "guidance": 1
  }
 ]

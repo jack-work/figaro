@@ -290,9 +290,6 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if src == nil {
 		return fmt.Errorf("empty context")
 	}
-	if provider.SpokenTail(in.FigLog) {
-		src = provider.MapTailRow(src, guideRow)
-	}
 
 	model := p.resolveModel(in.Snapshot)
 	if strings.TrimSpace(model) == "" {

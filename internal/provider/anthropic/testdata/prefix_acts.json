@@ -201,37 +201,37 @@
   ]},
  {"name": "a tool loop in a spoken turn",
   "steps": [
-   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "tool", "end"], "thinking": 2, "refused": 2},
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "tool", "end"], "thinking": 2},
    {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
   ]},
  {"name": "a typed turn after a spoken one, then a spoken one",
   "steps": [
    {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["end"], "thinking": 0},
-   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 2},
    {"prompt": {"text": "and the docs", "hands_free": true}, "answers": ["tool", "end"], "thinking": 4},
    {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 6}
   ]},
  {"name": "a spoken word in a typed turn",
   "steps": [
    {"prompt": {"text": "list the files"}, "answers": ["tool"], "thinking": 0},
-   {"steering": true, "prompt": {"text": "no, the other folder", "hands_free": true}, "answers": ["tool", "end"], "thinking": 2, "refused": 2},
+   {"steering": true, "prompt": {"text": "no, the other folder", "hands_free": true}, "answers": ["tool", "end"], "thinking": 2},
    {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
   ]},
  {"name": "a typed word in a spoken turn",
   "steps": [
    {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool"], "thinking": 0},
-   {"steering": true, "prompt": {"text": "no, the other folder"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"steering": true, "prompt": {"text": "no, the other folder"}, "answers": ["tool", "end"], "thinking": 2},
    {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
   ]},
  {"name": "a spoken turn is stopped and resumed",
   "steps": [
    {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "stopped"], "thinking": 0},
-   {"prompt": {"text": "the daemon restarted", "sender": "angelus"}, "answers": ["tool", "end"], "thinking": 2, "refused": 1},
+   {"prompt": {"text": "the daemon restarted", "sender": "angelus"}, "answers": ["tool", "end"], "thinking": 2},
    {"prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 4}
   ]},
  {"name": "spoken words stored without the guidance, by 0.104.7 to 0.104.9",
   "steps": [
-   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "end"], "thinking": 1, "refused": 2},
+   {"prompt": {"text": "list the files", "hands_free": true}, "answers": ["tool", "end"], "thinking": 1},
    {"drop_guidance": true, "refused": 1, "prompt": {"text": "and now the tests"}, "answers": ["tool", "end"], "thinking": 1},
    {"prompt": {"text": "third"}, "answers": ["tool", "end"], "thinking": 3}
   ]}

@@ -178,6 +178,9 @@ func encodeMessage(msg message.Message, reminders []string) ([]Content, error) {
 			}
 		}
 		parts = placeReminders(parts, reminders)
+		if g := provider.HandsFreeGuidance(msg); g != "" {
+			parts = placeReminders(parts, []string{g})
+		}
 		parts = resultsFirstParts(parts)
 		if len(parts) == 0 {
 			return nil, nil
@@ -844,17 +847,4 @@ func bodyFuncCodeAssist(model string, ca CodeAssistConfig, frame GenerateRequest
 		_, err := w.Write([]byte{'}'})
 		return err
 	}
-}
-
-func guideRow(row json.RawMessage) json.RawMessage {
-	var c Content
-	if json.Unmarshal(row, &c) != nil || c.Role != "user" || len(c.Parts) == 0 {
-		return row
-	}
-	c.Parts = resultsFirstParts(placeReminders(c.Parts, []string{provider.HandsFreeGuidance()}))
-	guided, err := json.Marshal(c)
-	if err != nil {
-		return row
-	}
-	return guided
 }

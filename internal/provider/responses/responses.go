@@ -245,9 +245,6 @@ func (p *Provider) sendWithToken(
 	if len(input) == 0 {
 		return fmt.Errorf("responses: empty context")
 	}
-	if provider.SpokenTail(in.FigLog) {
-		guideTail(input, provider.HandsFreeGuidance())
-	}
 	breakpoints := 0
 	if !p.disablePromptCacheBreakpoints {
 		input, breakpoints = markPromptCacheBreakpoint(input)
@@ -964,6 +961,9 @@ func encodeResponseMessage(
 	if joined != "" {
 		userContent = append(userContent, responseContent{Type: "input_text", Text: joined})
 	}
+	if g := provider.HandsFreeGuidance(msg); g != "" {
+		userContent = append(userContent, responseContent{Type: "input_text", Text: g})
+	}
 
 	if len(userContent) > 0 {
 		raw, err := marshalResponseItem(responseMessage("user", userContent))
@@ -1394,26 +1394,4 @@ func encodeEntry(msg message.Message, snap form.Snapshot, templates *template.Te
 		return nil, fmt.Errorf("responses: encode message %d: %w", msg.LogicalTime, err)
 	}
 	return encoded, nil
-}
-
-func guideTail(input []json.RawMessage, text string) {
-	n := len(input)
-	if n == 0 {
-		return
-	}
-	var item responseInputItem
-	if json.Unmarshal(input[n-1], &item) != nil {
-		return
-	}
-	switch {
-	case item.Type == "message" && item.Role == "user":
-		item.Content = append(item.Content, responseContent{Type: "input_text", Text: text})
-	case item.Type == "function_call_output":
-		item.Output += "\n\n" + text
-	default:
-		return
-	}
-	if raw, err := marshalResponseItem(item); err == nil {
-		input[n-1] = raw
-	}
 }

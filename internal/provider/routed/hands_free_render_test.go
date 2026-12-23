@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -34,8 +35,8 @@ type handsFreeRenderRow struct {
 	Loop         *handsFreeLoop    `json:"loop"`
 	Next         []message.Message `json:"next"`
 	Labels       int               `json:"labels"`
-	Guidance     bool              `json:"guidance"`
-	MaxMissRatio float64           `json:"max_miss_ratio"`
+	Guidance     int               `json:"guidance"`
+	NextGuidance *int              `json:"next_guidance"`
 	TailContains string            `json:"tail_contains"`
 }
 
@@ -66,9 +67,9 @@ const (
 var cacheControlField = regexp.MustCompile(`,?"cache_control":\{[^}]*\}`)
 
 // Defends A1-A21 on every renderer: the neutral label sits on each spoken
-// block, the style guidance only on the newest input of a turn whose newest
-// speaker spoke, the guidance never adds a message, never carries a cache
-// marker, and costs the next request about one message of shared prefix.
+// block, the style guidance in each input whose newest speaker spoke, and it
+// stays there: it never adds a message, and every later request begins with
+// all that the one before it sent.
 func TestHandsFreeRenderRows(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "hands_free_render.json"))
 	if err != nil {
@@ -93,17 +94,8 @@ func TestHandsFreeRenderRows(t *testing.T) {
 				if n := strings.Count(stringLeaves(decoded(t, got)), handsFreeLabelTag); n != row.Labels {
 					t.Errorf("%d labels, want %d", n, row.Labels)
 				}
-				var at []int
-				for i, m := range got {
-					if strings.Contains(stringLeaves(decoded(t, []json.RawMessage{m})), handsFreeGuidanceTag) {
-						at = append(at, i)
-					}
-				}
-				switch {
-				case !row.Guidance && len(at) > 0:
-					t.Errorf("guidance in messages %v, want none", at)
-				case row.Guidance && (len(at) != 1 || at[0] != len(got)-1):
-					t.Errorf("guidance in messages %v, want only the last (%d)", at, len(got)-1)
+				if guided := countGuidance(t, got); guided != row.Guidance {
+					t.Errorf("%d times the guidance, want %d", guided, row.Guidance)
 				}
 				last := got[len(got)-1]
 				if row.TailContains != "" && !strings.Contains(string(last), row.TailContains) {
@@ -113,7 +105,7 @@ func TestHandsFreeRenderRows(t *testing.T) {
 					t.Errorf("a top-level text block in a results-only message: %s", last)
 				}
 				if wire.marks {
-					checkMarks(t, got, row.Guidance)
+					checkMarks(t, got)
 				}
 				if len(row.Next) > 0 {
 					checkNext(t, wire, log, row, got)
@@ -123,54 +115,50 @@ func TestHandsFreeRenderRows(t *testing.T) {
 	}
 }
 
-func checkMarks(t *testing.T, msgs []json.RawMessage, guided bool) {
+func checkMarks(t *testing.T, msgs []json.RawMessage) {
 	t.Helper()
-	marked := 0
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case []any:
-			for _, e := range x {
-				walk(e)
-			}
-		case map[string]any:
-			if _, ok := x["cache_control"]; ok {
-				marked++
-				if strings.Contains(stringLeaves(x), handsFreeGuidanceTag) {
-					t.Errorf("a cache marker sits on the guided block")
-				}
-			}
-			for _, e := range x {
-				walk(e)
-			}
-		}
-	}
-	walk(decoded(t, msgs))
-	if guided && marked == 0 {
+	if !bytes.Contains(msgs[len(msgs)-1], []byte(`"cache_control"`)) {
 		t.Error("the tail cache marker was lost")
 	}
 }
 
+func countGuidance(t *testing.T, msgs []json.RawMessage) int {
+	t.Helper()
+	guided := 0
+	for i, m := range msgs {
+		said := stringLeaves(decoded(t, []json.RawMessage{m}))
+		n := strings.Count(said, handsFreeGuidanceTag)
+		guided += n
+		if n > strings.Count(said, handsFreeLabelTag) {
+			t.Errorf("guidance in message %d without the spoken words: %s", i, m)
+		}
+	}
+	return guided
+}
+
 func checkNext(t *testing.T, wire handsFreeWire, log []message.Message, row handsFreeRenderRow, got []json.RawMessage) {
 	t.Helper()
-	next := renderHandsFree(t, wire, append(append([]message.Message(nil), log...), row.Next...))
-	if !bytes.Equal(unmarkedRow(got[0]), unmarkedRow(next[0])) {
-		t.Errorf("the spoken block changed in the next request:\n%s\n%s", got[0], next[0])
+	for n, m := range row.Next {
+		if m.Role == message.RoleOutput {
+			continue
+		}
+		next := renderHandsFree(t, wire, append(append([]message.Message(nil), log...), row.Next[:n+1]...))
+		if len(next) <= len(got) {
+			t.Fatalf("%d messages in the next request, %d in the one before", len(next), len(got))
+		}
+		for i := range got {
+			if !reflect.DeepEqual(decoded(t, []json.RawMessage{unmarkedRow(got[i])}), decoded(t, []json.RawMessage{unmarkedRow(next[i])})) {
+				t.Errorf("message %d changed in the next request:\n%s\n%s", i, got[i], next[i])
+			}
+		}
+		got = next
 	}
-	if strings.Contains(stringLeaves(decoded(t, next)), handsFreeGuidanceTag) {
-		t.Error("the next, typed turn still carries the guidance")
+	want := row.Guidance
+	if row.NextGuidance != nil {
+		want = *row.NextGuidance
 	}
-	a, b := unmarkedRow(joinRows(got)), unmarkedRow(joinRows(next))
-	shared := 0
-	for shared < len(a) && shared < len(b) && a[shared] == b[shared] {
-		shared++
-	}
-	miss := len(a) - shared
-	if limit := len(unmarkedRow(got[len(got)-1])); miss >= limit {
-		t.Errorf("%d bytes stop being a shared prefix, more than the guided message (%d)", miss, limit)
-	}
-	if row.MaxMissRatio > 0 && float64(miss) > row.MaxMissRatio*float64(len(a)) {
-		t.Errorf("%d of %d bytes stop being a shared prefix, over %.2f", miss, len(a), row.MaxMissRatio)
+	if n := countGuidance(t, got); n != want {
+		t.Errorf("%d times the guidance in the last request, want %d", n, want)
 	}
 }
 
@@ -231,14 +219,6 @@ func typedTwin(log []message.Message) []message.Message {
 }
 
 func unmarkedRow(b []byte) []byte { return cacheControlField.ReplaceAll(b, nil) }
-
-func joinRows(rows []json.RawMessage) []byte {
-	out := make([][]byte, len(rows))
-	for i, r := range rows {
-		out[i] = r
-	}
-	return bytes.Join(out, []byte(","))
-}
 
 func decoded(t *testing.T, rows []json.RawMessage) []any {
 	t.Helper()
