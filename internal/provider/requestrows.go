@@ -60,6 +60,9 @@ func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Co
 			return ctx.Err()
 		}
 		if !again {
+			if pinned && !a.rebuild {
+				rowsLostPinned.remember(ariaID, lost.Channel)
+			}
 			slog.Error("the turn fails: its request would lack a translation row",
 				"aria", ariaID, "provider", lost.Provider, "after_figaro_lt", lost.FigaroLT, "attempts", n)
 			return lost

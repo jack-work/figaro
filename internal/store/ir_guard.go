@@ -98,6 +98,8 @@ func (l *figIRLog) TailAfter(lt uint64) ([]arialog.Entry[message.Message], int) 
 	return arialog.TailAfter(l.Log, lt)
 }
 
+func (l *figIRLog) Extent() (arialog.Extent[message.Message], error) { return arialog.ExtentOf(l.Log) }
+
 func (l *figIRLog) HidesOwnRows() bool { return arialog.ViewHidesOwnRows(l.Log) }
 
 func (l *figIRLog) TailSnapshot(n int) []arialog.Entry[message.Message] {

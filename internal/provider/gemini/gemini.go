@@ -509,7 +509,7 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 		return arialog.NewMemLog[[]json.RawMessage](), nil
 	}
 	if !p.invalidateIfStale(s) {
-		return nil, fmt.Errorf("gemini translator log invalidation failed")
+		return nil, fmt.Errorf("gemini: %w", provider.ErrRowsUnchecked)
 	}
 	p.mu.Lock()
 	p.cache = s

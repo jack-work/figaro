@@ -95,45 +95,29 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 		}
 	}
 
-	var watermark uint64
-	if tail, ok := cfg.Translator.PeekTail(); ok {
-		watermark = tail.FigaroLT
-		if tail.FigaroHash != "" {
-			if at, ok := cfg.Log.Lookup(watermark); ok {
-				if have, err := arialog.FigaroHash(at.Payload); err == nil && have != tail.FigaroHash {
-					if cerr := cfg.Translator.Clear(); cerr != nil {
-						return stats, fmt.Errorf("clear misaligned rows at %d: %w", watermark, cerr)
-					}
-					watermark = 0
-				}
-			}
-		}
+	seen, err := judgeRows(cfg)
+	if err != nil {
+		return stats, err
 	}
-	cfg.phase("peeked")
-	entries, total := arialog.TailAfter(cfg.Log, watermark)
-	cfg.phase("tail_read")
-	if watermark > 0 && arialog.VerifyOnce(cfg.Translator) {
-		cfg.phase("verifying")
-		if owed := total - len(entries) - genesisBelow(cfg.Log, watermark); cfg.Translator.Len() != owed {
-			if gap, cut, found := firstGap(cfg, watermark); found {
-				tail, _ := cfg.Translator.PeekTail()
-				rowsCut, from := tail.LT-cut+1, watermark
-				switch err := cfg.Translator.TruncateFrom(cut); {
-				case errors.Is(err, arialog.ErrBelowForkBase):
-					rowsCut, watermark = uint64(cfg.Translator.Len()), 0
-					if cerr := cfg.Translator.Clear(); cerr != nil {
-						return stats, fmt.Errorf("clear rows with a hole at %d: %w", gap, cerr)
-					}
-				case err != nil:
-					return stats, fmt.Errorf("cut rows with a hole at %d: %w", gap, err)
-				default:
-					watermark = gap - 1
-				}
-				slog.Warn("translator rows have a hole; re-deriving from the fig IR",
-					"figaro_lt", gap, "watermark", from, "rows_cut", rowsCut)
-				stats.RepairedAt = gap
-				entries, total = arialog.TailAfter(cfg.Log, watermark)
+	watermark, entries, total := seen.watermark, seen.entries, seen.total
+	if seen.wrong != rowsWhole {
+		cfg.phase("repairing")
+		if watermark, stats.RepairedAt, err = repairRows(cfg, seen.wrong, watermark); err != nil {
+			return stats, err
+		}
+		if stats.RepairedAt == 0 {
+			spentRebuilds.hold(cfg, seen)
+			slog.Warn("fewer translator rows than records, and every record that reads has its row; nothing is cleared",
+				"provider", cfg.Provider, "rows", seen.have, "off", seen.off, "watermark", watermark)
+		} else {
+			level, what := slog.LevelWarn, "translator rows are damaged; re-deriving from the fig IR"
+			if watermark != 0 && cfg.Translator.Len() == seen.have-1 {
+				level, what = slog.LevelDebug, "the newest row stood over records that had none yet; deriving them"
 			}
+			slog.Log(context.Background(), level, what,
+				"provider", cfg.Provider, "why", string(seen.wrong), "rows", seen.have,
+				"figaro_lt", stats.RepairedAt, "watermark", seen.watermark)
+			entries, total = arialog.TailAfter(cfg.Log, watermark)
 		}
 	}
 	if tail, ok := cfg.Translator.PeekTail(); ok && tail.FigaroLT > watermark {
@@ -151,6 +135,13 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 	cfg.phase("verified")
 	stats.Entries = total
 	stats.Visited = len(entries)
+	if stats.RepairedAt != 0 && watermark == 0 {
+		defer func() {
+			if err == nil {
+				spentRebuilds.spend(cfg)
+			}
+		}()
+	}
 	if len(entries) == 0 {
 		return stats, nil
 	}
@@ -247,6 +238,27 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 	return stats, failed
 }
 
+func repairRows(cfg CatchUpConfig, wrong rowsWrong, watermark uint64) (trusted, repairedAt uint64, err error) {
+	if wrong == rowsShort {
+		if gap, cut, found := firstGap(cfg, watermark); found {
+			switch err := cfg.Translator.TruncateFrom(cut); {
+			case err == nil:
+				return gap - 1, gap, nil
+			case !errors.Is(err, arialog.ErrBelowForkBase):
+				return 0, 0, fmt.Errorf("cut rows with a hole at %d: %w", gap, err)
+			}
+			repairedAt = gap
+		} else {
+			return watermark, 0, nil
+		}
+	}
+	if err := cfg.Translator.Clear(); err != nil {
+		return 0, 0, fmt.Errorf("clear damaged rows (%s): %w", wrong, err)
+	}
+	rowsLostPinned.spend(cfg)
+	return 0, max(repairedAt, 1), nil
+}
+
 func SeedLT(rows arialog.Log[[]json.RawMessage]) uint64 {
 	tail, ok := rows.PeekTail()
 	if !ok {
@@ -314,12 +326,17 @@ func firstGap(cfg CatchUpConfig, watermark uint64) (gap, cut uint64, found bool)
 
 func carriesBlocks(msg message.Message) bool { return msg.Role == message.RoleInput }
 
+var ErrRowsUnchecked = errors.New("the translation rows did not open to check which model they are for; nothing was sent, and asking again is safe")
+
 func ClearStaleTranslationCache(rows arialog.Log[[]json.RawMessage], fingerprint string) (string, bool, error) {
-	entry, ok := rows.PeekTail()
-	if !ok || entry.Fingerprint == "" || entry.Fingerprint == fingerprint {
+	held, err := arialog.ExtentOf(rows)
+	if err != nil {
+		return "", false, fmt.Errorf("read the fingerprint of the rows: %w", err)
+	}
+	if !held.TailReads || held.Tail.Fingerprint == "" || held.Tail.Fingerprint == fingerprint {
 		return "", false, nil
 	}
-	return entry.Fingerprint, true, rows.Clear()
+	return held.Tail.Fingerprint, true, rows.Clear()
 }
 
 func maxVersion(a, b uint64) uint64 {

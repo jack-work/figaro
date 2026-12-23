@@ -530,7 +530,7 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 	fingerprint := p.fingerprintFor(p.model)
 	if p.cache != nil {
 		if !p.invalidateCache(p.cache, fingerprint) {
-			return nil, fmt.Errorf("responses cache invalidation failed for %s", aria)
+			return nil, fmt.Errorf("responses: %w", provider.ErrRowsUnchecked)
 		}
 		return p.cache, nil
 	}
@@ -539,7 +539,7 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 		return nil, fmt.Errorf("responses open translator log: %w", err)
 	}
 	if !p.invalidateCache(cache, fingerprint) {
-		return nil, fmt.Errorf("responses translator log invalidation failed")
+		return nil, fmt.Errorf("responses: %w", provider.ErrRowsUnchecked)
 	}
 	p.cache = cache
 	return cache, nil
@@ -547,6 +547,9 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 
 func (p *Provider) invalidateCache(cache arialog.Log[[]json.RawMessage], fingerprint string) bool {
 	_, _, err := provider.ClearStaleTranslationCache(cache, fingerprint)
+	if err != nil {
+		slog.Warn("responses clear stale cache", "current", fingerprint, "err", err)
+	}
 	return err == nil
 }
 

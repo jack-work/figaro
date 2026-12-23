@@ -106,7 +106,7 @@ func (a *Anthropic) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error
 		return nil, fmt.Errorf("anthropic open translator log: %w", err)
 	}
 	if !a.invalidateIfStale(s) {
-		return nil, fmt.Errorf("anthropic translator log invalidation failed")
+		return nil, fmt.Errorf("anthropic: %w", provider.ErrRowsUnchecked)
 	}
 	a.cache = s
 	return s, nil

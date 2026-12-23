@@ -1,7 +1,9 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"sync"
 
@@ -60,6 +62,12 @@ func (ch *channel) setLog(l *log.Log) {
 	ch.openMu.Lock()
 	defer ch.openMu.Unlock()
 	ch.lg, ch.openErr = l, nil
+}
+
+func (ch *channel) forgetFailedOpen() {
+	ch.openMu.Lock()
+	defer ch.openMu.Unlock()
+	ch.openErr = nil
 }
 
 func (ch *channel) opened() *log.Log {
@@ -299,6 +307,7 @@ func (x *XWAL) OpenChannel(name string) error {
 	if ch == nil {
 		return nil
 	}
+	ch.forgetFailedOpen()
 	_, err := ch.Log()
 	return err
 }
@@ -313,6 +322,62 @@ func (x *XWAL) ChannelForkBase(name string) (uint64, bool) {
 		return 0, false
 	}
 	return l.ForkBase(), true
+}
+
+func seamsOf(l *log.Log) []uint64 {
+	var seams []uint64
+	for d := l.Disk(); d != nil && d.Parent() != nil; d = d.Parent() {
+		base := d.ForkBase()
+		if base <= 1 {
+			break
+		}
+		if len(seams) == 0 || base < seams[len(seams)-1] {
+			seams = append(seams, base)
+		}
+	}
+	return seams
+}
+
+func unreadable(broken *fs.PathError) error {
+	if broken == nil {
+		return nil
+	}
+	return broken
+}
+
+func (x *XWAL) InheritedMeetsOwn(name string) (bool, error) {
+	ch := x.channel(name)
+	if ch == nil {
+		return true, nil
+	}
+	l, err := ch.Log()
+	if err != nil {
+		return false, err
+	}
+	var broken *fs.PathError
+	mainLT := func(idx uint64) (uint64, bool) {
+		frame, err := l.Read(idx)
+		if err != nil {
+			errors.As(err, &broken)
+			return 0, false
+		}
+		m, err := decodeMainLT(frame, ch.verified)
+		return m, err == nil
+	}
+	last := l.LastIndex()
+	for _, seam := range seamsOf(l) {
+		below, ok := mainLT(seam - 1)
+		if !ok {
+			return false, unreadable(broken)
+		}
+		if last < seam {
+			continue
+		}
+		if above, ok := mainLT(seam); !ok || below >= above {
+			return false, unreadable(broken)
+		}
+	}
+	return true, nil
 }
 
 func (x *XWAL) Channels() []ChannelInfo {

@@ -367,7 +367,7 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 		return nil, fmt.Errorf("openaichat open translator log: %w", err)
 	}
 	if !p.invalidateIfStale(s) {
-		return nil, fmt.Errorf("openaichat translator log invalidation failed")
+		return nil, fmt.Errorf("openaichat: %w", provider.ErrRowsUnchecked)
 	}
 	p.mu.Lock()
 	p.cache = s

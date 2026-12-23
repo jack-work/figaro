@@ -62,7 +62,7 @@ func TestAHoleIsRepairedFromTheGap(t *testing.T) {
 			t.Fatalf("row %d: lt=%d payload=%s, want lt=%d %s", i, r.FigaroLT, r.Payload[0], all[i].FigaroLT, all[i].Payload[0])
 		}
 	}
-	steady, err := CatchUp(countingConfig(log, &freshHandle{MemLog: rows}, &calls))
+	steady, err := CatchUp(countingConfig(log, rows, &calls))
 	if err != nil {
 		t.Fatal(err)
 	}

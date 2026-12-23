@@ -5,7 +5,9 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -466,6 +468,36 @@ func (l *xwalLog[T]) ForkBase() (uint64, bool) {
 		return nil
 	})
 	return base, found
+}
+
+func (l *xwalLog[T]) Extent() (e arialog.Extent[T], err error) {
+	err = l.openOnce(func(xw *xwal.XWAL) error {
+		if err := xw.OpenChannel(l.channel); err != nil {
+			return err
+		}
+		e.Meets = true
+		if !l.isMain {
+			if e.Meets, err = xw.InheritedMeetsOwn(l.channel); err != nil {
+				return err
+			}
+		}
+		first, last, ok := channelBounds(xw, l.channel)
+		if !ok {
+			return nil
+		}
+		e.Rows = int(last-first) + 1
+		r, err := xw.ReadAt(l.channel, last)
+		if err != nil {
+			var broken *fs.PathError
+			if errors.As(err, &broken) {
+				return err
+			}
+			return nil
+		}
+		e.Tail, e.TailReads = decodeRecord[T](r)
+		return nil
+	})
+	return e, err
 }
 
 func (l *xwalLog[T]) PeekTail() (arialog.Entry[T], bool) {

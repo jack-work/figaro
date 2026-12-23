@@ -161,7 +161,6 @@ func TestCatchUpFillsAHoleBelowTheWatermark(t *testing.T) {
 		t.Fatalf("fixture wrote %d rows", len(all))
 	}
 	missing := all[3].FigaroLT
-	// A fresh handle stands in for a restart: the once flag lives on it.
 	rows = arialog.NewMemLog[[]json.RawMessage]()
 	cfg = catchUpTestConfig(log, rows)
 	for _, r := range all {
@@ -193,47 +192,38 @@ func TestCatchUpFillsAHoleBelowTheWatermark(t *testing.T) {
 	}
 }
 
-// store.VerifyOnce answers true once per handle; asking consumes it, so each
-// half of this test gets its own log.
-func TestCatchUpChecksForHolesOncePerLog(t *testing.T) {
-	t.Run("an empty translator is not checked", func(t *testing.T) {
-		log := arialog.NewMemLog[message.Message]()
-		rows := arialog.NewMemLog[[]json.RawMessage]()
-		for i := range 4 {
-			appendProjectionMessage(t, log, "body "+strconv.Itoa(i))
-		}
-		cfg := catchUpTestConfig(log, rows)
+// The check runs on every turn: damage that comes after the first turn on one
+// open log is healed on the next.
+func TestCatchUpChecksTheRowsOnEveryTurn(t *testing.T) {
+	log := arialog.NewMemLog[message.Message]()
+	rows := arialog.NewMemLog[[]json.RawMessage]()
+	for i := range 4 {
+		appendProjectionMessage(t, log, "body "+strconv.Itoa(i))
+	}
+	cfg := catchUpTestConfig(log, rows)
+	for range 2 {
 		if _, err := CatchUp(cfg); err != nil {
 			t.Fatal(err)
 		}
-		if !arialog.VerifyOnce(cfg.Translator) {
-			t.Fatal("an empty translator was checked for holes")
-		}
-	})
-
-	t.Run("a translator with rows is checked once", func(t *testing.T) {
-		log := arialog.NewMemLog[message.Message]()
-		rows := arialog.NewMemLog[[]json.RawMessage]()
-		for i := range 4 {
-			appendProjectionMessage(t, log, "body "+strconv.Itoa(i))
-		}
-		cfg := catchUpTestConfig(log, rows)
-		if _, err := CatchUp(cfg); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := CatchUp(cfg); err != nil {
-			t.Fatal(err)
-		}
-		if arialog.VerifyOnce(cfg.Translator) {
-			t.Fatal("the log was not marked checked")
-		}
-		appendProjectionMessage(t, log, "another")
-		stats, err := CatchUp(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if stats.Visited != 1 {
-			t.Fatalf("visited=%d after the check, want 1: the watermark path is the hot one", stats.Visited)
-		}
-	})
+	}
+	tail, _ := rows.PeekTail()
+	if _, err := rows.Append(arialog.Entry[[]json.RawMessage]{
+		FigaroLT: tail.FigaroLT, Payload: tail.Payload, FigaroHash: tail.FigaroHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := CatchUp(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows.Len(); got != 4 || stats.RepairedAt == 0 {
+		t.Fatalf("rows=%d repaired=%d after a surplus row, want 4 rows and a repair", got, stats.RepairedAt)
+	}
+	appendProjectionMessage(t, log, "another")
+	if stats, err = CatchUp(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if stats.Visited != 1 || stats.RepairedAt != 0 {
+		t.Fatalf("visited=%d repaired=%d on a healthy log, want 1/0", stats.Visited, stats.RepairedAt)
+	}
 }
