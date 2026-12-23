@@ -673,17 +673,21 @@ func (h *Hierarchy) annotate(moves []Move) {
 }
 
 func (h *Hierarchy) drawnBelow(node, ancestor string) bool {
+	return standsBelow(h.eng.Drawn, node, ancestor)
+}
+
+func standsBelow(parentOf func(string) (string, bool), node, ancestor string) bool {
 	if ancestor == "" {
 		return false
 	}
 	seen := map[string]bool{node: true}
-	at, _ := h.eng.Drawn(node)
+	at, _ := parentOf(node)
 	for at != "" && !seen[at] {
 		if at == ancestor {
 			return true
 		}
 		seen[at] = true
-		at, _ = h.eng.Drawn(at)
+		at, _ = parentOf(at)
 	}
 	return false
 }
@@ -955,30 +959,28 @@ func (h *Hierarchy) deriveDelete(id string, recursive bool) ([]string, []Move, e
 	for _, t := range taken {
 		doomed[t] = true
 	}
-	var moves []Move
-	homed := map[string]bool{}
-	rehome := func(orphan string) {
-		if homed[orphan] {
-			return
+	orphans := h.eng.StorageOrphans(id)
+	for child, up := range h.eng.Overrides() {
+		if !doomed[child] && doomed[up] {
+			orphans = append(orphans, child)
 		}
-		homed[orphan] = true
+	}
+	return taken, h.rehome(orphans, doomed, newOverlay(h.eng)), nil
+}
+
+func (h *Hierarchy) rehome(orphans []string, doomed map[string]bool, tree *overlay) []Move {
+	orphans = slices.Compact(slices.Sorted(slices.Values(orphans)))
+	moves := make([]Move, 0, len(orphans))
+	for _, orphan := range orphans {
 		from, _ := h.eng.Drawn(orphan)
 		to := from
 		if doomed[from] || !h.fits(orphan, from) {
-			to = h.home(orphan, doomed)
+			to = h.home(orphan, doomed, tree)
 		}
+		tree.set(orphan, to)
 		moves = append(moves, Move{Node: orphan, From: from, To: to, Tree: Drawn, Rehome: true})
 	}
-	for child, up := range h.eng.Overrides() {
-		if !doomed[child] && doomed[up] {
-			rehome(child)
-		}
-	}
-	for _, orphan := range h.eng.StorageOrphans(id) {
-		rehome(orphan)
-	}
-	sort.Slice(moves, func(i, j int) bool { return moves[i].Node < moves[j].Node })
-	return taken, moves, nil
+	return moves
 }
 
 func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Move, error) {
@@ -995,27 +997,20 @@ func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Mo
 	kids := slices.Clone(h.eng.DrawnChildren(id))
 	sort.Strings(kids)
 	var moves []Move
-	lifted := map[string]bool{}
+	tree := newOverlay(h.eng)
 	for _, kid := range kids {
 		to := parent
 		if to == "" {
 			to = h.stumpOf(kid)
 		}
-		lifted[kid] = true
+		tree.set(kid, to)
 		moves = append(moves, Move{Node: kid, From: id, To: to, Tree: Drawn, Lift: true})
 	}
 	if op == Kill {
-		for _, orphan := range h.eng.StorageOrphans(id) {
-			if lifted[orphan] {
-				continue
-			}
-			from, _ := h.eng.Drawn(orphan)
-			to := from
-			if !h.fits(orphan, from) {
-				to = h.home(orphan, map[string]bool{id: true})
-			}
-			moves = append(moves, Move{Node: orphan, From: from, To: to, Tree: Drawn, Rehome: true})
-		}
+		orphans := slices.DeleteFunc(slices.Clone(h.eng.StorageOrphans(id)), func(orphan string) bool {
+			return slices.Contains(kids, orphan) || !standsBelow(h.eng.Stored, orphan, id)
+		})
+		moves = append(moves, h.rehome(orphans, map[string]bool{id: true}, tree)...)
 	}
 	return []string{id}, moves, nil
 }
@@ -1074,15 +1069,13 @@ func (h *Hierarchy) deriveDepart(root string) ([]string, []Move, error) {
 			gone[id] = true
 		}
 	}
-	var moves []Move
+	var left []string
 	for child, up := range h.eng.Overrides() {
-		if gone[child] || !gone[up] {
-			continue
+		if !gone[child] && gone[up] {
+			left = append(left, child)
 		}
-		moves = append(moves, Move{Node: child, From: up, To: h.home(child, gone), Tree: Drawn, Rehome: true})
 	}
-	sort.Slice(moves, func(i, j int) bool { return moves[i].Node < moves[j].Node })
-	return ids, moves, nil
+	return ids, h.rehome(left, gone, newOverlay(h.eng)), nil
 }
 
 func (h *Hierarchy) forgetDeparted(p Plan) error {
@@ -1114,19 +1107,29 @@ func (h *Hierarchy) forgetDeparted(p Plan) error {
 	return h.eng.WriteDrawn(set, slices.Compact(remove))
 }
 
-func (h *Hierarchy) home(id string, doomed map[string]bool) string {
+func (h *Hierarchy) home(id string, doomed map[string]bool, tree *overlay) string {
 	seen := map[string]bool{id: true}
 	for up, ok := h.eng.Stored(id); ok && up != "" && !seen[up]; up, ok = h.eng.Stored(up) {
 		seen[up] = true
-		if doomed[up] || !h.isAria(up) {
+		if doomed[up] || !h.isAria(up) || standsBelow(tree.parent, up, id) {
 			continue
 		}
 		if h.fits(id, up) {
 			return up
 		}
 	}
-	if n, ok := h.eng.Node(id); ok && n.Stump != "" && !doomed[n.Stump] {
-		return n.Stump
+	return h.topAbove(id, doomed, tree)
+}
+
+func (h *Hierarchy) topAbove(id string, doomed map[string]bool, tree *overlay) string {
+	_, stay := h.eng.Placement(id)
+	seen := map[string]bool{id: true}
+	for up, _ := h.eng.Stored(id); up != "" && !seen[up]; up, _ = h.eng.Stored(up) {
+		seen[up] = true
+		_, ends := h.eng.Placement(up)
+		if !h.isAria(up) && !doomed[up] && outlasts(ends, stay) && !standsBelow(tree.parent, up, id) {
+			return up
+		}
 	}
 	return ""
 }
@@ -1141,11 +1144,10 @@ func (m Move) Fits(placement func(string) (string, int64)) bool {
 	}
 	zone, deadline := placement(m.Node)
 	uz, ud := placement(m.To)
-	if uz != zone {
-		return false
-	}
-	return ud == 0 || deadline != 0 && ud >= deadline
+	return uz == zone && outlasts(ud, deadline)
 }
+
+func outlasts(place, stay int64) bool { return place == 0 || stay != 0 && place >= stay }
 
 func (h *Hierarchy) commit(p Plan) (Plan, error) {
 	if p.Op == Restore {
@@ -1158,14 +1160,17 @@ func (h *Hierarchy) commit(p Plan) (Plan, error) {
 				pins[m.Node] = m.To
 			}
 			if p.Lift {
-				_, after, err := h.deriveDelete(p.Node, false)
-				if err != nil {
-					return err
-				}
-				for _, m := range after {
-					if _, set := pins[m.Node]; !set {
-						pins[m.Node] = m.To
+				tree, late := newOverlay(h.eng), []string(nil)
+				for _, orphan := range h.eng.StorageOrphans(p.Node) {
+					if _, set := pins[orphan]; !set {
+						late = append(late, orphan)
 					}
+				}
+				for _, m := range p.Moves {
+					tree.set(m.Node, m.To)
+				}
+				for _, m := range h.rehome(late, map[string]bool{p.Node: true}, tree) {
+					pins[m.Node] = m.To
 				}
 			}
 			return h.eng.Remove(p.Node, p.Recursive || p.Op == Sweep || p.Op == Purge, p.Delete, pins)

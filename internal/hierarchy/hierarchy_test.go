@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"sort"
 	"testing"
 
@@ -24,6 +25,7 @@ type fakeEngine struct {
 	removeErr error
 
 	component map[string][]string
+	tops      map[string]bool
 }
 
 func chain() *fakeEngine {
@@ -44,7 +46,14 @@ func (f *fakeEngine) Node(id string) (hierarchy.Node, bool) {
 	if _, ok := f.stored[id]; !ok {
 		return hierarchy.Node{}, false
 	}
-	return hierarchy.Node{ID: id, Aria: id != "stump", Stump: "stump", Owner: f.owner[id]}, true
+	if f.tops[id] {
+		return hierarchy.Node{ID: id, Form: id != "null"}, true
+	}
+	stump := "stump"
+	if f.tops != nil {
+		stump = ""
+	}
+	return hierarchy.Node{ID: id, Aria: id != "stump", Stump: stump, Owner: f.owner[id]}, true
 }
 
 func (f *fakeEngine) Drawn(id string) (string, bool) {
@@ -130,7 +139,39 @@ func (f *fakeEngine) Remove(id string, _ bool, expect []string, pins map[string]
 	}
 	f.removed = expect
 	f.pins = pins
+	for _, gone := range expect {
+		for id, up := range f.stored {
+			if up == gone && !slices.Contains(expect, id) {
+				f.stored[id] = ""
+				if pins[id] != "" {
+					f.over[id] = pins[id]
+				}
+			}
+		}
+	}
+	for _, gone := range expect {
+		for id, up := range f.over {
+			if home, pinned := pins[id]; up == gone && pinned && home != "" {
+				f.over[id] = home
+			}
+		}
+		delete(f.over, gone)
+		delete(f.stored, gone)
+	}
 	return nil
+}
+
+func (f *fakeEngine) requireNoRing(t *testing.T) {
+	t.Helper()
+	for id := range f.stored {
+		seen := map[string]bool{}
+		for at := id; at != ""; at, _ = f.Drawn(at) {
+			if seen[at] {
+				t.Fatalf("%s stands in a ring: drawn %v, history %v", id, f.over, f.stored)
+			}
+			seen[at] = true
+		}
+	}
 }
 
 type guardFunc func(hierarchy.Principal, hierarchy.Plan) error
@@ -307,6 +348,154 @@ func TestADepartureRehomesWhatWasDrawnUnderIt(t *testing.T) {
 	}
 	if _, ok := f.over["Y"]; ok {
 		t.Fatal("Y should fall back to its history parent P, with no override")
+	}
+}
+
+func TestNoHomeClosesARingInTheTreeThatIsWritten(t *testing.T) {
+	kill := func(id string, lift bool) func(h *hierarchy.Hierarchy) error {
+		return func(h *hierarchy.Hierarchy) error {
+			_, err := h.Apply(context.Background(), anyone, hierarchy.Plan{Op: hierarchy.Kill, Node: id, Recursive: !lift, Lift: lift})
+			return err
+		}
+	}
+	leaves := func(h *hierarchy.Hierarchy) error {
+		_, err := h.Under(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Depart, Node: "D"}, func(hierarchy.Plan) error { return nil })
+		return err
+	}
+	for _, row := range []struct {
+		name          string
+		stored, drawn map[string]string
+		zones         map[string]string
+		ends          map[string]int64
+		act           func(h *hierarchy.Hierarchy) error
+		want          map[string]string
+	}{
+		{
+			name:   "one leaves, its history parent stands below it",
+			stored: map[string]string{"G": "F", "H": "G", "Z": "H", "D": "F"},
+			drawn:  map[string]string{"Z": "D", "H": "Z"},
+			act:    leaves,
+			want:   map[string]string{"Z": "G", "H": "Z"},
+		},
+		{
+			name:   "the same, by a kill that takes the history between",
+			stored: map[string]string{"G": "F", "H": "G", "Y": "H", "Z": "Y", "D": "F"},
+			drawn:  map[string]string{"Z": "D", "H": "Z", "Y": "G"},
+			zones:  map[string]string{"D": "judge"},
+			act:    kill("Y", false),
+			want:   map[string]string{"Z": "G", "H": "Z"},
+		},
+		{
+			name:   "the same, by a kill that lifts",
+			stored: map[string]string{"G": "F", "H": "G", "Y": "H", "Z": "Y", "D": "F"},
+			drawn:  map[string]string{"Z": "D", "H": "Z", "Y": "G"},
+			zones:  map[string]string{"D": "judge"},
+			act:    kill("Y", true),
+			want:   map[string]string{"Z": "G", "H": "Z"},
+		},
+		{
+			name:   "two leave one parent",
+			stored: map[string]string{"G": "F", "b": "G", "a": "b", "Z1": "a", "Z2": "a", "D": "F"},
+			drawn:  map[string]string{"Z1": "D", "Z2": "D", "a": "Z2", "b": "Z1"},
+			act:    leaves,
+			want:   map[string]string{"Z1": "a", "Z2": "G"},
+		},
+		{
+			name:   "two misfits in one kill",
+			stored: map[string]string{"G": "F", "b": "G", "a": "b", "Y": "a", "Z1": "Y", "Z2": "Y", "D": "F"},
+			drawn:  map[string]string{"Z1": "D", "Z2": "D", "a": "Z2", "b": "Z1", "Y": "G"},
+			zones:  map[string]string{"D": "judge"},
+			act:    kill("Y", false),
+			want:   map[string]string{"Z1": "a", "Z2": "G"},
+		},
+		{
+			name:   "two misfits in one kill that lifts",
+			stored: map[string]string{"G": "F", "b": "G", "a": "b", "Y": "a", "Z1": "Y", "Z2": "Y", "D": "F"},
+			drawn:  map[string]string{"Z1": "D", "Z2": "D", "a": "Z2", "b": "Z1", "Y": "G"},
+			zones:  map[string]string{"D": "judge"},
+			act:    kill("Y", true),
+			want:   map[string]string{"Z1": "a", "Z2": "G"},
+		},
+		{
+			name:   "one is an orphan only after the lift",
+			stored: map[string]string{"G": "F", "b": "G", "a": "b", "X": "a", "K": "G", "Z1": "X", "Z2": "X", "D": "F"},
+			drawn:  map[string]string{"X": "G", "K": "X", "Z1": "K", "Z2": "D", "a": "Z1", "b": "Z2"},
+			zones:  map[string]string{"D": "judge", "K": "judge"},
+			act:    kill("X", true),
+			want:   map[string]string{"K": "G"},
+		},
+		{
+			name:   "one leaves, nobody stands above its history parent",
+			stored: map[string]string{"H": "F", "Z": "H", "D": "F"},
+			drawn:  map[string]string{"Z": "D", "H": "Z"},
+			act:    leaves,
+			want:   map[string]string{"Z": "F", "H": "Z"},
+		},
+		{
+			name:   "the same, and the form it was born of is drawn under it",
+			stored: map[string]string{"H": "F", "Z": "H", "D": "null"},
+			drawn:  map[string]string{"Z": "D", "H": "Z", "F": "Z"},
+			act:    leaves,
+			want:   map[string]string{"Z": "null", "H": "Z", "F": "Z"},
+		},
+		{
+			name:   "the form it was born of ends before it",
+			stored: map[string]string{"H": "F", "Z": "H", "D": "F"},
+			drawn:  map[string]string{"Z": "D", "H": "Z"},
+			ends:   map[string]int64{"F": 5},
+			act:    leaves,
+			want:   map[string]string{"Z": "null", "H": "Z"},
+		},
+		{
+			name:   "the form goes with all it holds, one stands elsewhere and does not fit there",
+			stored: map[string]string{"H": "F", "Z": "H", "D": "null"},
+			drawn:  map[string]string{"Z": "D"},
+			zones:  map[string]string{"D": "judge"},
+			act:    kill("F", false),
+			want:   map[string]string{"Z": "null"},
+		},
+		{
+			name:   "one somebody put under a form that ends before it stays there",
+			stored: map[string]string{"H": "F", "Y": "H", "Z": "Y"},
+			drawn:  map[string]string{"Z": "L", "Y": "F"},
+			ends:   map[string]int64{"L": 5},
+			act:    kill("Y", false),
+			want:   map[string]string{"Z": "L"},
+		},
+		{
+			name:   "a kill with two misfits, one of them at the top",
+			stored: map[string]string{"u": "F", "Y": "u", "Z1": "Y", "Z2": "Y", "E": "F", "D": "F", "Q": "F"},
+			drawn:  map[string]string{"Y": "Q", "Z2": "E", "D": "Z2", "Z1": "D", "u": "Z1"},
+			zones:  map[string]string{"E": "judge", "D": "judge"},
+			act:    kill("Y", false),
+			want:   map[string]string{"Z1": "F"},
+		},
+		{
+			name:   "a lift, and one whose history runs through the lifted child",
+			stored: map[string]string{"u": "F", "X": "u", "Z": "X", "K": "F", "W": "K", "E": "F", "D": "F", "Q": "F"},
+			drawn:  map[string]string{"X": "Q", "K": "X", "Z": "E", "D": "Z", "W": "D", "u": "W"},
+			zones:  map[string]string{"E": "judge", "D": "judge"},
+			act:    kill("X", true),
+			want:   map[string]string{"W": "D", "Z": "F"},
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := chain()
+			f.stored, f.over = maps.Clone(row.stored), maps.Clone(row.drawn)
+			f.stored["null"], f.stored["F"], f.stored["L"], f.stored["stump"] = "", "null", "null", "null"
+			f.tops = map[string]bool{"null": true, "F": true, "L": true}
+			maps.Copy(f.zone, row.zones)
+			maps.Copy(f.deadline, row.ends)
+			if err := row.act(hierarchy.New(f, hierarchytest.Open{})); err != nil {
+				t.Fatal(err)
+			}
+			f.requireNoRing(t)
+			for id, want := range row.want {
+				if up, _ := f.Drawn(id); up != want {
+					t.Errorf("%s is drawn under %q, want %q", id, up, want)
+				}
+			}
+		})
 	}
 }
 
