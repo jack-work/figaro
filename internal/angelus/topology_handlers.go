@@ -170,17 +170,10 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		return nil, h.errNoDefaultOutfit()
 	}
 
-	provName := patchString(base, "system.provider")
-	if provName == "" {
+	if patchString(base, "system.provider") == "" {
 		return nil, h.errNoProvider(outfitName)
 	}
-	knobs := knobsFromPatch(base)
-
-	span.SetAttributes(
-		attribute.String("figaro.outfit", outfitName),
-		attribute.String("figaro.provider", provName),
-		attribute.String("figaro.model", knobs.Model),
-	)
+	span.SetAttributes(attribute.String("figaro.outfit", outfitName))
 
 	cwd := birthCwd(req.Cwd)
 	owner, err := h.createdFor(ctx)
@@ -230,7 +223,14 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 		cbState.Apply(snap.AsPatch())
 	}
 
-	knobs.Sandbox = figaro.SandboxOf(cbState.Snapshot())
+	provName, knobs := figaro.ProviderOf(cbState.Snapshot())
+	if provName == "" {
+		return nil, h.errNoProvider(outfitName)
+	}
+	span.SetAttributes(
+		attribute.String("figaro.provider", provName),
+		attribute.String("figaro.model", knobs.Model),
+	)
 	prov, err := h.boxedFactory()(provName, knobs)
 	if err != nil {
 		return nil, fmt.Errorf("create provider %q: %w", provName, err)

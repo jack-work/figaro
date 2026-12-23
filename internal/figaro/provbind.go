@@ -17,8 +17,8 @@ type providerBinding struct {
 	prov  provider.Provider
 }
 
-func providerKnobs(snap form.Snapshot) provider.Knobs {
-	return provider.Knobs{
+func ProviderOf(snap form.Snapshot) (string, provider.Knobs) {
+	return snapshotString(snap, "system.provider"), provider.Knobs{
 		Model:            snapshotString(snap, "system.model"),
 		MaxTokens:        snapshotInt(snap, "system.max_tokens"),
 		ReminderRenderer: snapshotString(snap, "system.reminder_renderer"),
@@ -36,14 +36,13 @@ func (a *Agent) bindProvider(prov provider.Provider) {
 	if prov == nil {
 		return
 	}
-	snap := a.Snapshot()
-	name := snapshotString(snap, "system.provider")
+	name, knobs := ProviderOf(a.Snapshot())
 	if name == "" {
 		name = prov.Name()
 	}
 	a.provBind.Store(&providerBinding{
 		name:  name,
-		knobs: providerKnobs(snap),
+		knobs: knobs,
 		prov:  prov,
 	})
 }
@@ -63,11 +62,10 @@ func (a *Agent) providerName() string {
 }
 
 func (a *Agent) syncProvider(snap form.Snapshot) error {
-	name := snapshotString(snap, "system.provider")
+	name, knobs := ProviderOf(snap)
 	if name == "" {
 		return nil
 	}
-	knobs := providerKnobs(snap)
 	if err := decisionModelError(knobs.Model); err != nil {
 		return err
 	}

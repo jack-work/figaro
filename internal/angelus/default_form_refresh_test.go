@@ -25,7 +25,11 @@ type birthCase struct {
 	Configure    *rpc.ConfigureRequest `json:"configure"`
 	OutfitReload bool                  `json:"outfit_reload"`
 	Refused      bool                  `json:"refused"`
+	AwaitFold    string                `json:"await_fold"`
+	Patch        map[string]string     `json:"patch"`
+	HandPatch    map[string]string     `json:"hand_patch"`
 	Want         struct {
+		Birth  string   `json:"birth"`
 		Parent string   `json:"parent"`
 		Route  []string `json:"route"`
 	} `json:"want"`
@@ -94,7 +98,12 @@ func TestABirthFollowsTheDefaultOutfitAsReloaded(t *testing.T) {
 			first, err := acli.Create(ctx, c.Outfits, nil)
 			require.NoError(t, err)
 
+			firstParent := parentOf(first.FigaroID)
 			writeTree(t, dir, c.Edit)
+			if c.HandPatch != nil {
+				_, err = a.Backend.ApplyForm(firstParent, *rawPatch(c.HandPatch))
+				require.NoError(t, err)
+			}
 			if c.Configure != nil {
 				_, err = acli.Configure(ctx, *c.Configure)
 			}
@@ -103,7 +112,23 @@ func TestABirthFollowsTheDefaultOutfitAsReloaded(t *testing.T) {
 			}
 			require.Equal(t, c.Refused, err != nil, "reload: %v", err)
 
-			second, err := acli.Create(ctx, c.Outfits, nil)
+			if c.AwaitFold != "" {
+				require.Eventually(t, func() bool {
+					fold, err := acli.OutfitForm(ctx, "")
+					v := fold.Lookup("system.model")
+					return err == nil && v != nil && *v == c.AwaitFold
+				}, 10*time.Second, 20*time.Millisecond, "the daemon never folded the edit")
+			}
+
+			var patch *rpc.FormPatch
+			if c.Patch != nil {
+				patch = rawPatch(c.Patch)
+			}
+			second, err := acli.Create(ctx, c.Outfits, patch)
+			if c.Want.Birth != "" {
+				require.ErrorContains(t, err, c.Want.Birth)
+				return
+			}
 			require.NoError(t, err)
 			mu.Lock()
 			atBirth := built
@@ -115,7 +140,7 @@ func TestABirthFollowsTheDefaultOutfitAsReloaded(t *testing.T) {
 				return called != nil
 			}, time.Minute, 20*time.Millisecond, "the prompt reached no provider")
 
-			parent := map[bool]string{true: "shared", false: "new"}[parentOf(first.FigaroID) == parentOf(second.FigaroID)]
+			parent := map[bool]string{true: "shared", false: "new"}[firstParent == parentOf(second.FigaroID)]
 			snap, err := a.Backend.FormState(second.FigaroID)
 			require.NoError(t, err)
 			board := []string{*snap.Lookup("system.provider"), *snap.Lookup("system.model")}

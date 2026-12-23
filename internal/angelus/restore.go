@@ -2,7 +2,6 @@ package angelus
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -94,31 +93,7 @@ func (h *handlers) restoreOne(ctx context.Context, ariaID, wokeBy string) (figar
 		return nil, fmt.Errorf("restore %s: form unavailable", ariaID)
 	}
 	cbSnap := cb.Snapshot()
-	cbStr := func(key string) string {
-		raw, ok := cbSnap.Get(key)
-		if !ok {
-			return ""
-		}
-		var s string
-		_ = json.Unmarshal(raw, &s)
-		return s
-	}
-	cbInt := func(key string) int {
-		raw, ok := cbSnap.Get(key)
-		if !ok {
-			return 0
-		}
-		var n int
-		_ = json.Unmarshal(raw, &n)
-		return n
-	}
-	provName := cbStr("system.provider")
-	knobs := providerPkg.Knobs{
-		Model:            cbStr("system.model"),
-		MaxTokens:        cbInt("system.max_tokens"),
-		ReminderRenderer: cbStr("system.reminder_renderer"),
-		Sandbox:          figaro.SandboxOf(cbSnap),
-	}
+	provName, knobs := figaro.ProviderOf(cbSnap)
 	logged := form.IsLog(cbSnap)
 	var prov providerPkg.Provider
 	var factory ProviderFactory

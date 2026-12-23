@@ -16,7 +16,6 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/outfit"
-	providerPkg "github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -365,23 +364,4 @@ func patchString(p form.Patch, key string) string {
 	var s string
 	_ = json.Unmarshal(raw, &s)
 	return s
-}
-
-func patchInt(p form.Patch, key string) int {
-	e, ok := p.Entry(key)
-	if !ok || e.IsRemoval() {
-		return 0
-	}
-	raw := e.New
-	var n int
-	_ = json.Unmarshal(raw, &n)
-	return n
-}
-
-func knobsFromPatch(p form.Patch) providerPkg.Knobs {
-	return providerPkg.Knobs{
-		Model:            patchString(p, "system.model"),
-		MaxTokens:        patchInt(p, "system.max_tokens"),
-		ReminderRenderer: patchString(p, "system.reminder_renderer"),
-	}
 }

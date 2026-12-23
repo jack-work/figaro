@@ -52,6 +52,24 @@
       "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
       "configure": {"refresh": true},
       "want": {"parent": "shared", "route": ["other-provider", "other-model"]}
+    },
+    {
+      "name": "an edited default that nothing has reloaded",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "await_fold": "new-model",
+      "want": {"parent": "shared", "route": ["old-provider", "old-model"]}
+    },
+    {
+      "name": "a model asked for at the birth, over an edited default that nothing has reloaded",
+      "edit": {"outfits/house.toml": "[system]\nprovider = \"new-provider\"\nmodel = \"new-model\"\n"},
+      "await_fold": "new-model",
+      "patch": {"system.model": "\"asked-model\""},
+      "want": {"parent": "shared", "route": ["old-provider", "asked-model"]}
+    },
+    {
+      "name": "a default form left without a provider by hand",
+      "hand_patch": {"system.provider": "\"\""},
+      "want": {"birth": "has no system.provider"}
     }
   ],
   "folds": [
