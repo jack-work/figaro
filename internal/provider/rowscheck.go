@@ -90,8 +90,8 @@ func judgeRows(cfg CatchUpConfig) (rowsLook, error) {
 	if err != nil {
 		return l, err
 	}
-	if asked := rebuildAsked(cfg); asked != rowsWhole {
-		l.wrong = asked
+	if a := attemptOf(cfg.Context); a != nil && a.rebuild != rowsWhole {
+		l.wrong = a.rebuild
 		return l, nil
 	}
 	if l.wrong == rowsWhole {
@@ -102,16 +102,6 @@ func judgeRows(cfg CatchUpConfig) (rowsLook, error) {
 		err = loseRow(cfg, again.watermark)
 	}
 	return again, err
-}
-
-func rebuildAsked(cfg CatchUpConfig) rowsWrong {
-	if owed := owedRebuilds.of(cfg); owed != rowsWhole {
-		return owed
-	}
-	if a := attemptOf(cfg.Context); a != nil && a.rebuild {
-		return rowsUnread
-	}
-	return rowsWhole
 }
 
 type rebuildBrake struct{ off sync.Map }
@@ -126,30 +116,6 @@ func rowsKeyOf(cfg CatchUpConfig) (rowsKey, bool) {
 		return rowsKey{}, false
 	}
 	return rowsKey{a.aria, cfg.channel()}, true
-}
-
-type rebuildsOwed struct{ at sync.Map }
-
-var owedRebuilds rebuildsOwed
-
-func (p *rebuildsOwed) remember(aria, channel string, why rowsWrong) {
-	p.at.Store(rowsKey{aria, channel}, why)
-}
-
-func (p *rebuildsOwed) of(cfg CatchUpConfig) rowsWrong {
-	k, ok := rowsKeyOf(cfg)
-	if !ok {
-		return rowsWhole
-	}
-	why, _ := p.at.Load(k)
-	owed, _ := why.(rowsWrong)
-	return owed
-}
-
-func (p *rebuildsOwed) spend(cfg CatchUpConfig) {
-	if k, ok := rowsKeyOf(cfg); ok {
-		p.at.Delete(k)
-	}
 }
 
 func (b *rebuildBrake) on(cfg CatchUpConfig, off int) bool {

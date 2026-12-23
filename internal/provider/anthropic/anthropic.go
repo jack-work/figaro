@@ -196,7 +196,7 @@ func (a *Anthropic) refusalOf(status int, body []byte, err error) error {
 		return err
 	}
 	if strings.Contains(parsed.Error.Message, thinkingBoundElsewhere) {
-		return &provider.ThinkingRefused{Channel: a.CacheNamespace, Err: err}
+		return &provider.ThinkingRefused{Err: err}
 	}
 	m := imageTooBig.FindStringSubmatch(parsed.Error.Message)
 	if m == nil {

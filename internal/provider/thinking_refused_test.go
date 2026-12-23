@@ -34,19 +34,30 @@ func (l *clearsCounted) Clear() error {
 	return l.MemLog.Clear()
 }
 
+// Thinking that is refused stands in rows of an earlier answer: a figaro that
+// is refused has rows.
+func rowsBeforeTheTurn(t *testing.T, log arialog.Log[message.Message]) *arialog.MemLog[[]json.RawMessage] {
+	t.Helper()
+	rows := arialog.NewMemLog[[]json.RawMessage]()
+	if _, err := CatchUp(catchUpTestConfig(log, rows)); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
 // How often a request goes out, how often the rows are cleared, and what the
 // owner reads, when the provider refuses the thinking of earlier answers.
 func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 	const refused, lost, ok, other = "refused", "lost", "ok", "other"
 	for _, tc := range []struct {
-		name     string
-		pinned   bool
-		speaks   bool
-		cancels  bool
-		answers  []string
-		clears   int
-		says     string
-		nextTurn int
+		name    string
+		newborn bool
+		pinned  bool
+		speaks  bool
+		cancels bool
+		answers []string
+		clears  int
+		says    string
 	}{
 		{name: "once", answers: []string{refused, ok}, clears: 1},
 		{name: "again without the thinking", answers: []string{refused, refused}, clears: 1, says: refusedWayOut},
@@ -55,9 +66,13 @@ func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 		{name: "then a lost row", answers: []string{refused, lost}, clears: 1, says: "a translation row"},
 		{name: "then another refusal", answers: []string{refused, other}, clears: 1, says: "HTTP 429"},
 		{name: "another refusal", answers: []string{other}, says: "HTTP 429"},
-		{name: "after a part of the answer", speaks: true, answers: []string{refused}, says: refusedAskAgain, nextTurn: 1},
+		{name: "after a part of the answer", speaks: true, answers: []string{refused}, clears: 1, says: refusedAskAgain},
 		{name: "after a cancel", cancels: true, answers: []string{refused}, says: context.Canceled.Error()},
-		{name: "on a pinned route", pinned: true, answers: []string{refused}, says: refusedAskAgain, nextTurn: 1},
+		{name: "on a pinned route", pinned: true, answers: []string{refused}, clears: 1, says: refusedAskAgain},
+		{name: "after a cancel on a pinned route", pinned: true, cancels: true, answers: []string{refused}, says: context.Canceled.Error()},
+		{name: "a row that is lost on a pinned route", pinned: true, answers: []string{lost}, clears: 1, says: "a translation row"},
+		{name: "of rows that were all derived for this request", newborn: true, answers: []string{refused}, says: refusedWayOut},
+		{name: "the same on a pinned route", newborn: true, pinned: true, answers: []string{refused}, says: refusedWayOut},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -67,6 +82,9 @@ func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 			}
 			log, clears, sent := fiveRecords(t), 0, 0
 			rows := &clearsCounted{MemLog: arialog.NewMemLog[[]json.RawMessage](), clears: &clears}
+			if !tc.newborn {
+				rows.MemLog = rowsBeforeTheTurn(t, log)
+			}
 			aria := ariaOfThisRun(t)
 			turn := func(answers []string) error {
 				sent = 0
@@ -92,7 +110,7 @@ func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 						if tc.cancels {
 							cancel()
 						}
-						return fmt.Errorf("wrapped: %w", &ThinkingRefused{Channel: "channel", Err: errBoundElsewhere})
+						return fmt.Errorf("wrapped: %w", &ThinkingRefused{Err: errBoundElsewhere})
 					case lost:
 						return loseRow(cfg, 2)
 					case other:
@@ -119,17 +137,17 @@ func TestWhatARefusalOfTheThinkingDoes(t *testing.T) {
 					t.Fatalf("a later turn: %v", err)
 				}
 			}
-			if clears != tc.clears+tc.nextTurn {
-				t.Errorf("%d clears after two more turns, want %d", clears, tc.clears+tc.nextTurn)
+			if clears != tc.clears {
+				t.Errorf("%d clears after two more turns, want %d", clears, tc.clears)
 			}
 		})
 	}
 }
 
-// What the provider answers, turn by turn, to a figaro whose rows hold
-// thinking that it refuses. The memory of an owed Clear lives from one turn
-// to the next.
-func TestAnOwedClearIsRememberedUntilItIsDone(t *testing.T) {
+// What the owner reads, turn by turn, from a figaro whose rows hold thinking
+// that the provider refuses. Nothing is remembered from one turn to the next:
+// the rows are gone from disk, or the next refusal clears them.
+func TestARefusedFigaroIsHealedByTheTurnsAfter(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		pinned     bool
@@ -141,7 +159,8 @@ func TestAnOwedClearIsRememberedUntilItIsDone(t *testing.T) {
 	}{
 		{"a pinned route that refuses twice names the way out", true, 0, true, []string{refusedAskAgain, refusedWayOut}, []int{1, 1}, 1},
 		{"a pinned route that refuses once", true, 0, false, []string{refusedAskAgain, "", ""}, []int{1, 1, 1}, 1},
-		{"the Clear fails once", false, 1, false, []string{"the channel cut timed out", "", ""}, []int{1, 1, 1}, 1},
+		{"the Clear fails once", false, 1, false, []string{"the channel cut timed out", "", ""}, []int{1, 2, 1}, 1},
+		{"the Clear fails once on a pinned route", true, 1, false, []string{"could not be dropped this time", refusedAskAgain, ""}, []int{1, 1, 1}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -149,7 +168,7 @@ func TestAnOwedClearIsRememberedUntilItIsDone(t *testing.T) {
 				ctx = WithSingleAttempt(ctx)
 			}
 			log, aria, clears := fiveRecords(t), ariaOfThisRun(t), 0
-			rows := &clearsCounted{MemLog: arialog.NewMemLog[[]json.RawMessage](), clears: &clears, fails: tc.clearFails}
+			rows := &clearsCounted{MemLog: rowsBeforeTheTurn(t, log), clears: &clears, fails: tc.clearFails}
 			for n, says := range tc.turns {
 				sent := 0
 				err := SendWhole(ctx, aria, quietBus{}, func(ctx context.Context, _ Bus) error {
@@ -164,7 +183,7 @@ func TestAnOwedClearIsRememberedUntilItIsDone(t *testing.T) {
 						return err
 					}
 					if tc.always || clears == 0 {
-						return &ThinkingRefused{Channel: "channel", Err: errBoundElsewhere}
+						return &ThinkingRefused{Err: errBoundElsewhere}
 					}
 					return nil
 				})
@@ -210,10 +229,80 @@ func TestTheRefusedBodyIsDoneBeforeTheRowsAreCleared(t *testing.T) {
 		}
 		body.Attach(req)
 		<-reading
-		return &ThinkingRefused{Channel: "channel", Err: errBoundElsewhere}
+		return &ThinkingRefused{Err: errBoundElsewhere}
 	})
 	if err != nil || attempts != 2 {
 		t.Errorf("%d attempts, %v; want 2 and no error", attempts, err)
+	}
+}
+
+type clearsWatched struct {
+	*arialog.MemLog[[]json.RawMessage]
+	clear func()
+}
+
+func (l clearsWatched) Clear() error { l.clear(); return l.MemLog.Clear() }
+
+// On a pinned route the turn clears the rows itself before it fails: after its
+// own body has ended, and not at all if the owner cancels in that wait.
+func TestAPinnedTurnClearsNoRowsUnderItsOwnBody(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		lost, cancels bool
+		clears        int
+	}{
+		{"refused", false, false, 1},
+		{"refused, and a cancel in the wait", false, true, 0},
+		{"a lost row", true, false, 1},
+		{"a lost row, and a cancel in the wait", true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(WithSingleAttempt(context.Background()))
+			defer cancel()
+			log, ended, clears := fiveRecords(t), false, 0
+			rows := clearsWatched{MemLog: rowsBeforeTheTurn(t, log), clear: func() {
+				if clears++; !ended {
+					t.Error("the rows were cleared while the body was still written")
+				}
+			}}
+			err := SendWhole(ctx, ariaOfThisRun(t), quietBus{}, func(ctx context.Context, _ Bus) error {
+				cfg := catchUpTestConfig(log, rows)
+				cfg.Context, cfg.Provider = ctx, "test"
+				if _, err := RequestRows(cfg); err != nil {
+					return err
+				}
+				reading := make(chan struct{})
+				body, err := NewRequestBody(func(io.Writer) error {
+					close(reading)
+					<-ctx.Done()
+					time.Sleep(20 * time.Millisecond)
+					if tc.cancels {
+						cancel()
+					}
+					ended = true
+					return nil
+				}, true)
+				if err != nil {
+					return err
+				}
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1/", nil)
+				if err != nil {
+					return err
+				}
+				body.Attach(req)
+				<-reading
+				if tc.lost {
+					return loseRow(cfg, 2)
+				}
+				return &ThinkingRefused{Err: errBoundElsewhere}
+			})
+			if err == nil || errors.Is(err, context.Canceled) != tc.cancels {
+				t.Errorf("the turn ends with %v, cancelled: %v", err, tc.cancels)
+			}
+			if clears != tc.clears {
+				t.Errorf("%d clears, want %d", clears, tc.clears)
+			}
+		})
 	}
 }
 
@@ -227,7 +316,7 @@ func TestTheLogCountsTheRefusalsOfOneFigaro(t *testing.T) {
 		attempts := 0
 		if err := SendWhole(context.Background(), aria, quietBus{}, func(context.Context, Bus) error {
 			if attempts++; attempts == 1 {
-				return &ThinkingRefused{Channel: "channel", Err: errBoundElsewhere}
+				return &ThinkingRefused{Err: errBoundElsewhere}
 			}
 			return nil
 		}); err != nil {

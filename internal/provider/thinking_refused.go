@@ -6,8 +6,7 @@ import (
 )
 
 type ThinkingRefused struct {
-	Channel string
-	Err     error
+	Err error
 }
 
 func (e *ThinkingRefused) Error() string { return e.Err.Error() }
@@ -15,10 +14,14 @@ func (e *ThinkingRefused) Unwrap() error { return e.Err }
 
 const (
 	refusedAskAgain = "ask again: the next turn leaves out the earlier thinking"
+	refusedAndKept  = "the earlier thinking could not be dropped this time: ask again"
 	refusedWayOut   = "the earlier thinking was already left out, so asking again does not help: start with 'figaro new', or, if a role points at this figaro, hand over with 'figaro succeed'"
 )
 
-func refusedAdvice(leftOut bool) string {
+func refusedAdvice(leftOut bool, kept error) string {
+	if kept != nil {
+		return refusedAndKept
+	}
 	if leftOut {
 		return refusedWayOut
 	}

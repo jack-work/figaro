@@ -76,7 +76,7 @@ func TestWhichRefusalIsAboutTheThinking(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := (&Anthropic{CacheNamespace: "messages"}).refusalOf(tc.status, []byte(tc.body), errors.New("as it came"))
 			var refused *provider.ThinkingRefused
-			if got := errors.As(err, &refused); got != tc.want || got && refused.Channel != "messages" {
+			if got := errors.As(err, &refused); got != tc.want {
 				t.Errorf("%#v, want a refusal of the thinking: %v", err, tc.want)
 			}
 		})

@@ -172,7 +172,7 @@ func TestARowThatIsCountedButDoesNotReadIsDerivedAgain(t *testing.T) {
 }
 
 // A pinned attempt that began a request is not run again, so its turn may fail
-// on such a row. The next turn derives the rows again, and only that one.
+// on such a row. That turn clears the rows, and the next one derives them.
 func TestARowThatDoesNotReadOnAPinnedRouteIsDerivedByTheNextTurn(t *testing.T) {
 	log := fiveRecords(t)
 	drop, cleared := uint64(3), 0
@@ -193,8 +193,8 @@ func TestARowThatDoesNotReadOnAPinnedRouteIsDerivedByTheNextTurn(t *testing.T) {
 		return sent, err
 	}
 	var lost *RowsLostError
-	if _, err := turn(); !errors.As(err, &lost) || cleared != 0 {
-		t.Fatalf("the first turn ends with %v after %d clears, want the lost row and none", err, cleared)
+	if _, err := turn(); !errors.As(err, &lost) || cleared != 1 {
+		t.Fatalf("the first turn ends with %v after %d clears, want the lost row and one", err, cleared)
 	}
 	for n, name := range []string{"second", "third"} {
 		sent, err := turn()
@@ -544,6 +544,52 @@ func TestOneFailedReadOfTheFirstRecordClearsNothing(t *testing.T) {
 		if turn.hides && scans != turn.scansUntilThere {
 			t.Errorf("%s: the log was walked %d times, want %d", turn.name, scans, turn.scansUntilThere)
 		}
+	}
+}
+
+// A count that was off by one is known to the brake when the rows are cleared.
+// Then the next prompt writes its row first, so the count is off by one again,
+// and this time for a row that is missing.
+func TestClearedRowsAreNotHeldByTheBrake(t *testing.T) {
+	mem := arialog.NewMemLog[message.Message]()
+	if _, err := mem.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleGenesis}}); err != nil {
+		t.Fatal(err)
+	}
+	appendProjectionMessage(t, mem, "one")
+	hides, scans, aria := false, 0, ariaOfThisRun(t)
+	log := firstRecordHides{MemLog: mem, hides: &hides, scans: &scans}
+	rows := arialog.NewMemLog[[]json.RawMessage]()
+	turn := func(answer error) (sent int, err error) {
+		err = SendWhole(WithSingleAttempt(context.Background()), aria, quietBus{}, func(ctx context.Context, _ Bus) error {
+			cfg := catchUpTestConfig(log, rows)
+			cfg.Context, cfg.Provider = ctx, "test"
+			seq, err := RequestRows(cfg)
+			if err != nil {
+				return err
+			}
+			raw, err := readBody(ctx, seq, true)
+			if err != nil {
+				return err
+			}
+			sent = strings.Count(string(raw), `"role"`)
+			return answer
+		})
+		return sent, err
+	}
+	if sent, err := turn(nil); sent != 1 || err != nil {
+		t.Fatalf("the first turn sent %d rows, %v", sent, err)
+	}
+	hides = true
+	if _, err := turn(&ThinkingRefused{Err: errBoundElsewhere}); !errors.Is(err, errBoundElsewhere) || rows.Len() != 0 {
+		t.Fatalf("the refused turn ends with %v and leaves %d rows", err, rows.Len())
+	}
+	hides = false
+	appendProjectionMessage(t, mem, "two")
+	if _, err := rows.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: 3, Payload: []json.RawMessage{json.RawMessage(`{"role":"user"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := turn(nil); sent != 2 || err != nil {
+		t.Errorf("the turn after sent %d rows of 2, %v", sent, err)
 	}
 }
 

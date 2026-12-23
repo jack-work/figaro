@@ -120,7 +120,8 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			entries, total = arialog.TailAfter(cfg.Log, watermark)
 		}
 	}
-	if tail, ok := cfg.Translator.PeekTail(); ok && tail.FigaroLT > watermark {
+	tail, held := cfg.Translator.PeekTail()
+	if held && tail.FigaroLT > watermark {
 		slog.Warn("translator rows lie above the catch-up watermark; re-deriving from the fig IR",
 			"provider", cfg.Provider, "watermark", watermark, "tail_figaro_lt", tail.FigaroLT)
 		if err := cfg.Translator.Clear(); err != nil {
@@ -129,8 +130,11 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 		if left, ok := cfg.Translator.PeekTail(); ok {
 			return stats, fmt.Errorf("clear left rows up to figaro lt %d in place; refusing to re-derive below them", left.FigaroLT)
 		}
-		watermark = 0
+		held, watermark = false, 0
 		entries, total = arialog.TailAfter(cfg.Log, watermark)
+	}
+	if a := attemptOf(cfg.Context); a != nil && !held {
+		a.cleared = true
 	}
 	cfg.phase("verified")
 	stats.Entries = total
@@ -254,10 +258,6 @@ func repairRows(cfg CatchUpConfig, wrong rowsWrong, watermark uint64) (trusted, 
 	}
 	if err := cfg.Translator.Clear(); err != nil {
 		return 0, 0, fmt.Errorf("clear damaged rows (%s): %w", wrong, err)
-	}
-	owedRebuilds.spend(cfg)
-	if a := attemptOf(cfg.Context); a != nil {
-		a.cleared = true
 	}
 	return 0, max(repairedAt, 1), nil
 }

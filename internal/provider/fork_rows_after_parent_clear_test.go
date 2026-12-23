@@ -3,6 +3,7 @@ package provider_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -637,3 +638,60 @@ type surplusUnseen struct {
 }
 
 func (l surplusUnseen) Len() int { return l.Log.Len() - 1 }
+
+func (r *rowsRig) isRefusedOnAPinnedRoute(aria string) {
+	r.t.Helper()
+	bound := errors.New("bound to a different conversation")
+	err := provider.SendWhole(provider.WithSingleAttempt(context.Background()), aria, deafBus{}, func(ctx context.Context, _ provider.Bus) error {
+		seq, err := provider.RequestRows(r.config(ctx, aria, "a", nil))
+		if err != nil {
+			return err
+		}
+		body, err := provider.NewRequestBody(func(io.Writer) error { provider.CollectRows(seq); return nil }, true)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1/", nil)
+		if err != nil {
+			return err
+		}
+		body.Attach(req)
+		if _, err := io.ReadAll(req.Body); err != nil {
+			return err
+		}
+		return &provider.ThinkingRefused{Err: bound}
+	})
+	if !errors.Is(err, bound) {
+		r.t.Fatalf("the refused turn ends with %v", err)
+	}
+}
+
+// A figaro that is refused on a pinned route has no rows left, also after a
+// restart. Its parent keeps its own; its forks lose what they inherited and
+// send their history all the same.
+func TestARefusalOnAPinnedRouteClearsTheViewOfThatFigaro(t *testing.T) {
+	for _, refused := range []string{"parent", "fork"} {
+		t.Run("the "+refused+" is refused", func(t *testing.T) {
+			r := newRowsRig(t)
+			parent, fork := r.translatedPair()
+			r.wantOwnHistory(parent, "a", "the parent goes on")
+			one, other, othersWork := parent, fork, len(r.history(fork))
+			if refused == "fork" {
+				one, other, othersWork = fork, parent, 0
+			}
+			r.isRefusedOnAPinnedRoute(one)
+			r.restarted()
+			if left := len(r.rows(one).Read()); left != 0 {
+				t.Errorf("the refused figaro has %d rows left", left)
+			}
+			r.wantOwnHistory(other, "a", "the other one")
+			if r.encoded != othersWork {
+				t.Errorf("the other one encoded %d records, want %d", r.encoded, othersWork)
+			}
+			r.wantOwnHistory(one, "a", "the refused one, next turn")
+			if want := len(r.history(one)); r.encoded != want {
+				t.Errorf("the refused one encoded %d records, want all %d", r.encoded, want)
+			}
+		})
+	}
+}

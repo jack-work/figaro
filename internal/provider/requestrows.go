@@ -15,7 +15,6 @@ import (
 
 type RowsLostError struct {
 	Provider string
-	Channel  string
 	FigaroLT uint64
 }
 
@@ -29,7 +28,8 @@ type rowsAttemptKey struct{}
 
 type rowsAttempt struct {
 	aria    string
-	rebuild bool
+	rebuild rowsWrong
+	sent    CatchUpConfig
 	cleared bool
 	lost    context.CancelCauseFunc
 	started atomic.Bool
@@ -45,10 +45,13 @@ func attemptOf(ctx context.Context) *rowsAttempt {
 }
 
 func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Context, Bus) error) error {
-	last := false
+	rebuild := rowsWhole
 	for n := 1; ; n++ {
-		last = last || n == mostRowAttempts
-		a := &rowsAttempt{aria: ariaID, rebuild: last}
+		if rebuild == rowsWhole && n == mostRowAttempts {
+			rebuild = rowsUnread
+		}
+		last := rebuild != rowsWhole
+		a := &rowsAttempt{aria: ariaID, rebuild: rebuild}
 		heard := &WatchBus{Bus: bus}
 		lost, err := a.run(ctx, heard, send)
 		var refused *ThinkingRefused
@@ -57,31 +60,30 @@ func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Co
 		}
 		pinned := SingleAttempt(ctx) && a.started.Load()
 		again := !last && !heard.Spoke() && !pinned
-		if refused != nil && !a.cleared {
-			owedRebuilds.remember(ariaID, refused.Channel, rowsRefused)
-		}
-		if again {
+		clears := !again && (refused != nil && !a.cleared || refused == nil && pinned && !last)
+		if again || clears {
 			a.bodies.Wait()
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		var kept error
+		if clears {
+			kept = a.clearRows()
 		}
 		if refused != nil {
 			refusals := thinkingRefusals.add(ariaID)
 			if !again || a.cleared {
 				slog.Error("the turn fails: the provider refused the earlier thinking of the figaro",
 					"aria", ariaID, "refusals", refusals, "attempts", n, "err", err)
-				return fmt.Errorf("%w; %s", err, refusedAdvice(a.cleared))
+				return fmt.Errorf("%w; %s", err, refusedAdvice(a.cleared, kept))
 			}
 			slog.Warn("the provider refused the earlier thinking of the figaro; asking again without it",
 				"aria", ariaID, "refusals", refusals, "attempt", n, "err", err)
-			last = true
+			rebuild = rowsRefused
 			continue
 		}
 		if !again {
-			if pinned && !a.rebuild {
-				owedRebuilds.remember(ariaID, lost.Channel, rowsUnread)
-			}
 			slog.Error("the turn fails: its request would lack a translation row",
 				"aria", ariaID, "provider", lost.Provider, "after_figaro_lt", lost.FigaroLT, "attempts", n)
 			return lost
@@ -99,6 +101,18 @@ func (a *rowsAttempt) run(ctx context.Context, bus Bus, send func(context.Contex
 	return lostRow(ctx, err), err
 }
 
+func (a *rowsAttempt) clearRows() error {
+	if a.sent.Translator == nil {
+		return nil
+	}
+	if err := a.sent.Translator.Clear(); err != nil {
+		slog.Error("the translation rows are not cleared; the next turn that fails on them tries again", "aria", a.aria, "err", err)
+		return err
+	}
+	spentRebuilds.forget(a.sent)
+	return nil
+}
+
 func lostRow(ctx context.Context, err error) *RowsLostError {
 	var lost, seen *RowsLostError
 	if !errors.As(context.Cause(ctx), &lost) {
@@ -111,6 +125,9 @@ func lostRow(ctx context.Context, err error) *RowsLostError {
 }
 
 func RequestRows(cfg CatchUpConfig) (RowSeq, error) {
+	if a := attemptOf(cfg.Context); a != nil {
+		a.sent = cfg
+	}
 	if _, err := CatchUp(cfg); err != nil {
 		return nil, err
 	}
@@ -144,7 +161,7 @@ func RequestRows(cfg CatchUpConfig) (RowSeq, error) {
 }
 
 func loseRow(cfg CatchUpConfig, after uint64) error {
-	lost := &RowsLostError{Provider: cfg.Provider, Channel: cfg.channel(), FigaroLT: after}
+	lost := &RowsLostError{Provider: cfg.Provider, FigaroLT: after}
 	if a := attemptOf(cfg.Context); a != nil {
 		a.lost(lost)
 	} else {
