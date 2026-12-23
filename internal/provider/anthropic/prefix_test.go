@@ -37,9 +37,9 @@ type prefixAct struct {
 // "end" and "tool" think first, "blank" writes an empty text block before it
 // thinks, "cut" ends in the middle of its text, "stopped" cuts the turn with
 // its tool call open and sends nothing. Refused is the request of the step
-// that the vendor refuses, from 1. Every later turn of that figaro fails, so
-// the act ends there. Thinking is how many thinking blocks the last request of
-// the step carries: rows that lose it unseen show there.
+// that the vendor refuses, from 1. Figaro then sends it again without any
+// thinking, unless the route is pinned. Thinking is how many thinking blocks
+// the last request of the step carries: rows that lose it unseen show there.
 // Says is what that request must hold, so that a change is known to be sent.
 type prefixStep struct {
 	On           string                     `json:"on"`
@@ -609,11 +609,11 @@ func (r *prefixRig) run() {
 			if got := r.vendor.refused - refused; got != want {
 				r.t.Fatalf("step %d, request %d: refused %d times, want %d\nerror: %v\nsent: %s", i+1, n+1, got, want, err, bytes.Join(bodies, []byte("\n")))
 			}
-			if want == 1 {
-				if err == nil || !strings.Contains(err.Error(), refusedPrefix) {
-					r.t.Fatalf("step %d, request %d: the turn ends with %v, want the refusal", i+1, n+1, err)
+			if want == 1 && r.act.Pinned {
+				if len(bodies) != 1 || err == nil || !strings.Contains(err.Error(), refusedPrefix) || !strings.Contains(err.Error(), "the next turn leaves out the earlier thinking") {
+					r.t.Fatalf("step %d, request %d: %d requests end with %v, want one, the refusal and what to do", i+1, n+1, len(bodies), err)
 				}
-				return
+				break
 			}
 			if _, cut := provider.AsStreamCut(err); cut && answer == "cut" {
 				r.record(f, message.Message{Role: message.RoleOutput, StopReason: message.StopAborted, Content: []message.Content{message.TextContent("a part of it")}})
@@ -621,6 +621,9 @@ func (r *prefixRig) run() {
 			}
 			if err != nil {
 				r.t.Fatalf("step %d, request %d: %v", i+1, n+1, err)
+			}
+			if want == 1 {
+				r.sentAgainWithoutThinking(bodies, !step.DropGuidance)
 			}
 		}
 		r.checkLast(i+1, step)
@@ -643,6 +646,36 @@ func (r *prefixRig) checkLast(n int, step prefixStep) {
 		if !bytes.Contains(last, []byte(text)) {
 			r.t.Errorf("step %d: its last request does not say %q: %s", n, text, last)
 		}
+	}
+}
+
+func (r *prefixRig) sentAgainWithoutThinking(bodies [][]byte, guidance bool) {
+	r.t.Helper()
+	if len(bodies) != 2 {
+		r.t.Fatalf("%d requests, want the refused one and one more", len(bodies))
+	}
+	if bytes.Contains(bodies[1], []byte(`"signature"`)) {
+		r.t.Errorf("thinking was sent again: %s", bodies[1])
+	}
+	var said [2]string
+	for i, raw := range bodies {
+		var req prefixRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			r.t.Fatal(err)
+		}
+		for _, m := range req.Messages {
+			withoutCacheMarks(m)
+			content, _ := m["content"].([]any)
+			m["content"] = slices.DeleteFunc(content, func(b any) bool {
+				text, _ := b.(map[string]any)["text"].(string)
+				return isThinking(b) || !guidance && strings.Contains(text, "hands-free-reply")
+			})
+		}
+		all, _ := json.MarshalIndent([]any{withoutCacheMarks(req.System), withoutCacheMarks(req.Tools), req.Messages}, "", " ")
+		said[i] = string(all)
+	}
+	if said[0] != said[1] && !r.act.Shrinks {
+		r.t.Errorf("more than the thinking changed:\n%s\n%s", said[0], said[1])
 	}
 }
 

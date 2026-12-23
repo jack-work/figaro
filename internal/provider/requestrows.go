@@ -30,6 +30,7 @@ type rowsAttemptKey struct{}
 type rowsAttempt struct {
 	aria    string
 	rebuild bool
+	cleared bool
 	lost    context.CancelCauseFunc
 	started atomic.Bool
 	bodies  sync.WaitGroup
@@ -44,24 +45,42 @@ func attemptOf(ctx context.Context) *rowsAttempt {
 }
 
 func SendWhole(ctx context.Context, ariaID string, bus Bus, send func(context.Context, Bus) error) error {
+	last := false
 	for n := 1; ; n++ {
-		a := &rowsAttempt{aria: ariaID, rebuild: n == mostRowAttempts}
+		last = last || n == mostRowAttempts
+		a := &rowsAttempt{aria: ariaID, rebuild: last}
 		heard := &WatchBus{Bus: bus}
 		lost, err := a.run(ctx, heard, send)
-		if lost == nil {
+		var refused *ThinkingRefused
+		if lost == nil && !errors.As(err, &refused) {
 			return err
 		}
 		pinned := SingleAttempt(ctx) && a.started.Load()
-		again := !a.rebuild && !heard.Spoke() && !pinned
+		again := !last && !heard.Spoke() && !pinned
+		if refused != nil && !a.cleared {
+			owedRebuilds.remember(ariaID, refused.Channel, rowsRefused)
+		}
 		if again {
 			a.bodies.Wait()
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if refused != nil {
+			refusals := thinkingRefusals.add(ariaID)
+			if !again || a.cleared {
+				slog.Error("the turn fails: the provider refused the earlier thinking of the figaro",
+					"aria", ariaID, "refusals", refusals, "attempts", n, "err", err)
+				return fmt.Errorf("%w; %s", err, refusedAdvice(a.cleared))
+			}
+			slog.Warn("the provider refused the earlier thinking of the figaro; asking again without it",
+				"aria", ariaID, "refusals", refusals, "attempt", n, "err", err)
+			last = true
+			continue
+		}
 		if !again {
 			if pinned && !a.rebuild {
-				rowsLostPinned.remember(ariaID, lost.Channel)
+				owedRebuilds.remember(ariaID, lost.Channel, rowsUnread)
 			}
 			slog.Error("the turn fails: its request would lack a translation row",
 				"aria", ariaID, "provider", lost.Provider, "after_figaro_lt", lost.FigaroLT, "attempts", n)

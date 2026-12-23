@@ -110,7 +110,7 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			slog.Warn("fewer translator rows than records, and every record that reads has its row; nothing is cleared",
 				"provider", cfg.Provider, "rows", seen.have, "off", seen.off, "watermark", watermark)
 		} else {
-			level, what := slog.LevelWarn, "translator rows are damaged; re-deriving from the fig IR"
+			level, what := slog.LevelWarn, "translator rows are not sent as they are; re-deriving from the fig IR"
 			if watermark != 0 && cfg.Translator.Len() == seen.have-1 {
 				level, what = slog.LevelDebug, "the newest row stood over records that had none yet; deriving them"
 			}
@@ -255,7 +255,10 @@ func repairRows(cfg CatchUpConfig, wrong rowsWrong, watermark uint64) (trusted, 
 	if err := cfg.Translator.Clear(); err != nil {
 		return 0, 0, fmt.Errorf("clear damaged rows (%s): %w", wrong, err)
 	}
-	rowsLostPinned.spend(cfg)
+	owedRebuilds.spend(cfg)
+	if a := attemptOf(cfg.Context); a != nil {
+		a.cleared = true
+	}
 	return 0, max(repairedAt, 1), nil
 }
 

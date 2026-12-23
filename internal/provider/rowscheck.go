@@ -19,6 +19,7 @@ const (
 	rowsShort      rowsWrong = "fewer rows than records"
 	rowsSurplus    rowsWrong = "more rows than records"
 	rowsUnread     rowsWrong = "a row that is counted did not read"
+	rowsRefused    rowsWrong = "the provider refused their thinking"
 )
 
 type rowsLook struct {
@@ -89,8 +90,8 @@ func judgeRows(cfg CatchUpConfig) (rowsLook, error) {
 	if err != nil {
 		return l, err
 	}
-	if rebuildAsked(cfg) {
-		l.wrong = rowsUnread
+	if asked := rebuildAsked(cfg); asked != rowsWhole {
+		l.wrong = asked
 		return l, nil
 	}
 	if l.wrong == rowsWhole {
@@ -103,9 +104,14 @@ func judgeRows(cfg CatchUpConfig) (rowsLook, error) {
 	return again, err
 }
 
-func rebuildAsked(cfg CatchUpConfig) bool {
-	a := attemptOf(cfg.Context)
-	return a != nil && (a.rebuild || rowsLostPinned.holds(cfg))
+func rebuildAsked(cfg CatchUpConfig) rowsWrong {
+	if owed := owedRebuilds.of(cfg); owed != rowsWhole {
+		return owed
+	}
+	if a := attemptOf(cfg.Context); a != nil && a.rebuild {
+		return rowsUnread
+	}
+	return rowsWhole
 }
 
 type rebuildBrake struct{ off sync.Map }
@@ -122,22 +128,25 @@ func rowsKeyOf(cfg CatchUpConfig) (rowsKey, bool) {
 	return rowsKey{a.aria, cfg.channel()}, true
 }
 
-type pinnedLosses struct{ at sync.Map }
+type rebuildsOwed struct{ at sync.Map }
 
-var rowsLostPinned pinnedLosses
+var owedRebuilds rebuildsOwed
 
-func (p *pinnedLosses) remember(aria, channel string) { p.at.Store(rowsKey{aria, channel}, true) }
-
-func (p *pinnedLosses) holds(cfg CatchUpConfig) bool {
-	k, ok := rowsKeyOf(cfg)
-	if !ok {
-		return false
-	}
-	_, held := p.at.Load(k)
-	return held
+func (p *rebuildsOwed) remember(aria, channel string, why rowsWrong) {
+	p.at.Store(rowsKey{aria, channel}, why)
 }
 
-func (p *pinnedLosses) spend(cfg CatchUpConfig) {
+func (p *rebuildsOwed) of(cfg CatchUpConfig) rowsWrong {
+	k, ok := rowsKeyOf(cfg)
+	if !ok {
+		return rowsWhole
+	}
+	why, _ := p.at.Load(k)
+	owed, _ := why.(rowsWrong)
+	return owed
+}
+
+func (p *rebuildsOwed) spend(cfg CatchUpConfig) {
 	if k, ok := rowsKeyOf(cfg); ok {
 		p.at.Delete(k)
 	}

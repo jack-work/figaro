@@ -178,9 +178,11 @@ func apiErrorMessage(status int, body []byte) string {
 	return fmt.Sprintf("HTTP %d: %s", status, string(body))
 }
 
+const thinkingBoundElsewhere = "The block is bound to a different conversation"
+
 var imageTooBig = regexp.MustCompile(`image exceeds [0-9.]+ MB maximum: [0-9]+ bytes > ([0-9]+) bytes`)
 
-func refusalOf(status int, body []byte, err error) error {
+func (a *Anthropic) refusalOf(status int, body []byte, err error) error {
 	if status != http.StatusBadRequest {
 		return err
 	}
@@ -192,6 +194,9 @@ func refusalOf(status int, body []byte, err error) error {
 	}
 	if json.Unmarshal(body, &parsed) != nil || parsed.Error.Type != "invalid_request_error" {
 		return err
+	}
+	if strings.Contains(parsed.Error.Message, thinkingBoundElsewhere) {
+		return &provider.ThinkingRefused{Channel: a.CacheNamespace, Err: err}
 	}
 	m := imageTooBig.FindStringSubmatch(parsed.Error.Message)
 	if m == nil {
@@ -1008,7 +1013,7 @@ func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provide
 		if resp.StatusCode != http.StatusOK {
 			errBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			return nil, refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
+			return nil, a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
 		}
 		return resp, nil
 	}
@@ -1136,7 +1141,7 @@ func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput
 		if resp.StatusCode == http.StatusConflict {
 			return fmt.Errorf("%s: HTTP 409 rejection", label)
 		}
-		return refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
+		return a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
 	}
 
 	return a.land(a.drainSSE(ctx, resp.Body, model, bus))(label, bus)

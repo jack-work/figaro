@@ -1,6 +1,12 @@
 package anthropic
 
-import "testing"
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/jack-work/figaro/internal/provider"
+)
 
 func TestAPIErrorMessage(t *testing.T) {
 	cases := []struct {
@@ -38,6 +44,40 @@ func TestAPIErrorMessage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := apiErrorMessage(tc.status, []byte(tc.body)); got != tc.want {
 				t.Errorf("apiErrorMessage(%d, %q) = %q, want %q", tc.status, tc.body, got, tc.want)
+			}
+		})
+	}
+}
+
+// Only the vendor's sentence, in its own error type and status, says that
+// thinking is bound to a prefix that changed.
+func TestWhichRefusalIsAboutTheThinking(t *testing.T) {
+	const words = "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation."
+	refusal := func(kind, message string) string {
+		body, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": kind, "message": message}})
+		return string(body)
+	}
+	whole := refusal("invalid_request_error", words)
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   bool
+	}{
+		{"the vendor's words", 400, whole, true},
+		{"and what changed", 400, refusal("invalid_request_error", words+" The system prompt differs."), true},
+		{"a signature that does not verify", 400, refusal("invalid_request_error", "messages.1.content.0: Invalid `signature` in `thinking` block"), false},
+		{"thinking that was modified", 400, refusal("invalid_request_error", "messages.1.content.0: `thinking` blocks in the latest assistant message cannot be modified"), false},
+		{"another error type", 400, refusal("api_error", words), false},
+		{"another status", 500, whole, false},
+		{"a body that is cut", 400, whole[:len(whole)-3], false},
+		{"a gateway's own error around it", 400, refusal("upstream_error", whole), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := (&Anthropic{CacheNamespace: "messages"}).refusalOf(tc.status, []byte(tc.body), errors.New("as it came"))
+			var refused *provider.ThinkingRefused
+			if got := errors.As(err, &refused); got != tc.want || got && refused.Channel != "messages" {
+				t.Errorf("%#v, want a refusal of the thinking: %v", err, tc.want)
 			}
 		})
 	}
