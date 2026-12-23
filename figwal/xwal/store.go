@@ -188,7 +188,15 @@ func (s *Store) HeadNode(trunk string) (string, bool) {
 }
 
 func (s *Store) Remove(trunk string, recursive bool) error {
-	removed, err := s.Trunks.remove(trunk, recursive)
+	return s.removeDecided(trunk, recursive, nil)
+}
+
+func (s *Store) RemoveExactly(trunk string, decided []TrunkID) error {
+	return s.removeDecided(trunk, true, decided)
+}
+
+func (s *Store) removeDecided(trunk string, recursive bool, decided []TrunkID) error {
+	removed, err := s.Trunks.remove(trunk, recursive, decided)
 	if len(removed) > 0 {
 		s.purgeLineage(removed...)
 	}

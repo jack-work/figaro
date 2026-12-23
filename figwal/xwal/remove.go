@@ -10,9 +10,11 @@ import (
 var ErrRemovalRaced = errors.New("xwal: the removal set kept changing")
 
 func (t *Trunks) Remove(trunk string, recursive bool) error {
-	_, err := t.remove(trunk, recursive)
+	_, err := t.remove(trunk, recursive, nil)
 	return err
 }
+
+var ErrRemovesMore = errors.New("xwal: a removal would take more than was decided")
 
 func (t *Trunks) lockCurrent() error {
 	t.mu.Lock()
@@ -26,9 +28,9 @@ func (t *Trunks) lockCurrent() error {
 	return nil
 }
 
-func (t *Trunks) remove(trunk string, recursive bool) ([]TrunkID, error) {
+func (t *Trunks) remove(trunk string, recursive bool, decided []TrunkID) ([]TrunkID, error) {
 	for tries := 1; ; tries++ {
-		c, removed, token, err := t.planRemoval(trunk, recursive)
+		c, removed, token, err := t.planRemoval(trunk, recursive, decided)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +61,7 @@ func (t *Trunks) remove(trunk string, recursive bool) ([]TrunkID, error) {
 	}
 }
 
-func (t *Trunks) planRemoval(trunk string, recursive bool) (Component, []TrunkID, string, error) {
+func (t *Trunks) planRemoval(trunk string, recursive bool, decided []TrunkID) (Component, []TrunkID, string, error) {
 	c, removed, err := t.readRemovalSet(trunk, recursive)
 	if err != nil {
 		return Component{}, nil, "", err
@@ -81,6 +83,14 @@ func (t *Trunks) planRemoval(trunk string, recursive bool) (Component, []TrunkID
 			return Component{}, nil, "", fmt.Errorf("%w: %q grew under its removal %d times", ErrRemovalRaced, trunk, tries)
 		}
 		c, removed = now, nowRemoved
+	}
+	if decided != nil {
+		for _, id := range removed {
+			if !slices.Contains(decided, id) {
+				t.unmarkDead(componentKeys(c))
+				return Component{}, nil, "", fmt.Errorf("%w: %q holds %s", ErrRemovesMore, trunk, id)
+			}
+		}
 	}
 	token := removalToken()
 	if err := t.writeRemovalPlan(c, token); err != nil {

@@ -21,6 +21,7 @@ type rootTopologyState struct {
 	channelGen atomic.Uint64
 
 	dead           map[string]struct{}
+	barred         map[string]int
 	unflushed      map[string]*Trunks
 	private        map[string]int
 	cutting        map[string]int

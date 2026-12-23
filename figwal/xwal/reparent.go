@@ -31,6 +31,13 @@ func (t *Trunks) Reparent(node, under string) error {
 	if under != "" && t.node(under) == nil {
 		return fmt.Errorf("xwal: no node %q", under)
 	}
+	for _, key := range []string{under, node} {
+		if on := t.node(key); on != nil {
+			if err := t.refuseBarred(on.Trunk); err != nil {
+				return err
+			}
+		}
+	}
 	if n.From == under {
 		return nil
 	}

@@ -263,6 +263,9 @@ func (t *Trunks) validateBirth(snap forkSnapshot) error {
 		if n == nil || t.isDead([]string{snap.parent}) {
 			return fmt.Errorf("%w %q: removed while its fork was being born", ErrUnknownTrunk, snap.parent)
 		}
+		if err := t.refuseBarred(n.Trunk); err != nil {
+			return err
+		}
 		if n.From != snap.from || n.Kind != snap.kind {
 			return errBirthRaced
 		}
