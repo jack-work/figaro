@@ -1,7 +1,9 @@
 package disk
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"sync"
 	"sync/atomic"
 
@@ -59,7 +61,10 @@ func (ss *sealedSeg) open(codec segment.SegmentCodec, headered bool) (*segment.S
 		s, err = segment.OpenReadOnly(ss.path, codec, ss.base)
 	}
 	if err != nil {
-		ss.err = err
+		var passing *fs.PathError
+		if !errors.As(err, &passing) {
+			ss.err = err
+		}
 		return nil, err
 	}
 	ss.seg.Store(s)
