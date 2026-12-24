@@ -108,7 +108,9 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 	}
 	for id := range members {
-		b.retainDeclared(id)
+		if !b.Buried(id) {
+			b.retainDeclared(id)
+		}
 	}
 	return nil
 }

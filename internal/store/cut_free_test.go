@@ -448,6 +448,9 @@ func TestAHuskThatArrivesByAMoveTakesNoForkEither(t *testing.T) {
 	if !dst.IsHusk(husk) {
 		t.Fatal("the husk did not arrive as one")
 	}
+	if dst.inDoubt("a form that did not travel") {
+		t.Fatal("a husk studies nobody, and its arrival puts every source in doubt")
+	}
 	if _, err := dst.store.trunks.ForkTail(husk); !errors.Is(err, xwal.ErrBeingDeleted) {
 		t.Fatalf("a fork of the husk that arrived: %v, want ErrBeingDeleted", err)
 	}
