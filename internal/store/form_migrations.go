@@ -137,6 +137,9 @@ func (b *XwalBackend) migrateOneForm(id, kind string, pending []FormMigration) (
 	}
 	var r formMigrated
 	f, release, err := b.openFormBriefly(id)
+	if isTheWholeStores(err) {
+		return r, err
+	}
 	if err != nil {
 		r.notes = append(r.notes, "unreadable: "+err.Error())
 		return r, nil

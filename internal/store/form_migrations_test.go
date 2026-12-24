@@ -284,3 +284,14 @@ func TestAMigrationTheDiskRefusedStopsTheOpen(t *testing.T) {
 		t.Fatalf("a migration the disk refused: %v, want it to stop the open", err)
 	}
 }
+
+func TestAMigrationOfAStoreThatCannotBeReadStopsTheOpen(t *testing.T) {
+	be, _, w := racingStudyDelete(t)
+	be.dropForm(w)
+	be.closed.Store(true)
+	_, err := be.migrateOneForm(w, string(kindConversation), formMigrations)
+	be.closed.Store(false)
+	if passOver("row", w, err) == nil {
+		t.Fatalf("a form the store could not open is noted as one damaged form (%v), and the step is written down as done", err)
+	}
+}
