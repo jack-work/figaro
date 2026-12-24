@@ -241,16 +241,36 @@ func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]boo
 	return keep, nil
 }
 
-func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, error) {
-	f, err := b.form(id)
-	if err != nil && formAt != 0 {
-		return false, err
+var errUnreadableForm = errors.New("the form cannot be opened")
+
+func (b *XwalBackend) sealing(id string, seal func(*Form) (bool, error)) (bool, error) {
+	for {
+		f, err := b.form(id)
+		if isTheWholeStores(err) {
+			return false, err
+		}
+		if err != nil {
+			return false, fmt.Errorf("%w: %w", errUnreadableForm, err)
+		}
+		if hook := b.formSealing; hook != nil {
+			hook(id)
+		}
+		decided, err := seal(f)
+		if !errors.Is(err, ErrFormClosed) {
+			return decided, err
+		}
 	}
-	if err != nil {
+}
+
+func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, error) {
+	husk, err := b.sealing(id, func(f *Form) (bool, error) {
+		return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || b.mayBeStudied(id)(present), nil })
+	})
+	if formAt == 0 && errors.Is(err, errUnreadableForm) {
 		present, perr := b.presentOf(id)
 		return force || perr != nil || b.mayBeStudied(id)(present), nil
 	}
-	return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || b.mayBeStudied(id)(present), nil })
+	return husk, err
 }
 
 func (b *XwalBackend) huskSealed(decided removal, keep map[string]bool) error {

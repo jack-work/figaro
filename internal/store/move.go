@@ -275,11 +275,7 @@ func (b *XwalBackend) sealMoved(id string, told []string) error {
 	if !huskKind(b.store.trunks.Kind(id)) {
 		return nil
 	}
-	f, err := b.form(id)
-	if err != nil {
-		return err
-	}
-	_, err = f.seal(movedAway, 0, keptByNoneUntold(told))
+	_, err := b.sealing(id, func(f *Form) (bool, error) { return f.seal(movedAway, 0, keptByNoneUntold(told)) })
 	return err
 }
 

@@ -90,14 +90,12 @@ func (b *XwalBackend) collectUnused(id string) bool {
 	if err != nil {
 		return false
 	}
-	f, err := b.form(id)
-	if err != nil {
-		return false
-	}
-	if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
-		return false
-	}
-	if gone, err := f.letHuskGo(b.mayBeStudied(id)); err != nil || !gone {
+	if gone, err := b.sealing(id, func(f *Form) (bool, error) {
+		if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
+			return false, err
+		}
+		return f.letHuskGo(b.mayBeStudied(id))
+	}); err != nil || !gone {
 		return false
 	}
 	b.atRemoveStage(id, "decided")
@@ -187,15 +185,13 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	if err != nil {
 		return false
 	}
-	f, err := b.form(id)
-	if err != nil {
-		return false
-	}
-	if _, err := f.seal("deleted", version, func(_, present form.Snapshot) (bool, error) {
-		if b.mayBeStudied(id)(present) {
-			return false, errStillStudied
-		}
-		return false, nil
+	if _, err := b.sealing(id, func(f *Form) (bool, error) {
+		return f.seal("deleted", version, func(_, present form.Snapshot) (bool, error) {
+			if b.mayBeStudied(id)(present) {
+				return false, errStillStudied
+			}
+			return false, nil
+		})
 	}); err != nil {
 		return false
 	}
