@@ -24,6 +24,8 @@ type fakeEngine struct {
 	pins      map[string]string
 	removeErr error
 
+	orphansErr error
+
 	component map[string][]string
 	tops      map[string]bool
 }
@@ -86,7 +88,10 @@ func (f *fakeEngine) DeleteSet(id string) []string {
 	return out
 }
 
-func (f *fakeEngine) StorageOrphans(id string) []string {
+func (f *fakeEngine) StorageOrphans(id string) ([]string, error) {
+	if f.orphansErr != nil {
+		return nil, f.orphansErr
+	}
 	doomed := map[string]bool{}
 	for _, d := range f.DeleteSet(id) {
 		doomed[d] = true
@@ -98,7 +103,7 @@ func (f *fakeEngine) StorageOrphans(id string) []string {
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 func (f *fakeEngine) Component(id string) ([]string, error) {
@@ -303,6 +308,38 @@ func TestAnOrphanIsRehomedPastAnotherSandboxAndANearerDeadline(t *testing.T) {
 	}
 	if f.pins["O"] != "P" {
 		t.Fatalf("the store was told to pin O under %q, want P", f.pins["O"])
+	}
+}
+
+// Who reads its history through what a delete takes cannot be said while a
+// marker is unread. Then no delete is planned, so none begins.
+var errUnread = errors.New("unread marker")
+
+func TestNoDeleteIsPlannedWhileItsOrphansAreNotKnown(t *testing.T) {
+	for name, p := range map[string]hierarchy.Plan{
+		"kill -r":              {Op: hierarchy.Kill, Node: "X", Recursive: true},
+		"kill --keep-children": {Op: hierarchy.Kill, Node: "X", Lift: true},
+		"reap":                 {Op: hierarchy.Reap, Node: "X"},
+		"sweep":                {Op: hierarchy.Sweep, Node: "X"},
+		"purge":                {Op: hierarchy.Purge, Node: "X"},
+		"discard":              {Op: hierarchy.Discard, Node: "C"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := chain()
+			f.orphansErr = errUnread
+			h := hierarchy.New(f, hierarchytest.Open{})
+			if _, err := h.Check(context.Background(), anyone, p); !errors.Is(err, errUnread) {
+				t.Errorf("check = %v, want the unread marker", err)
+			}
+			if p.Op != hierarchy.Reap {
+				if _, err := h.Apply(context.Background(), anyone, p); !errors.Is(err, errUnread) {
+					t.Errorf("apply = %v, want the unread marker", err)
+				}
+			}
+			if f.removed != nil || f.writes != 0 {
+				t.Errorf("removed %v, wrote %d times", f.removed, f.writes)
+			}
+		})
 	}
 }
 

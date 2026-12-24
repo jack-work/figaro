@@ -117,7 +117,7 @@ func (a *Angelus) expire(keeper ttlKeeper, id string, now time.Time) error {
 			a.held.keep(e.ID, held.Node, held.Why, "lifetime spent, kept: "+held.Why, "ttl", e.TTL)
 			return nil
 		}
-		if errors.Is(err, hierarchy.ErrPlanMismatch) {
+		if errors.Is(err, hierarchy.ErrPlanMismatch) || errors.Is(err, store.ErrUnreadMarker) {
 			return errNotYet
 		}
 		return err
@@ -162,7 +162,7 @@ func (a *Angelus) expireEmpty(keeper ttlKeeper, e store.TTLEntry, now time.Time)
 			a.held.keep(e.ID, held.Node, held.Why, "empty, kept: "+held.Why)
 			return nil
 		}
-		if errors.Is(err, hierarchy.ErrPlanMismatch) {
+		if errors.Is(err, hierarchy.ErrPlanMismatch) || errors.Is(err, store.ErrUnreadMarker) {
 			return errNotYet
 		}
 		return err
@@ -484,6 +484,8 @@ func (a *Angelus) notYetIfMoved(err error) error {
 		return errNotYet
 	case errors.Is(err, store.ErrDeleteSetChanged), errors.Is(err, hierarchy.ErrPlanMismatch):
 		slog.Info("delete not taken: the nodes it would take changed since the decision", "err", err)
+		return errNotYet
+	case errors.Is(err, store.ErrUnreadMarker):
 		return errNotYet
 	case errors.As(err, &held):
 		slog.Info("delete not taken: a hold appeared since the decision", "node", held.Node, "why", held.Why)

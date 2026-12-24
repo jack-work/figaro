@@ -30,13 +30,13 @@ func TestAPartlyFailedDeleteSaysWhoIsGoneAndWhoIsNot(t *testing.T) {
 
 type lone struct{ Engine }
 
-func (lone) Node(id string) (Node, bool)    { return Node{ID: id, Aria: true}, true }
-func (lone) DeleteSet(id string) []string   { return []string{id} }
-func (lone) StorageOrphans(string) []string { return nil }
-func (lone) Overrides() map[string]string   { return nil }
-func (lone) DrawnChildren(string) []string  { return nil }
-func (lone) Drawn(string) (string, bool)    { return "", true }
-func (lone) Stored(string) (string, bool)   { return "", true }
+func (lone) Node(id string) (Node, bool)             { return Node{ID: id, Aria: true}, true }
+func (lone) DeleteSet(id string) []string            { return []string{id} }
+func (lone) StorageOrphans(string) ([]string, error) { return nil, nil }
+func (lone) Overrides() map[string]string            { return nil }
+func (lone) DrawnChildren(string) []string           { return nil }
+func (lone) Drawn(string) (string, bool)             { return "", true }
+func (lone) Stored(string) (string, bool)            { return "", true }
 
 // What is committed is the plan as it was derived anew. A condition the caller
 // set and the derivation dropped is a condition nobody judges.

@@ -37,6 +37,8 @@ var _ Backend = (*XwalBackend)(nil)
 
 var ErrClosed = xwal.ErrClosed
 
+var ErrUnreadMarker = xwal.ErrUnreadMarker
+
 type XwalBackend struct {
 	live         string
 	runtimeNames RuntimeNamesReport
@@ -333,6 +335,7 @@ func openXwalBackend(root string, segmentSize int, runnersCopy bool) (*XwalBacke
 		readable:    map[string]map[string]bool{},
 	}
 	b.checkChannel = b.unreadableChannel
+	st.trunks.OnMarkerRead(b.noteLateRole)
 	// One cache, a node per aria: that is what makes a fork's prefix its
 	// ancestor's runs rather than a copy.
 	b.irCache = NewIRCache[message.Message](b.irTree, func(node string) arialog.Log[message.Message] {

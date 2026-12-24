@@ -29,6 +29,9 @@ func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace 
 		slog.Info("study index reconciled", "sources", audit.Sources, "added", audit.Added, "removed", audit.Removed, "rebuilt", audit.Rebuilt)
 	}
 	t := b.store.trunks
+	if err := t.EveryMarkerRead(); err != nil {
+		return nil, 0, err
+	}
 	nodes := t.Nodes()
 	keys := make([]string, 0, len(nodes))
 	for key, n := range nodes {

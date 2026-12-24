@@ -10,14 +10,16 @@ import (
 
 // A fork asks this behind a study that failed, once for each: the time it
 // takes on a store of Merlin's size stands in the log, no limit is set on it.
-func TestAskingWhetherAFormIsGoneReadsEveryMarker(t *testing.T) {
+func TestAskingWhetherAFormIsGoneKnowsEveryNode(t *testing.T) {
 	const nodes = 3000
 	dir := t.TempDir()
-	b, err := NewXwalBackend(dir, 0)
+	first, err := NewXwalBackend(dir, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer b.Close()
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
 	for i := range nodes {
 		node := filepath.Join(dir, "ir", fmt.Sprintf("n%d", 100000+i))
 		if err := os.MkdirAll(node, 0o700); err != nil {
@@ -27,6 +29,11 @@ func TestAskingWhetherAFormIsGoneReadsEveryMarker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
 	start := time.Now()
 	gone, err := b.Vanished("@4b5ef352865dbdd0db4cc356b594afb1")
 	t.Logf("asked over %d nodes in %v", nodes, time.Since(start))

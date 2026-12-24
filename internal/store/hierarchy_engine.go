@@ -100,11 +100,28 @@ func (b *XwalBackend) takesNobody(id string) bool {
 	return huskKind(b.store.trunks.Kind(id)) && b.doomed(id)
 }
 
-func (e *hierarchyEngine) StorageOrphans(id string) []string {
-	if e.s().tree == nil {
-		return nil
+func (e *hierarchyEngine) StorageOrphans(id string) ([]string, error) {
+	if err := e.s().everyMarkerReadFor(id); err != nil || e.s().tree == nil {
+		return nil, err
 	}
-	return e.s().deleteOrphans(id)
+	return e.s().deleteOrphans(id), nil
+}
+
+func (s *XwalStore) everyMarkerReadFor(id string) error {
+	if err := s.trunks.EveryMarkerRead(); !errors.Is(err, ErrUnreadMarker) {
+		return err
+	}
+	taken := []string{id}
+	if s.tree != nil {
+		taken = orSelf(s.tree.DeleteSet(id), id)
+	}
+	touched := make([]string, 0, len(taken))
+	for _, id := range taken {
+		if node, ok := s.trunks.HeadNode(id); ok {
+			touched = append(touched, node)
+		}
+	}
+	return s.trunks.EveryMarkerRead(touched...)
 }
 
 func (e *hierarchyEngine) Placement(id string) (string, int64) {
@@ -444,6 +461,9 @@ func (s *XwalStore) homeAsDrawn(child string, doomed map[string]bool) (string, b
 }
 
 func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, home homing, dead func(string) bool) (removal, error) {
+	if err := s.everyMarkerReadFor(id); err != nil {
+		return removal{}, err
+	}
 	taken := orSelf(s.tree.DeleteSet(id), id)
 	beside := func(ids []string) []string {
 		return slices.DeleteFunc(slices.Clone(ids), func(t string) bool { return t == id || dead(t) })

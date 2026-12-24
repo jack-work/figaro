@@ -50,7 +50,9 @@ func (e treeEngine) Stored(id string) (string, bool)  { return e.x.topo.From(id)
 func (e treeEngine) DrawnChildren(id string) []string { return e.x.Children(id) }
 func (e treeEngine) Overrides() map[string]string     { return e.x.Edges() }
 func (e treeEngine) DeleteSet(id string) []string     { return e.x.DeleteSet(id) }
-func (e treeEngine) StorageOrphans(string) []string   { return nil }
+func (e treeEngine) StorageOrphans(string) ([]string, error) {
+	return nil, nil
+}
 func (e treeEngine) Placement(string) (string, int64) { return "local", 0 }
 func (e treeEngine) WriteDrawn(set map[string]string, remove []string) error {
 	return e.x.Write(set, remove)

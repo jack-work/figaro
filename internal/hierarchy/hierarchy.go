@@ -193,7 +193,7 @@ type Engine interface {
 	DrawnChildren(id string) []string
 	Overrides() map[string]string
 	DeleteSet(id string) []string
-	StorageOrphans(id string) []string
+	StorageOrphans(id string) ([]string, error)
 	Component(id string) ([]string, error)
 	Placement(id string) (zone string, deadlineMS int64)
 	WriteDrawn(set map[string]string, remove []string) error
@@ -986,7 +986,11 @@ func (h *Hierarchy) deriveDelete(id string, recursive bool) ([]string, []Move, e
 	for _, t := range whole {
 		doomed[t] = true
 	}
-	orphans := h.living(h.eng.StorageOrphans(id))
+	orphans, err := h.eng.StorageOrphans(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	orphans = h.living(orphans)
 	for child, up := range h.eng.Overrides() {
 		if !doomed[child] && doomed[up] && !h.buried(child) {
 			orphans = append(orphans, child)
@@ -1013,6 +1017,9 @@ func (h *Hierarchy) rehome(orphans []string, doomed map[string]bool, tree *overl
 func (h *Hierarchy) derivePurgeOf(id string, group []string) ([]string, []Move, error) {
 	if _, ok := h.eng.Node(id); !ok {
 		return nil, nil, fmt.Errorf("no aria %q", id)
+	}
+	if _, err := h.eng.StorageOrphans(id); err != nil {
+		return nil, nil, err
 	}
 	doomed := map[string]bool{id: true}
 	taken := []string{id}
@@ -1069,7 +1076,11 @@ func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Mo
 		moves = append(moves, Move{Node: kid, From: id, To: to, Tree: Drawn, Lift: true})
 	}
 	if op == Kill {
-		orphans := slices.DeleteFunc(h.living(h.eng.StorageOrphans(id)), func(orphan string) bool {
+		orphans, err := h.eng.StorageOrphans(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		orphans = slices.DeleteFunc(h.living(orphans), func(orphan string) bool {
 			return slices.Contains(kids, orphan) || !standsBelow(h.eng.Stored, orphan, id)
 		})
 		moves = append(moves, h.rehome(orphans, map[string]bool{id: true}, tree)...)
@@ -1238,12 +1249,16 @@ func (h *Hierarchy) commit(p Plan) (Plan, error) {
 				pins[m.Node] = m.To
 			}
 			if p.Lift {
+				orphans, err := h.eng.StorageOrphans(p.Node)
+				if err != nil {
+					return err
+				}
 				tree, late := newOverlay(h.eng), []string(nil)
 				doomed := map[string]bool{p.Node: true}
 				for _, id := range p.Delete {
 					doomed[id] = true
 				}
-				for _, orphan := range h.living(h.eng.StorageOrphans(p.Node)) {
+				for _, orphan := range h.living(orphans) {
 					if _, set := pins[orphan]; !set {
 						late = append(late, orphan)
 					}

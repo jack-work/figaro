@@ -24,6 +24,7 @@ type roleIndex struct {
 	names  map[string]string
 	boxes  map[string]string
 	ready  bool
+	late   []string
 }
 
 type FormListing struct {
@@ -163,7 +164,31 @@ func (b *XwalBackend) FormListing(formID string) (l FormListing, ready bool) {
 	}, b.roles.ready
 }
 
+func (b *XwalBackend) noteLateRole(formID string) {
+	b.rolesMu.Lock()
+	defer b.rolesMu.Unlock()
+	b.roles.late = append(b.roles.late, formID)
+}
+
+func (b *XwalBackend) readLateRoles() {
+	b.rolesMu.Lock()
+	late := b.roles.late
+	b.roles.late = nil
+	b.rolesMu.Unlock()
+	for _, id := range late {
+		if kind, ok := b.store.trunks.Kind(id); !ok || kind != string(kindForm) {
+			continue
+		}
+		if _, err := b.FormState(id); err != nil {
+			b.noteLateRole(id)
+			continue
+		}
+		b.roleFromState(id)
+	}
+}
+
 func (b *XwalBackend) RoleForms() (map[string]string, bool) {
+	b.readLateRoles()
 	b.rolesMu.Lock()
 	defer b.rolesMu.Unlock()
 	out := make(map[string]string, len(b.roles.byForm))
