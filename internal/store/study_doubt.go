@@ -64,6 +64,10 @@ func (b *XwalBackend) doubtsRaised() uint64 {
 
 func (b *XwalBackend) settleDoubts(before uint64, failed []string) {
 	b.changeDoubt(func(next *studyDoubt) {
+		if bearing := b.bearing.Load(); bearing != nil && len(*bearing) > 0 {
+			next.raise(failed)
+			return
+		}
 		if next.all <= before {
 			next.all = 0
 		}

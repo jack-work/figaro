@@ -356,3 +356,21 @@ func TestADoubtIsSettledOnlyByAPassThatBeganAfterIt(t *testing.T) {
 		t.Error("a pass that saw every doubt and failed nowhere left one")
 	}
 }
+
+// The child of a birth that is under way may be missing in what a pass has read,
+// and its parent may have let go already. The doubt about that stays for the
+// next pass.
+func TestAPassSettlesNoDoubtWhileABirthIsUnderWay(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	born := be.bears(w)
+	be.doubtStudiersOf(src)
+	be.ReconcileStudyIndex()
+	if !be.inDoubt(src) {
+		t.Fatal("a pass settled a doubt while a birth was under way")
+	}
+	born()
+	be.ReconcileStudyIndex()
+	if be.StudiersInDoubt() {
+		t.Fatal("a doubt stays after the birth and a pass")
+	}
+}
