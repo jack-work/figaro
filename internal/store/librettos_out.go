@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -395,6 +396,10 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 	for lt := first; lt <= last; lt++ {
 		progress.Bump(1)
 		r, err := x.ReadAt(chanIR, lt)
+		var broken *fs.PathError
+		if errors.As(err, &broken) {
+			return err
+		}
 		if err != nil {
 			continue
 		}

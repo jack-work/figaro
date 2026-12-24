@@ -3,6 +3,9 @@ package store
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -126,6 +129,45 @@ func TestAConversationThatCannotBeReadWasNotShownNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.StampsDropped, "control: it was shown something")
 	require.True(t, b.holdsLegacyStamps())
+}
+
+// Only the newest segment is opened with the channel, the others when they are
+// first read. One that does not open then is an error too, not some records
+// less.
+func TestAConversationWithASegmentThatDoesNotOpenWasNotShownLess(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 file")
+	}
+	root := t.TempDir()
+	b, err := NewXwalBackend(root, legacySegment)
+	require.NoError(t, err)
+	id := newWatchers(t, b, 1)[0]
+	stampLegacy(t, b, id, map[string]uint64{legacyCursorPrefix + "gone": 1})
+	for range 40 {
+		payload, err := json.Marshal(message.Message{Role: message.RoleOutput, Content: []message.Content{message.TextContent(strings.Repeat("x", 400))}})
+		require.NoError(t, err)
+		_, _, _, err = b.store.trunks.AppendCursors(id, payload, nil, nil)
+		require.NoError(t, err)
+	}
+	node, ok := b.store.trunks.HeadNode(id)
+	require.True(t, ok)
+	require.NoError(t, b.Close())
+	b, err = NewXwalBackend(root, legacySegment)
+	require.NoError(t, err)
+	defer b.Close()
+	segs, err := filepath.Glob(filepath.Join(root, chanIR, node, "*.jsonl"))
+	require.NoError(t, err)
+	require.Greater(t, len(segs), 1, "control: one segment alone")
+	oldest := slices.Min(segs)
+	require.NoError(t, os.Chmod(oldest, 0))
+	t.Cleanup(func() { _ = os.Chmod(oldest, 0o644) })
+
+	_, err = b.materializeLegacyAria(id)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.NoError(t, os.Chmod(oldest, 0o644))
+	rep, err := b.materializeLegacyAria(id)
+	require.NoError(t, err)
+	require.Equal(t, 1, rep.StampsDropped)
 }
 
 // Each record says which version of the form it was written under, and a fork
