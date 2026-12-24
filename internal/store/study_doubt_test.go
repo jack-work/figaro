@@ -5,6 +5,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -167,6 +168,26 @@ func TestAPassThatCouldNotReadTakesNoStray(t *testing.T) {
 	be.ReconcileStudyIndex()
 	if _, held := startOf(be, src, w); held {
 		t.Fatal("the next pass left the stray: the row says nothing")
+	}
+}
+
+// A form may land between the pass's look at it and the forgetting of what an
+// earlier one of its id left. While somebody declares it, its set stays.
+func TestAPassForgetsTheSetOfAFormThatIsGoneOnlyWhenNobodyDeclaresIt(t *testing.T) {
+	be, _, w := racingStudyDelete(t)
+	const gone = "feedf00dfeedf00dfeedf00dfeedf00d"
+	file := &presentFile{path: be.presentPath(gone)}
+	if err := file.Reset(form.Snapshot{}.SetPath(studierKey(w), json.RawMessage(`{"from":1}`)), 1); err != nil {
+		t.Fatal(err)
+	}
+	var audit StudyIndexAudit
+	be.reconcileSource(gone, map[string]string{bare(w): w}, map[string]studyStampsRead{}, &audit, true)
+	if _, err := os.Stat(file.path); err != nil {
+		t.Fatalf("the set of a form somebody declares was forgotten: %v", err)
+	}
+	be.reconcileSource(gone, map[string]string{}, map[string]studyStampsRead{}, &audit, true)
+	if _, err := os.Stat(file.path); !os.IsNotExist(err) {
+		t.Fatalf("the set of a form nobody declares stays: %v", err)
 	}
 }
 

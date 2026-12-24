@@ -670,7 +670,9 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 	}
 	id, live := b.studiedSource(source)
 	if !live {
-		b.forgetPresent(source)
+		if len(declared) == 0 {
+			b.forgetPresent(source)
+		}
 		return false, true
 	}
 	present, err := b.headPresentOf(id)
