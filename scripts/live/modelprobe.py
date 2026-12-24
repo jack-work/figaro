@@ -39,6 +39,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -310,6 +311,13 @@ def main():
         return 0 if cases else 1
 
     daemon = Daemon(a.figaro, a.effort, a.timeout, a.option, cases)
+
+    def stopped(number, _):
+        daemon.close(keep=False)
+        os._exit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, stopped)
     try:
         daemon.json("new", "-j")
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
