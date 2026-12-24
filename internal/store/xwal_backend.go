@@ -1195,6 +1195,9 @@ func (b *XwalBackend) unlinked(ids []string) {
 		if err := os.Remove(b.metaPath(id)); err != nil && !os.IsNotExist(err) {
 			slog.Warn("tombstone: meta marker not removed", "aria", id, "err", err)
 		}
+		b.mu.Lock()
+		delete(b.metas, id)
+		b.mu.Unlock()
 		b.forgetPresent(id)
 	}
 }
