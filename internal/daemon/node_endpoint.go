@@ -137,6 +137,11 @@ func federateByLedger(ctx context.Context, a *angelus.Angelus, loaded *config.Lo
 	}
 	store := newLedgerForm(a.Backend, k.Dir, k.Troupe)
 	stored, err := store.Load()
+	if errors.Is(err, errLedgerUnread) {
+		slog.Error("troupe: no ledger, so no members; the node endpoint refuses peers until a start that reads it", "troupe", k.Troupe, "err", err)
+		a.Peers, _ = peer.NewStatic(0, nil, nil)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

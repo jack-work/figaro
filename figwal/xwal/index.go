@@ -467,3 +467,33 @@ func readNodeMarker(dir string) (n nodeMarker, ok bool) {
 	}
 	return n, true
 }
+
+func (t *Trunks) Vanished(trunk string) (bool, error) {
+	if t.hasHead(trunk) {
+		return false, nil
+	}
+	ents, err := os.ReadDir(filepath.Join(t.root, t.main))
+	if err != nil {
+		return false, err
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(t.root, t.main, e.Name())
+		if n, ok := readNodeMarker(dir); ok {
+			if n.trunk == trunk {
+				return false, nil
+			}
+			continue
+		}
+		unmarked, err := absent(filepath.Join(dir, nodeMarkerName))
+		if err == nil && !unmarked {
+			err = fmt.Errorf("the marker in %s cannot be read", dir)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}

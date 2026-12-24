@@ -1023,6 +1023,8 @@ func (b *XwalBackend) Buried(id string) bool {
 	return b.buried[id]
 }
 
+func (b *XwalBackend) Vanished(id string) (bool, error) { return b.store.trunks.Vanished(id) }
+
 func (b *XwalBackend) unlinked(ids []string) {
 	for _, id := range ids {
 		if err := os.Remove(b.metaPath(id)); err != nil && !os.IsNotExist(err) {
