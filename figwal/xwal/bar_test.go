@@ -82,6 +82,23 @@ func TestABarRefusesBirthsAndHistoryMovesUntilItIsReleased(t *testing.T) {
 	}
 }
 
+// What is dead and only waits to be unlinked stays barred with no holder to
+// release it, and a trunk of the same name that comes later is not.
+func TestABarUntilTheUnlinkEndsWithIt(t *testing.T) {
+	s, p := barredParent(t)
+	s.BarUntilUnlinked([]TrunkID{p})
+	s.BarUntilUnlinked([]TrunkID{p})
+	s.BarBirths([]TrunkID{p})()
+	_, err := s.ForkTail(p)
+	refusedAsDeleted(t, err, p, "a fork after another bar came and went")
+	if err := s.RemoveExactly(p, []TrunkID{p}); err != nil {
+		t.Fatal(err)
+	}
+	if state := rootTopologyStateFor(s.Trunks.registryRoot); len(state.barredForGood) != 0 {
+		t.Fatalf("bars left behind: %v", state.barredForGood)
+	}
+}
+
 // A birth in flight when the bar is set is on one of two sides. One that has
 // not validated meets the bar. One that has validated holds the index lock
 // until it is published, and setting the bar passes that lock: it is in the

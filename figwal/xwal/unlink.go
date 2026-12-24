@@ -219,6 +219,9 @@ func (t *Trunks) unlinkPlanned(c Component, token string) error {
 	}
 	state.mu.Lock()
 	state.pending = append(state.pending, &pendingRemoval{plan: dir, c: c, keys: set, since: time.Now()})
+	for _, n := range c.Nodes {
+		delete(state.barredForGood, n.Trunk)
+	}
 	state.mu.Unlock()
 	t.step("logical")
 	return nil

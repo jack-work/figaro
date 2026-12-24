@@ -22,6 +22,7 @@ type rootTopologyState struct {
 
 	dead           map[string]struct{}
 	barred         map[string]int
+	barredForGood  map[string]struct{}
 	unflushed      map[string]*Trunks
 	private        map[string]int
 	cutting        map[string]int
