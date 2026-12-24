@@ -143,39 +143,12 @@ func (e *hierarchyEngine) MoveStorage(id, under string) error {
 	return e.s().move(id, under)
 }
 
-type preparedRemove struct {
-	marked []string
-}
-
 func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
 	if e.b.closed.Load() {
 		return func() {}
 	}
 	marked := e.b.markRemoving(id)
-	p := &preparedRemove{marked: marked}
-	if _, taken := e.b.preparedRemoves.LoadOrStore(id, p); taken {
-		e.b.unmarkRemoving(marked)
-		return func() {}
-	}
-	return func() {
-		e.b.preparedRemoves.CompareAndDelete(id, p)
-		e.b.unmarkRemoving(marked)
-	}
-}
-
-func (e *hierarchyEngine) prepared(id string) ([]string, bool) {
-	v, ok := e.b.preparedRemoves.Load(id)
-	if !ok {
-		return nil, false
-	}
-	p := v.(*preparedRemove)
-	taken := orSelf(e.b.store.tree.DeleteSet(id), id)
-	for _, t := range taken {
-		if !slices.Contains(p.marked, t) {
-			return nil, false
-		}
-	}
-	return taken, true
+	return func() { e.b.unmarkRemoving(marked) }
 }
 
 func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string, formAt uint64) error {
@@ -186,9 +159,6 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	defer func() { e.b.unmarkRemoving(marked) }()
 	bar := e.b.birthBar()
 	defer bar.lift()
-	if taken, ok := e.prepared(id); ok && expect == nil {
-		expect = taken
-	}
 	e.b.atRemoveStage(id, "marked")
 	decided, err := bar.decide(id, recursive, expect, homesPlanned(pins))
 	if err != nil {

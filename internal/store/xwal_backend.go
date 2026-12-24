@@ -121,7 +121,6 @@ type XwalBackend struct {
 	doubt                atomic.Pointer[studyDoubt]
 	stepsRun             bool
 	formSealing          func(id string)
-	preparedRemoves      sync.Map
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
 	foldAt               func(point string)

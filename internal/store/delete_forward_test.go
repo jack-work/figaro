@@ -443,6 +443,34 @@ func TestAChildThatAKillLiftsIsNotBeingDeleted(t *testing.T) {
 	requireTakesWrites(t, f.b, f.forkee)
 }
 
+// A delete marks what it may take before it waits for the tree, and each delete
+// holds its own marks. Two may wait for one form: when the first is refused, the
+// form is still going for the second, and a study of it is told to come again.
+func TestADeleteThatWaitsKeepsItsOwnMarks(t *testing.T) {
+	b, src, w := racingStudyDelete(t)
+	eng := b.HierarchyEngine().(interface {
+		PrepareRemove(id string) (release func())
+	})
+	first, second := eng.PrepareRemove(src), eng.PrepareRemove(src)
+	first()
+	if _, err := b.StudyForm(w, src, nil); !errors.Is(err, ErrSourceGoing) {
+		t.Fatalf("a study while a delete waits for the tree: %v, want ErrSourceGoing", err)
+	}
+	second()
+	if b.goingNow(src) {
+		t.Fatal("no delete waits any more and the form is still going")
+	}
+	if _, err := b.StudyForm(w, src, nil); err != nil {
+		t.Fatalf("a study after both deletes were refused: %v", err)
+	}
+	if err := b.Remove(src, false); err != nil {
+		t.Fatal(err)
+	}
+	if !b.IsHusk(src) {
+		t.Fatal("a delete that follows does not see the study")
+	}
+}
+
 // A form that is sealed and not yet buried belongs to whoever sealed it: the
 // going mark, set before the first seal, says so. A pass that runs meanwhile
 // takes nothing, and a study is told to come again. The engine is asked
