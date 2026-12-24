@@ -1146,3 +1146,57 @@ func TestASuccessionStopsOnlyForAnUnreadRoleOfItsOwn(t *testing.T) {
 		})
 	}
 }
+
+// The board of the predecessor says what its successor is born with. While it
+// cannot be read the start is put off, as for a role. After the handoff turn
+// nobody asks again, so the succession fails there and mints nobody.
+func TestASuccessionDoesNotGoOnWithoutTheBoardOfItsPredecessor(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	role := r.role(old, map[string]any{"name": "warden"})
+	r.a.SeedRolesNow()
+	r.p.set(func() { r.p.holdFrom[old] = 1 })
+	atThreshold, handedOver := r.turnEnd(old, false), r.turnEnd(old, true)
+	alone := len(r.arias())
+
+	fault.Break(old)
+	r.hs.EndTurnForTest(atThreshold)
+	fault.Heal()
+	require.Empty(t, r.hs.SuccessionPhase(old))
+	require.Empty(t, r.failed(old))
+	r.eventually(func() bool { return strings.Contains(r.heard(king), "could not start to hand over") }, "nobody was told")
+
+	r.hs.EndTurnForTest(atThreshold)
+	require.Equal(t, "handoff", r.hs.SuccessionPhase(old))
+	fault.Break(old)
+	r.hs.EndTurnForTest(handedOver)
+	fault.Heal()
+	require.Empty(t, r.hs.SuccessionPhase(old))
+	require.Contains(t, r.failed(old), "the board of "+old)
+	require.Len(t, r.arias(), alone, "a successor was minted")
+	require.Equal(t, old, r.holder(role))
+	require.False(t, r.retired(old))
+}
+
+// The predecessor's lifetime and mantra are read when its successor's first
+// turn ends. It is not retired without them.
+func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	old := r.aria(succeeding(nil))
+	ownerSets(t, r.a, old, map[string]any{"mantra": "tend the vines"})
+	next := r.heldAtItsRamp(old)
+
+	fault.Break(old)
+	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next})
+	fault.Heal()
+	require.False(t, r.retired(old))
+	require.Equal(t, "ramping", r.hs.SuccessionPhase(old))
+	require.Equal(t, "tend the vines", r.key(old, "mantra"))
+
+	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+	r.eventually(func() bool { return r.retired(old) }, "the predecessor never retired")
+	require.Equal(t, "SUCCEEDED: tend the vines", r.key(old, "mantra"))
+}

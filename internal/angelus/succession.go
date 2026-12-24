@@ -363,17 +363,21 @@ func roleIDs(roles []heldRole) []string {
 	return out
 }
 
-func (h *handlers) retirementOf(id string) (store.Retirement, form.Snapshot) {
+func (h *handlers) retirementOf(id string) (store.Retirement, form.Snapshot, error) {
 	snap, err := h.angelus.Backend.FormState(id)
 	if err != nil {
-		return store.Retirement{}, form.Snapshot{}
+		return store.Retirement{}, form.Snapshot{}, fmt.Errorf("the board of %s: %w", id, err)
 	}
 	r, _ := store.RetirementOf(snap)
-	return r, snap
+	return r, snap, nil
 }
 
 func (h *handlers) beginSuccession(ctx context.Context, e figaro.TurnEnd) {
-	r, snap := h.retirementOf(e.ID)
+	r, snap, err := h.retirementOf(e.ID)
+	if err != nil {
+		h.putOffSuccession(ctx, e.ID, e.Retirement, err)
+		return
+	}
 	if snap.Has(store.SystemSuccessionFailedKey) || store.RetiredIn(snap) {
 		return
 	}
@@ -471,7 +475,11 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 	if h.pausedByTheStop(rec, "mint") {
 		return
 	}
-	r, snap := h.retirementOf(rec.Old)
+	r, snap, err := h.retirementOf(rec.Old)
+	if err != nil {
+		h.failSuccession(ctx, rec, err.Error())
+		return
+	}
 	roles, err := h.rolesHeldBy(rec.Old, func(formID string) bool {
 		return h.indexedRoleTarget(formID) != rec.Old && !slices.Contains(rec.Roles, formID)
 	})
@@ -751,7 +759,11 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 			return
 		}
 	}
-	r, snap := h.retirementOf(rec.Old)
+	r, snap, err := h.retirementOf(rec.Old)
+	if err != nil {
+		slog.Error("succession: the predecessor is retired when its successor's next turn ends", "aria", rec.Old, "successor", rec.Successor, "err", err)
+		return
+	}
 	old, err := h.successionParty(ctx, rec.Old)
 	if err != nil {
 		h.failSuccession(ctx, rec, "retire the predecessor: "+err.Error())
@@ -801,7 +813,7 @@ func (h *handlers) purgePredecessor(ctx context.Context, rec successionRecord) e
 }
 
 func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why string) {
-	r, _ := h.retirementOf(rec.Old)
+	r, _, _ := h.retirementOf(rec.Old)
 	if rec.Successor != "" {
 		if back := h.repoint(ctx, rec.Roles, rec.Old); back != "" {
 			why += "; " + back
