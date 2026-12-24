@@ -41,7 +41,7 @@ func (f *ledgerForm) Load() ([]troupe.Entry, error) {
 		return nil, f.mint()
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errLedgerUnread, err)
 	}
 	f.id = strings.TrimSpace(string(raw))
 	snap, err := f.backend.FormState(f.id)
