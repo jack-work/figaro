@@ -56,6 +56,10 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]forkBase, erro
 	if err != nil {
 		return nil, err
 	}
+	if err := x.OpenChannel(x.main); err != nil {
+		x.Close()
+		return nil, err
+	}
 	gens := map[string]uint64{}
 	for _, name := range x.channels().order {
 		if ch := x.channel(name); ch != nil && ch.dir != "" {
@@ -68,7 +72,11 @@ func (t *Trunks) channelBases(node string, at uint64) (map[string]forkBase, erro
 	}
 	out := map[string]forkBase{}
 	for _, c := range x.Channels() {
-		if c.Absent {
+		if c.Err != nil && x.channel(c.Name).holdsTheOnlyCopy(t.main, t.cfg.Derived) {
+			x.Close()
+			return nil, c.Err
+		}
+		if c.Err != nil || c.Absent {
 			continue
 		}
 		c.Last = durableTail(x, c.Name, c.Last)
@@ -129,6 +137,10 @@ func (t *Trunks) ForkAt(trunk string, atMainLT uint64, opts ...SpawnOption) (str
 	}
 	x, err := t.openHotTopology(branch)
 	if err != nil {
+		return "", err
+	}
+	if err := x.OpenChannel(x.main); err != nil {
+		x.Close()
 		return "", err
 	}
 	tail := mainTail(x)

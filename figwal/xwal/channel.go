@@ -46,6 +46,10 @@ func (ch *channel) Log() (*log.Log, error) {
 	return l, nil
 }
 
+func (ch *channel) holdsTheOnlyCopy(main string, derived func(string) bool) bool {
+	return ch.name == main || ch.kind == ChannelReducible || derived == nil || !derived(ch.name)
+}
+
 func (ch *channel) absorbInitial() []byte {
 	if ch.kind == ChannelReducible {
 		return ch.initial
