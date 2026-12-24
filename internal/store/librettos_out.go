@@ -278,11 +278,14 @@ func (b *XwalBackend) loadLegacyCursors() error {
 		}
 		progress.Bump(1)
 		pairs, err := readJSON[[]legacyCursor](filepath.Join(b.root, "_librettos", e.Name()))
-		if err != nil {
+		if err == nil && pairs == nil {
+			err = fmt.Errorf("legacy cursors for %s are missing", source)
+		}
+		if err := passOver("loading legacy cursors", source, err); err != nil {
 			return err
 		}
 		if pairs == nil {
-			return fmt.Errorf("legacy cursors for %s are missing", source)
+			pairs = &[]legacyCursor{}
 		}
 		if b.store.legacyCursors == nil {
 			b.store.legacyCursors = map[string][]legacyCursor{}

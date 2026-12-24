@@ -227,6 +227,26 @@ func TestTheUpgradeOpensOverOneDamagedFigaroOrForm(t *testing.T) {
 	}
 }
 
+func TestAnOpenPassesOverOneDamagedCursorFile(t *testing.T) {
+	dir := t.TempDir()
+	fx := buildLegacyStore(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+	if err := os.WriteFile(legacyCursorsPath(dir, fx.live[0]), []byte(`[{"libretto":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = NewXwalBackend(dir, legacySegment); err != nil {
+		t.Fatalf("one damaged cursor file stopped the open: %v", err)
+	}
+	defer b.Close()
+	if v, ok := b.store.legacySource(fx.live[0], 5); ok {
+		t.Fatalf("a stamp whose cursors are lost reads as the form's version %d", v)
+	}
+}
+
 func TestAnUpgradeStillStopsOnAFullDisk(t *testing.T) {
 	for _, whole := range []error{errNotWritten, ErrFormUnavailable, syscall.ENOSPC, syscall.EDQUOT, syscall.EROFS, syscall.EMFILE, syscall.ENFILE, ErrClosed, context.Canceled} {
 		if passOver("row", "id", fmt.Errorf("wrapped: %w", whole)) == nil {
