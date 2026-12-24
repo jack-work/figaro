@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -384,6 +385,7 @@ func (p *Provider) sendWithToken(
 
 func (p *Provider) handOver(assistant message.Message, output []json.RawMessage, bus provider.Bus) {
 	bus.PushMessageEnd(string(assistant.StopReason))
+	output = withoutBareReasoning(output)
 	var commit []provider.AssistantCache
 	if len(output) > 0 {
 		commit = append(commit, provider.AssistantCache{
@@ -393,6 +395,16 @@ func (p *Provider) handOver(assistant message.Message, output []json.RawMessage,
 		})
 	}
 	bus.PushFigaro(assistant, commit...)
+}
+
+func withoutBareReasoning(output []json.RawMessage) []json.RawMessage {
+	return slices.DeleteFunc(slices.Clone(output), func(raw json.RawMessage) bool {
+		var item struct {
+			Type      string `json:"type"`
+			Encrypted string `json:"encrypted_content"`
+		}
+		return json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" && item.Encrypted == ""
+	})
 }
 
 func (p *Provider) settings() (string, int, string) {
