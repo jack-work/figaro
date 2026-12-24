@@ -22,8 +22,8 @@ import (
 
 // testdata/families.json has one row a model family, and one a kind of
 // refusal. A row says turn by turn what the provider replies, what each request
-// asks about reasoning, which items the last request carries, what the figaro
-// shows, and how the turn fails. A reply is a status with an error, or a stream
+// asks about reasoning, which items the last request carries and their ids, what
+// the figaro shows, and how the turn fails. A reply is a status with an error, or a stream
 // of events named in "events". A new family is a new row.
 type familyTable struct {
 	Events map[string]json.RawMessage `json:"events"`
@@ -42,6 +42,7 @@ type familyTurn struct {
 	Replies []familyReply     `json:"replies"`
 	Asked   []json.RawMessage `json:"asked"`
 	Back    []string          `json:"back"`
+	IDs     []string          `json:"ids"`
 	Shown   []string          `json:"shown"`
 	Fails   string            `json:"fails"`
 }
@@ -80,18 +81,22 @@ func shownBlocks(msgs []message.Message) []string {
 	return out
 }
 
-func itemsBack(t *testing.T, input json.RawMessage) []string {
+func itemsBack(t *testing.T, input json.RawMessage) (out, ids []string) {
 	var items []struct {
 		Type      string `json:"type"`
+		ID        string `json:"id"`
 		Role      string `json:"role"`
 		Encrypted string `json:"encrypted_content"`
 	}
 	require.NoError(t, json.Unmarshal(input, &items))
-	var out []string
+	ids = []string{}
 	for _, item := range items {
 		out = append(out, strings.TrimSpace(item.Type+" "+item.Role+item.Encrypted))
+		if item.ID != "" {
+			ids = append(ids, item.ID)
+		}
 	}
-	return out
+	return out, ids
 }
 
 func TestEveryFamilyOnResponses(t *testing.T) {
@@ -162,7 +167,11 @@ func (row familyRow) run(t *testing.T, events map[string]json.RawMessage) {
 			require.JSONEq(t, string(want), string(got), "turn %d, request %d: what is asked", i+1, n+1)
 		}
 		if turn.Back != nil {
-			require.Equal(t, turn.Back, itemsBack(t, requests[len(requests)-1]["input"]), "turn %d: what goes back", i+1)
+			back, ids := itemsBack(t, requests[len(requests)-1]["input"])
+			require.Equal(t, turn.Back, back, "turn %d: what goes back", i+1)
+			if turn.IDs != nil {
+				require.Equal(t, turn.IDs, ids, "turn %d: the ids that go back", i+1)
+			}
 		}
 		require.Equal(t, turn.Shown, shownBlocks(bus.messages), "turn %d: what is shown", i+1)
 

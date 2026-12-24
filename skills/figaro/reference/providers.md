@@ -466,6 +466,15 @@ The transport fields `model`, `input`, `stream`, `store`, `type`, `headers`,
 `agent_task_id` and `initiator` cannot be omitted. Unconfigured providers keep
 the existing request shape. `store = false` and HTTP streaming remain intact.
 
+A Responses model that answers 400 or 422 and names no cause is asked once more
+without the summary, `include` and its earlier reasoning. When that is answered,
+the figaro leaves the summary and `include` out for that model until the daemon
+restarts, and the earlier reasoning too once it was the only thing left out.
+
+A route pinned to one attempt (`@auto`) cannot be asked twice. It is never sent
+`include`, and is asked for a summary only when `system.reasoning_summary` is
+set; if it refuses then, unset that key. Earlier reasoning goes back to it.
+
 Set `[responses] no_replay = true` when a backend must not resume incomplete
 output. Its failures carry a no-replay marker through the Agent boundary, so
 partial text or an unfinished tool call ends the turn instead of adding a

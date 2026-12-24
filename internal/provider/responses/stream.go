@@ -547,6 +547,7 @@ type responseAPIError struct {
 	status    int
 	retryable bool
 	refused   reasoningAsk
+	param     string
 	said      string
 }
 
@@ -617,14 +618,15 @@ func responseFailure(payloads ...json.RawMessage) error {
 		}
 		switch code {
 		case "unauthorized", "invalid_api_key", "authentication_error", "rate_limit_exceeded", "rate_limit_error", "invalid_request_error", "invalid_request", "invalid_value", "unsupported_parameter", "model_not_found", "permission_denied", "server_error", "internal_error", "overloaded_error", "context_length_exceeded",
-			"quota_exceeded", "insufficient_quota", "usage_limit_reached", "permission_error", "client_attestation_denied":
+			"quota_exceeded", "insufficient_quota", "usage_limit_reached", "permission_error", "client_attestation_denied",
+			"upstream_request_rejected", "unsupported_api_for_model":
 		default:
 			code = "provider_error"
 		}
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = 0
 		}
-		return &responseAPIError{code: code, status: e.Status, refused: refusedAsk(e.Param, e.Message), said: safeToSay(e.Message)}
+		return &responseAPIError{code: code, status: e.Status, refused: refusedAsk(e.Param, e.Message), param: e.Param, said: safeToSay(e.Message)}
 	}
 	return &responseAPIError{code: "provider_error"}
 }

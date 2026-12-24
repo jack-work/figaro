@@ -252,6 +252,9 @@ func (p *Provider) sendWithToken(
 	if err != nil {
 		return err
 	}
+	if options.leaveOutEarlier {
+		input, _ = withoutEarlierReasoning(input)
+	}
 	if len(input) == 0 {
 		return fmt.Errorf("responses: empty context")
 	}
@@ -697,7 +700,7 @@ func httpResponseRejection(status int, body []byte) error {
 	if !provider.RefusesTheRequest(status) {
 		rejected.refused = ""
 	}
-	rejected.retryable = status == http.StatusUnauthorized || rejected.refused != ""
+	rejected.retryable = status == http.StatusUnauthorized || rejected.refused != "" || rejected.namesNoCause()
 	return rejected
 }
 
@@ -847,6 +850,7 @@ type responseRequestOptions struct {
 	parallelToolCalls bool
 	reasoning         *responseReasoning
 	include           []string
+	leaveOutEarlier   bool
 	temperature       *float64
 	text              *responseText
 	topP              *float64
