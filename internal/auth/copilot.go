@@ -38,5 +38,5 @@ func showDevicePrompt(c Console, p DevicePrompt) {
 	}
 	c.Link(p.VerificationURI)
 	c.Code(p.UserCode)
-	c.Note(fmt.Sprintf("Waiting for approval: %d min left, stops by itself at %s", minutesLeft(p.Stops), p.Stops.Format("15:04")))
+	c.Note(fmt.Sprintf("Waiting for approval: %d min left, stops by itself at %s at the latest", minutesLeft(p.Stops), p.Stops.Format("15:04")))
 }
