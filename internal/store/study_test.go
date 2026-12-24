@@ -22,6 +22,10 @@ func studiers(be *XwalBackend, source string) []string {
 	return out
 }
 
+func (b *XwalBackend) releaseStudy(source, studier string) error {
+	return b.removeStudyEntry(source, studier, whateverItSays)
+}
+
 func startOf(be *XwalBackend, source, studier string) (uint64, bool) {
 	ix, _ := be.StudyIndexOf(source)
 	e, ok := ix.Studiers[bare(studier)]

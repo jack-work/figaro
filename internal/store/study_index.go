@@ -288,27 +288,36 @@ func (b *XwalBackend) putStudyEntry(source, studier string, e StudyEntry) error 
 	})
 }
 
-func (b *XwalBackend) removeStudyEntry(source, studier string) error {
+func whateverItSays(StudyEntry) bool { return true }
+
+func whileDropped(e StudyEntry) bool { return e.Dropped }
+
+func (b *XwalBackend) removeStudyEntry(source, studier string, goes func(StudyEntry) bool) error {
 	if err := checkIndexIDs(source, studier); err != nil {
 		return err
-	}
-	if err := os.Remove(b.studyRebasePath(source, studier)); err == nil {
-		_ = syncDir(b.studyIndexDir(source))
 	}
 	if hook := b.entryRemoving; hook != nil {
 		hook(source, studier)
 	}
+	kept := false
 	err := b.studierWrite(source, b.unlessUnlinking(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
-		if _, held, err := studierAt(present, studier); err != nil || !held {
+		e, held, err := studierAt(present, studier)
+		if kept = err == nil && held && !goes(e); err != nil || !held || kept {
 			return form.Patch{}, form.Patch{}, err
 		}
 		p, err := studierPatch(present, studier, nil)
 		return form.Patch{}, p, err
 	}))
-	if errors.Is(err, errSourceGone) {
+	if err != nil && !errors.Is(err, errSourceGone) {
+		return err
+	}
+	if kept {
 		return nil
 	}
-	return err
+	if err := os.Remove(b.studyRebasePath(source, studier)); err == nil {
+		_ = syncDir(b.studyIndexDir(source))
+	}
+	return nil
 }
 
 func writeJSONSynced(path string, v any) error {
@@ -448,10 +457,6 @@ func (b *XwalBackend) markStudierDropped(source, studier string, dropped bool) e
 	return err
 }
 
-func (b *XwalBackend) releaseStudy(source, studier string) error {
-	return b.removeStudyEntry(source, studier)
-}
-
 func (b *XwalBackend) dropStudy(source, studier string) error {
 	if err := b.MarkStudyRebase(studier, source, false); err != nil {
 		return err
@@ -483,14 +488,14 @@ func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
 	if b.studierDeclares(studier, source) {
 		return b.markStudierDropped(source, studier, false)
 	}
-	if err := b.releasePin(source, studier); err != nil {
+	if err := b.releasePin(source, studier, whileDropped); err != nil {
 		return err
 	}
 	b.repinIfDeclared(source, studier)
 	return nil
 }
 
-func (b *XwalBackend) releasePin(source, studier string) error {
+func (b *XwalBackend) releasePin(source, studier string, goes func(StudyEntry) bool) error {
 	ix, err := b.StudyIndexOf(source)
 	if err != nil {
 		return err
@@ -500,7 +505,7 @@ func (b *XwalBackend) releasePin(source, studier string) error {
 	if last {
 		b.repinDeclared(source, studier)
 	}
-	if err := b.releaseStudy(source, studier); err != nil {
+	if err := b.removeStudyEntry(source, studier, goes); err != nil {
 		return err
 	}
 	if after, err := b.StudyIndexOf(source); err == nil && len(after.Studiers) == 0 && !last {
@@ -579,7 +584,7 @@ func (b *XwalBackend) releaseStudies(ariaID string) {
 		return
 	}
 	for _, source := range studiesOf(snap) {
-		if err := b.releasePin(source, ariaID); err != nil {
+		if err := b.releasePin(source, ariaID, whateverItSays); err != nil {
 			slog.Warn("purge: study index not written", "aria", ariaID, "form", source, "err", err)
 		}
 	}
@@ -687,7 +692,13 @@ func (b *XwalBackend) removeStrayEntry(source, studier string) (bool, error) {
 	if b.studierDeclares(studier, source) {
 		return false, nil
 	}
-	if err := b.removeStudyEntry(source, studier); err != nil {
+	if err := b.markStudierDropped(source, studier, true); err != nil {
+		return false, err
+	}
+	if b.studierDeclares(studier, source) {
+		return false, b.markStudierDropped(source, studier, false)
+	}
+	if err := b.removeStudyEntry(source, studier, whileDropped); err != nil {
 		return false, err
 	}
 	return !b.repinIfDeclared(source, studier), nil

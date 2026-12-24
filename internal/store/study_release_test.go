@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -353,34 +354,164 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 	}
 }
 
+func declareWholeStudy(b *XwalBackend, studier, source string) error {
+	_, err := b.declareStudyPaths(studier, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudyPath(source):                         json.RawMessage("true"),
+		form.StudyGlobPath(source, form.WholeFormGlob): json.RawMessage("true"),
+	}, nil))
+	return err
+}
+
 func TestAStudyDeclaredAgainWhileItsDropSettlesKeepsItsPin(t *testing.T) {
-	s := studiedParent(t)
-	b := s.b
-	if _, err := b.DropForm(s.p, s.f); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name  string
+		again func(b *XwalBackend, studier, source string) error
+	}{
+		{"studied again", func(b *XwalBackend, studier, source string) error {
+			_, err := b.StudyForm(studier, source, nil)
+			return err
+		}},
+		{"only declared again", declareWholeStudy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := studiedParent(t)
+			b := s.b
+			if _, err := b.DropForm(s.p, s.f); err != nil {
+				t.Fatal(err)
+			}
+			fired := false
+			b.entryRemoving = func(source, studier string) {
+				if fired || studier != s.p {
+					return
+				}
+				fired = true
+				if err := tc.again(b, s.p, s.f); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
+				t.Fatal(err)
+			}
+			if !fired {
+				t.Fatal("the settle never removed the dropped entry")
+			}
+			from, ok := startOf(b, s.f, s.p)
+			if !ok {
+				t.Fatal("a study declared again while its drop settled was left unpinned")
+			}
+			cutWithoutReconcile(t, b, s.f)
+			requireReadableFrom(t, b, s.f, from)
+		})
 	}
-	fired := false
-	b.entryRemoving = func(source, studier string) {
-		if fired || studier != s.p {
-			return
-		}
-		fired = true
-		if _, err := b.StudyForm(s.p, s.f, nil); err != nil {
-			t.Error(err)
-		}
+}
+
+// watchedEntry sees every present change a form stages and says whether one
+// of them left the studier out.
+type watchedEntry struct {
+	*presentFile
+	studier string
+	lost    *atomic.Bool
+	marked  func()
+}
+
+func (w watchedEntry) Stage(c PresentChange) (bool, error) {
+	if !c.Snapshot.Has(studierKey(w.studier)) {
+		w.lost.Store(true)
 	}
-	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
-		t.Fatal(err)
+	if e, held, _ := studierAt(c.Snapshot, w.studier); held && e.Dropped {
+		w.marked()
 	}
-	if !fired {
-		t.Fatal("the settle never removed the dropped entry")
+	return w.presentFile.Stage(c)
+}
+
+// A delete may seal the source between any two of its batches: an answered
+// study has to be in the set at every one of them, not only at the end.
+func TestAnAnsweredStudyNeverLeavesTheSetUnderARemoval(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		before func(t *testing.T, b *XwalBackend, studier, source string)
+		remove func(b *XwalBackend, studier, source string)
+		marked bool
+	}{
+		{name: "it declared while the sweep marked it", marked: true,
+			before: func(t *testing.T, b *XwalBackend, studier, source string) {
+				if _, err := b.retainStudy(source, studier, 1); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func(b *XwalBackend, studier, source string) {
+				var audit StudyIndexAudit
+				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit)
+			}},
+		{name: "the sweep found it registered and not yet declared",
+			before: func(t *testing.T, b *XwalBackend, studier, source string) {
+				if _, err := b.retainStudy(source, studier, 1); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func(b *XwalBackend, studier, source string) {
+				var audit StudyIndexAudit
+				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit)
+			}},
+		{name: "its drop was being settled",
+			before: func(t *testing.T, b *XwalBackend, studier, source string) {
+				if _, err := b.StudyForm(studier, source, nil); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := b.DropForm(studier, source); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func(b *XwalBackend, studier, source string) {
+				if err := b.SettleDroppedStudy(studier, source); err != nil {
+					t.Error(err)
+				}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be, src, w := racingStudyDelete(t)
+			tc.before(t, be, w, src)
+			be.dropForm(src)
+			var lost, answered atomic.Bool
+			be.wrapPresent = func(p *presentFile) PresentStore {
+				if p.path != be.presentPath(src) {
+					return p
+				}
+				return watchedEntry{p, w, &lost, func() {
+					if !tc.marked || answered.Swap(true) {
+						return
+					}
+					if err := declareWholeStudy(be, w, src); err != nil {
+						t.Error(err)
+					}
+				}}
+			}
+			t.Cleanup(func() { be.wrapPresent = nil })
+			be.entryRemoving = func(string, string) {
+				if tc.marked {
+					return
+				}
+				if _, err := be.StudyForm(w, src, nil); err != nil {
+					t.Error(err)
+				}
+				answered.Store(true)
+			}
+			tc.remove(be, w, src)
+			be.entryRemoving = nil
+			if !answered.Load() {
+				t.Fatal("the removal never came to the step the study meets it at")
+			}
+			if lost.Load() {
+				t.Fatal("the removal took the entry of a study that had been answered")
+			}
+			if err := be.Remove(src, false); err != nil {
+				t.Fatal(err)
+			}
+			if !be.IsHusk(src) {
+				t.Fatal("the delete unlinked a form under an answered study")
+			}
+		})
 	}
-	from, ok := startOf(b, s.f, s.p)
-	if !ok {
-		t.Fatal("a study declared again while its drop settled was left unpinned")
-	}
-	cutWithoutReconcile(t, b, s.f)
-	requireReadableFrom(t, b, s.f, from)
 }
 
 func TestTwoReleasesAtOnceKeepAForksPin(t *testing.T) {
