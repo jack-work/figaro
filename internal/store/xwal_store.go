@@ -461,13 +461,18 @@ func (s *XwalStore) openNode(id string) (*xwal.XWAL, error) {
 	return nil, err
 }
 
-func (s *XwalStore) channelOpens(id, channel string) error {
+func (s *XwalStore) channelsOpen(id string, channels ...string) error {
 	xw, err := s.openNode(id)
 	if err != nil {
 		return err
 	}
 	defer xw.Close()
-	return xw.OpenChannel(channel)
+	for _, channel := range channels {
+		if err := xw.OpenChannel(channel); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // outfitStump is the content version alone: the name is already inside the

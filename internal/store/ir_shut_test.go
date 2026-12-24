@@ -108,3 +108,34 @@ func TestAResultIsNotWrittenBesideACallThatCouldNotBeRead(t *testing.T) {
 		require.Equal(t, 1, n)
 	})
 }
+
+// Each record says which version of the form it was written under, and a fork
+// at the record is born with that one. A form that cannot be asked must not
+// leave a record that says nothing.
+func TestARecordIsNotWrittenWithoutTheVersionOfItsForm(t *testing.T) {
+	b, id, _, _, open := shutForm(t, func(b *XwalBackend) string {
+		outfit, err := b.CreateOutfit("o", message.Patch{})
+		require.NoError(t, err)
+		id, err := b.CreateConversation(outfit)
+		require.NoError(t, err)
+		return id
+	})
+	ir := newXwalLog[message.Message](b.store, id, chanIR, true)
+	lg := &figIRLog{Log: ir, backend: b, ariaID: id}
+	said := arialog.Entry[message.Message]{Payload: message.Message{
+		Role: message.RoleInput, Content: []message.Content{message.TextContent("one")},
+	}}
+	before := ir.Len()
+	require.NotZero(t, before)
+	_, err := lg.Append(said)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.Equal(t, before, ir.Len(), "something was written")
+
+	open()
+	stamped, err := lg.Append(said)
+	require.NoError(t, err)
+	require.NotZero(t, stamped.FormChannelVersion)
+	tail, ok := ir.PeekTail()
+	require.True(t, ok)
+	require.Equal(t, stamped.FormChannelVersion, tail.FormChannelVersion)
+}
