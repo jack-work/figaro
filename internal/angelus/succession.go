@@ -228,9 +228,7 @@ func (h *handlers) turnEnded(e figaro.TurnEnd) {
 	if h.succ.succeededBy(e.ID) == nil && h.succ.of(e.ID) == nil && !e.AtThreshold() {
 		return
 	}
-	if !h.angelus.Go("succession", func() { h.advanceSuccession(e) }) {
-		h.succ.firstTurnEnded(e)
-	}
+	h.angelus.Go("succession", func() { h.advanceSuccession(e) })
 }
 
 func (s *successions) firstTurnEnded(e figaro.TurnEnd) {
@@ -715,6 +713,17 @@ func (h *handlers) placeBeside(ctx context.Context, id, sibling string) error {
 	return h.place(ctx, id, want)
 }
 
+func (h *handlers) pointedAt(roles []string, holder string) []string {
+	return slices.DeleteFunc(slices.Clone(roles), func(role string) bool {
+		snap, err := h.angelus.Backend.FormState(role)
+		if err != nil {
+			return false
+		}
+		v := snap.Lookup("target-aria")
+		return v == nil || *v != holder
+	})
+}
+
 func (h *handlers) discardSuccessor(ctx context.Context, id string) {
 	raw, _ := json.Marshal(rpc.KillRequest{FigaroID: id})
 	if _, err := h.kill(ctx, raw); err != nil {
@@ -863,11 +872,15 @@ func (h *handlers) retireLater(ctx context.Context, rec successionRecord, why er
 }
 
 func (h *handlers) endSuccession(rec successionRecord) {
+	h.handOpenRetirementsOn(rec)
 	delete(h.succ.told, rec.Old)
 	delete(h.succ.asked, rec.Old)
 	if err := h.succ.remove(rec.Old); err != nil {
 		slog.Error("succession: forget a finished succession", "aria", rec.Old, "err", err)
 	}
+}
+
+func (h *handlers) handOpenRetirementsOn(rec successionRecord) {
 	for _, open := range h.succ.all() {
 		if open.Successor != rec.Old || open.Phase != successionRamping {
 			continue
@@ -903,6 +916,7 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 	if rec.Successor != "" {
 		if back := h.repoint(ctx, rec.Roles, rec.Old); back != "" {
 			why += fmt.Sprintf("; %s; successor %s holds them and stays", back, rec.Successor)
+			h.handOpenRetirementsOn(rec)
 		} else {
 			if next, err := h.successionParty(ctx, rec.Successor); err == nil {
 				raw, _ := json.Marshal(successionFailedTTL.String())
@@ -926,7 +940,7 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 	h.pageSuccession(ctx, rec.Old, r, fmt.Sprintf(
 		"figaro %s could not hand over at its context threshold and stays unretired, holding %s. Reason: %s. "+
 			"It will not try again until %s is unset on its form.",
-		rec.Old, orNone(rec.Roles), why, store.SystemSuccessionFailedKey))
+		rec.Old, orNone(h.pointedAt(rec.Roles, rec.Old)), why, store.SystemSuccessionFailedKey))
 }
 
 func (h *handlers) putOffSuccession(ctx context.Context, old string, r store.Retirement, waits []unreadForm) {
