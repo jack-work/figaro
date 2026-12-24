@@ -71,6 +71,8 @@ func (p *pendingBirths) takeAll() []string {
 	return out
 }
 
+var errCommitPanicked = errors.New("xwal: committing the birth panicked")
+
 type commitAttempt struct {
 	done chan struct{}
 	err  error
@@ -284,8 +286,9 @@ func (t *Trunks) commitOwned(key string) (bool, error) {
 		<-a.done
 		return true, a.err
 	}
-	err := t.commitPending(key, e)
-	t.commits.release(key, e, a, err)
+	err := errCommitPanicked
+	defer func() { t.commits.release(key, e, a, err) }()
+	err = t.commitPending(key, e)
 	return true, err
 }
 
