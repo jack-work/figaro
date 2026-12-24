@@ -97,7 +97,7 @@ func (l *figIRLog) opens() error {
 	if l.backend == nil {
 		return nil
 	}
-	return l.backend.store.channelOpens(l.ariaID, chanIR)
+	return l.backend.store.channelsOpen(l.ariaID, chanIR, chanForm)
 }
 
 func GuardIR(inner arialog.Log[message.Message]) arialog.Log[message.Message] {
@@ -239,7 +239,7 @@ func (b *XwalBackend) UnmatchedToolCalls(ariaID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := b.store.channelOpens(ariaID, chanIR); err != nil {
+	if err := b.store.channelsOpen(ariaID, chanIR); err != nil {
 		return 0, err
 	}
 	return len(unansweredInvokes(h.ir.Read())), nil
