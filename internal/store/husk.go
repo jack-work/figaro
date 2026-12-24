@@ -68,7 +68,9 @@ func (b *XwalBackend) buryWhatAStopLeftSealed() {
 func (b *XwalBackend) burySealed(ids []string) {
 	b.store.deleting.Lock()
 	defer b.store.deleting.Unlock()
-	ids = slices.DeleteFunc(b.store.stillHere(ids), b.Buried)
+	ids = b.store.stillHere(ids)
+	b.store.trunks.BarUntilUnlinked(ids)
+	ids = slices.DeleteFunc(ids, b.Buried)
 	r := b.store.stayingWhereDrawn(ids)
 	bound := b.store.cutFreeWhoCanBe(&r)
 	for _, id := range ids {
@@ -327,6 +329,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	b.forgetReadable(id)
 	if err := b.store.carryOutRemoval(decided, b.bury, b.unlinked); err != nil {
 		slog.Warn("default form: not collected", "form", id, "err", err)
+		b.burySealed([]string{id})
 		return false
 	}
 	return true
