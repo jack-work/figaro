@@ -557,21 +557,50 @@ func (s *XwalStore) stayingWhereDrawn(taken []string) removal {
 	return r
 }
 
-func (s *XwalStore) cutFreeWhoCanBe(r *removal) (bound map[string]bool) {
-	bound = map[string]bool{}
-	at := s.TopologyAdjacency()
-	for _, orphan := range s.stillHere(r.orphans) {
-		err := s.cutOneFree(orphan)
-		if err == nil {
+func (s *XwalStore) placeSurvivors(dead []string) removal {
+	r := s.stayingWhereDrawn(dead)
+	set := maps.Clone(r.homes)
+	maps.DeleteFunc(set, func(_, home string) bool { return home == "" })
+	if w, ok := s.tree.(edgeWriter); ok && len(set) > 0 {
+		if err := w.Write(set, nil); err != nil {
+			slog.Warn("the places of those a deleted figaro leaves behind", "places", set, "err", err)
+		}
+	}
+	return r
+}
+
+func (s *XwalStore) cutFreeWhoCanBe(r removal) {
+	for _, orphan := range r.orphans {
+		if !s.inheritsFrom(orphan, r.taken) {
 			continue
 		}
-		slog.Warn("delete: a figaro whose history runs through a deleted one is not cut free yet, so that one stays", "aria", orphan, "err", err)
-		delete(r.homes, orphan)
+		if err := s.cutOneFree(orphan); err != nil {
+			slog.Warn("delete: a figaro whose history runs through a deleted one is not cut free yet, so that one stays", "aria", orphan, "err", err)
+		}
+	}
+}
+
+func (s *XwalStore) inheritsFrom(id string, dead []string) bool {
+	at := s.TopologyAdjacency()
+	for up, ok := at.From(id); ok && up != ""; up, ok = at.From(up) {
+		if slices.Contains(dead, up) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *XwalStore) stillInherited(r removal) map[string]bool {
+	bound := map[string]bool{}
+	at := s.TopologyAdjacency()
+	for _, orphan := range r.orphans {
+		if !s.inheritsFrom(orphan, r.taken) {
+			continue
+		}
 		for up, ok := at.From(orphan); ok && up != ""; up, ok = at.From(up) {
 			bound[up] = true
 		}
 	}
-	s.rehome(r.homes)
 	return bound
 }
 

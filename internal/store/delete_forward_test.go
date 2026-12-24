@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/hierarchy"
@@ -214,6 +215,86 @@ func TestASealedFormStaysUntilItsSurvivorCanBeCutFree(t *testing.T) {
 		t.Fatalf("collected %d, want the root", n)
 	}
 	f.requireFree(t, f.survive, wide)
+}
+
+// The pass copies the history of everybody it cuts free. A kill waits for none
+// of the others meanwhile: it can take the next one before its turn comes.
+func TestAKillGoesThroughBetweenTwoCopiesOfAPass(t *testing.T) {
+	f := strandedFork(t)
+	sealAsDeleted(t, f.b, f.doomed)
+	h := hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{})
+	var first, other string
+	f.b.SetDetachCarry(func(ids []string) error {
+		f.b.SetDetachCarry(f.narrow.carry)
+		first, other = ids[0], f.survive
+		if first == f.survive {
+			other = f.forkee
+		}
+		killed := make(chan error, 1)
+		go func() {
+			_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: other})
+			killed <- err
+		}()
+		select {
+		case err := <-killed:
+			if err != nil {
+				t.Errorf("the kill between two copies: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("the kill waits for the copies of the pass")
+		}
+		return f.narrow.carry(ids)
+	})
+	if n := pass(f.b); n != 1 {
+		t.Errorf("collected %d, want the sealed figaro", n)
+	}
+	if first == "" {
+		t.Fatal("control: the pass cut nobody free")
+	}
+	if _, here := f.b.store.trunks.Kind(other); here {
+		t.Errorf("%s was killed and is still here", other)
+	}
+	if !slices.Equal(f.narrow.carried, []string{first}) {
+		t.Errorf("carried for %v, want %s alone", f.narrow.carried, first)
+	}
+	requireTakesWrites(t, f.b, first)
+}
+
+// A pass that stops between two copies has put everybody in place before the
+// first one. The next pass cuts the rest free and ends the delete.
+func TestAPassCutBetweenTwoCopiesLeavesEverybodyInPlace(t *testing.T) {
+	dir := t.TempDir()
+	f := strandedForkIn(t, dir)
+	above, _ := f.b.store.tree.Parent(f.doomed)
+	sealAsDeleted(t, f.b, f.doomed)
+	inPlace := func(when string) {
+		t.Helper()
+		for id, want := range map[string]string{f.survive: f.home, f.forkee: above} {
+			if up, _ := f.b.store.tree.Parent(id); up != want {
+				t.Errorf("%s: %s is drawn under %q, want %s", when, id, up, want)
+			}
+		}
+	}
+	copies := 0
+	f.b.SetDetachCarry(func(ids []string) error {
+		if copies++; copies == 2 {
+			panic(errCutBetweenSeals)
+		}
+		return f.narrow.carry(ids)
+	})
+	cutAt(t, f.b, func() error { pass(f.b); return nil })
+	f = f.onTheNextStart(t, dir)
+	if f.b.Buried(f.doomed) {
+		t.Fatal("a form was hidden under a survivor who still reads through it")
+	}
+	inPlace("after the stop")
+	if n := pass(f.b); n != 1 {
+		t.Errorf("collected %d, want the sealed figaro", n)
+	}
+	inPlace("after the next pass")
+	for _, id := range []string{f.survive, f.forkee} {
+		requireTakesWrites(t, f.b, id)
+	}
 }
 
 // A move seals and unlinks its component itself, and refuses if a member is

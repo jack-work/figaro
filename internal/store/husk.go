@@ -67,13 +67,15 @@ func (b *XwalBackend) buryWhatAStopLeftSealed() {
 
 func (b *XwalBackend) burySealed(ids []string) {
 	b.store.deleting.Lock()
-	defer b.store.deleting.Unlock()
 	ids = b.store.stillHere(ids)
 	b.store.trunks.BarUntilUnlinked(ids)
-	ids = slices.DeleteFunc(ids, b.Buried)
-	r := b.store.stayingWhereDrawn(ids)
-	bound := b.store.cutFreeWhoCanBe(&r)
-	for _, id := range ids {
+	r := b.store.placeSurvivors(slices.DeleteFunc(ids, b.Buried))
+	b.store.deleting.Unlock()
+	b.store.cutFreeWhoCanBe(r)
+	b.store.deleting.Lock()
+	defer b.store.deleting.Unlock()
+	bound := b.store.stillInherited(r)
+	for _, id := range slices.DeleteFunc(b.store.stillHere(r.taken), b.Buried) {
 		if !bound[id] {
 			b.buryAsHusk(id)
 		}
@@ -171,9 +173,12 @@ func (b *XwalBackend) unlinkDead(ids []string) int {
 		b.dropForm(id)
 	}
 	b.store.deleting.Lock()
+	r := b.store.placeSurvivors(ids)
+	b.store.deleting.Unlock()
+	b.store.cutFreeWhoCanBe(r)
+	b.store.deleting.Lock()
 	defer b.store.deleting.Unlock()
-	r := b.store.stayingWhereDrawn(ids)
-	bound := b.store.cutFreeWhoCanBe(&r)
+	bound := b.store.stillInherited(r)
 	collected := 0
 	for _, tree := range b.store.storedTrees(ids) {
 		if slices.ContainsFunc(tree, func(id string) bool { return bound[id] }) {
