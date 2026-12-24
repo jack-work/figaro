@@ -632,8 +632,8 @@ func (o *overlay) moves(tree map[string]Tree) []Move {
 }
 
 func (h *Hierarchy) derive(p Plan) (Plan, error) {
-	out := Plan{Op: p.Op, Node: p.Node, Levels: p.Levels, To: p.To, Parents: p.Parents, Restore: p.Restore,
-		Revive: p.Revive, Storage: p.Storage, Recursive: p.Recursive, Lift: p.Lift, IfVersion: p.IfVersion, Consent: p.Consent, Retires: p.Retires}
+	out := p
+	out.Moves, out.Delete, out.Version = nil, nil, Version{}
 	var err error
 	if p.Lift {
 		out.Delete, out.Moves, err = h.deriveLift(p.Op, p.Node, p.Recursive)

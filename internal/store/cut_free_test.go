@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/hierarchy"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 )
 
 // A narrowing that the test keeps under one plain key. A figaro holds the
@@ -152,6 +154,49 @@ func TestADeleteRefusedOnItsVersionCarriesNothing(t *testing.T) {
 	}
 	if !slices.Contains(f.narrow.carried, f.survive) {
 		t.Fatalf("carried %v, want %s", f.narrow.carried, f.survive)
+	}
+}
+
+// form rm --if-version goes through the hierarchy, whose lock it may wait for.
+// A write that is answered meanwhile moves the form, and the rm must see that
+// where it seals, not only where it was asked.
+func TestAConditionalDeleteThroughTheHierarchySeesALaterWrite(t *testing.T) {
+	b := drawnBackend(t, t.TempDir())
+	id, _, err := b.CreateForm("", setPatch(map[string]string{"brief": "a form"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, err := b.FormVersion(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ApplyForm(id, setPatch(map[string]string{"written": "after it was asked"})); err != nil {
+		t.Fatal(err)
+	}
+	h := hierarchy.New(b.HierarchyEngine(), hierarchytest.Open{})
+	remove := func(at uint64) error {
+		_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: id, FormAt: at})
+		return err
+	}
+	if err := remove(asked); !errors.Is(err, ErrFormMoved) {
+		t.Fatalf("a delete at a version the form has left: %v, want ErrFormMoved", err)
+	}
+	snap, err := b.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup("written"); v == nil || *v != "after it was asked" {
+		t.Fatal("an answered write is gone")
+	}
+	now, err := b.FormVersion(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remove(now); err != nil {
+		t.Fatalf("a delete at the version it stands at: %v", err)
+	}
+	if _, here := b.store.trunks.Kind(id); here {
+		t.Fatal("the form is still here")
 	}
 }
 
