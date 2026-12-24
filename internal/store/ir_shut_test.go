@@ -98,7 +98,9 @@ func TestAResultIsNotWrittenBesideACallThatCouldNotBeRead(t *testing.T) {
 		b.mu.Lock()
 		b.open[id] = &ariaHandle{ir: newTreeLog[message.Message](lg.Log, id, b.irCache, irEntrySize, irKey[message.Message], nil), trans: map[string]*treeLog[[]json.RawMessage]{}}
 		b.mu.Unlock()
-		_, err := b.RepairToolCalls(id)
+		_, err := b.UnmatchedToolCalls(id)
+		require.ErrorIs(t, err, os.ErrPermission)
+		_, err = b.RepairToolCalls(id)
 		require.ErrorIs(t, err, os.ErrPermission)
 		open()
 		n, err := b.RepairToolCalls(id)
