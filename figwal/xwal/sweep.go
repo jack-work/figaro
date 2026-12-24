@@ -73,6 +73,9 @@ func (s *Store) SweepUnmarkedNodes(remove bool) (SweepReport, error) {
 	if n := len(peersOf(t.registryRoot)); n != 1 {
 		return SweepReport{Skipped: fmt.Sprintf("%d openers of this store in the process", n)}, nil
 	}
+	if err := t.EveryMarkerRead(); err != nil {
+		return SweepReport{Skipped: err.Error()}, nil
+	}
 	if err := t.lockCurrent(); err != nil {
 		return SweepReport{}, err
 	}

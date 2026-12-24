@@ -36,6 +36,9 @@ func (t *Trunks) Retain(node, channel string, dryRun bool) (Retention, error) {
 
 func (t *Trunks) RetainBelow(node, channel string, floor uint64, dryRun bool) (Retention, error) {
 	r := Retention{Node: node, Channel: channel}
+	if err := t.EveryMarkerRead(); err != nil {
+		return r, err
+	}
 	if !dryRun {
 		t.cutMu.Lock()
 		defer t.cutMu.Unlock()

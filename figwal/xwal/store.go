@@ -71,6 +71,7 @@ func OpenStore(root string, opts StoreOptions) (*Store, error) {
 		return nil, err
 	}
 	cfg := opts.config()
+	cfg.mayWrite = lockFile != nil
 	wasUnclean := pathExists(uncleanPath(root))
 	var t *Trunks
 	if pathExists(filepath.Join(root, manifestName)) {
@@ -82,6 +83,7 @@ func OpenStore(root string, opts StoreOptions) (*Store, error) {
 		unlockRoot(lockFile)
 		return nil, err
 	}
+	t.unclean = wasUnclean
 	if wasUnclean {
 		if err := t.repairForkMarkers(); err != nil {
 			t.Close()

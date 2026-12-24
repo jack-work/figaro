@@ -15,6 +15,9 @@ func (t *Trunks) CreateStump(name string) error {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
 		return fmt.Errorf("xwal: invalid stump name %q", name)
 	}
+	if err := t.Known(name); err != nil {
+		return err
+	}
 	if n := t.node(name); n != nil {
 		return fmt.Errorf("xwal: stump %q already exists", name)
 	}
@@ -25,6 +28,9 @@ func (t *Trunks) CreateStump(name string) error {
 }
 
 func (t *Trunks) RemoveStump(name string) error {
+	if err := t.EveryMarkerRead(); err != nil {
+		return err
+	}
 	if err := t.lockCurrent(); err != nil {
 		return err
 	}

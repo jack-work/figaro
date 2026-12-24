@@ -54,6 +54,10 @@ func (s *Store) PruneEmptyChannelDirs(dryRun bool) (ChannelDirPrune, error) {
 		out.Skipped = fmt.Sprintf("%d openers of this store in the process", n)
 		return out, nil
 	}
+	if err := t.EveryMarkerRead(); err != nil {
+		out.Skipped = err.Error()
+		return out, nil
+	}
 	t.retireRootHotPreservingValidation()
 	if n := t.openHeadRefs(); n != 0 {
 		out.Skipped = fmt.Sprintf("%d heads are open in this process", n)

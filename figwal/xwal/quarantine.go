@@ -112,6 +112,9 @@ func (t *Trunks) descendantTrunks(key, own string) []string {
 }
 
 func (t *Trunks) ReleaseQuarantine(trunk, channel string, offset int64, asideDir string, apply bool) (QuarantineRelease, error) {
+	if err := t.EveryMarkerRead(); err != nil {
+		return QuarantineRelease{}, err
+	}
 	if apply {
 		t.cutMu.Lock()
 		defer t.cutMu.Unlock()

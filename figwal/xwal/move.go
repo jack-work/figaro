@@ -48,6 +48,9 @@ func isConversation(n *NodeInfo) bool {
 }
 
 func (t *Trunks) Component(trunk string) (Component, error) {
+	if err := t.EveryMarkerRead(); err != nil {
+		return Component{}, err
+	}
 	end, err := t.beginFlatCreate()
 	if err != nil {
 		return Component{}, err
@@ -123,6 +126,9 @@ func (e *Export) Close() error {
 func (t *Trunks) Export(trunk, token string) (*Export, error) {
 	if !validToken(token) {
 		return nil, fmt.Errorf("xwal: invalid move token %q", token)
+	}
+	if err := t.EveryMarkerRead(); err != nil {
+		return nil, err
 	}
 	end, err := t.beginFlatCreate()
 	if err != nil {
@@ -331,6 +337,9 @@ type Graft struct {
 func (t *Trunks) BeginGraft(token string, c Component) (*Graft, error) {
 	if !validToken(token) {
 		return nil, fmt.Errorf("xwal: invalid move token %q", token)
+	}
+	if err := t.EveryMarkerRead(); err != nil {
+		return nil, err
 	}
 	if err := t.admitComponent(c); err != nil {
 		return nil, err
@@ -559,6 +568,9 @@ func (g *Graft) Abort() error {
 
 func (g *Graft) Commit(digest string) error {
 	if !g.sealed() {
+		if err := g.t.EveryMarkerRead(); err != nil {
+			return err
+		}
 		got, err := g.Digest()
 		if err != nil {
 			return err
@@ -776,6 +788,9 @@ const removalPrefix = ".remove-"
 func (t *Trunks) RemoveComponent(c Component, token string) ([]string, error) {
 	if !validToken(token) {
 		return nil, fmt.Errorf("xwal: invalid move token %q", token)
+	}
+	if err := t.EveryMarkerRead(); err != nil {
+		return nil, err
 	}
 	if err := t.lockCurrent(); err != nil {
 		return nil, err

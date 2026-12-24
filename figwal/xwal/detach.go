@@ -25,6 +25,9 @@ func (t *Trunks) Detach(node string) error {
 	if t.sealed.Load() {
 		return ErrClosed
 	}
+	if err := t.EveryMarkerRead(node); err != nil {
+		return err
+	}
 	from, err := t.absorbForDetach(node)
 	if err != nil {
 		return err

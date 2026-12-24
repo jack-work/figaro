@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,9 @@ type Trunks struct {
 
 	mu  sync.RWMutex
 	idx *Index
+
+	unclean      bool
+	onMarkerRead func(trunk TrunkID)
 
 	cutMu sync.RWMutex
 
@@ -139,6 +143,7 @@ func createTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.ltsReg = t.ltsReg
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
+	t.cfg.known = t.Known
 	t.cfg.newSegment = t.births.segmentSynced
 	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
@@ -218,6 +223,7 @@ func openTrunks(dir string, cfg Config) (*Trunks, error) {
 	t.cfg.ltsReg = t.ltsReg
 	t.cfg.probeTS = t.probeLastTS
 	t.cfg.ParentOf = t.idx.ParentOf
+	t.cfg.known = t.Known
 	t.cfg.newSegment = t.births.segmentSynced
 	t.cfg.defersDir = t.commits.defers
 	t.idx.onSpawn = t.reviveNode
@@ -237,7 +243,19 @@ func (t *Trunks) node(key string) *NodeInfo { n, _ := t.idx.Node(key); return n 
 func (t *Trunks) head(trunk string) string  { k, _ := t.idx.Head(trunk); return k }
 
 func (t *Trunks) rebuild() error {
-	return t.reshape(func() error { return t.idx.RebuildFrom(filepath.Join(t.root, t.main), t.commits.published()) })
+	return t.reshape(func() error {
+		named := t.idx.unreadKeys()
+		if err := t.idx.RebuildFrom(filepath.Join(t.root, t.main), t.commits.published()); err != nil {
+			return err
+		}
+		t.readUnreadAgain()
+		for key, cause := range t.idx.allUnread() {
+			if !slices.Contains(named, key) {
+				nameUnread(t.irDir(key), cause)
+			}
+		}
+		return nil
+	})
 }
 
 func (t *Trunks) reshape(change func() error) error {

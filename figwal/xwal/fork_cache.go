@@ -133,14 +133,6 @@ func (t *Trunks) syncForkCaches(keys ...string) error {
 }
 
 func (t *Trunks) repairForkMarkers() error {
-	man, err := loadOrCreateManifest(t.root, t.cfg)
-	if err != nil {
-		return err
-	}
-	codec, err := codecByName(man.Codec)
-	if err != nil {
-		return err
-	}
 	repaired := 0
 	for key := range t.idx.All() {
 		if key == "" {
@@ -148,29 +140,56 @@ func (t *Trunks) repairForkMarkers() error {
 		}
 		t.cfg.stepped()
 		m, found, err := readNodeMarker(t.irDir(key))
+		if err != nil && namesAStump(key) {
+			continue
+		}
 		if err != nil {
-			return fmt.Errorf("xwal: repair the fork markers of %q: %w", key, err)
+			nameUnread(t.irDir(key), err)
+			t.idx.setUnread(key, err)
+			continue
 		}
 		if !found {
 			continue
 		}
-		for _, ch := range slices.Sorted(maps.Keys(m.bases)) {
-			dir := t.channelDir(ch, key)
-			if forkMarkerWhole(dir) {
-				continue
-			}
-			base, err := restoreForkMarker(dir, m.bases[ch], codec)
-			if err != nil {
-				return fmt.Errorf("xwal: repair fork marker of %q in %q: %w", key, ch, err)
-			}
-			repaired++
-			slog.Warn("xwal: rebuilt a fork marker from its node's birth record", "node", key, "channel", ch, "recorded", m.bases[ch], "base", base)
+		n, err := t.repairForkMarkersOf(key, m)
+		if err != nil {
+			return err
 		}
+		repaired += n
 	}
 	if repaired > 0 {
 		slog.Warn("xwal: fork markers rebuilt after an unclean shutdown", "count", repaired)
 	}
 	return nil
+}
+
+func (t *Trunks) repairForkMarkersOf(key string, m nodeMarker) (repaired int, err error) {
+	var torn []string
+	for _, ch := range slices.Sorted(maps.Keys(m.bases)) {
+		if !forkMarkerWhole(t.channelDir(ch, key)) {
+			torn = append(torn, ch)
+		}
+	}
+	if len(torn) == 0 {
+		return 0, nil
+	}
+	man, err := loadOrCreateManifest(t.root, t.cfg)
+	if err != nil {
+		return 0, err
+	}
+	codec, err := codecByName(man.Codec)
+	if err != nil {
+		return 0, err
+	}
+	for _, ch := range torn {
+		base, err := restoreForkMarker(t.channelDir(ch, key), m.bases[ch], codec)
+		if err != nil {
+			return repaired, fmt.Errorf("xwal: repair fork marker of %q in %q: %w", key, ch, err)
+		}
+		repaired++
+		slog.Warn("xwal: rebuilt a fork marker from its node's birth record", "node", key, "channel", ch, "recorded", m.bases[ch], "base", base)
+	}
+	return repaired, nil
 }
 
 func forkMarkerWhole(dir string) bool {
@@ -179,6 +198,14 @@ func forkMarkerWhole(dir string) bool {
 	}
 	body, err := os.ReadFile(filepath.Join(dir, ".fork"))
 	return err == nil && bytes.HasSuffix(body, []byte("\n"))
+}
+
+func (t *Trunks) codec() (segment.SegmentCodec, error) {
+	man, err := readManifestFile(t.root)
+	if err != nil {
+		return nil, err
+	}
+	return codecByName(man.Codec)
 }
 
 func restoreForkMarker(dir string, recorded uint64, codec segment.SegmentCodec) (uint64, error) {

@@ -17,6 +17,9 @@ func (t *Trunks) Reparent(node, under string) error {
 	if node == "" || node == under {
 		return fmt.Errorf("xwal: cannot move %q under %q", node, under)
 	}
+	if err := t.EveryMarkerRead(); err != nil {
+		return err
+	}
 	endMutation, err := t.beginFlatCreate()
 	if err != nil {
 		return err

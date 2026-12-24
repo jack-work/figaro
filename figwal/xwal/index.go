@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,8 +20,10 @@ type Index struct {
 	mu       sync.RWMutex
 	nodes    map[string]*NodeInfo
 	heads    map[string]string
+	unread   map[string]error
 	nodeSeq  int
 	trunkSeq int
+	readSeq  int
 	version  atomic.Uint64
 	rebuilds atomic.Uint64
 	mintID   func(kind string, taken func(prefix string) bool) string
@@ -342,10 +345,42 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 	x.rebuilds.Add(1)
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	defer func() { x.barrierLocked(x.version.Add(1)) }()
-	x.nodes, x.heads = map[string]*NodeInfo{}, map[string]string{}
-	x.nodeSeq, x.trunkSeq = 0, 0
-	if err := x.addLocked(mainDir, "", true); err != nil {
+	next := &Index{nodes: map[string]*NodeInfo{}, heads: map[string]string{}, unread: map[string]error{}}
+	if err := next.readTree(mainDir, pending, x.unread); err != nil {
+		return err
+	}
+	for key := range next.unread {
+		if known := x.nodes[key]; known != nil {
+			next.keepKnown(key, known)
+		}
+	}
+	x.nodes, x.heads, x.unread = next.nodes, next.heads, next.unread
+	x.nodeSeq, x.trunkSeq, x.readSeq = next.nodeSeq, next.trunkSeq, next.nodeSeq
+	x.barrierLocked(x.version.Add(1))
+	return nil
+}
+
+func nameUnread(dir string, cause error) {
+	slog.Error("xwal: a node's marker cannot be read: its figaro is not known, those forked from it wait, and nothing is deleted, moved or trimmed until the file is mended",
+		"file", filepath.Join(dir, nodeMarkerName), "err", cause)
+}
+
+func (x *Index) keepKnown(key string, known *NodeInfo) {
+	if known.Trunk != "" {
+		if _, taken := x.heads[known.Trunk]; taken {
+			return
+		}
+		x.heads[known.Trunk] = key
+	}
+	x.nodes[key] = known
+}
+
+func (x *Index) readTree(mainDir string, pending map[string]nodeMarker, aside map[string]error) error {
+	root, _, err := readNodeMarker(mainDir)
+	if err != nil {
+		return err
+	}
+	if err := x.addMarkerLocked("", root, true); err != nil {
 		return err
 	}
 	ents, err := os.ReadDir(mainDir)
@@ -356,7 +391,20 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if err := x.addLocked(filepath.Join(mainDir, e.Name()), keyName(e.Name()), false); err != nil {
+		key := keyName(e.Name())
+		n, found, err := readNodeMarker(filepath.Join(mainDir, e.Name()))
+		if err == nil && found {
+			err = aside[key]
+		}
+		if _, waits := pending[key]; err != nil && !waits {
+			x.unread[key] = err
+			x.bumpSeqsLocked(key, "")
+			continue
+		}
+		if !found {
+			continue
+		}
+		if err := x.addMarkerLocked(key, n, false); err != nil {
 			return err
 		}
 	}
@@ -369,14 +417,6 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 		}
 	}
 	return nil
-}
-
-func (x *Index) addLocked(dir, key string, isRoot bool) error {
-	n, found, err := readNodeMarker(dir)
-	if (!found || err != nil) && !isRoot {
-		return nil
-	}
-	return x.addMarkerLocked(key, n, isRoot)
 }
 
 func (x *Index) addMarkerLocked(key string, n nodeMarker, isRoot bool) error {
@@ -438,6 +478,8 @@ func nodeMarkerBody(n nodeMarker) []byte {
 	return body
 }
 
+var errMarkerNotWhole = errors.New("it does not say what the node comes from")
+
 func readNodeMarker(dir string) (n nodeMarker, found bool, err error) {
 	b, err := os.ReadFile(filepath.Join(dir, nodeMarkerName))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -447,13 +489,13 @@ func readNodeMarker(dir string) (n nodeMarker, found bool, err error) {
 		return nodeMarker{}, false, err
 	}
 	for _, line := range strings.Split(string(b), "\n") {
-		k, v, found := strings.Cut(strings.TrimSpace(line), "=")
-		if !found {
+		k, v, cut := strings.Cut(strings.TrimSpace(line), "=")
+		if !cut {
 			continue
 		}
 		switch k {
 		case "from":
-			n.from = v
+			n.from, found = v, true
 		case "kind":
 			n.kind = v
 		case "trunk":
@@ -470,29 +512,8 @@ func readNodeMarker(dir string) (n nodeMarker, found bool, err error) {
 			n.bases[ch] = base
 		}
 	}
+	if !found {
+		return nodeMarker{}, false, fmt.Errorf("%s: %w", filepath.Join(dir, nodeMarkerName), errMarkerNotWhole)
+	}
 	return n, true, nil
-}
-
-func (t *Trunks) Vanished(trunk string) (bool, error) {
-	if t.hasHead(trunk) {
-		return false, nil
-	}
-	ents, err := os.ReadDir(filepath.Join(t.root, t.main))
-	if err != nil {
-		return false, err
-	}
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		dir := filepath.Join(t.root, t.main, e.Name())
-		n, found, err := readNodeMarker(dir)
-		if err != nil {
-			return false, fmt.Errorf("the marker in %s cannot be read: %w", dir, err)
-		}
-		if found && n.trunk == trunk {
-			return false, nil
-		}
-	}
-	return true, nil
 }

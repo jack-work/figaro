@@ -63,6 +63,9 @@ func (t *Trunks) remove(trunk string, recursive bool, decided []TrunkID) ([]Trun
 
 func (t *Trunks) planRemoval(trunk string, recursive bool, decided []TrunkID) (Component, []TrunkID, string, error) {
 	c, removed, err := t.readRemovalSet(trunk, recursive)
+	if err == nil {
+		err = t.EveryMarkerRead(componentKeys(c)...)
+	}
 	if err != nil {
 		return Component{}, nil, "", err
 	}

@@ -86,6 +86,8 @@ type Config struct {
 	Unsynced      bool
 	// ParentOf resolves a flat node's logical parent. Empty means none.
 	ParentOf func(node string) string
+	known    func(node string) error
+	mayWrite bool
 	// probeTS reads a node's newest record timestamp from its segment files
 	// without opening a channel. Set by the owning Trunks.
 	probeTS func(node string) int64
@@ -397,6 +399,9 @@ func (x *XWAL) ensurePrivate() error {
 func (x *XWAL) openFlatParent(chName, node string, opts disk.Options, store *log.Store) (*log.Log, error) {
 	if node == "" {
 		return nil, nil
+	}
+	if err := x.cfg.known(node); err != nil {
+		return nil, err
 	}
 	opts.Parent = nil
 	var above *log.Log

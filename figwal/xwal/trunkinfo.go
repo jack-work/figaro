@@ -10,6 +10,9 @@ func (t *Trunks) ownerOf(node string, atMainLT uint64) (string, error) {
 		if hops--; hops < 0 {
 			return "", fmt.Errorf("xwal: lineage cycle below %q", node)
 		}
+		if err := t.Known(node); err != nil {
+			return "", err
+		}
 		fb, err := t.readForkBase(node)
 		if err != nil {
 			return "", err
