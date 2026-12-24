@@ -460,6 +460,18 @@ func (g *Graft) Component() Component { return g.plan.Component }
 
 func (g *Graft) sealed() bool { return g.plan.Keys != nil }
 
+func (g *Graft) Admitted() error {
+	if g.sealed() {
+		return nil
+	}
+	endRead, err := g.t.beginTrackedRead()
+	if err != nil {
+		return err
+	}
+	defer endRead()
+	return g.t.admitComponent(g.plan.Component)
+}
+
 func (g *Graft) Write(node, channel, name string, offset int64, data []byte) error {
 	if g.sealed() {
 		return fmt.Errorf("xwal: move is committing; no further writes")

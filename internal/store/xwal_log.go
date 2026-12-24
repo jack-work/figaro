@@ -96,9 +96,8 @@ func (l *xwalLog[T]) openOnce(fn func(*xwal.XWAL) error) error {
 	if err != nil {
 		return err
 	}
-	fnErr := fn(xw)
-	_ = xw.Close()
-	return fnErr
+	defer xw.Close()
+	return fn(xw)
 }
 
 func (l *xwalLog[T]) Read() []arialog.Entry[T] {

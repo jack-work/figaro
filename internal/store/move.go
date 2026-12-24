@@ -69,10 +69,27 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 		decoded[id] = &m
 	}
+	if err := g.Admitted(); err != nil {
+		return err
+	}
 	for id, m := range decoded {
+		lives, err := b.store.trunks.Holds(id)
+		if err != nil {
+			return err
+		}
+		if lives {
+			mine, err := b.Meta(id)
+			if err != nil {
+				return err
+			}
+			if mine != nil {
+				decoded[id] = mine
+				continue
+			}
+		}
 		c := b.metaCache(id)
 		c.mu.Lock()
-		err := b.writeMetaRawLocked(id, c, m)
+		err = b.writeMetaRawLocked(id, c, m)
 		c.mu.Unlock()
 		if err != nil {
 			return err
@@ -89,12 +106,7 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		b.atRemoveStage(id, "arriving")
 	}
 	if err := g.Commit(digest); err != nil {
-		if !errors.Is(err, xwal.ErrTrunkExists) {
-			for id := range decoded {
-				b.forgetMeta(id)
-			}
-		}
-		return err
+		return errors.Join(err, b.forgetMetaOfAbsent(g.Component().TrunkIDs()))
 	}
 	b.doubtStudiersOf(arriving...)
 	for id := range members {
@@ -145,8 +157,16 @@ func (b *XwalBackend) AbortImport(g *xwal.Graft) error {
 	if err := g.Abort(); err != nil {
 		return err
 	}
-	for _, id := range g.Component().TrunkIDs() {
-		if _, err := b.store.trunks.Head(id); err != nil {
+	return b.forgetMetaOfAbsent(g.Component().TrunkIDs())
+}
+
+func (b *XwalBackend) forgetMetaOfAbsent(ids []string) error {
+	for _, id := range ids {
+		lives, err := b.store.trunks.Holds(id)
+		if err != nil {
+			return err
+		}
+		if !lives {
 			b.forgetMeta(id)
 		}
 	}

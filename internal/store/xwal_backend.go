@@ -389,10 +389,17 @@ func (b *XwalBackend) checkChannelOnce(node, channel string) error {
 	b.checking[key] = c
 	b.checkMu.Unlock()
 
+	c.err = errCheckPanicked
+	defer b.settleCheck(node, channel, c)
 	c.err = b.checkChannel(node, channel)
+	return c.err
+}
 
+var errCheckPanicked = errors.New("store: checking the channel panicked")
+
+func (b *XwalBackend) settleCheck(node, channel string, c *channelCheck) {
 	b.checkMu.Lock()
-	delete(b.checking, key)
+	delete(b.checking, node+"\x00"+channel)
 	if c.err == nil {
 		if b.readable[node] == nil {
 			b.readable[node] = map[string]bool{}
@@ -401,7 +408,6 @@ func (b *XwalBackend) checkChannelOnce(node, channel string) error {
 	}
 	b.checkMu.Unlock()
 	close(c.done)
-	return c.err
 }
 
 func (b *XwalBackend) forgetReadable(node string) {

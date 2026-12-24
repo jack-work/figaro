@@ -302,18 +302,8 @@ func (x *XWAL) sharedView(release func() error, releaseRoot func(), retire func(
 func (x *XWAL) Close() error {
 	x.closeOnce.Do(func() {
 		if x.release != nil {
+			defer x.giveBackHolds()
 			x.closeErr = x.release()
-			if x.releaseRoot != nil {
-				x.releaseRoot()
-				x.releaseRoot = nil
-			}
-			if x.releaseLineage != nil {
-				x.releaseLineage()
-				x.releaseLineage = nil
-			}
-			if x.afterRelease != nil {
-				x.afterRelease()
-			}
 			return
 		}
 		if x.shared {
@@ -342,6 +332,20 @@ func (x *XWAL) Close() error {
 		}
 	})
 	return x.closeErr
+}
+
+func (x *XWAL) giveBackHolds() {
+	if x.releaseRoot != nil {
+		x.releaseRoot()
+		x.releaseRoot = nil
+	}
+	if x.releaseLineage != nil {
+		x.releaseLineage()
+		x.releaseLineage = nil
+	}
+	if x.afterRelease != nil {
+		x.afterRelease()
+	}
 }
 
 func (x *XWAL) ensurePrivate() error {

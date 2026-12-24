@@ -343,22 +343,34 @@ func (t *Trunks) unloadDead(p *pendingRemoval) (bool, error) {
 			}
 		}
 	}
-	var stores []*trunkStore
+	var stores, drained []*trunkStore
 	if !busy {
 		for _, peer := range peers {
 			for _, h := range peer.storesLocked() {
 				for key := range h.heads {
 					if readsAny(key, p.keys) {
 						delete(h.heads, key)
+						peer.clearRefusalLocked(h, key)
 					}
 				}
 				stores = append(stores, h)
+				if h.retired && h.refs == 0 && len(h.unflushed) == 0 {
+					delete(peer.retired, h)
+					drained = append(drained, h)
+				}
 			}
 		}
 	}
 	for _, peer := range peers {
 		peer.hotMu.Unlock()
 	}
+	defer func() {
+		for _, h := range drained {
+			if err := t.closeStore(h); err != nil {
+				slog.Warn("xwal: closing a retired hot store", "err", err)
+			}
+		}
+	}()
 	if busy {
 		return false, nil
 	}

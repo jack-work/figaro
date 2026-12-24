@@ -34,7 +34,11 @@ var trunkRegistry = struct {
 
 var errOpenHeads = errors.New("open head(s)")
 
-var errOpenPanicked = errors.New("xwal: opening the node panicked")
+var (
+	errOpenPanicked  = errors.New("xwal: opening the node panicked")
+	errFlushPanicked = errors.New("xwal: flushing the node panicked")
+	errFlushCutShort = errors.New("xwal: the flush of another node of the store panicked first")
+)
 
 func (t *Trunks) openHeadRefs() int {
 	t.hotMu.Lock()
@@ -80,43 +84,10 @@ func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error
 			return nil, nil, err
 		}
 	}
-	t.hotMu.Lock()
-	for {
-		fence := t.fenceOverLocked(key)
-		if fence == nil {
-			break
-		}
-		t.hotMu.Unlock()
-		<-fence
-		t.hotMu.Lock()
-	}
-	if t.sealed.Load() {
-		t.hotMu.Unlock()
-		return nil, nil, ErrClosed
-	}
-	if t.isDead(branch) {
-		t.hotMu.Unlock()
-		return nil, nil, fmt.Errorf("%w: node %s is removed", ErrUnknownTrunk, key)
-	}
-	if err := t.unflushedLocked(key); err != nil {
-		t.hotMu.Unlock()
+	h, head, creator, err := t.claimHead(key, branch)
+	if err != nil {
 		return nil, nil, err
 	}
-	h := t.hot
-	if h == nil {
-		h = &trunkStore{store: log.NewStore(), heads: map[string]*hotHead{}}
-		t.hot = h
-	}
-	h.refs++
-	head := h.heads[key]
-	creator := head == nil
-	if creator {
-		head = &hotHead{ready: make(chan struct{})}
-		h.heads[key] = head
-	}
-	head.refs++
-	t.hotMu.Unlock()
-
 	if creator {
 		t.openHead(h, key, head, branch)
 	} else {
@@ -134,6 +105,43 @@ func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error
 		return releaseErr
 	}
 	return head.x, release, nil
+}
+
+func (t *Trunks) claimHead(key string, branch []string) (h *trunkStore, head *hotHead, creator bool, err error) {
+	t.hotMu.Lock()
+	defer t.hotMu.Unlock()
+	for {
+		fence := t.fenceOverLocked(key)
+		if fence == nil {
+			break
+		}
+		t.hotMu.Unlock()
+		<-fence
+		t.hotMu.Lock()
+	}
+	if t.sealed.Load() {
+		return nil, nil, false, ErrClosed
+	}
+	if t.isDead(branch) {
+		return nil, nil, false, fmt.Errorf("%w: node %s is removed", ErrUnknownTrunk, key)
+	}
+	if err := t.unflushedLocked(key); err != nil {
+		return nil, nil, false, err
+	}
+	h = t.hot
+	if h == nil {
+		h = &trunkStore{store: log.NewStore(), heads: map[string]*hotHead{}}
+		t.hot = h
+	}
+	h.refs++
+	head = h.heads[key]
+	creator = head == nil
+	if creator {
+		head = &hotHead{ready: make(chan struct{})}
+		h.heads[key] = head
+	}
+	head.refs++
+	return h, head, creator, nil
 }
 
 func (t *Trunks) openHead(h *trunkStore, key string, head *hotHead, branch []string) {
@@ -341,7 +349,15 @@ func (t *Trunks) finishCloseIfDrained() {
 }
 
 func (t *Trunks) releaseHot(h *trunkStore) error {
+	if t.lastBorrowReturned(h) {
+		return t.closeStore(h)
+	}
+	return nil
+}
+
+func (t *Trunks) lastBorrowReturned(h *trunkStore) (closes bool) {
 	t.hotMu.Lock()
+	defer t.hotMu.Unlock()
 	h.refs--
 	if fn := t.takeDrainedLocked(); fn != nil {
 		go fn()
@@ -349,15 +365,11 @@ func (t *Trunks) releaseHot(h *trunkStore) error {
 	if h.retired {
 		t.flushStoreLocked(h)
 	}
-	closeStore := h.retired && h.refs == 0 && len(h.unflushed) == 0
-	if closeStore {
+	closes = h.retired && h.refs == 0 && len(h.unflushed) == 0
+	if closes {
 		delete(t.retired, h)
 	}
-	t.hotMu.Unlock()
-	if closeStore {
-		return t.closeStore(h)
-	}
-	return nil
+	return closes
 }
 
 // closeStore is the close that flushes a store's buffered tail; every close of
@@ -434,17 +446,17 @@ func (t *Trunks) retireHot() {
 		return
 	}
 	h.retired = true
-	t.flushStoreLocked(h)
-	if h.refs == 0 && len(h.unflushed) == 0 {
-		if err := t.closeStore(h); err != nil {
-			slog.Warn("xwal: closing a retired hot store", "err", err)
-		}
-		return
-	}
 	if t.retired == nil {
 		t.retired = map[*trunkStore]struct{}{}
 	}
 	t.retired[h] = struct{}{}
+	t.flushStoreLocked(h)
+	if h.refs == 0 && len(h.unflushed) == 0 {
+		delete(t.retired, h)
+		if err := t.closeStore(h); err != nil {
+			slog.Warn("xwal: closing a retired hot store", "err", err)
+		}
+	}
 }
 
 func (t *Trunks) syncLoadedHeads(keys []string) error {
@@ -494,54 +506,95 @@ func (t *Trunks) syncHead(key string, x *XWAL) error {
 	return x.syncCoherent()
 }
 
-func (t *Trunks) flushStoreLocked(h *trunkStore) {
-	for key, head := range h.heads {
-		select {
-		case <-head.ready:
-		default:
-			continue
+func (t *Trunks) flushStoreLocked(h *trunkStore, asked ...string) {
+	flushed := map[*hotHead]bool{}
+	var flushing *hotHead
+	finished := false
+	defer func() {
+		if finished {
+			return
 		}
-		if head.x == nil || head.err != nil {
-			continue
-		}
-		err := t.syncHead(key, head.x)
-		if err == nil {
-			err = head.x.syncAll()
-		}
-		if err != nil {
-			slog.Error("xwal: a retired hot store's tail could not be flushed; its node refuses new heads until it is", "node", head.x.key, "err", err)
-			if h.unflushed == nil {
-				h.unflushed = map[string]error{}
+		for key, head := range h.heads {
+			if head == flushing {
+				t.refuseUntilFlushedLocked(h, key, errFlushPanicked)
+			} else if _, marked := h.unflushed[key]; !marked && head.loaded() && !flushed[head] {
+				t.refuseUntilFlushedLocked(h, key, errFlushCutShort)
 			}
-			h.unflushed[key] = err
-			t.fenceRoot(key, true)
-			continue
 		}
-		if _, was := h.unflushed[key]; was {
-			delete(h.unflushed, key)
-			t.fenceRoot(key, false)
+	}()
+	readByAsked := func(key string) bool {
+		return len(asked) > 0 && t.descendsFrom(asked[0], key)
+	}
+	for _, first := range []bool{true, false} {
+		for key, head := range h.heads {
+			if !head.loaded() || readByAsked(key) != first {
+				continue
+			}
+			if !first && h.unflushed[key] == errFlushPanicked {
+				continue
+			}
+			flushing = head
+			err := t.syncHead(key, head.x)
+			if err == nil {
+				err = head.x.syncAll()
+			}
+			flushing = nil
+			if err != nil {
+				slog.Error("xwal: a retired hot store's tail could not be flushed; its node refuses new heads until it is", "node", head.x.key, "err", err)
+				t.refuseUntilFlushedLocked(h, key, err)
+				continue
+			}
+			flushed[head] = true
+			t.clearRefusalLocked(h, key)
 		}
+	}
+	finished = true
+}
+
+func (head *hotHead) loaded() bool {
+	select {
+	case <-head.ready:
+		return head.x != nil && head.err == nil
+	default:
+		return false
+	}
+}
+
+func (t *Trunks) refuseUntilFlushedLocked(h *trunkStore, key string, err error) {
+	if h.unflushed == nil {
+		h.unflushed = map[string]error{}
+	}
+	h.unflushed[key] = err
+	t.fenceRoot(key, true)
+}
+
+func (t *Trunks) clearRefusalLocked(h *trunkStore, key string) {
+	if _, was := h.unflushed[key]; was {
+		delete(h.unflushed, key)
+		t.fenceRoot(key, false)
 	}
 }
 
 // unflushedLocked retries the flush of any retired store still holding an
-// unflushed tail of key, and reports the error if one remains. A store that
-// is flushed and unborrowed is closed here.
+// unflushed tail of key or of a node above it, whose log key is read through,
+// and reports the error if one remains. A store that is flushed and unborrowed
+// is closed here.
 func (t *Trunks) unflushedLocked(key string) error {
-	held := false
 	defer func() {
-		if !held {
-			t.fenceRoot(key, false)
+		for h := range t.retired {
+			if _, held := h.unflushed[key]; held {
+				return
+			}
 		}
+		t.fenceRoot(key, false)
 	}()
 	for h := range t.retired {
-		if _, ok := h.unflushed[key]; !ok {
+		if _, err := t.unflushedAboveLocked(h, key); err == nil {
 			continue
 		}
-		held = true
-		t.flushStoreLocked(h)
-		if err, still := h.unflushed[key]; still {
-			return fmt.Errorf("xwal: node %s holds entries a retired store could not flush: %w", key, err)
+		t.flushStoreLocked(h, key)
+		if node, err := t.unflushedAboveLocked(h, key); err != nil {
+			return fmt.Errorf("xwal: node %s holds entries a retired store could not flush: %w", node, err)
 		}
 		if len(h.unflushed) == 0 && h.refs == 0 {
 			delete(t.retired, h)
@@ -551,6 +604,15 @@ func (t *Trunks) unflushedLocked(key string) error {
 		}
 	}
 	return nil
+}
+
+func (t *Trunks) unflushedAboveLocked(h *trunkStore, key string) (string, error) {
+	for node, err := range h.unflushed {
+		if t.descendsFrom(key, node) {
+			return node, err
+		}
+	}
+	return "", nil
 }
 
 func (t *Trunks) register() error {
@@ -686,6 +748,12 @@ func (t *Trunks) fenceNode(node string) (func(), error) {
 		t.hotMu.Unlock()
 		close(fence)
 	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
 
 	deadline := time.Now().Add(topologyWaitTimeout)
 	for {
@@ -696,21 +764,44 @@ func (t *Trunks) fenceNode(node string) (func(), error) {
 			break
 		}
 		if time.Now().After(deadline) {
-			release()
 			return nil, fmt.Errorf("xwal: channel cut timed out waiting for %d open head(s) on node %s", refs, node)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
 	if err := t.unloadReadersOf(node); err != nil {
-		release()
 		return nil, err
 	}
+	handedOver = true
 	return release, nil
 }
 
 func (t *Trunks) unloadReadersOf(node string) error {
+	dirs := map[*hotHead][]string{}
+	for _, head := range t.loadedReadersOf(node) {
+		for _, name := range head.x.channels().order {
+			ch := head.x.channel(name)
+			dirs[head] = append(dirs[head], ch.dir)
+			if l := ch.opened(); l != nil {
+				if err := l.Sync(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	h, dropped := t.dropReadersOf(node)
+	for _, head := range dropped {
+		for _, dir := range dirs[head] {
+			if err := h.store.Evict(dir); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (t *Trunks) loadedReadersOf(node string) []*hotHead {
 	t.hotMu.Lock()
-	var stale []*hotHead
+	defer t.hotMu.Unlock()
 	stores := make([]*trunkStore, 0, 1+len(t.retired))
 	if t.hot != nil {
 		stores = append(stores, t.hot)
@@ -718,51 +809,31 @@ func (t *Trunks) unloadReadersOf(node string) error {
 	for h := range t.retired {
 		stores = append(stores, h)
 	}
+	var loaded []*hotHead
 	for _, h := range stores {
 		for key, head := range h.heads {
 			if t.descendsFrom(key, node) && head.x != nil && head.err == nil {
-				stale = append(stale, head)
+				loaded = append(loaded, head)
 			}
 		}
 	}
-	t.hotMu.Unlock()
-	for _, head := range stale {
-		for _, name := range head.x.channels().order {
-			if l := head.x.channel(name).opened(); l != nil {
-				if err := l.Sync(); err != nil {
-					return err
-				}
-			}
-		}
-	}
+	return loaded
+}
 
+func (t *Trunks) dropReadersOf(node string) (h *trunkStore, dropped []*hotHead) {
 	t.hotMu.Lock()
-	h := t.hot
-	var dirs []string
-	if h != nil {
-		for key, head := range h.heads {
-			if !t.descendsFrom(key, node) {
-				continue
-			}
-			delete(h.heads, key)
-			if head.x == nil {
-				continue
-			}
-			for _, name := range head.x.channels().order {
-				dirs = append(dirs, head.x.channel(name).dir)
-			}
-		}
-	}
-	t.hotMu.Unlock()
+	defer t.hotMu.Unlock()
+	h = t.hot
 	if h == nil {
-		return nil
+		return nil, nil
 	}
-	for _, dir := range dirs {
-		if err := h.store.Evict(dir); err != nil {
-			return err
+	for key, head := range h.heads {
+		if t.descendsFrom(key, node) {
+			delete(h.heads, key)
+			dropped = append(dropped, head)
 		}
 	}
-	return nil
+	return h, dropped
 }
 
 // cutChannel runs a destructive channel edit on a trunk's head node with only
