@@ -349,8 +349,7 @@ func TestARefusedForkLeavesNothingBehind(t *testing.T) {
 	applyTB(t, be, src, narrowedBoard)
 	f, err := be.form(src)
 	require.NoError(t, err)
-	_, err = f.Tombstone("")
-	require.NoError(t, err)
+	f.sealed.Store(true) // nobody copies it from memory, and it is not being deleted
 
 	nodes := len(be.store.trunks.List())
 	before, err := os.ReadDir(root)
