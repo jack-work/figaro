@@ -523,68 +523,27 @@ func TestAPassLeavesAFormToWhoeverSealedIt(t *testing.T) {
 // sealed form is barred until it is unlinked, buried or not. The store under
 // the backend is asked, for a birth that is past its look at the parent.
 func TestASealedFormThatIsNotBuriedTakesNoBirthInFlight(t *testing.T) {
-	refuse := func([]string) error { return errors.New("the scopes cannot be read") }
-	for _, tc := range []struct {
-		name string
-		left func(t *testing.T) (b *XwalBackend, sealed string)
-	}{
-		{"a delete whose survivor cannot be cut free", func(t *testing.T) (*XwalBackend, string) {
-			f := strandedFork(t)
-			f.b.removeStage = func(_, stage string) {
-				if stage == "decided" {
-					f.b.SetDetachCarry(refuse)
-				}
-			}
-			var partly *hierarchy.PartlyGoneError
-			if err := f.remove(true, 0); !errors.As(err, &partly) {
-				t.Fatalf("the delete: %v, want it to fail after its seals", err)
-			}
-			return f.b, f.doomed
-		}},
-		{"a default form whose collector fails after its seal", func(t *testing.T) (*XwalBackend, string) {
-			b := drawnBackend(t, t.TempDir())
-			b.SetDetachCarry(refuse)
-			born := func(parent, brief string) string {
-				id, _, err := b.CreateForm(parent, setPatch(map[string]string{"brief": brief}))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return id
-			}
-			src, home := born("", "a default form"), born("", "a home")
-			child := born(src, "a child")
-			if err := b.Arrange(map[string]string{child: home}, nil, nil); err != nil {
-				t.Fatal(err)
-			}
-			v, err := b.FormVersion(src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if b.collectUnstudiedAt(src, v) {
-				t.Fatal("collected, though its child was not cut free")
-			}
-			return b, src
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b, sealed := tc.left(t)
-			b.removeStage = nil
-			snap, err := b.FormState(sealed)
-			if err != nil || !sealedToDelete(snap) || b.Buried(sealed) {
-				t.Fatalf("the fixture's form is not sealed and unburied: %v", err)
-			}
-			bear := func() error { _, _, _, err := b.store.ForkWith(sealed, 0, birth("late")); return err }
-			if kind, _ := b.store.trunks.Kind(sealed); kind == string(kindForm) {
-				bear = func() error { _, _, _, err := b.store.CreateForm(sealed, birth("late")); return err }
-			}
-			if err := bear(); !errors.Is(err, ErrBeingDeleted) {
-				t.Fatalf("a birth past its look at the parent: %v, want ErrBeingDeleted", err)
-			}
-			b.SetDetachCarry(func([]string) error { return nil })
-			pass(b)
-			if _, here := b.store.trunks.Kind(sealed); here {
-				t.Fatal("the sealed form is still here after a pass that could cut its survivor free")
-			}
-		})
+	f := strandedFork(t)
+	f.b.removeStage = func(_, stage string) {
+		if stage == "decided" {
+			f.b.SetDetachCarry(func([]string) error { return errors.New("the scopes cannot be read") })
+		}
+	}
+	var partly *hierarchy.PartlyGoneError
+	if err := f.remove(true, 0); !errors.As(err, &partly) {
+		t.Fatalf("the delete: %v, want it to fail after its seals", err)
+	}
+	f.b.removeStage = nil
+	snap, err := f.b.FormState(f.doomed)
+	if err != nil || !sealedToDelete(snap) || f.b.Buried(f.doomed) {
+		t.Fatalf("the fixture's form is not sealed and unburied: %v", err)
+	}
+	if _, _, _, err := f.b.store.ForkWith(f.doomed, 0, birth("late")); !errors.Is(err, ErrBeingDeleted) {
+		t.Fatalf("a birth past its look at the parent: %v, want ErrBeingDeleted", err)
+	}
+	f.b.SetDetachCarry(func([]string) error { return nil })
+	pass(f.b)
+	if _, here := f.b.store.trunks.Kind(f.doomed); here {
+		t.Fatal("the sealed form is still here after a pass that could cut its survivor free")
 	}
 }

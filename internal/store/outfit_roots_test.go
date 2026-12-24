@@ -145,6 +145,53 @@ func TestASupersededDefaultFormGoesWhenNothingIsBornFromIt(t *testing.T) {
 	}
 }
 
+// Most figaros are drawn under another figaro and not under the default form
+// they were born from, but their history runs through it. It stays for them: to
+// collect it would copy that history into each, under the lock of the deletes.
+func TestASupersededDefaultFormStaysForWhoeverWasBornFromIt(t *testing.T) {
+	b := drawnBackend(t, t.TempDir())
+	mint := func() string {
+		t.Helper()
+		id, version, err := b.CreateForm("", form.Build(form.Snapshot{}, bigOutfit(), nil), Template())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SaveDefaultForm(&DefaultFormRecord{FormID: id, BirthVersion: version}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	home := newWatchers(t, b, 1)[0]
+	old := mint()
+	drawn := map[string]string{}
+	for _, name := range []string{"one", "two", "three"} {
+		id, _, err := b.ForkWith(old, 0, birth(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawn[id] = home
+	}
+	if err := b.Arrange(drawn, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	mint()
+	b.SetDetachCarry(func(ids []string) error {
+		t.Errorf("%v are cut free of a form that nobody deleted", ids)
+		return nil
+	})
+	if got := b.CollectSupersededDefaultForms(); len(got) != 0 {
+		t.Fatalf("collected %v, though three figaros were born from it", got)
+	}
+	for id := range drawn {
+		if up, _ := b.store.TopologyAdjacency().From(id); up != old {
+			t.Fatalf("the history of %s runs through %q, want %s", id, up, old)
+		}
+	}
+	if _, _, err := b.ForkWith(old, 0, birth("late")); err != nil {
+		t.Fatalf("a birth from the form that stayed: %v", err)
+	}
+}
+
 func TestACollectionKilledBeforeItsRecordIsSavedForgetsTheGoneForm(t *testing.T) {
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	if err != nil {
