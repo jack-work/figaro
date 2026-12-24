@@ -46,6 +46,14 @@ func TestARecordWrittenIntoARetiredStoreIsNeverOverwritten(t *testing.T) {
 			}
 			return lt
 		}},
+		{"a row, in a store that never opened the figaro's records", "chalkboard", patch, func(t *testing.T, s *Store, tr string, main uint64) uint64 {
+			lt, err := s.Append(tr, "chalkboard", main, patch, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Trunks.retireHot()
+			return lt
+		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			dir := t.TempDir()

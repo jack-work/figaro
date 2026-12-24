@@ -504,7 +504,11 @@ func (t *Trunks) flushStoreLocked(h *trunkStore) {
 		if head.x == nil || head.err != nil {
 			continue
 		}
-		if err := t.syncHead(key, head.x); err != nil {
+		err := t.syncHead(key, head.x)
+		if err == nil {
+			err = head.x.syncAll()
+		}
+		if err != nil {
 			slog.Error("xwal: a retired hot store's tail could not be flushed; its node refuses new heads until it is", "node", head.x.key, "err", err)
 			if h.unflushed == nil {
 				h.unflushed = map[string]error{}
