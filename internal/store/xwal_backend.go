@@ -1662,6 +1662,7 @@ func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteS
 func (b *XwalBackend) bury(doomed []string) { b.buryAs("deleted", doomed, false) }
 
 func (b *XwalBackend) buryAsHusk(id string) {
+	b.store.trunks.BarUntilUnlinked([]string{id})
 	b.uncast(id)
 	b.buryAs("deleted", []string{id}, true)
 }

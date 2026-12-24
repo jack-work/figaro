@@ -2,8 +2,11 @@ package store
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"testing"
+
+	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 // A narrowing that the test keeps under one plain key. A figaro holds the
@@ -253,5 +256,90 @@ func TestADeleteWithAHuskAmongItsSurvivorsGoesThrough(t *testing.T) {
 				t.Fatalf("the husk is here: %v", here)
 			}
 		})
+	}
+}
+
+// What a store holds in memory by the name of its directory is not there for
+// the next process. A copy under another name stands for that process.
+func elsewhere(t *testing.T, dir string) string {
+	t.Helper()
+	copied := t.TempDir()
+	if err := os.CopyFS(copied, os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	return copied
+}
+
+// A birth that read its parent before the delete and is validated after it
+// would be stored under a husk: it could never be collected again, and the
+// newborn would hold nothing.
+func TestAHuskTakesNoForkUntilItIsUnlinked(t *testing.T) {
+	dir := t.TempDir()
+	b := drawnBackend(t, dir)
+	ws := newWatchers(t, b, 2)
+	husk, studier := ws[0], ws[1]
+	talk(t, b, husk, 1, "alpha")
+	if _, err := b.StudyForm(studier, husk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Remove(husk, false); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		if !b.IsHusk(husk) {
+			t.Fatalf("%s: the fixture has no husk", when)
+		}
+		if _, err := b.store.trunks.ForkTail(husk); !errors.Is(err, xwal.ErrBeingDeleted) {
+			t.Fatalf("%s: a fork of a husk: %v, want ErrBeingDeleted", when, err)
+		}
+	}
+	refused("after the delete")
+	b.Close()
+	b = drawnBackend(t, elsewhere(t, dir))
+	refused("after a new open")
+}
+
+// A husk travels with the tree it is stored in, and is as dead where it lands.
+func TestAHuskThatArrivesByAMoveTakesNoForkEither(t *testing.T) {
+	src, dst := drawnBackend(t, t.TempDir()), drawnBackend(t, t.TempDir())
+	ws := newWatchers(t, src, 2)
+	root, studier := ws[0], ws[1]
+	talk(t, src, root, 1, "alpha")
+	_, husk, err := src.Fork(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.StudyForm(studier, husk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Remove(husk, false); err != nil {
+		t.Fatal(err)
+	}
+	out, err := src.ExportComponent(root, "feedf00d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	digest, err := out.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := dst.BeginImport("feedf00d", out.Component)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipOutbound(t, out, g)
+	if err := dst.CommitImport(g, digest, out.Metas); err != nil {
+		t.Fatal(err)
+	}
+	if !dst.IsHusk(husk) {
+		t.Fatal("the husk did not arrive as one")
+	}
+	if _, err := dst.store.trunks.ForkTail(husk); !errors.Is(err, xwal.ErrBeingDeleted) {
+		t.Fatalf("a fork of the husk that arrived: %v, want ErrBeingDeleted", err)
+	}
+	if _, err := dst.store.trunks.ForkTail(root); err != nil {
+		t.Fatalf("a fork of the figaro that arrived with it: %v", err)
 	}
 }

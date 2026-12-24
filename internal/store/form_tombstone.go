@@ -155,6 +155,7 @@ func (b *XwalBackend) finishSealedDeletesAtOpen() error {
 		ids = append(ids, id)
 	}
 	b.ttlMu.Unlock()
+	b.store.trunks.BarUntilUnlinked(b.store.stillHere(ids))
 	for _, id := range ids {
 		if _, ok := b.store.trunks.Kind(id); !ok {
 			continue

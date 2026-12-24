@@ -96,6 +96,9 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		b.unbury(id)
 	}
 	for id, m := range decoded {
+		if m.TombstonedAtMS > 0 {
+			b.store.trunks.BarUntilUnlinked([]string{id})
+		}
 		b.ttlNoted(id, m)
 		if kind, ok := b.store.trunks.Kind(id); ok && kind == string(kindForm) {
 			b.roleFromState(id)
