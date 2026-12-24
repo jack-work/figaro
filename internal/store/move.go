@@ -81,6 +81,11 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 		return err
 	}
+	// A component moving back to a node it left was buried there by
+	// RemoveMoved (buryAs "moved"). Its arrival brings live trunks and live
+	// metas, so the burial no longer holds: clear it, or the returning
+	// arias stay readable but never listed or woken.
+	b.unbury(g.Component().TrunkIDs())
 	for id, m := range decoded {
 		b.ttlNoted(id, m)
 		if kind, ok := b.store.trunks.Kind(id); ok && kind == string(kindForm) {
@@ -88,6 +93,17 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 	}
 	return nil
+}
+
+// unbury forgets the burial of ids whose trunks were just imported. A meta
+// that itself carries a tombstone re-buries its aria in ttlNoted.
+func (b *XwalBackend) unbury(ids []string) {
+	b.ttlMu.Lock()
+	b.seedLifetimesLocked()
+	for _, id := range ids {
+		delete(b.buried, id)
+	}
+	b.ttlMu.Unlock()
 }
 
 func (b *XwalBackend) AbortImport(g *xwal.Graft) error {
