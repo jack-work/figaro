@@ -1180,7 +1180,12 @@ const (
 	buriedSome
 )
 
-func (b *XwalBackend) Vanished(id string) (bool, error) { return b.store.trunks.Vanished(id) }
+func (b *XwalBackend) Vanished(id string) (bool, error) {
+	if b.Buried(id) {
+		return true, nil
+	}
+	return b.store.trunks.Vanished(id)
+}
 
 func (b *XwalBackend) unlinked(ids []string) {
 	for _, id := range ids {

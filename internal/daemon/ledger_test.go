@@ -674,6 +674,11 @@ func nodeOf(t *testing.T, storeDir, id string) string {
 }
 
 func TestALedgerWhoseFormIsGoneIsMintedAnew(t *testing.T) {
+	t.Run("nobody studies it", func(t *testing.T) { ledgerMintedAnew(t, false) })
+	t.Run("somebody studies it, so it stays hidden", func(t *testing.T) { ledgerMintedAnew(t, true) })
+}
+
+func ledgerMintedAnew(t *testing.T, studied bool) {
 	n := newLedgerNode(t, newEstateRoot(t))
 	n.start()
 	pointer := filepath.Join(string(n.dir()), "ledger.form")
@@ -681,7 +686,18 @@ func TestALedgerWhoseFormIsGoneIsMintedAnew(t *testing.T) {
 	require.NoError(t, err)
 	n.halt()
 	n.open()
-	require.NoError(t, hierarchytest.Of(n.backend).Remove(strings.TrimSpace(string(before)), false))
+	id := strings.TrimSpace(string(before))
+	n.backend.ReconcileStudyIndex()
+	if studied {
+		outfit, err := n.backend.CreateOutfit("o", form.Build(form.Snapshot{}, nil, nil))
+		require.NoError(t, err)
+		studier, err := n.backend.CreateConversation(outfit)
+		require.NoError(t, err)
+		_, err = n.backend.StudyForm(studier, id, nil)
+		require.NoError(t, err)
+	}
+	require.NoError(t, hierarchytest.Of(n.backend).Remove(id, false))
+	require.Equal(t, studied, n.backend.IsHusk(id))
 	require.NoError(t, n.backend.Close())
 
 	m := n.start()
