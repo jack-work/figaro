@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,7 +181,11 @@ func apiErrorMessage(status int, body []byte) string {
 	return fmt.Sprintf("HTTP %d: %s", status, string(body))
 }
 
-const thinkingBoundElsewhere = "The block is bound to a different conversation"
+var thinkingItCannotVerify = []string{
+	"The block is bound to a different conversation",
+	"Invalid `signature` in `thinking` block",
+	"Invalid `data` in `redacted_thinking` block",
+}
 
 var imageTooBig = regexp.MustCompile(`image exceeds [0-9.]+ MB maximum: [0-9]+ bytes > ([0-9]+) bytes`)
 
@@ -197,7 +202,7 @@ func (a *Anthropic) refusalOf(status int, body []byte, err error) error {
 	if json.Unmarshal(body, &parsed) != nil || parsed.Error.Type != "invalid_request_error" {
 		return err
 	}
-	if strings.Contains(parsed.Error.Message, thinkingBoundElsewhere) {
+	if slices.ContainsFunc(thinkingItCannotVerify, func(words string) bool { return strings.Contains(parsed.Error.Message, words) }) {
 		return &provider.ThinkingRefused{Err: err}
 	}
 	m := imageTooBig.FindStringSubmatch(parsed.Error.Message)

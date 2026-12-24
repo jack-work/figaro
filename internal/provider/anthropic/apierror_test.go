@@ -49,8 +49,8 @@ func TestAPIErrorMessage(t *testing.T) {
 	}
 }
 
-// Only the vendor's sentence, in its own error type and status, says that
-// thinking is bound to a prefix that changed.
+// Only the vendor's sentences, in its own error type and status, say that it
+// cannot verify thinking: a prefix changed, or another vendor sealed it.
 func TestWhichRefusalIsAboutTheThinking(t *testing.T) {
 	const words = "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation."
 	refusal := func(kind, message string) string {
@@ -66,7 +66,8 @@ func TestWhichRefusalIsAboutTheThinking(t *testing.T) {
 	}{
 		{"the vendor's words", 400, whole, true},
 		{"and what changed", 400, refusal("invalid_request_error", words+" The system prompt differs."), true},
-		{"a signature that does not verify", 400, refusal("invalid_request_error", "messages.1.content.0: Invalid `signature` in `thinking` block"), false},
+		{"a signature that does not verify", 400, refusal("invalid_request_error", "messages.1.content.0: Invalid `signature` in `thinking` block"), true},
+		{"a sealed block that does not verify", 400, refusal("invalid_request_error", "messages.23.content.2: Invalid `data` in `redacted_thinking` block"), true},
 		{"thinking that was modified", 400, refusal("invalid_request_error", "messages.1.content.0: `thinking` blocks in the latest assistant message cannot be modified"), false},
 		{"another error type", 400, refusal("api_error", words), false},
 		{"another status", 500, whole, false},

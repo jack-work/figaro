@@ -68,6 +68,8 @@ type prefixStep struct {
 
 const refusedPrefix = "The block is bound to a different conversation."
 
+const geminiSeal = "sealed by gemini"
+
 // The vendor's check, from its page preserved-thinking/prefix-checks: a
 // thinking block holds a fingerprint of system, tools and everything before
 // it, and the thinking block it followed. Cache markers, key order and the
@@ -164,6 +166,18 @@ func (r prefixRequest) check() (last, bad string) {
 	return last, ""
 }
 
+func (r prefixRequest) sealedByAnother() string {
+	for i, m := range r.Messages {
+		content, _ := m["content"].([]any)
+		for j, b := range content {
+			if block, _ := b.(map[string]any); isThinking(b) && block["signature"] == geminiSeal {
+				return fmt.Sprintf("messages.%d.content.%d", i, j)
+			}
+		}
+	}
+	return ""
+}
+
 func (v *prefixVendor) RoundTrip(req *http.Request) (*http.Response, error) {
 	raw, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -200,6 +214,12 @@ func (v *prefixVendor) RoundTrip(req *http.Request) (*http.Response, error) {
 	if len(open) > 0 {
 		v.t.Errorf("tool calls %v have no result: %s", open, raw)
 	}
+	gemini := strings.Contains(r.Model, "gemini")
+	if at := r.sealedByAnother(); at != "" && !gemini {
+		v.refused++
+		body := fmt.Sprintf("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"%s: Invalid `signature` in `thinking` block\"}}", at)
+		return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	}
 	binds := strings.Contains(r.Model, "-5-6") || strings.Contains(r.Model, "-5-5")
 	last, bad := r.check()
 	if binds && bad != "" {
@@ -213,6 +233,9 @@ func (v *prefixVendor) RoundTrip(req *http.Request) (*http.Response, error) {
 		blocks = append(blocks, nativeBlock{Type: "text"})
 	}
 	signature := "unbound"
+	if gemini {
+		signature = geminiSeal
+	}
 	if binds {
 		var before []any
 		for range blocks {
