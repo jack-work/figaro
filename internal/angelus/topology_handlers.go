@@ -1300,7 +1300,7 @@ func (h *handlers) removeAria(ctx context.Context, by hierarchy.Principal, asked
 			return nil, deleteSetChanged(err)
 		}
 	}
-	if err := h.refuseUnreadableBoxes(orSelf(plan.Delete, id)); err != nil {
+	if err := h.refuseUnreadableBoxes(h.withoutUnboundForms(orSelf(plan.Delete, id))); err != nil {
 		return nil, err
 	}
 	if h.angelus.Registry.Get(id) != nil {
