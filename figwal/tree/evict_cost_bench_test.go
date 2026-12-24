@@ -88,6 +88,32 @@ func BenchmarkSweepOneEviction(b *testing.B) {
 	}
 }
 
+// A SWEEP THAT MUST SHED A QUARTER OF THE CACHE: the shape the daemon's CPU
+// profile showed (a burst of reads charges far past the limit, and the next
+// beat evicts many runs at once).
+func BenchmarkSweepShedQuarter(b *testing.B) {
+	for _, runs := range []int{256, 1024, 4096} {
+		b.Run(sizeName(runs), func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				bud := NewBudget(0)
+				c := buildCache(b, bud, runs)
+				resident, _, _ := bud.Stats()
+				bud.SetLimit(resident - resident/4)
+				bud.pressure.Store(true)
+				b.StartTimer()
+				bud.Sweep()
+				b.StopTimer()
+				if now, limit, _ := bud.Stats(); now > limit {
+					b.Fatalf("still over: %d > %d", now, limit)
+				}
+				c.Close()
+				b.StartTimer()
+			}
+		})
+	}
+}
+
 // THE MAINTENANCE, ON THE PATH IT WOULD LIVE ON. An epoch bucket index must be
 // updated when a run is TOUCHED, and a touch happens on every warm read. Today
 // that is one atomic store, and only when the epoch is stale.
