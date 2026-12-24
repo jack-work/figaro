@@ -217,6 +217,113 @@ func TestASealedFormStaysUntilItsSurvivorCanBeCutFree(t *testing.T) {
 	f.requireFree(t, f.survive, wide)
 }
 
+func killsMeanwhile(t *testing.T, h *hierarchy.Hierarchy, id, when string) {
+	t.Helper()
+	killed := make(chan error, 1)
+	go func() {
+		_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: id})
+		killed <- err
+	}()
+	select {
+	case err := <-killed:
+		if err != nil {
+			t.Errorf("a kill %s: %v", when, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Errorf("a kill %s waits for the rest of the pass", when)
+	}
+}
+
+// Each deleted figaro is hidden by itself and each tree unlinked by itself, so
+// a kill waits for one of them, not for all that the pass found.
+func TestAKillGoesThroughBetweenTwoDeletesOfAPass(t *testing.T) {
+	b := drawnBackend(t, t.TempDir())
+	ws := newWatchers(t, b, 4)
+	for _, id := range ws[:2] {
+		sealAsDeleted(t, b, id)
+	}
+	h := hierarchy.New(b.HierarchyEngine(), hierarchytest.Open{})
+	left := map[string]string{"hidden": ws[2], "unlinked": ws[3]}
+	b.removeStage = func(id, stage string) {
+		if victim := left[stage]; victim != "" && slices.Contains(ws[:2], id) {
+			delete(left, stage)
+			killsMeanwhile(t, h, victim, "after the first was "+stage)
+		}
+	}
+	if n := pass(b); n != 2 {
+		t.Errorf("collected %d, want both", n)
+	}
+	b.removeStage = nil
+	if len(left) != 0 {
+		t.Fatalf("control: never seen: %v", left)
+	}
+	for _, id := range ws {
+		if _, here := b.store.trunks.Kind(id); here {
+			t.Errorf("%s is still here", id)
+		}
+	}
+}
+
+// Between the choice of what goes and its unlink a move can depart with it. The
+// move unlinks it itself then, and would never end if it found it gone.
+func TestAPassLeavesWhatDepartsMeanwhile(t *testing.T) {
+	b := drawnBackend(t, t.TempDir())
+	src := newWatchers(t, b, 1)[0]
+	sealAsDeleted(t, b, src)
+	c, err := b.Component(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.removeStage = func(id, stage string) {
+		if id == src && stage == "decided" {
+			b.removeStage = nil
+			if err := b.moves.Depart(Departure{Token: "m1", To: "elsewhere", Component: c}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if n := pass(b); n != 0 {
+		t.Errorf("collected %d out of a departing component", n)
+	}
+	if _, here := b.store.trunks.Kind(src); !here {
+		t.Fatal("the member of a departing component is gone")
+	}
+	if err := b.moves.Cancel("m1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := pass(b); n != 1 {
+		t.Errorf("collected %d after the move was called off, want 1", n)
+	}
+}
+
+// The place of a figaro that its history already draws there is an edge that
+// says nothing, and the cleaning of the tree takes such an edge away. When that
+// happens before the copy, the place is written once more after it.
+func TestWhoIsCutFreeKeepsItsPlaceThroughACleaningOfTheTree(t *testing.T) {
+	f := strandedFork(t)
+	_, deep, err := f.b.Fork(f.survive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealAsDeleted(t, f.b, f.doomed)
+	cleaned := 0
+	f.b.SetDetachCarry(func(ids []string) error {
+		stale, err := f.b.store.CleanTopology(false)
+		cleaned += len(stale)
+		return errors.Join(err, f.narrow.carry(ids))
+	})
+	if n := pass(f.b); n != 1 {
+		t.Errorf("collected %d, want the sealed figaro", n)
+	}
+	if cleaned == 0 {
+		t.Fatal("control: the tree had nothing to clean")
+	}
+	if up, _ := f.b.store.tree.Parent(deep); up != f.survive {
+		t.Errorf("it is drawn under %q, want %s", up, f.survive)
+	}
+	f.requireFree(t, f.survive, wide)
+}
+
 // The pass copies the history of everybody it cuts free. A kill waits for none
 // of the others meanwhile: it can take the next one before its turn comes.
 func TestAKillGoesThroughBetweenTwoCopiesOfAPass(t *testing.T) {
@@ -230,19 +337,7 @@ func TestAKillGoesThroughBetweenTwoCopiesOfAPass(t *testing.T) {
 		if first == f.survive {
 			other = f.forkee
 		}
-		killed := make(chan error, 1)
-		go func() {
-			_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: other})
-			killed <- err
-		}()
-		select {
-		case err := <-killed:
-			if err != nil {
-				t.Errorf("the kill between two copies: %v", err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Error("the kill waits for the copies of the pass")
-		}
+		killsMeanwhile(t, h, other, "between two copies")
 		return f.narrow.carry(ids)
 	})
 	if n := pass(f.b); n != 1 {

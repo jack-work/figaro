@@ -576,8 +576,17 @@ func (s *XwalStore) cutFreeWhoCanBe(r removal) {
 		}
 		if err := s.cutOneFree(orphan); err != nil {
 			slog.Warn("delete: a figaro whose history runs through a deleted one is not cut free yet, so that one stays", "aria", orphan, "err", err)
+			continue
 		}
+		s.keepPlace(orphan, r.homes[orphan])
 	}
+}
+
+func (s *XwalStore) keepPlace(id, home string) {
+	if _, drawn := s.tree.Edges()[id]; drawn || home == "" || len(s.stillHere([]string{id, home})) < 2 {
+		return
+	}
+	s.rehome(map[string]string{id: home})
 }
 
 func (s *XwalStore) inheritsFrom(id string, dead []string) bool {

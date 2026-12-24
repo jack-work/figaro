@@ -917,6 +917,21 @@ func TestADeleteOfAStudiedFormDoesNotScanTheBoundForms(t *testing.T) {
 	}
 }
 
+// A delete, a pass and a move can each mark one form. It goes for as long as
+// one of them holds it.
+func TestAFormGoesUntilTheLastWhoMarkedItLetsGo(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	first, second := be.markRemoving(src), be.markRemoving(src)
+	be.unmarkRemoving(first)
+	if _, err := be.StudyForm(w, src, nil); !errors.Is(err, ErrSourceGoing) {
+		t.Fatalf("a study while one of two still holds the form: %v, want ErrSourceGoing", err)
+	}
+	be.unmarkRemoving(second)
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatalf("a study after both let go: %v", err)
+	}
+}
+
 type refusingGuard struct {
 	hierarchytest.Open
 	checked func()

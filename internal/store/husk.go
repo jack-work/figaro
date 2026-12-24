@@ -69,17 +69,31 @@ func (b *XwalBackend) burySealed(ids []string) {
 	b.store.deleting.Lock()
 	ids = b.store.stillHere(ids)
 	b.store.trunks.BarUntilUnlinked(ids)
-	r := b.store.placeSurvivors(slices.DeleteFunc(ids, b.Buried))
 	b.store.deleting.Unlock()
-	b.store.cutFreeWhoCanBe(r)
+	r := b.cutSurvivorsFree(slices.DeleteFunc(ids, b.Buried))
+	bound := b.store.stillInherited(r)
+	for _, id := range r.taken {
+		if !bound[id] {
+			b.hideSealed(id)
+		}
+		b.atRemoveStage(id, "hidden")
+	}
+}
+
+func (b *XwalBackend) hideSealed(id string) {
 	b.store.deleting.Lock()
 	defer b.store.deleting.Unlock()
-	bound := b.store.stillInherited(r)
-	for _, id := range slices.DeleteFunc(b.store.stillHere(r.taken), b.Buried) {
-		if !bound[id] {
-			b.buryAsHusk(id)
-		}
+	if len(b.store.stillHere([]string{id})) > 0 && !b.Buried(id) {
+		b.buryAsHusk(id)
 	}
+}
+
+func (b *XwalBackend) cutSurvivorsFree(dead []string) removal {
+	b.store.deleting.Lock()
+	r := b.store.placeSurvivors(dead)
+	b.store.deleting.Unlock()
+	b.store.cutFreeWhoCanBe(r)
+	return r
 }
 
 func (b *XwalBackend) departing(id string) bool {
@@ -172,26 +186,31 @@ func (b *XwalBackend) unlinkDead(ids []string) int {
 		b.forgetReadable(id)
 		b.dropForm(id)
 	}
-	b.store.deleting.Lock()
-	r := b.store.placeSurvivors(ids)
-	b.store.deleting.Unlock()
-	b.store.cutFreeWhoCanBe(r)
-	b.store.deleting.Lock()
-	defer b.store.deleting.Unlock()
+	r := b.cutSurvivorsFree(ids)
 	bound := b.store.stillInherited(r)
 	collected := 0
 	for _, tree := range b.store.storedTrees(ids) {
 		if slices.ContainsFunc(tree, func(id string) bool { return bound[id] }) {
 			continue
 		}
-		b.atRemoveStage(tree[0], "unlinking")
-		if err := b.store.unlink(removal{id: tree[0], taken: tree, homes: r.homes}, nil, b.unlinked); err != nil {
-			slog.Warn("husk: not collected", "form", tree[0], "taken", len(tree), "err", err)
-			continue
-		}
-		collected += len(tree)
+		collected += b.unlinkTree(tree, r.homes)
+		b.atRemoveStage(tree[0], "unlinked")
 	}
 	return collected
+}
+
+func (b *XwalBackend) unlinkTree(tree []string, homes map[string]string) int {
+	b.store.deleting.Lock()
+	defer b.store.deleting.Unlock()
+	if slices.ContainsFunc(tree, b.departing) {
+		return 0
+	}
+	b.atRemoveStage(tree[0], "unlinking")
+	if err := b.store.unlink(removal{id: tree[0], taken: tree, homes: homes}, nil, b.unlinked); err != nil {
+		slog.Warn("husk: not collected", "form", tree[0], "taken", len(tree), "err", err)
+		return 0
+	}
+	return len(tree)
 }
 
 func (b *XwalBackend) seenStudied(id string) bool {
