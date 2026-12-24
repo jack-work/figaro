@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/actor"
@@ -70,7 +73,8 @@ func (p *faultyPresent) Reset(snap form.Snapshot, version uint64) error {
 // runInOneBatch has the form's own worker run the writes as one batch and
 // waits for every answer. The form must be freshly opened: a batch run beside
 // the worker would be a second drainer.
-func runInOneBatch(f *Form, writes []*formWrite) {
+func runInOneBatch(t *testing.T, f *Form, writes []*formWrite) {
+	t.Helper()
 	first := true
 	f.q = actor.NewLazy(formBatch, FormLingerForTest(), func(batch []*formWrite) {
 		if first {
@@ -79,8 +83,12 @@ func runInOneBatch(f *Form, writes []*formWrite) {
 		f.runBatch(batch)
 	})
 	f.q.Submit(writes[0])
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	for _, w := range writes {
-		f.Await(context.Background(), Ticket{w: w})
+		if f.Await(ctx, Ticket{w: w}); ctx.Err() != nil {
+			t.Fatal("a write of the batch was never answered")
+		}
 	}
 }
 
@@ -98,7 +106,6 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 		seed         []map[string]string
 		fault        string
 		batch        []presentRow
-		durable      string
 		wantErr      error
 		wantStages   int
 		wantSyncs    int
@@ -140,22 +147,19 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 		{name: "a failed channel sync after the sidecar sync takes the sidecar's delta back",
 			seed:    []map[string]string{{"studier.a": `{"from":1}`}},
 			fault:   "sync",
-			batch:   []presentRow{{patch: map[string]string{"name": `"x"`}, set: map[string]string{"studier.b": `{"from":2}`}}},
-			durable: "all",
+			batch:   []presentRow{{patch: map[string]string{"name": `"x"`}}, {set: map[string]string{"studier.b": `{"from":2}`}}},
 			wantErr: ErrFormUnavailable, wantStages: 1, wantSyncs: 1,
 			wantPresent: map[string]string{"studier.a": `{"from":1}`}, wantAbsent: []string{"studier.b"}, wantPVersion: 1},
-		{name: "a crash after the sidecar sync and before the channel sync leaves neither the patch nor the present delta",
+		{name: "a patch and a present change of two writes in one batch: both kept, the sidecar and the channel synced once",
 			seed:       []map[string]string{{"studier.a": `{"from":1}`}},
-			batch:      []presentRow{{patch: map[string]string{"name": `"x"`}, set: map[string]string{"studier.b": `{"from":2}`}}},
-			durable:    "before the batch",
-			wantStages: 1, wantSyncs: 1,
-			wantPresent: map[string]string{"studier.a": `{"from":1}`}, wantAbsent: []string{"studier.b"}, wantPVersion: 1},
-		{name: "a crash after both syncs keeps the patch and the present delta",
-			seed:       []map[string]string{{"studier.a": `{"from":1}`}},
-			batch:      []presentRow{{patch: map[string]string{"name": `"x"`}, set: map[string]string{"studier.b": `{"from":2}`}}},
-			durable:    "all",
+			batch:      []presentRow{{patch: map[string]string{"name": `"x"`}}, {set: map[string]string{"studier.b": `{"from":2}`}}},
 			wantStages: 1, wantSyncs: 1,
 			wantPresent: map[string]string{"studier.a": `{"from":1}`, "studier.b": `{"from":2}`}, wantPVersion: 2},
+		{name: "one write that is both a patch and a present change is refused, the rest of its batch is kept",
+			seed:        []map[string]string{{"studier.a": `{"from":1}`}},
+			batch:       []presentRow{{patch: map[string]string{"name": `"x"`}, set: map[string]string{"studier.b": `{"from":2}`}, want: ErrPatchedAndPresent}, {set: map[string]string{"studier.c": `{"from":3}`}}},
+			wantStages:  1,
+			wantPresent: map[string]string{"studier.a": `{"from":1}`, "studier.c": `{"from":3}`}, wantAbsent: []string{"studier.b"}, wantPVersion: 2},
 		{name: "a guard refused in a batch spares the rest, which is kept",
 			seed:        []map[string]string{{"studier.a": `{"from":1}`}},
 			batch:       []presentRow{{set: map[string]string{"x": "1"}, guards: []formguard.Guard{{Key: "studier.", Prefix: true, Present: true, Absent: true}}, want: formguard.ErrGuard}, {set: map[string]string{"studier.b": `{"from":2}`}}},
@@ -165,9 +169,8 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "_studiers", "abc.json")
-			durable := uint64(0)
 			open := func(fault string) (*Form, *faultyPresent, *keptMemLog) {
-				ps := &faultyPresent{inner: &presentFile{path: path, durable: func() uint64 { return durable }}, failStage: fault == "stage", failCommit: fault == "commit"}
+				ps := &faultyPresent{inner: &presentFile{path: path}, failStage: fault == "stage", failCommit: fault == "commit"}
 				log := &keptMemLog{MemFormLog: &MemFormLog{}, ps: ps, failSync: fault == "sync"}
 				f, err := OpenForm(log)
 				if err != nil {
@@ -191,7 +194,7 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 				present := form.Build(start, rawValues(row.set), row.remove)
 				writes[i] = &formWrite{patch: presentPatch(row.patch), present: present, guards: row.guards}
 			}
-			runInOneBatch(f, writes)
+			runInOneBatch(t, f, writes)
 			for i, row := range tc.batch {
 				want := row.want
 				if want == nil {
@@ -206,9 +209,6 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 			}
 			if log.syncs != tc.wantSyncs {
 				t.Fatalf("synced the channel %d times, want %d", log.syncs, tc.wantSyncs)
-			}
-			if tc.durable == "all" {
-				durable = 1 << 40
 			}
 			reopened, _, _ := open("")
 			defer reopened.Close()
@@ -228,6 +228,29 @@ func TestPresentStateIsKeptByItsStore(t *testing.T) {
 				t.Fatalf("reopened present version %d, want %d", rv, tc.wantPVersion)
 			}
 		})
+	}
+}
+
+// A development store may hold lines that name a channel index. No release
+// wrote one; they are read like any other.
+func TestALineThatNamesAChannelIndexIsReadLikeAnyOther(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "_studiers", "abc.json")
+	p := &presentFile{path: path}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	delta, err := json.Marshal(form.Build(form.Snapshot{}, rawValues(map[string]string{"studier.a": `{"from":1}`}), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Appendf(nil, `{"seq":1,"v":1,"at":99,"patch":%s}`, delta)
+	line := fmt.Appendf(nil, "%08x %s\n", crc32.ChecksumIEEE(body), body)
+	if err := os.WriteFile(p.logPath(), line, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	present, version, err := p.Load()
+	if err != nil || version != 1 || !holds(present, "studier.a") {
+		t.Fatalf("loaded version %d, held %v, err %v", version, holds(present, "studier.a"), err)
 	}
 }
 

@@ -72,6 +72,7 @@ type cutLog struct {
 	fsync        *heldFsync
 	synced       atomic.Uint64
 	hold         atomic.Bool
+	early        atomic.Bool
 	gate         chan struct{}
 	syncing      chan struct{}
 	duringFlight atomic.Bool
@@ -86,6 +87,9 @@ func (l *cutLog) SyncThrough(index uint64) error {
 	select {
 	case l.syncing <- struct{}{}:
 	default:
+	}
+	if l.early.Load() {
+		return nil
 	}
 	if l.hold.Load() {
 		<-l.gate
@@ -106,7 +110,7 @@ type flightRig struct {
 func newFlightRig(t *testing.T) *flightRig {
 	r := &flightRig{t: t, path: filepath.Join(t.TempDir(), "_studiers", "abc.json"), mem: &MemFormLog{}}
 	r.log = &cutLog{MemFormLog: r.mem, gate: make(chan struct{}), syncing: make(chan struct{}, 64)}
-	r.fsync = &heldFsync{presentFile: &presentFile{path: r.path, durable: r.log.synced.Load}, gate: make(chan error), began: make(chan struct{}, 8)}
+	r.fsync = &heldFsync{presentFile: &presentFile{path: r.path}, gate: make(chan error), began: make(chan struct{}, 8)}
 	r.log.ps, r.log.fsync = r.fsync, r.fsync
 	f, err := OpenForm(r.log)
 	if err != nil {
@@ -216,12 +220,12 @@ func (r *flightRig) cut() *Form {
 	if err := os.Truncate(r.fsync.logPath(), size); err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.t.Fatal(err)
 	}
-	return r.reopen(synced)
+	return r.reopen()
 }
 
-func (r *flightRig) reopen(durable uint64) *Form {
+func (r *flightRig) reopen() *Form {
 	r.t.Helper()
-	log := &keptMemLog{MemFormLog: r.mem, ps: &presentFile{path: r.path, durable: func() uint64 { return durable }}}
+	log := &keptMemLog{MemFormLog: r.mem, ps: &presentFile{path: r.path}}
 	f, err := OpenForm(log)
 	if err != nil {
 		r.t.Fatal(err)
@@ -381,6 +385,29 @@ func TestAPresentFsyncLeavesTheWritersPath(t *testing.T) {
 			<-settled
 			if !reg.w.done.Load() || reg.w.result.err != nil {
 				t.Fatalf("the register was not answered by the settle (done %v, err %v)", reg.w.done.Load(), reg.w.result.err)
+			}
+		}},
+		{"r10 a patch and a register in one batch, answered before the channel's sync has landed, then a register alone: a cut keeps both registers and loses the patch", func(t *testing.T, r *flightRig) {
+			r.log.early.Store(true)
+			entered, release := make(chan struct{}), make(chan struct{})
+			held := r.submit(FormWrite{Decide: func(_, _ form.Snapshot) (form.Patch, form.Patch, error) {
+				close(entered)
+				<-release
+				return form.Patch{}, form.Patch{}, nil
+			}})
+			<-entered
+			patch, first := r.patch("name", `"x"`), r.register("studier.a")
+			close(release)
+			r.awaitOK(held)
+			r.awaitOK(patch)
+			r.awaitOK(first)
+			r.awaitOK(r.register("studier.b"))
+			after := r.cut()
+			if present, _ := after.Present(); !holds(present, "studier.a") || !holds(present, "studier.b") {
+				t.Fatalf("answered registers after the cut: a %v, b %v, want both", holds(present, "studier.a"), holds(present, "studier.b"))
+			}
+			if snap, _ := after.Snapshot(); holds(snap, "name") {
+				t.Fatal("the patch survived a channel that never synced it: the row does not cut")
 			}
 		}},
 		{"r8 Present never shows an unsynced line; the head does", func(t *testing.T, r *flightRig) {

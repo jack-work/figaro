@@ -9,6 +9,8 @@ import (
 
 var ErrPresentOnly = errors.New("form: this form keeps only present state; a patched write does not apply")
 
+var ErrPatchedAndPresent = errors.New("form: one write may not change both the patched and the present state: they are kept in two files, and a stop between them would keep half of it")
+
 func NewPresentForm() *Form {
 	f := NewMemForm()
 	f.presentOnly = true

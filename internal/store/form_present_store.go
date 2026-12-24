@@ -33,8 +33,6 @@ type PresentChange struct {
 	Snapshot form.Snapshot
 	Version  uint64
 	Delta    form.Patch
-	At       uint64
-	Unsynced bool
 }
 
 func loadPresent(ps PresentStore) (form.Snapshot, uint64, error) {
@@ -58,7 +56,6 @@ const presentCompactEvery = 64
 
 type presentFile struct {
 	path     string
-	durable  func() uint64
 	unsynced *unsyncedMarks
 	inFlight bool
 
@@ -86,7 +83,6 @@ type presentRecord struct {
 type presentLine struct {
 	Seq     uint64     `json:"seq"`
 	Version uint64     `json:"v"`
-	At      uint64     `json:"at"`
 	Patch   form.Patch `json:"patch"`
 }
 
@@ -110,8 +106,6 @@ func (p *presentFile) Load() (form.Snapshot, uint64, error) {
 		p.inFlight = p.unsynced.on(p.path)
 		p.newLog = p.inFlight
 	}
-	durable := uint64(0)
-	knowDurable := false
 	r := bufio.NewReader(bytes.NewReader(raw))
 	var at int64
 	for {
@@ -128,15 +122,6 @@ func (p *presentFile) Load() (form.Snapshot, uint64, error) {
 		if line.Seq <= p.seq {
 			at += int64(len(text))
 			continue
-		}
-		if p.durable != nil {
-			if !knowDurable {
-				durable, knowDurable = p.durable(), true
-			}
-			if line.At > durable {
-				p.tailBad = true
-				break
-			}
 		}
 		snap = snap.Apply(line.Patch)
 		version, p.seq = line.Version, line.Seq
@@ -247,14 +232,14 @@ func decodePresentLine(text []byte) (presentLine, bool) {
 
 func (p *presentFile) Stage(c PresentChange) (bool, error) {
 	p.staged, p.line, p.full = 0, nil, nil
-	if c.Delta.IsIdentity() || (!c.Unsynced && p.lines+1 >= presentCompactEvery) {
+	if c.Delta.IsIdentity() || p.lines+1 >= presentCompactEvery {
 		full, err := p.snapshotBytes(c.Snapshot, c.Version, p.seq+1)
 		if err != nil {
 			return false, err
 		}
 		p.full, p.fullSeq = full, p.seq+1
 	} else {
-		body, err := json.Marshal(presentLine{Seq: p.seq + 1, Version: c.Version, At: c.At, Patch: c.Delta})
+		body, err := json.Marshal(presentLine{Seq: p.seq + 1, Version: c.Version, Patch: c.Delta})
 		if err != nil {
 			return false, err
 		}
@@ -441,9 +426,7 @@ func (s *XwalStore) presentFile(id string) *presentFile {
 func (l *compactingStumpLog) PresentStore() PresentStore { return l.store.presentFile(l.stump) }
 
 func (l *xwalFormLog) PresentStore() PresentStore {
-	p := l.backend.store.presentFile(l.ariaID)
-	p.durable = l.durableIndex
-	return l.backend.wrappedPresent(p)
+	return l.backend.wrappedPresent(l.backend.store.presentFile(l.ariaID))
 }
 
 func (b *XwalBackend) wrappedPresent(p *presentFile) PresentStore {
@@ -451,14 +434,4 @@ func (b *XwalBackend) wrappedPresent(p *presentFile) PresentStore {
 		return b.wrapPresent(p)
 	}
 	return p
-}
-
-func (l *xwalFormLog) durableIndex() uint64 {
-	xw, err := l.backend.store.openNode(l.ariaID)
-	if err != nil {
-		return 0
-	}
-	defer xw.Close()
-	_, last, _ := xw.ChannelBounds(chanForm)
-	return last
 }

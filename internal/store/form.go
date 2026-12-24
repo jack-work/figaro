@@ -751,7 +751,7 @@ func (f *Form) runWrites(batch []*formWrite) {
 }
 
 func (f *Form) keepPresent(batch []*formWrite, events []Commit, stored, published *formState, delta form.Patch, mustSync bool) bool {
-	change := PresentChange{Snapshot: published.present, Version: published.presentVersion, Delta: delta, At: published.version, Unsynced: mustSync}
+	change := PresentChange{Snapshot: published.present, Version: published.presentVersion, Delta: delta}
 	folds, err := f.presentStore.Stage(change)
 	if err != nil {
 		f.reject(batch, events, "form present state", err)
@@ -980,6 +980,9 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 			return formResult{version: st.version, err: ErrReservedFormKey}
 		}
 		nextPresent, applied := st.present.ApplyEffective(present)
+		if f.presentStore != nil && !applied.IsIdentity() && !res.applied.IsIdentity() {
+			return formResult{version: st.version, err: ErrPatchedAndPresent}
+		}
 		res.present, res.nextPresent, res.presentApplied = !applied.IsIdentity(), nextPresent, applied
 		return res
 	}
