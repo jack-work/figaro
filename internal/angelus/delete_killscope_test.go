@@ -154,3 +154,27 @@ func TestADeleteIsRefusedWhileTheBoxOfAFigaroItTakesCannotBeRead(t *testing.T) {
 		})
 	}
 }
+
+// A form that stands by itself runs nothing, so no box holds sessions of it.
+// It can be killed when it cannot be read, or a damaged one could never be.
+func TestAnUnboundFormThatCannotBeReadCanBeKilled(t *testing.T) {
+	for name, now := range map[string]bool{"kill": false, "kill --now": true} {
+		t.Run(name, func(t *testing.T) {
+			fault := angelus.NewFormFault(nil)
+			r := newRigProviding(t, defaultPolicy, "",
+				func(string, provider.Knobs) (provider.Provider, error) { return &mockProviderForIntegration{}, nil },
+				angelus.ReadsFormsThrough(fault))
+			id, _, err := r.backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fault.Break(id)
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: id, Now: now}); err != nil {
+				t.Fatalf("an unbound form that cannot be read: %v", err)
+			}
+			if !absent(r, id) {
+				t.Fatal("the form is still there")
+			}
+		})
+	}
+}
