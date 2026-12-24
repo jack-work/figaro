@@ -696,6 +696,11 @@ func (f *Form) judge(st *formState, w *formWrite) formResult {
 	if err := formguard.Check(st.snap, st.present, w.guards); err != nil {
 		return formResult{version: st.version, err: err}
 	}
+	if !w.priv && !w.rename {
+		if err := checkPlace(st.snap, w.patch); err != nil {
+			return formResult{version: st.version, err: err}
+		}
+	}
 	if !w.present.IsIdentity() {
 		res := f.judgePatched(st, w)
 		if res.err != nil {

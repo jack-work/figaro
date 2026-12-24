@@ -63,6 +63,7 @@ var boxHeldKeys = []struct{ key, why string }{
 	{store.ReapedKey, "it names the root the purge groups this aria under; kill writes it"},
 	{store.ReapedUntilKey, "it schedules a purge; kill writes it"},
 	{store.ReapedByKey, "it names the run gc --undo restores; gc writes it"},
+	{store.PlaceKey, "a placement key fences every data write on the form (for good once place.moved marks a cut); moving a form is the mover's act"},
 }
 
 func callerBox(ctx context.Context) (string, bool) {
