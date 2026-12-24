@@ -413,10 +413,15 @@ func runDoctorToolCalls(dryRun bool) error {
 	}
 	defer closeStore()
 
-	arias, repaired := 0, 0
+	arias, repaired, unread := 0, 0, 0
 	for _, cv := range be.Conversations() {
 		n, err := be.UnmatchedToolCalls(cv.ID)
-		if err != nil || n == 0 {
+		if err != nil {
+			unread++
+			fmt.Fprintf(stderrw, "%s: not checked: %v\n", cv.ID, err)
+			continue
+		}
+		if n == 0 {
 			continue
 		}
 		arias++
@@ -431,12 +436,16 @@ func runDoctorToolCalls(dryRun bool) error {
 		}
 	}
 	switch {
-	case arias == 0:
+	case arias == 0 && unread == 0:
 		fmt.Fprintln(stdout, "no aria carries an unanswered tool call")
+	case arias == 0:
 	case dryRun:
 		fmt.Fprintf(stdout, "\n%d aria(s) would be repaired; run without --dry-run\n", arias)
 	default:
 		fmt.Fprintf(stdout, "\nclosed %d call(s) across %d aria(s)\n", repaired, arias)
+	}
+	if unread > 0 {
+		fmt.Fprintf(stdout, "%d aria(s) could not be read and were not checked\n", unread)
 	}
 	return nil
 }
