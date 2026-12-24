@@ -708,6 +708,22 @@ func TestSuccessionRampTimeoutGivesSeatsBack(t *testing.T) {
 	r.requireUnretiredAndPaged(old, king, "the successor's first turn did not end before the timeout", role)
 }
 
+// With the predecessor gone the roles cannot go back. The successor keeps them,
+// and whoever holds a role is not given a day to live.
+func TestASuccessorThatKeepsTheRolesIsNotGivenADay(t *testing.T) {
+	r := successionDaemon(t)
+	old := r.aria(succeeding(nil))
+	role := r.role(old, map[string]any{"name": "warden"})
+	next := r.heldAtItsRamp(old)
+	waitIdle(t, r.a, old)
+	_, err := r.acli.Kill(r.ctx, rpc.KillRequest{FigaroID: old, Now: true})
+	require.NoError(t, err)
+	r.hs.SweepSuccessionsAt(time.Now().Add(31 * time.Minute))
+	require.Empty(t, r.hs.SuccessionPhase(old), "control: the succession is still open")
+	require.Equal(t, next, r.holder(role))
+	require.Equal(t, "0", r.key(next, "system.ttl"))
+}
+
 func TestSuccessionsInFlightAreInTheCatalog(t *testing.T) {
 	r := successionDaemon(t)
 	old := r.aria(succeeding(nil))

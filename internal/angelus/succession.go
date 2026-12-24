@@ -880,13 +880,14 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 	r, _, _ := h.retirementOf(rec.Old)
 	if rec.Successor != "" {
 		if back := h.repoint(ctx, rec.Roles, rec.Old); back != "" {
-			why += "; " + back
+			why += fmt.Sprintf("; %s; successor %s holds them and stays", back, rec.Successor)
+		} else {
+			if next, err := h.successionParty(ctx, rec.Successor); err == nil {
+				raw, _ := json.Marshal(successionFailedTTL.String())
+				_ = next.ApplySuccession(form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: raw}, nil))
+			}
+			why += fmt.Sprintf("; successor %s is kept for a day", rec.Successor)
 		}
-		if next, err := h.successionParty(ctx, rec.Successor); err == nil {
-			raw, _ := json.Marshal(successionFailedTTL.String())
-			_ = next.ApplySuccession(form.Build(form.Snapshot{}, map[string]json.RawMessage{store.SystemTTLKey: raw}, nil))
-		}
-		why += fmt.Sprintf("; successor %s is kept for a day", rec.Successor)
 	}
 	slog.Error("succession failed: the aria stays unretired", "aria", rec.Old, "successor", rec.Successor, "why", why)
 	if old, err := h.successionParty(ctx, rec.Old); err != nil {
