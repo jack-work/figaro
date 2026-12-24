@@ -4,10 +4,13 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/figwal/xwal"
+	"github.com/jack-work/figaro/internal/hierarchy"
 )
 
 // A narrowing that the test keeps under one plain key. A figaro holds the
@@ -394,4 +397,40 @@ func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// A form write is answered while its sync is still pending on a slow disk; the
+// detach and the unlink are durable at once. A power cut between the two would
+// leave the survivor detached with the wider scopes it had before.
+func TestNobodyIsDetachedBeforeItsScopesAreDurable(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 50 * time.Millisecond
+	t.Cleanup(func() { syncWaitBudget = budget })
+	f := strandedFork(t)
+	gate := make(chan struct{})
+	landed := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(landed)
+	f.b.store.syncs.before = func(aria string) {
+		if aria == f.survive {
+			<-gate
+		}
+	}
+	err := f.remove(true, 0)
+	var partly *hierarchy.PartlyGoneError
+	if !errors.As(err, &partly) || !errors.Is(err, errSyncPending) {
+		t.Fatalf("the delete: %v, want it held back by the pending sync", err)
+	}
+	if up, _ := f.b.store.TopologyAdjacency().From(f.survive); up != f.doomed {
+		t.Fatalf("the survivor is stored under %q already", up)
+	}
+	if f.b.Buried(f.doomed) {
+		t.Fatal("a form was hidden under a survivor who still reads through it")
+	}
+	landed()
+	f.b.store.FlushSyncs()
+	pass(f.b)
+	if _, here := f.b.store.trunks.Kind(f.doomed); here {
+		t.Fatal("the sealed root is still here after the disk caught up")
+	}
+	f.requireFree(t, f.survive, wide)
 }

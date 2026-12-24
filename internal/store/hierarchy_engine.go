@@ -529,6 +529,9 @@ func (s *XwalStore) cutOneFree(orphan string) error {
 	if err := s.carryOut([]string{orphan}); err != nil {
 		return err
 	}
+	if err := s.awaitParentSyncs(orphan); err != nil {
+		return fmt.Errorf("the scopes %s takes along: %w", orphan, err)
+	}
 	return s.detach(orphan)
 }
 

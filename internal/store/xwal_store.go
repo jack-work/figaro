@@ -1232,6 +1232,9 @@ func (s *XwalStore) Normalize(dryRun bool) (NormalizeReport, error) {
 		if !ok {
 			return r, fmt.Errorf("normalize: no node for %s", id)
 		}
+		if err := s.awaitParentSyncs(id); err != nil {
+			return r, fmt.Errorf("normalize: the scopes %s takes along: %w", id, err)
+		}
 		if err := s.trunks.Detach(node); err != nil {
 			return r, fmt.Errorf("normalize %s: %w", id, err)
 		}
