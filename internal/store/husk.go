@@ -92,7 +92,7 @@ func (b *XwalBackend) cutSurvivorsFree(dead []string) removal {
 	b.store.deleting.Lock()
 	r := b.store.placeSurvivors(dead)
 	b.store.deleting.Unlock()
-	b.store.cutFreeWhoCanBe(r)
+	b.store.cutFreeWhoCanBe(r, b.takesNobody)
 	return r
 }
 

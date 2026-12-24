@@ -119,6 +119,7 @@ type XwalBackend struct {
 	studyLanded          func(observer, source string)
 	studyRegistered      func(observer, source string)
 	doubt                atomic.Pointer[studyDoubt]
+	bearing              atomic.Pointer[map[string]int]
 	stepsRun             bool
 	formSealing          func(id string)
 	declarationsScanned  func()
@@ -903,6 +904,7 @@ func (b *XwalBackend) FormLastSeq(ariaID, principal, client string) (uint64, err
 // ForkWith is the one birth verb: `fig new` spawns under the null root, `fig fork`
 // forks an aria, and the patch is the child's identity.
 func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Patch, opts ...BirthOption) (string, uint64, error) {
+	defer b.bears(parent)()
 	// Every path that gives a bound form a copy is a refcount participant; this is
 	// the one a live `fig fork` takes.
 	if pm, _ := b.Meta(parent); pm != nil && pm.RetiredAtMS > 0 {
@@ -1066,6 +1068,7 @@ func (b *XwalBackend) CreateConversation(outfitID string, opts ...BirthOption) (
 	return id, nil
 }
 func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
+	defer b.bears(ariaID)()
 	inherited, _ := b.FormState(ariaID)
 	if err := b.refuseBirthUnderASeal(ariaID, inherited); err != nil {
 		return "", "", err
@@ -1079,6 +1082,7 @@ func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
 	return cont, alt, err
 }
 func (b *XwalBackend) ForkAt(ariaID string, atMainLT uint64) (cont, alt string, err error) {
+	defer b.bears(ariaID)()
 	inherited, _ := b.FormState(ariaID)
 	if err := b.refuseBirthUnderASeal(ariaID, inherited); err != nil {
 		return "", "", err

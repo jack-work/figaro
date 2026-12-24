@@ -88,3 +88,30 @@ func (b *XwalBackend) doubtWhatItDeclares(id string) {
 	}
 	b.doubtStudiersOf(declared...)
 }
+
+func (b *XwalBackend) isBearing(id string) bool {
+	bearing := b.bearing.Load()
+	return bearing != nil && (*bearing)[strings.TrimPrefix(id, "@")] > 0
+}
+
+func (b *XwalBackend) bears(id string) (born func()) {
+	id = strings.TrimPrefix(id, "@")
+	b.shiftBearing(id, 1)
+	return func() { b.shiftBearing(id, -1) }
+}
+
+func (b *XwalBackend) shiftBearing(id string, by int) {
+	for {
+		old := b.bearing.Load()
+		next := map[string]int{}
+		if old != nil {
+			maps.Copy(next, *old)
+		}
+		if next[id] += by; next[id] <= 0 {
+			delete(next, id)
+		}
+		if b.bearing.CompareAndSwap(old, &next) {
+			return
+		}
+	}
+}

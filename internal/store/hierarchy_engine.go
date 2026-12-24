@@ -95,8 +95,10 @@ func (e *hierarchyEngine) DeleteSet(id string) []string {
 
 func (e *hierarchyEngine) Buried(id string) bool { return e.b.Buried(id) }
 
-func (e *hierarchyEngine) Doomed(id string) bool {
-	return huskKind(e.b.store.trunks.Kind(id)) && e.b.doomed(id)
+func (e *hierarchyEngine) Doomed(id string) bool { return e.b.takesNobody(id) }
+
+func (b *XwalBackend) takesNobody(id string) bool {
+	return huskKind(b.store.trunks.Kind(id)) && b.doomed(id)
 }
 
 func (e *hierarchyEngine) StorageOrphans(id string) []string {
@@ -569,16 +571,19 @@ func (s *XwalStore) placeSurvivors(dead []string) removal {
 	return r
 }
 
-func (s *XwalStore) cutFreeWhoCanBe(r removal) {
+func (s *XwalStore) cutFreeWhoCanBe(r removal, takesNobody func(id string) bool) {
 	for _, orphan := range r.orphans {
 		if !s.inheritsFrom(orphan, r.taken) {
 			continue
 		}
+		home, _ := s.tree.Parent(orphan)
 		if err := s.cutOneFree(orphan); err != nil {
 			slog.Warn("delete: a figaro whose history runs through a deleted one is not cut free yet, so that one stays", "aria", orphan, "err", err)
 			continue
 		}
-		s.keepPlace(orphan, r.homes[orphan])
+		if !takesNobody(home) {
+			s.keepPlace(orphan, home)
+		}
 	}
 }
 

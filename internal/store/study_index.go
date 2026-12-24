@@ -305,6 +305,9 @@ func (b *XwalBackend) removeStudyEntry(source, studier string, goes func(StudyEn
 		if kept = err == nil && held && !goes(e); err != nil || !held || kept {
 			return form.Patch{}, form.Patch{}, err
 		}
+		if b.isBearing(studier) {
+			b.doubtStudiersOf(source)
+		}
 		p, err := studierPatch(present, studier, nil)
 		return form.Patch{}, p, err
 	}))
@@ -492,51 +495,11 @@ func (b *XwalBackend) SettleDroppedStudy(studier, source string) error {
 	if b.studierDeclares(studier, source) {
 		return b.markStudierDropped(source, studier, false)
 	}
-	if err := b.releasePin(source, studier, whileDropped); err != nil {
+	if err := b.removeStudyEntry(source, studier, whileDropped); err != nil {
 		return err
 	}
 	b.repinIfDeclared(source, studier)
 	return nil
-}
-
-func (b *XwalBackend) releasePin(source, studier string, goes func(StudyEntry) bool) error {
-	ix, err := b.StudyIndexOf(source)
-	if err != nil {
-		return err
-	}
-	_, mine := ix.Studiers[strings.TrimPrefix(studier, "@")]
-	last := mine && len(ix.Studiers) == 1
-	if last {
-		b.repinDeclared(source, studier)
-	}
-	if err := b.removeStudyEntry(source, studier, goes); err != nil {
-		return err
-	}
-	if after, err := b.StudyIndexOf(source); err == nil && len(after.Studiers) == 0 && !last {
-		b.repinDeclared(source, studier)
-	}
-	return nil
-}
-
-func (b *XwalBackend) repinDeclared(source, except string) bool {
-	declared, _ := b.studiersBySource()
-	return b.repinStudiers(source, except, declared[strings.TrimPrefix(source, "@")])
-}
-
-func (b *XwalBackend) repinStudiers(source, except string, declared []string) bool {
-	except = strings.TrimPrefix(except, "@")
-	kept := false
-	for _, id := range declared {
-		bare := strings.TrimPrefix(id, "@")
-		if bare == except {
-			continue
-		}
-		if _, err := b.retainStudy(source, bare, b.studyStart(id, sourceID(b, source))); err != nil {
-			slog.Warn("study index: a declared studier not re-pinned", "aria", id, "form", source, "err", err)
-		}
-		kept = true
-	}
-	return kept
 }
 
 func (b *XwalBackend) studyStart(studier, source string) uint64 {
@@ -591,7 +554,7 @@ func (b *XwalBackend) releaseStudies(ariaID string) {
 		return
 	}
 	for _, source := range declared {
-		if err := b.releasePin(source, ariaID, whateverItSays); err != nil {
+		if err := b.removeStudyEntry(source, ariaID, whateverItSays); err != nil {
 			slog.Warn("purge: study index not written", "aria", ariaID, "form", source, "err", err)
 		}
 	}

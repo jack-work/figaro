@@ -324,6 +324,36 @@ func TestWhoIsCutFreeKeepsItsPlaceThroughACleaningOfTheTree(t *testing.T) {
 	f.requireFree(t, f.survive, wide)
 }
 
+// The one it stood under can be killed while its history is copied. It is not
+// written back under it then.
+func TestWhoIsCutFreeIsNotPutUnderOneThatWasKilledMeanwhile(t *testing.T) {
+	f := strandedFork(t)
+	_, deep, err := f.b.Fork(f.survive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealAsDeleted(t, f.b, f.doomed)
+	killed := false
+	f.b.SetDetachCarry(func(ids []string) error {
+		if slices.Contains(ids, deep) && !killed {
+			killed = true
+			if _, err := f.b.store.CleanTopology(false); err != nil {
+				return err
+			}
+			sealAsDeleted(t, f.b, f.survive)
+		}
+		return f.narrow.carry(ids)
+	})
+	pass(f.b)
+	if !killed {
+		t.Fatal("control: its history was never copied")
+	}
+	if up, _ := f.b.store.tree.Parent(deep); up == f.survive {
+		t.Error("it is drawn under one that is being deleted")
+	}
+	requireTakesWrites(t, f.b, deep)
+}
+
 // The pass copies the history of everybody it cuts free. A kill waits for none
 // of the others meanwhile: it can take the next one before its turn comes.
 func TestAKillGoesThroughBetweenTwoCopiesOfAPass(t *testing.T) {

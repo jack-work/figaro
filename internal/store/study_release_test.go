@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -85,79 +86,146 @@ func cutWithoutReconcile(t *testing.T, b *XwalBackend, f string) {
 	}
 }
 
-func TestAParentsReleaseKeepsAForksPinWhoseEntryIsNotWrittenYet(t *testing.T) {
-	s := studiedParent(t)
-	b := s.b
-	_, c, err := b.Fork(s.p)
+// forkWhile bears a fork and acts when it is born and declares what its parent
+// studied, before any of its entries is written.
+func forkWhile(t *testing.T, b *XwalBackend, parent string, act func(child string), opts ...BirthOption) string {
+	t.Helper()
+	acted := false
+	b.store.testBorn = func(child string) {
+		b.store.testBorn = nil
+		acted = true
+		act(child)
+	}
+	child, _, err := b.ForkWith(parent, 0, birth("child"), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.releaseStudy(s.f, c); err != nil {
-		t.Fatal(err)
+	if !acted {
+		t.Fatal("control: nothing happened between the birth and the entries")
 	}
-	patchBoard(t, b, s.f, 60, 200)
-	settleCheckpoints(t, b, s.f)
-	if _, err := b.DropForm(s.p, s.f); err != nil {
-		t.Fatal(err)
-	}
-	b.entryRemoving = func(source, studier string) {
-		if _, ok := startOf(b, s.f, c); !ok && studier == bare(s.p) {
-			t.Error("the parent's last pin went before the fork's was written")
+	return child
+}
+
+// A fork declares what its parent studied from its birth on, and is entered at
+// each form a moment later. Until then the entry of the parent stands for both.
+// If the parent lets go in that moment, nobody seems to study the form: it is
+// neither trimmed nor deleted whole then.
+func TestAFormIsKeptThatAParentLetsGoOfBeforeItsForkIsRegistered(t *testing.T) {
+	drops := func(t *testing.T, b *XwalBackend, studier, source string) {
+		t.Helper()
+		if _, err := b.DropForm(studier, source); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SettleDroppedStudy(studier, source); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
-		t.Fatal(err)
+	for _, how := range []struct {
+		name  string
+		begin func(t *testing.T, s studiedParentFixture) (source string, opts []BirthOption)
+		letGo func(t *testing.T, s studiedParentFixture, source string)
+	}{
+		{name: "it drops the study", letGo: func(t *testing.T, s studiedParentFixture, source string) { drops(t, s.b, s.p, source) }},
+		{name: "it is deleted", letGo: func(t *testing.T, s studiedParentFixture, source string) { s.b.releaseStudies(s.p) }},
+		{name: "another lets go in the same moment", begin: func(t *testing.T, s studiedParentFixture) (string, []BirthOption) {
+			q := newWatchers(t, s.b, 1)[0]
+			if _, err := s.b.StudyForm(q, s.f, nil); err != nil {
+				t.Fatal(err)
+			}
+			s.b.entryRemoving = func(_, studier string) {
+				if bare(studier) == bare(s.p) {
+					s.b.entryRemoving = nil
+					drops(t, s.b, q, s.f)
+				}
+			}
+			return s.f, nil
+		}, letGo: func(t *testing.T, s studiedParentFixture, source string) { drops(t, s.b, s.p, source) }},
+		{name: "it began the study after its board was read, and drops it", begin: func(t *testing.T, s studiedParentFixture) (string, []BirthOption) {
+			g, begun := newBoardForm(t, s.b), false
+			return g, []BirthOption{func(*birthSpec) {
+				if begun {
+					return
+				}
+				begun = true
+				if _, err := s.b.StudyForm(s.p, g, nil); err != nil {
+					t.Error(err)
+				}
+			}}
+		}, letGo: func(t *testing.T, s studiedParentFixture, source string) { drops(t, s.b, s.p, source) }},
+	} {
+		for _, then := range []string{"trimmed", "deleted"} {
+			t.Run(how.name+", and the form is "+then, func(t *testing.T) {
+				s := studiedParent(t)
+				b, source := s.b, s.f
+				patchBoard(t, b, s.f, 60, 200)
+				settleCheckpoints(t, b, s.f)
+				var opts []BirthOption
+				if how.begin != nil {
+					source, opts = how.begin(t, s)
+				}
+				at, err := b.FormVersion(source)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if source == s.f {
+					at = s.lastFor
+				}
+				child := forkWhile(t, b, s.p, func(string) {
+					how.letGo(t, s, source)
+					if ix, err := b.StudyIndexOf(source); err != nil || len(ix.Studiers) != 0 {
+						t.Errorf("control: %v still study the form (%v)", ix.Studiers, err)
+					}
+					if then == "deleted" {
+						if err := b.Remove(source, false); err != nil {
+							t.Error(err)
+						}
+						return
+					}
+					if !b.inDoubt(source) {
+						cutWithoutReconcile(t, b, source)
+					}
+				}, opts...)
+				if declared, err := b.studiesOfBoundForm(child); err != nil || !slices.ContainsFunc(declared, func(id string) bool { return bare(id) == bare(source) }) {
+					t.Fatalf("control: the fork declares %v (%v)", declared, err)
+				}
+				if husk := b.IsHusk(source); husk != (then == "deleted") {
+					t.Fatalf("the form stays hidden for its studier: %v", husk)
+				}
+				requireReadableFrom(t, b, source, at)
+				b.ReconcileStudyIndex()
+				if n := b.CollectHusks(); n != 0 {
+					t.Fatalf("collected %d while the fork studies the form", n)
+				}
+				if _, ok := startOf(b, source, child); !ok {
+					t.Fatal("the fork has no entry after the pass")
+				}
+			})
+		}
 	}
-	b.entryRemoving = nil
-	if _, ok := startOf(b, s.f, c); !ok {
-		t.Fatal("the parent's release left the form unpinned while the fork declares it")
-	}
-	cutWithoutReconcile(t, b, s.f)
-	requireReadableFrom(t, b, s.f, s.lastFor)
 }
 
-func TestAPurgeKeepsAForksPinWhoseEntryIsNotWrittenYet(t *testing.T) {
-	s := studiedParent(t)
-	b := s.b
-	_, c, err := b.Fork(s.p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := b.releaseStudy(s.f, c); err != nil {
-		t.Fatal(err)
-	}
-	b.releaseStudies(s.p)
-	if _, ok := startOf(b, s.f, c); !ok {
-		t.Fatal("a purge of the parent left the form unpinned while the fork declares it")
-	}
-}
-
-func TestAHuskStaysWhileAForkDeclaresIt(t *testing.T) {
+func TestAHuskIsKeptThatAParentLetsGoOfBeforeItsForkIsRegistered(t *testing.T) {
 	be, src, w, _ := studiedUnboundForm(t)
-	if _, err := be.ApplyForm(src, setPatch(map[string]string{"tail": "owed"})); err != nil {
-		t.Fatal(err)
-	}
 	if err := be.Remove(src, false); err != nil {
 		t.Fatal(err)
 	}
-	_, c, err := be.Fork(w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := be.releaseStudy(src, c); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := be.DropForm(w, src); err != nil {
-		t.Fatal(err)
-	}
-	if err := be.SettleDroppedStudy(w, src); err != nil {
-		t.Fatal(err)
-	}
+	forkWhile(t, be, w, func(string) {
+		if _, err := be.DropForm(w, src); err != nil {
+			t.Error(err)
+		}
+		if err := be.SettleDroppedStudy(w, src); err != nil {
+			t.Error(err)
+		}
+		if n := be.CollectHusks(); n != 0 {
+			t.Errorf("%d husks collected while the fork declares one", n)
+		}
+	})
+	be.ReconcileStudyIndex()
 	if n := be.CollectHusks(); n != 0 {
-		t.Fatalf("the husk was collected while fork %s still declares it", c)
+		t.Fatalf("collected %d while the fork studies the husk", n)
 	}
 	if _, err := be.Studied(src); err != nil {
-		t.Fatalf("the fork is owed the tail and the death, but the husk is gone: %v", err)
+		t.Fatalf("the fork is owed the death, but the husk is gone: %v", err)
 	}
 }
 
@@ -514,51 +582,6 @@ func TestAnAnsweredStudyNeverLeavesTheSetUnderARemoval(t *testing.T) {
 	}
 }
 
-func TestTwoReleasesAtOnceKeepAForksPin(t *testing.T) {
-	s := studiedParent(t)
-	b := s.b
-	q := newWatchers(t, b, 1)[0]
-	if _, err := b.StudyForm(q, s.f, nil); err != nil {
-		t.Fatal(err)
-	}
-	_, c, err := b.Fork(s.p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := b.releaseStudy(s.f, c); err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range []string{s.p, q} {
-		if _, err := b.DropForm(a, s.f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fired := false
-	b.entryRemoving = func(source, studier string) {
-		if fired || studier != s.p {
-			return
-		}
-		fired = true
-		if err := b.SettleDroppedStudy(q, s.f); err != nil {
-			t.Error(err)
-		}
-	}
-	if err := b.SettleDroppedStudy(s.p, s.f); err != nil {
-		t.Fatal(err)
-	}
-	b.entryRemoving = nil
-	if !fired {
-		t.Fatal("the second release never ran inside the first")
-	}
-	if _, ok := startOf(b, s.f, c); !ok {
-		t.Fatal("two releases at once left the form unpinned while the fork declares it")
-	}
-	patchBoard(t, b, s.f, 60, 200)
-	settleCheckpoints(t, b, s.f)
-	cutWithoutReconcile(t, b, s.f)
-	requireReadableFrom(t, b, s.f, s.lastFor)
-}
-
 func TestAStudyRepeatedOverAnUnreadableEntryLeavesItForTheSweep(t *testing.T) {
 	be, src, w, _ := studiedUnboundForm(t)
 	path := be.presentPath(src)
@@ -577,7 +600,7 @@ func TestAStudyRepeatedOverAnUnreadableEntryLeavesItForTheSweep(t *testing.T) {
 	}
 }
 
-func TestALastReleaseScansTheBoundFormsOnce(t *testing.T) {
+func TestALastReleaseReadsNoOtherBoard(t *testing.T) {
 	be, src, w, _ := studiedUnboundForm(t)
 	if _, err := be.DropForm(w, src); err != nil {
 		t.Fatal(err)
@@ -587,7 +610,8 @@ func TestALastReleaseScansTheBoundFormsOnce(t *testing.T) {
 	if err := be.SettleDroppedStudy(w, src); err != nil {
 		t.Fatal(err)
 	}
-	if scans > 1 {
+	be.releaseStudies(w)
+	if scans != 0 {
 		t.Fatalf("the last release of a form scanned every bound form %d times", scans)
 	}
 }
