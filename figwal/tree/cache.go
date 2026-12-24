@@ -817,6 +817,16 @@ func (c *Cache[U]) coldest() (int64, bool) {
 	return best, found
 }
 
+func (c *Cache[U]) residents(fn func(epoch, bytes int64)) {
+	for _, n := range *c.nodes.Load() {
+		for _, r := range n.load() {
+			if r.resident && !r.pinned {
+				fn(c.effEpoch(r), r.bytes)
+			}
+		}
+	}
+}
+
 func (c *Cache[U]) evictOlderThan(cutoff int64) (dropped int, freed int64) {
 	var hooks []Coord
 	c.mu.Lock()
