@@ -341,32 +341,32 @@ func (t *Trunks) ensureChannel(spec ChannelSpec) error {
 
 // Head opens the live head node of a trunk. Caller closes it.
 func (t *Trunks) Head(trunk string) (*XWAL, error) {
-	releaseLineage := t.holdLineageHead(trunk)
+	return t.viewNode(trunk, func() (string, error) { return t.headKey(trunk) })
+}
+
+func (t *Trunks) viewNode(lineage string, nodeOf func() (string, error)) (view *XWAL, err error) {
+	releaseLineage := t.holdLineageHead(lineage)
+	defer func() {
+		if view == nil {
+			releaseLineage()
+		}
+	}()
 	if err := beginRootBorrow(t.registryRoot, t); err != nil {
-		releaseLineage()
 		return nil, err
 	}
+	defer func() {
+		if view == nil {
+			endRootBorrow(t.registryRoot, t)
+		}
+	}()
 	if err := t.ensureCurrentTopology(); err != nil {
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
 		return nil, err
 	}
-	t.mu.RLock()
-	branch, err := t.headKey(trunk)
+	x, release, err := t.borrowNamed(nodeOf)
 	if err != nil {
-		t.mu.RUnlock()
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
 		return nil, err
 	}
-	x, release, err := t.borrowHotUntracked([]string{branch})
-	t.mu.RUnlock()
-	if err != nil {
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
-		return nil, err
-	}
-	view := x.sharedView(release, func() {
+	view = x.sharedView(release, func() {
 		endRootBorrow(t.registryRoot, t)
 	}, t.retireRootHotPreservingValidation)
 	view.releaseLineage = releaseLineage
@@ -374,6 +374,16 @@ func (t *Trunks) Head(trunk string) (*XWAL, error) {
 	view.borrowOwner = t
 	view.afterRelease = t.finishCloseIfDrained
 	return view, nil
+}
+
+func (t *Trunks) borrowNamed(nodeOf func() (string, error)) (*XWAL, func() error, error) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	node, err := nodeOf()
+	if err != nil {
+		return nil, nil, err
+	}
+	return t.borrowHotUntracked([]string{node})
 }
 
 func (t *Trunks) mintNode() (string, error) {
