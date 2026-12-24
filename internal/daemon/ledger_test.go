@@ -599,6 +599,20 @@ func TestALedgerThatCannotBeReadIsKeptForTheNextStart(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a mode-0 directory")
 	}
+	for name, tc := range map[string]struct {
+		what       func(node, pointer, storeDir string) string
+		beforeOpen bool
+	}{
+		"its channel does not open": {what: func(node, _, storeDir string) string { return filepath.Join(storeDir, "form", node) }},
+		"its node is not known, for the marker is unread": {beforeOpen: true,
+			what: func(node, _, storeDir string) string { return filepath.Join(storeDir, "ir", node, ".node") }},
+		"the file that names it is unread": {beforeOpen: true, what: func(_, pointer, _ string) string { return pointer }},
+	} {
+		t.Run(name, func(t *testing.T) { ledgerKeptWhileUnread(t, tc.what, tc.beforeOpen) })
+	}
+}
+
+func ledgerKeptWhileUnread(t *testing.T, what func(node, pointer, storeDir string) string, beforeOpen bool) {
 	root := newEstateRoot(t)
 	n := newLedgerNode(t, root)
 	pointer := filepath.Join(string(n.dir()), "ledger.form")
@@ -614,12 +628,19 @@ func TestALedgerThatCannotBeReadIsKeptForTheNextStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return len(storedEntries(t, n)) == 2 }, 3*time.Second, 10*time.Millisecond)
 	want, id := storedEntries(t, n), named()
-	dir := formDirOf(t, n.storeDir, id)
+	shut := what(nodeOf(t, n.storeDir, id), pointer, n.storeDir)
+	mode, err := os.Stat(shut)
+	require.NoError(t, err)
 	n.halt()
 
-	n.open()
-	require.NoError(t, os.Chmod(dir, 0))
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if !beforeOpen {
+		n.open()
+	}
+	require.NoError(t, os.Chmod(shut, 0))
+	t.Cleanup(func() { _ = os.Chmod(shut, mode.Mode()) })
+	if beforeOpen {
+		n.open()
+	}
 	loaded, err := config.Load(n.cfgDir)
 	require.NoError(t, err)
 	a := angelus.New(angelus.Config{RuntimeDir: t.TempDir(), Backend: n.backend})
@@ -628,16 +649,16 @@ func TestALedgerThatCannotBeReadIsKeptForTheNextStart(t *testing.T) {
 	require.NotNil(t, a.Peers)
 	require.Empty(t, a.Peers.Nodes())
 	require.IsNotType(t, m, a.Peers)
-	require.Equal(t, id, named(), "another ledger took its place")
 	require.NoError(t, n.backend.Close())
+	require.NoError(t, os.Chmod(shut, mode.Mode()))
+	require.Equal(t, id, named(), "another ledger took its place")
 
-	require.NoError(t, os.Chmod(dir, 0o755))
 	n.start()
 	require.Equal(t, id, named())
 	require.Equal(t, want, storedEntries(t, n))
 }
 
-func formDirOf(t *testing.T, storeDir, id string) string {
+func nodeOf(t *testing.T, storeDir, id string) string {
 	t.Helper()
 	markers, err := filepath.Glob(filepath.Join(storeDir, "ir", "*", ".node"))
 	require.NoError(t, err)
@@ -645,7 +666,7 @@ func formDirOf(t *testing.T, storeDir, id string) string {
 		raw, err := os.ReadFile(m)
 		require.NoError(t, err)
 		if slices.Contains(strings.Split(string(raw), "\n"), "trunk="+id) {
-			return filepath.Join(storeDir, "form", filepath.Base(filepath.Dir(m)))
+			return filepath.Base(filepath.Dir(m))
 		}
 	}
 	t.Fatalf("no node of %s", id)
