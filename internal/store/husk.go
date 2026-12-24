@@ -83,7 +83,15 @@ func (b *XwalBackend) collectHusk(id string) bool {
 	return b.collectUnused(id)
 }
 
+func (b *XwalBackend) seenStudied(id string) bool {
+	present, err := b.headPresentOf(id)
+	return err != nil || studiedIn(present)
+}
+
 func (b *XwalBackend) collectUnused(id string) bool {
+	if b.seenStudied(id) {
+		return false
+	}
 	bar := &birthBar{store: b.store}
 	defer bar.lift()
 	decided, err := bar.decide(id, false, nil, nil)
@@ -179,12 +187,16 @@ func (b *XwalBackend) atRemoveStage(id, stage string) {
 var errStillStudied = errors.New("a studier holds the form")
 
 func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
+	if b.seenStudied(id) {
+		return false
+	}
 	bar := &birthBar{store: b.store}
 	defer bar.lift()
 	decided, err := bar.decide(id, false, nil, nil)
 	if err != nil {
 		return false
 	}
+	b.atRemoveStage(id, "barred")
 	if _, err := b.sealing(id, func(f *Form) (bool, error) {
 		return f.seal("deleted", version, func(_, present form.Snapshot) (bool, error) {
 			if b.mayBeStudied(id)(present) {

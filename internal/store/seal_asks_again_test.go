@@ -97,3 +97,30 @@ func TestAFormTheStoreCannotOpenNowIsNotTakenForADamagedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A form that stays costs its forks nothing: they are refused under the bar,
+// so a collector looks whether it is studied before it sets one.
+func TestACollectorSetsNoBarOverAFormThatIsStudied(t *testing.T) {
+	b, src, w := racingStudyDelete(t)
+	if _, err := b.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := b.FormVersion(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.removeStage = func(id, stage string) { t.Errorf("%s of %s, which is studied", stage, id) }
+	if b.collectUnstudiedAt(src, v) {
+		t.Fatal("a studied form was collected")
+	}
+	b.removeStage = nil
+	if _, err := b.DropForm(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SettleDroppedStudy(w, src); err != nil {
+		t.Fatal(err)
+	}
+	if !b.collectUnstudiedAt(src, v) {
+		t.Fatal("the form nobody studies any more was not collected")
+	}
+}
