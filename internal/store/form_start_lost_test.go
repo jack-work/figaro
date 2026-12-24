@@ -134,6 +134,38 @@ func TestARoleWithoutItsStartIsNotScannedAsNoRole(t *testing.T) {
 	}
 }
 
+// A form without its start is refused for good, and so is every scan of the
+// roles while it is there. Removing it has to work without reading it.
+func TestAFormWithoutItsStartCanBeRemoved(t *testing.T) {
+	root := t.TempDir()
+	b, err := NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	seed := form.Build(form.Snapshot{}, map[string]json.RawMessage{"seed": json.RawMessage(`0`)}, nil)
+	id, _, err := b.CreateForm("", seed)
+	require.NoError(t, err)
+	patchBoard(t, b, id, 0, 160)
+	done, err := b.RetainForms(context.Background(), false, 0)
+	require.NoError(t, err)
+	require.Len(t, done, 1)
+	role, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{targetAriaKey: json.RawMessage(`"holder"`)}, nil))
+	require.NoError(t, err)
+	node, ok := b.store.trunks.HeadNode(id)
+	require.True(t, ok)
+	require.NoError(t, b.Close())
+	require.NoError(t, os.RemoveAll(checkpointDirOf(root, id)))
+	spoilLastHeader(t, filepath.Join(root, chanForm, node))
+
+	b, err = NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	defer b.Close()
+	_, err = b.ScanRoleForms()
+	require.ErrorIs(t, err, errFormStartLost, "control: it stops the scan")
+	require.NoError(t, b.Remove(id, false))
+	forms, err := b.ScanRoleForms()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{role: "holder"}, forms)
+}
+
 func spoilLastHeader(t *testing.T, dir string) {
 	t.Helper()
 	segs, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))

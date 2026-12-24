@@ -10,6 +10,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
@@ -115,11 +116,16 @@ func boxesOf(snap form.Snapshot) []string {
 
 func (h *handlers) refuseUnreadableBoxes(ids []string) error {
 	for _, id := range ids {
-		if _, err := h.boxOf(id); err != nil {
+		if _, err := h.boxOf(id); err != nil && !h.isUnboundForm(id) {
 			return fmt.Errorf("the box of %s cannot be read, so its sessions could not go with it: %w", id, err)
 		}
 	}
 	return nil
+}
+
+func (h *handlers) isUnboundForm(id string) bool {
+	n, ok := h.angelus.Backend.NodeLink(id)
+	return ok && n.Kind == store.KindForm
 }
 
 func (h *handlers) sandboxOf(id string) string {
