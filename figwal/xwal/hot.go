@@ -521,23 +521,25 @@ func (t *Trunks) flushStoreLocked(h *trunkStore) {
 }
 
 // unflushedLocked retries the flush of any retired store still holding an
-// unflushed tail of key, and reports the error if one remains. A store that
-// is flushed and unborrowed is closed here.
+// unflushed tail of key or of a node above it, whose log key is read through,
+// and reports the error if one remains. A store that is flushed and unborrowed
+// is closed here.
 func (t *Trunks) unflushedLocked(key string) error {
-	held := false
 	defer func() {
-		if !held {
-			t.fenceRoot(key, false)
+		for h := range t.retired {
+			if _, held := h.unflushed[key]; held {
+				return
+			}
 		}
+		t.fenceRoot(key, false)
 	}()
 	for h := range t.retired {
-		if _, ok := h.unflushed[key]; !ok {
+		if _, err := t.unflushedAboveLocked(h, key); err == nil {
 			continue
 		}
-		held = true
 		t.flushStoreLocked(h)
-		if err, still := h.unflushed[key]; still {
-			return fmt.Errorf("xwal: node %s holds entries a retired store could not flush: %w", key, err)
+		if node, err := t.unflushedAboveLocked(h, key); err != nil {
+			return fmt.Errorf("xwal: node %s holds entries a retired store could not flush: %w", node, err)
 		}
 		if len(h.unflushed) == 0 && h.refs == 0 {
 			delete(t.retired, h)
@@ -547,6 +549,15 @@ func (t *Trunks) unflushedLocked(key string) error {
 		}
 	}
 	return nil
+}
+
+func (t *Trunks) unflushedAboveLocked(h *trunkStore, key string) (string, error) {
+	for node, err := range h.unflushed {
+		if t.descendsFrom(key, node) {
+			return node, err
+		}
+	}
+	return "", nil
 }
 
 func (t *Trunks) register() error {
