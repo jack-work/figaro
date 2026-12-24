@@ -109,6 +109,9 @@ func boxClaimRig(t *testing.T, endpoint Endpoint) (func(figaro string, method st
 	for _, id := range []string{"in-judge", "in-other", "local-one"} {
 		f.chains[id] = []string{id}
 	}
+	f.unreadable = map[string]bool{"shut-here": true, "shut-elsewhere": true}
+	f.boxed["shut-here"], f.boxed["shut-elsewhere"] = "judge", "judge"
+	f.chains["shut-here"] = []string{"shut-here"}
 	p := NewPolicies(me, f)
 	if err := p.load([]byte(DefaultPolicy(me, []string{"judge"}))); err != nil {
 		t.Fatal(err)
@@ -158,6 +161,23 @@ func TestABoxClaimCountsOnlyForAFigaroInThatBox(t *testing.T) {
 	}
 	if _, err := call("in-judge", rpc.MethodKill, "in-judge"); err == nil || !strings.Contains(err.Error(), "figaro:in-judge") {
 		t.Fatalf("required, own figaro, narrowed: %v", err)
+	}
+}
+
+// A form that cannot be read for a moment does not say where its figaro runs.
+// That is no answer, so the call waits for one; a figaro that is not here at
+// all is still passed over.
+func TestACallThatNamesAFigaroHeldHereButUnreadIsRefused(t *testing.T) {
+	for _, endpoint := range []Endpoint{EndpointBox, EndpointHost} {
+		call, _ := boxClaimRig(t, endpoint)
+		for _, method := range []string{rpc.MethodIR, rpc.MethodKill} {
+			if seen, err := call("shut-here", method, "in-judge"); err == nil || !strings.Contains(err.Error(), "shut-here cannot be read") {
+				t.Errorf("%s endpoint, %s: seen %q, %v", endpoint, method, seen, err)
+			}
+			if seen, err := call("shut-elsewhere", method, "in-judge"); err != nil || seen != "" {
+				t.Errorf("%s endpoint, %s, a figaro not here: seen %q, %v", endpoint, method, seen, err)
+			}
+		}
 	}
 }
 
