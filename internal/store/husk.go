@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,11 @@ import (
 )
 
 const blindWarnEvery = 10 * time.Minute
+
+type sealsFound struct {
+	sealed []string
+	unread map[string]error
+}
 
 type blindWarning struct {
 	forms string
@@ -52,8 +58,12 @@ func (b *XwalBackend) buryWhatAStopLeftSealed() {
 	if found == nil {
 		return
 	}
-	left := slices.DeleteFunc(slices.Clone(*found), func(id string) bool {
+	unread := maps.Clone(found.unread)
+	left := slices.DeleteFunc(slices.Clone(found.sealed), func(id string) bool {
 		snap, err := b.peekFormState(id)
+		if err != nil {
+			unread[id] = err
+		}
 		return err != nil || !sealedToDelete(snap) || b.goingNow(id) || b.Buried(id) || b.departing(id)
 	})
 	if len(left) == 0 {
@@ -62,15 +72,41 @@ func (b *XwalBackend) buryWhatAStopLeftSealed() {
 	b.shiftGoing(left, 1)
 	defer b.shiftGoing(left, -1)
 	defer b.store.trunks.BarBirths(left)()
-	b.burySealed(left)
+	b.warnHeld(b.burySealed(left, unread).held, unread)
 }
 
-func (b *XwalBackend) burySealed(ids []string) {
+func (b *XwalBackend) warnHeld(held []string, unread map[string]error) {
+	if len(held) == 0 {
+		b.heldWarned.Store(nil)
+		return
+	}
+	slices.Sort(held)
+	why := make([]string, 0, len(held))
+	for _, id := range held {
+		why = append(why, fmt.Sprintf("%s: %v", id, unread[id]))
+	}
+	said := strings.Join(why, "; ")
+	if last := b.heldWarned.Load(); last != nil && *last == said {
+		return
+	}
+	b.heldWarned.Store(&said)
+	slog.Warn("a deleted figaro stays until those whose history runs through it can be read", "unread", said)
+}
+
+func (b *XwalBackend) burySealed(ids []string, unread map[string]error) removal {
 	b.store.deleting.Lock()
 	ids = b.store.stillHere(ids)
 	b.store.trunks.BarUntilUnlinked(ids)
 	b.store.deleting.Unlock()
-	r := b.cutSurvivorsFree(slices.DeleteFunc(ids, b.Buried))
+	r := b.cutSurvivorsFree(slices.DeleteFunc(ids, b.Buried), func(survivor string) fate {
+		switch {
+		case b.Buried(survivor):
+			return passedOver
+		case unread[survivor] != nil:
+			return heldUntilRead
+		}
+		return cutFree
+	})
 	bound := b.store.stillInherited(r)
 	for _, id := range r.taken {
 		if !bound[id] {
@@ -78,6 +114,7 @@ func (b *XwalBackend) burySealed(ids []string) {
 		}
 		b.atRemoveStage(id, "hidden")
 	}
+	return r
 }
 
 func (b *XwalBackend) hideSealed(id string) {
@@ -88,9 +125,9 @@ func (b *XwalBackend) hideSealed(id string) {
 	}
 }
 
-func (b *XwalBackend) cutSurvivorsFree(dead []string) removal {
+func (b *XwalBackend) cutSurvivorsFree(dead []string, fateOf func(survivor string) fate) removal {
 	b.store.deleting.Lock()
-	r := b.store.placeSurvivors(dead)
+	r := b.store.placeSurvivors(dead, fateOf)
 	b.store.deleting.Unlock()
 	b.store.cutFreeWhoCanBe(r, b.takesNobody)
 	return r
@@ -186,7 +223,7 @@ func (b *XwalBackend) unlinkDead(ids []string) int {
 		b.forgetReadable(id)
 		b.dropForm(id)
 	}
-	r := b.cutSurvivorsFree(ids)
+	r := b.cutSurvivorsFree(ids, everybodyIsCutFree)
 	bound := b.store.stillInherited(r)
 	collected := 0
 	for _, tree := range b.store.storedTrees(ids) {
@@ -353,7 +390,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	b.forgetReadable(id)
 	if err := b.store.carryOutRemoval(decided, b.bury, b.unlinked); err != nil {
 		slog.Warn("default form: not collected", "form", id, "err", err)
-		b.burySealed([]string{id})
+		b.burySealed([]string{id}, nil)
 		return false
 	}
 	return true

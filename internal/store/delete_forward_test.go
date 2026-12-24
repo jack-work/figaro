@@ -1,11 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
+	"reflect"
 	"slices"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -215,6 +220,222 @@ func TestASealedFormStaysUntilItsSurvivorCanBeCutFree(t *testing.T) {
 		t.Fatalf("collected %d, want the root", n)
 	}
 	f.requireFree(t, f.survive, wide)
+}
+
+func boardUnread(b *XwalBackend, id string) (readsAgain func()) {
+	b.dropForm(id)
+	b.forgetReadable(id)
+	check := b.checkChannel
+	b.checkChannel = func(node, channel string) error {
+		if node == id && channel == chanForm {
+			return &os.PathError{Op: "read", Path: id, Err: syscall.EIO}
+		}
+		return check(node, channel)
+	}
+	return func() { b.checkChannel = check }
+}
+
+func warnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	said, before := new(bytes.Buffer), slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(said, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return said
+}
+
+func (f strandedForks) stopBetweenSealAndBurial(t *testing.T) {
+	t.Helper()
+	f.b.removeStage = func(_, stage string) {
+		if stage == "decided" {
+			panic(errCutBetweenSeals)
+		}
+	}
+	cutAt(t, f.b, func() error { return f.remove(true, 0) })
+}
+
+func (f strandedForks) requireUnderTheSealed(t *testing.T, child string, normalized bool) {
+	t.Helper()
+	if !f.b.doomed(f.doomed) || f.b.Buried(f.doomed) {
+		t.Fatal("control: the root is not sealed and in sight")
+	}
+	if up, _ := f.b.store.TopologyAdjacency().From(child); up != f.doomed {
+		t.Fatalf("control: the history of %s runs through %q", child, up)
+	}
+	if got := f.b.store.tree.Normalized(); got != normalized {
+		t.Fatalf("control: the tree is normalized: %v, want %v", got, normalized)
+	}
+}
+
+func (f strandedForks) requireUntouched(t *testing.T, child string) {
+	t.Helper()
+	if up, _ := f.b.store.TopologyAdjacency().From(child); up != f.doomed {
+		t.Fatalf("%s was cut free: its history begins at %q", child, up)
+	}
+	if up, drawn := f.b.store.tree.Edges()[child]; drawn {
+		t.Fatalf("%s was given a place, under %s", child, up)
+	}
+}
+
+// A figaro can stand under a sealed one by its history alone, without an edge:
+// its form did not open when the delete sealed the others, or it is a fork of
+// an older record, born after the stop and before the pass. The pass looks for
+// it whatever the tree says. One that cannot be read may be alive or sealed
+// too: what it reads through stays until that is known.
+func TestThePassFindsWhoStandsUnderASealedFigaroByHistoryAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		lives bool
+		stop  func(t *testing.T, f strandedForks, dir string) (after strandedForks, child string)
+	}{
+		{"its form did not open at its seal", true, func(t *testing.T, f strandedForks, dir string) (strandedForks, string) {
+			if err := f.b.Remove(f.survive, false); err != nil {
+				t.Fatal(err)
+			}
+			talk(t, f.b, f.forkee, 2, "beta")
+			readsAgain := boardUnread(f.b, f.forkee)
+			if _, err := f.b.FormState(f.forkee); !errors.Is(err, syscall.EIO) {
+				t.Fatalf("control: the form reads: %v", err)
+			}
+			f.stopBetweenSealAndBurial(t)
+			readsAgain()
+			return f.onTheNextStart(t, dir), f.forkee
+		}},
+		{"it was born after the stop", true, func(t *testing.T, f strandedForks, dir string) (strandedForks, string) {
+			if err := f.b.Remove(f.forkee, false); err != nil {
+				t.Fatal(err)
+			}
+			ir, err := f.b.OpenFigIR(f.doomed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			records := ir.ReadFrom(1, 0)
+			talk(t, f.b, f.survive, 2, "beta")
+			f.stopBetweenSealAndBurial(t)
+			f = f.onTheNextStart(t, dir)
+			child, _, err := f.b.ForkWith(f.survive, records[len(records)-1].LT, birth("late"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.b.Remove(f.survive, false); err != nil {
+				t.Fatal(err)
+			}
+			return f, child
+		}},
+		{"it is sealed too", false, func(t *testing.T, f strandedForks, dir string) (strandedForks, string) {
+			if err := f.b.Remove(f.survive, false); err != nil {
+				t.Fatal(err)
+			}
+			f.stopBetweenSealAndBurial(t)
+			return f.onTheNextStart(t, dir), f.forkee
+		}},
+	} {
+		for _, unread := range []bool{false, true} {
+			t.Run(tc.name+map[bool]string{false: "", true: ", and does not read at the pass"}[unread], func(t *testing.T) {
+				dir := t.TempDir()
+				f, child := tc.stop(t, strandedForkIn(t, dir), dir)
+				f.requireUnderTheSealed(t, child, true)
+				if sealed := f.b.doomed(child); sealed == tc.lives {
+					t.Fatalf("control: the child is sealed: %v", sealed)
+				}
+				before := viewAria(t, f.b, child).IR
+				if unread {
+					said, readsAgain := warnings(t), boardUnread(f.b, child)
+					for range 2 {
+						if n := pass(f.b); n != 0 || f.b.Buried(f.doomed) {
+							t.Fatalf("collected %d, the root is hidden: %v; want it to wait", n, f.b.Buried(f.doomed))
+						}
+						f.requireUntouched(t, child)
+					}
+					if n := strings.Count(said.String(), "stays until those whose history runs through it can be read"); n != 1 {
+						t.Errorf("two passes say %d times why the root waits, want once:\n%s", n, said)
+					}
+					readsAgain()
+				}
+				if n, want := pass(f.b), map[bool]int{true: 1, false: 2}[tc.lives]; n != want {
+					t.Fatalf("collected %d, want %d", n, want)
+				}
+				if _, here := f.b.store.trunks.Kind(f.doomed); here {
+					t.Fatal("the sealed root is still here")
+				}
+				if _, here := f.b.store.trunks.Kind(child); here != tc.lives {
+					t.Fatalf("the child is here: %v, want %v", here, tc.lives)
+				}
+				if !tc.lives {
+					return
+				}
+				after := viewAria(t, f.b, child)
+				if !reflect.DeepEqual(after.IR, before) {
+					t.Fatalf("the child holds\n%+v\nwant\n%+v", after.IR, before)
+				}
+				snap, err := f.b.FormState(child)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for key, want := range map[string]string{narrowedKey: wide, "system.model": "m"} {
+					if v := snap.Lookup(key); v == nil || *v != want {
+						t.Errorf("the child holds %v under %s, want %q", v, key, want)
+					}
+				}
+				requireTakesWrites(t, f.b, child)
+			})
+		}
+	}
+}
+
+// A dead figaro under a sealed one is no survivor of it: it is not cut free and
+// gets no place, and the sealed one is hidden at once.
+func TestAHuskIsNoSurvivorOfTheFigaroItStandsUnder(t *testing.T) {
+	for _, normalized := range []bool{true, false} {
+		t.Run(map[bool]string{true: "a normalized tree", false: "a tree with other places"}[normalized], func(t *testing.T) {
+			dir := t.TempDir()
+			f := strandedForkIn(t, dir)
+			if err := f.b.Remove(f.survive, false); err != nil {
+				t.Fatal(err)
+			}
+			if !normalized {
+				_, other, err := f.b.Fork(f.home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := f.b.Arrange(map[string]string{other: f.studier}, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.study(t, f.forkee)
+			if err := f.b.Remove(f.forkee, false); err != nil {
+				t.Fatal(err)
+			}
+			f.stopBetweenSealAndBurial(t)
+			f = f.onTheNextStart(t, dir)
+			f.requireUnderTheSealed(t, f.forkee, normalized)
+			if !f.b.IsHusk(f.forkee) {
+				t.Fatal("control: the child is no husk")
+			}
+			said := warnings(t)
+			if n := pass(f.b); n != 0 {
+				t.Fatalf("collected %d, want none: the child is studied", n)
+			}
+			if !f.b.Buried(f.doomed) {
+				t.Fatal("the sealed root is still in sight after the pass")
+			}
+			f.requireUntouched(t, f.forkee)
+			if !f.b.IsHusk(f.forkee) {
+				t.Fatal("the studied husk is no husk any more")
+			}
+			if strings.Contains(said.String(), "is not cut free") {
+				t.Fatalf("the pass tried to cut a dead one free:\n%s", said)
+			}
+			if _, err := f.b.DropForm(f.studier, f.forkee); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.b.SettleDroppedStudy(f.studier, f.forkee); err != nil {
+				t.Fatal(err)
+			}
+			if n := pass(f.b); n != 2 {
+				t.Fatalf("collected %d once nobody studies the child, want both", n)
+			}
+		})
+	}
 }
 
 func killsMeanwhile(t *testing.T, h *hierarchy.Hierarchy, id, when string) {

@@ -1298,13 +1298,17 @@ func (s *XwalStore) DeleteSet(id string) []string { return s.tree.DeleteSet(id) 
 // the presentation hierarchy is normalized, which is always without the
 // trunk capability.
 func (s *XwalStore) deleteOrphans(id string) []string {
-	return s.boundaryOf(s.tree.DeleteSet(id))
+	return s.survivorsOfAClosedSet(s.tree.DeleteSet(id))
 }
 
-func (s *XwalStore) boundaryOf(taken []string) []string {
+func (s *XwalStore) survivorsOfAClosedSet(taken []string) []string {
 	if s.tree.Normalized() {
 		return nil
 	}
+	return s.survivorsOfAnySet(taken)
+}
+
+func (s *XwalStore) survivorsOfAnySet(taken []string) []string {
 	at := s.TopologyAdjacency()
 	depth := map[string]int{}
 	orphans := topo.Boundary(at, taken)

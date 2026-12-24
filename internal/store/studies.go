@@ -41,7 +41,7 @@ func (b *XwalBackend) scanDeclarations() declarations {
 		hook()
 	}
 	d := declarations{want: map[string][]string{}}
-	sealed := []string{}
+	seals := sealsFound{unread: map[string]error{}}
 	for _, n := range b.store.Nodes() {
 		if n.ID == rootID || isReservedStump(n.ID) || b.Buried(n.ID) {
 			continue
@@ -51,6 +51,7 @@ func (b *XwalBackend) scanDeclarations() declarations {
 		if err != nil {
 			if !FormGone(err) {
 				d.unreadable = append(d.unreadable, n.ID)
+				seals.unread[n.ID] = err
 			}
 			if d.stopped == nil && IsTheWholeStores(err) {
 				d.stopped = err
@@ -58,7 +59,7 @@ func (b *XwalBackend) scanDeclarations() declarations {
 			continue
 		}
 		if sealedToDelete(snap) {
-			sealed = append(sealed, n.ID)
+			seals.sealed = append(seals.sealed, n.ID)
 		}
 		declared, err := form.ReadStudies(snap)
 		if err != nil {
@@ -71,7 +72,7 @@ func (b *XwalBackend) scanDeclarations() declarations {
 			d.want[src] = append(d.want[src], n.ID)
 		}
 	}
-	b.sealedAtScan.Store(&sealed)
+	b.sealedAtScan.Store(&seals)
 	if hook := b.declarationsScanned; hook != nil {
 		hook()
 	}

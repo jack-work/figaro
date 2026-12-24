@@ -212,7 +212,7 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if err == nil || len(gone) == 0 {
 		return err
 	}
-	e.b.burySealed(gone)
+	e.b.burySealed(gone, nil)
 	return &hierarchy.PartlyGoneError{Gone: gone, Spared: without(living, gone), Err: err}
 }
 
@@ -419,6 +419,7 @@ type removal struct {
 	id      string
 	taken   []string
 	orphans []string
+	held    []string
 	beside  []string
 	homes   map[string]string
 }
@@ -462,7 +463,7 @@ func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, ho
 		}
 	}
 	s.mu.Unlock()
-	r := removal{id: id, taken: taken, orphans: s.boundaryOf(taken), homes: map[string]string{}}
+	r := removal{id: id, taken: taken, orphans: s.survivorsOfAClosedSet(taken), homes: map[string]string{}}
 	doomed := make(map[string]bool, len(taken))
 	for _, t := range taken {
 		doomed[t] = true
@@ -488,7 +489,7 @@ func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, ho
 
 func (s *XwalStore) memberOf(r removal, member string) removal {
 	taken := []string{member}
-	return removal{id: member, taken: taken, beside: s.boundaryOf(taken), homes: r.homes}
+	return removal{id: member, taken: taken, beside: s.survivorsOfAClosedSet(taken), homes: r.homes}
 }
 
 func (s *XwalStore) removeLeaf(id string, bury, unlinked func([]string)) error {
@@ -547,20 +548,36 @@ func (s *XwalStore) cutOneFree(orphan string) error {
 	return s.detach(orphan)
 }
 
-func (s *XwalStore) stayingWhereDrawn(taken []string) removal {
-	r := removal{taken: taken, orphans: s.boundaryOf(taken), homes: map[string]string{}}
+type fate int
+
+const (
+	cutFree fate = iota
+	passedOver
+	heldUntilRead
+)
+
+func everybodyIsCutFree(string) fate { return cutFree }
+
+func (s *XwalStore) stayingWhereDrawn(taken []string, fateOf func(survivor string) fate) removal {
+	r := removal{taken: taken, homes: map[string]string{}}
 	doomed := make(map[string]bool, len(taken))
 	for _, id := range taken {
 		doomed[id] = true
 	}
-	for _, orphan := range r.orphans {
-		r.homes[orphan], _ = s.homeAsDrawn(orphan, doomed)
+	for _, survivor := range s.survivorsOfAnySet(taken) {
+		switch fateOf(survivor) {
+		case cutFree:
+			r.orphans = append(r.orphans, survivor)
+			r.homes[survivor], _ = s.homeAsDrawn(survivor, doomed)
+		case heldUntilRead:
+			r.held = append(r.held, survivor)
+		}
 	}
 	return r
 }
 
-func (s *XwalStore) placeSurvivors(dead []string) removal {
-	r := s.stayingWhereDrawn(dead)
+func (s *XwalStore) placeSurvivors(dead []string, fateOf func(survivor string) fate) removal {
+	r := s.stayingWhereDrawn(dead, fateOf)
 	set := maps.Clone(r.homes)
 	maps.DeleteFunc(set, func(_, home string) bool { return home == "" })
 	if w, ok := s.tree.(edgeWriter); ok && len(set) > 0 {
@@ -607,11 +624,11 @@ func (s *XwalStore) inheritsFrom(id string, dead []string) bool {
 func (s *XwalStore) stillInherited(r removal) map[string]bool {
 	bound := map[string]bool{}
 	at := s.TopologyAdjacency()
-	for _, orphan := range r.orphans {
-		if !s.inheritsFrom(orphan, r.taken) {
+	for _, survivor := range slices.Concat(r.orphans, r.held) {
+		if !s.inheritsFrom(survivor, r.taken) {
 			continue
 		}
-		for up, ok := at.From(orphan); ok && up != ""; up, ok = at.From(up) {
+		for up, ok := at.From(survivor); ok && up != ""; up, ok = at.From(up) {
 			bound[up] = true
 		}
 	}
