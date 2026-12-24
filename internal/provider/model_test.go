@@ -2,9 +2,12 @@ package provider
 
 import "testing"
 
-// Only Claude up to 4.5 takes a thinking budget. The list is closed: a name it
-// does not know, of any family, gets adaptive thinking.
-func TestOnlyClaudeUpTo45WantsAThinkingBudget(t *testing.T) {
+// Claude up to 4.5 takes a thinking budget, with or without "claude-" in front.
+// The list is closed: a name it does not know, of any family, gets adaptive
+// thinking. An @auto route is asked once only and cannot be healed in the same
+// turn, so it keeps the budget it always got unless its name has a Claude
+// version that says otherwise.
+func TestWhichNamesWantAThinkingBudget(t *testing.T) {
 	for model, want := range map[string]bool{
 		"claude-opus-4-5-20251101":                    true,
 		"claude-opus-4-5":                             true,
@@ -25,6 +28,23 @@ func TestOnlyClaudeUpTo45WantsAThinkingBudget(t *testing.T) {
 		"anthropic/claude-sonnet-4.5":                 true,
 		"us.anthropic.claude-haiku-4-5-20251001-v1:0": true,
 
+		"opus-4-5":             true,
+		"opus-4-5-20251101":    true,
+		"sonnet-4":             true,
+		"vendor/haiku-4.5":     true,
+		"best@auto":            true,
+		"opus@auto":            true,
+		"fable-sol@auto":       true,
+		"sol-opus@auto":        true,
+		"claude-opus-4-5@auto": true,
+
+		"claude-opus-5-5@auto":      false,
+		"claude-sonnet-5-5@auto":    false,
+		"opus-5-6@auto":             false,
+		"claude-opus-4-6@auto":      false,
+		"opus-4-6":                  false,
+		"sonnet-4.6":                false,
+		"opus-5":                    false,
 		"claude-opus-4-6":           false,
 		"claude-opus-4.6":           false,
 		"claude-sonnet-4-6":         false,
@@ -70,6 +90,27 @@ func TestANameThatHidesTheVendorMayBeClaude(t *testing.T) {
 	} {
 		if got := MayBeClaude(model); got != want {
 			t.Errorf("MayBeClaude(%q) = %v, want %v", model, got, want)
+		}
+	}
+}
+
+// 0.104.12 asked a Claude that names a version from 4.6 on for adaptive
+// thinking, and every name it could not place for a budget.
+func TestWhichNamesHaveAClaudeVersion(t *testing.T) {
+	for model, want := range map[string]bool{
+		"claude-opus-5-6":         true,
+		"claude-sonnet-4.6":       true,
+		"opus-5":                  true,
+		"claude-opus-5-5@auto":    true,
+		"explabs/claude-opus-5.6": true,
+		"claude-opus-latest":      false,
+		"claude-4.6-opus":         false,
+		"opus":                    false,
+		"sol-opus@auto":           false,
+		"gemini-4-neon":           false,
+	} {
+		if got := NamesItsClaudeVersion(model); got != want {
+			t.Errorf("NamesItsClaudeVersion(%q) = %v, want %v", model, got, want)
 		}
 	}
 }

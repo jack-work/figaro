@@ -170,7 +170,8 @@ aria's history keeps its images.
 ## Thinking on the messages format
 
 With `system.thinking_effort` or `system.thinking_budget` set, a model is asked
-for adaptive thinking and an effort. Claude up to 4.5 gets a budget instead.
+for adaptive thinking and an effort. Claude up to 4.5 gets a budget instead, and
+so does an `@auto` route whose name has no Claude version in it.
 Unsigned thinking goes back to models that are not Claude, as input.
 
 A model that refuses this before it answers is asked again, and what it took is

@@ -9,11 +9,19 @@ import (
 
 var budgetedClaude = regexp.MustCompile(`claude-(?:` +
 	`[123](?:[-.]|$)|instant|` +
-	`4(?:[-.][0-5])?-(?:opus|sonnet|haiku)|` +
-	`(?:opus|sonnet|haiku)-4(?:[-.][0-5])?(?:$|[-@:]\d{6}|[-@:]?[a-z]))`)
+	`4(?:[-.][0-5])?-(?:opus|sonnet|haiku))|` +
+	`(?:opus|sonnet|haiku)-4(?:[-.][0-5])?(?:$|[-@:]\d{6}|[-@:]?[a-z])`)
+
+var versionedClaude = regexp.MustCompile(`(?:opus|sonnet|haiku|fable|mythos)-\d`)
+
+func NamesItsClaudeVersion(model string) bool {
+	return versionedClaude.MatchString(strings.ToLower(model))
+}
 
 func WantsThinkingBudget(model string) bool {
-	return budgetedClaude.MatchString(strings.ToLower(model))
+	name := strings.ToLower(model)
+	hidesWhoAnswers := strings.HasSuffix(name, "@auto") && !NamesItsClaudeVersion(name)
+	return hidesWhoAnswers || budgetedClaude.MatchString(name)
 }
 
 var claudeNames = regexp.MustCompile(`claude|anthropic|opus|sonnet|haiku|fable|mythos`)

@@ -92,10 +92,7 @@ func namesAnotherCause(body []byte, err error) bool {
 }
 
 func asksSomethingNew(req nativeRequest, rows provider.RowSeq) bool {
-	if provider.MayBeClaude(req.Model) {
-		return false
-	}
-	if req.Thinking != nil && req.Thinking.Type == thinkingAdaptive {
+	if req.Thinking != nil && req.Thinking.Type == thinkingAdaptive && !provider.NamesItsClaudeVersion(req.Model) {
 		return true
 	}
 	for row := range rows {
