@@ -61,6 +61,7 @@ func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
 		first = max(first, segBase)
 	}
 	if err != nil {
+		_ = xw.Close()
 		return b.roleTargetInForm(formID)
 	}
 	for lt := first; lt <= last; lt++ {
