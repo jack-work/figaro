@@ -165,14 +165,6 @@ func (e *hierarchyEngine) MoveStorage(id, under string) error {
 	return e.s().move(id, under)
 }
 
-func (e *hierarchyEngine) PrepareRemove(id string) (release func()) {
-	if e.b.closed.Load() {
-		return func() {}
-	}
-	marked := e.b.markRemoving(id)
-	return func() { e.b.unmarkRemoving(marked) }
-}
-
 func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pins map[string]string, formAt uint64) error {
 	if e.b.closed.Load() {
 		return ErrClosed

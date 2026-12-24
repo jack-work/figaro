@@ -917,28 +917,6 @@ func TestADeleteOfAStudiedFormDoesNotScanTheBoundForms(t *testing.T) {
 	}
 }
 
-func TestADeleteThatBorrowsAnotherPrepareStaysGoingWhenThatOneLetsGo(t *testing.T) {
-	be, src, w := racingStudyDelete(t)
-	eng := be.HierarchyEngine().(interface{ PrepareRemove(string) func() })
-	first := eng.PrepareRemove(src)
-	be.removeStage = func(id, at string) {
-		if id != src {
-			return
-		}
-		switch at {
-		case "marked":
-			first()
-		case "decided":
-			landStudyPastItsChecks(t, be, w, src)
-		}
-	}
-	if err := be.Remove(src, false); err != nil {
-		t.Fatal(err)
-	}
-	be.removeStage = nil
-	requireNoDanglingStudy(t, be, w, src)
-}
-
 type refusingGuard struct {
 	hierarchytest.Open
 	checked func()
