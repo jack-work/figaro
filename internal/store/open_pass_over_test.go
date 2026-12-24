@@ -315,6 +315,9 @@ func TestAReleaseThatNamesNoChannelIsFinishedLikeAnother(t *testing.T) {
 	if of, err := b.StudiedBy(w); err != nil || !slices.Contains(of, fx.live[0]) {
 		t.Fatalf("the released figaro studies %v (%v), want %s", of, err, fx.live[0])
 	}
+	if !b.inDoubt(fx.live[0]) {
+		t.Fatal("what the released figaro studies is not in doubt")
+	}
 }
 
 // A damaged record that forks read through is their history too. The release
@@ -352,6 +355,37 @@ func TestAReleaseOfDamageAForkReadsThroughCutsNothing(t *testing.T) {
 		if _, err := b.FormState(id); err == nil {
 			t.Fatalf("%s reads after a refused release", id)
 		}
+	}
+}
+
+func TestAReleaseThatFailsAtItsCutLeavesADoubt(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "arias")
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, b, 1)[0]
+	corruptBoundForm(t, dir, b, w)
+	if b, err = NewXwalBackend(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ReconcileStudyIndex()
+	if b.StudiersInDoubt() {
+		t.Fatal("the pass left a doubt: the row says nothing")
+	}
+	if err := os.WriteFile(b.QuarantineDir(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	found, err := b.ScanQuarantine()
+	if err != nil || len(found) != 1 {
+		t.Fatalf("in quarantine: %+v (%v), want the one form", found, err)
+	}
+	if _, err := b.ReleaseQuarantine(w, chanForm, found[0].Offset, true); err == nil {
+		t.Fatal("a release with nowhere to keep the original went through")
+	}
+	if !b.StudiersInDoubt() {
+		t.Fatal("a cut was asked for, nobody knows how far it came, and nothing is in doubt")
 	}
 }
 

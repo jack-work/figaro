@@ -135,11 +135,8 @@ func TestABatchRegistersOnEverySourceBeforeItDeclares(t *testing.T) {
 	}
 	defer again.Close()
 	for _, src := range srcs {
-		if err := again.Remove(src, false); err != nil {
-			t.Fatal(err)
-		}
-		if !again.IsHusk(src) {
-			t.Fatalf("a delete right after the cut unlinked %s under a batch that had registered", src)
+		if _, held, err := again.studyEntry(src, w); err != nil || !held {
+			t.Fatalf("after the cut %s does not hold the register of the batch (%v)", src, err)
 		}
 	}
 }

@@ -188,16 +188,20 @@ func TestStudiesInAnOlderShapeCountAsUnreadNotAsNone(t *testing.T) {
 		name   string
 		old    func(src string) map[string]json.RawMessage
 		remove []string
+		stays  bool
 	}{
 		{"a list of ids", func(src string) map[string]json.RawMessage {
 			return map[string]json.RawMessage{form.StudiesKey: json.RawMessage(`["` + src + `"]`)}
-		}, nil},
+		}, nil, false},
 		{"a list of ids at the old name", func(src string) map[string]json.RawMessage {
 			return map[string]json.RawMessage{"system.studies": json.RawMessage(`["` + src + `"]`)}
-		}, []string{form.StudiesKey}},
+		}, []string{form.StudiesKey}, false},
 		{"ids as an object, their keys as a list", func(src string) map[string]json.RawMessage {
 			return map[string]json.RawMessage{form.StudyKeysKey: json.RawMessage(`{"` + src + `":["brief"]}`)}
-		}, nil},
+		}, nil, false},
+		{"keys that no transform reads", func(string) map[string]json.RawMessage {
+			return map[string]json.RawMessage{form.StudyKeysKey: json.RawMessage(`7`)}
+		}, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			be, src, w := racingStudyDelete(t)
@@ -215,7 +219,6 @@ func TestStudiesInAnOlderShapeCountAsUnreadNotAsNone(t *testing.T) {
 			if _, err := be.ApplyFormPrivileged(w, form.Build(at.Snapshot, tc.old(src), tc.remove)); err != nil {
 				t.Fatal(err)
 			}
-			be.ReconcileStudyIndex()
 			before, err := be.FormAt(w)
 			if err != nil {
 				t.Fatal(err)
@@ -235,8 +238,22 @@ func TestStudiesInAnOlderShapeCountAsUnreadNotAsNone(t *testing.T) {
 			if _, held := startOf(be, other, w); held {
 				t.Error("a refused study registered")
 			}
+			be.ReconcileStudyIndex()
 			if e, held, err := be.studyEntry(src, w); err != nil || !held || e.Dropped {
 				t.Fatalf("a pass took the entry of a studier whose studies it cannot read: %+v held %v (%v)", e, held, err)
+			}
+			of, err := be.StudiedBy(w)
+			if tc.stays {
+				if !errors.Is(err, form.ErrStudiesUnread) {
+					t.Fatalf("studies no transform reads are answered as %v (%v)", of, err)
+				}
+				return
+			}
+			if err != nil || !slices.Contains(of, src) {
+				t.Fatalf("after the pass the figaro studies %v (%v), want %s", of, err, src)
+			}
+			if _, err := be.StudyForm(w, other, nil); err != nil {
+				t.Fatalf("after the pass a study is refused: %v", err)
 			}
 		})
 	}

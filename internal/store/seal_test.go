@@ -305,6 +305,9 @@ func TestAStudyRegistersOnTheSourceBeforeItDeclares(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer again.Close()
+			if _, held, err := again.studyEntry(src, w); err != nil || !held {
+				t.Fatalf("after the reopen the source does not hold the registration (%v)", err)
+			}
 			if err := again.HierarchyEngine().Remove(src, false, nil, nil, 0); err != nil {
 				t.Fatal(err)
 			}

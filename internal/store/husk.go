@@ -91,10 +91,10 @@ func (b *XwalBackend) collectUnused(id string) bool {
 	if err != nil {
 		return false
 	}
-	if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return studiedIn(present), nil }); err != nil {
+	if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
 		return false
 	}
-	if gone, err := f.letHuskGo(studiedIn); err != nil || !gone {
+	if gone, err := f.letHuskGo(b.mayBeStudied(id)); err != nil || !gone {
 		return false
 	}
 	b.atRemoveStage(id, "decided")
@@ -186,7 +186,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 		return false
 	}
 	if _, err := f.seal("deleted", version, func(_, present form.Snapshot) (bool, error) {
-		if studiedIn(present) {
+		if b.mayBeStudied(id)(present) {
 			return false, errStillStudied
 		}
 		return false, nil

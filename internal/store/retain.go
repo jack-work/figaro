@@ -53,7 +53,7 @@ func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace 
 			continue
 		}
 		floor, skip := b.retentionFloor(key)
-		if skip {
+		if skip || b.inDoubt(id) {
 			continue
 		}
 		r, err := t.RetainBelow(key, chanForm, floor, dryRun)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -77,6 +78,11 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 			return err
 		}
 	}
+	arriving := slices.Collect(maps.Keys(members))
+	b.doubtStudiersOf(arriving...)
+	for _, id := range arriving {
+		b.atRemoveStage(id, "arriving")
+	}
 	if err := g.Commit(digest); err != nil {
 		if !errors.Is(err, xwal.ErrTrunkExists) {
 			for id := range decoded {
@@ -85,6 +91,7 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		}
 		return err
 	}
+	b.doubtStudiersOf(arriving...)
 	for id := range members {
 		b.unbury(id)
 	}
@@ -109,6 +116,7 @@ func (b *XwalBackend) unbury(id string) {
 func (b *XwalBackend) retainDeclared(studier string) {
 	declared, err := b.studiesOfBoundForm(studier)
 	if err != nil {
+		b.doubtAllStudiers()
 		slog.Warn("a studier's studies cannot be read and are not indexed", "aria", studier, "err", err)
 		return
 	}

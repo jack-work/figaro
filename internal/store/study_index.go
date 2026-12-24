@@ -367,6 +367,7 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 type pendingRetain struct {
 	source string
 	submit func() (*Form, Ticket, error)
+	doubt  func(...string)
 	form   *Form
 	ticket Ticket
 	added  bool
@@ -374,7 +375,7 @@ type pendingRetain struct {
 }
 
 func (b *XwalBackend) submitRetain(source, studier string, from uint64) *pendingRetain {
-	r := &pendingRetain{source: source}
+	r := &pendingRetain{source: source, doubt: b.doubtStudiersOf}
 	if r.err = checkIndexIDs(source, studier); r.err != nil {
 		return r
 	}
@@ -393,6 +394,9 @@ func (r *pendingRetain) await() (bool, error) {
 	}
 	if errors.Is(err, errSourceGone) {
 		return false, fmt.Errorf("%s: no such form: %w", r.source, ErrFormSealed)
+	}
+	if err != nil && r.submit != nil && !errors.Is(err, ErrFormSealed) {
+		r.doubt(r.source)
 	}
 	return r.added && err == nil, err
 }
@@ -560,6 +564,8 @@ func (b *XwalBackend) studyStartFrom(first map[string]uint64, source string) uin
 func (b *XwalBackend) inheritStudies(parent, child string) {
 	declared, err := b.studiesOfBoundForm(child)
 	if err != nil {
+		b.doubtAllStudiers()
+		slog.Warn("fork: its studies cannot be read and are not indexed", "aria", child, "err", err)
 		return
 	}
 	var asked []*pendingRetain
@@ -602,9 +608,15 @@ func (b *XwalBackend) ReconcileStudyIndex() StudyIndexAudit {
 }
 
 func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) StudyIndexAudit {
-	want, unreadable := b.studiersBySource()
+	before := b.doubtsRaised()
+	scan := b.scanDeclarations()
+	want, unreadable := scan.want, scan.unreadable
 	b.warnBlind(unreadable)
+	for _, id := range scan.unfinished {
+		b.finishFormPassedOver(id)
+	}
 	var audit StudyIndexAudit
+	var failed []string
 	sources := map[string]bool{}
 	for s := range want {
 		sources[s] = true
@@ -619,7 +631,11 @@ func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) Stu
 		for _, id := range want[source] {
 			declared[strings.TrimPrefix(id, "@")] = id
 		}
-		if restored := b.reconcileSource(source, declared, starts, &audit); !restored || len(unreadable) > 0 {
+		restored, whole := b.reconcileSource(source, declared, starts, &audit)
+		if !whole {
+			failed = append(failed, source)
+		}
+		if !restored || len(unreadable) > 0 {
 			continue
 		}
 		if err := b.clearUnreadable(source); err != nil {
@@ -628,6 +644,12 @@ func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) Stu
 		}
 		audit.Rebuilt++
 	}
+	if scan.stopped != nil {
+		b.doubtStudiersOf(failed...)
+		slog.Warn("study index: the bound forms could not be read through, so nothing is settled; the next pass reads them again", "err", scan.stopped)
+		return audit
+	}
+	b.settleDoubts(before, failed)
 	return audit
 }
 
@@ -641,21 +663,22 @@ func (b *XwalBackend) clearUnreadable(source string) error {
 	}))
 }
 
-func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) (restored bool) {
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) (restored, whole bool) {
 	if err := checkIndexIDs(source); err != nil {
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
-		return false
+		return false, true
 	}
 	id, live := b.studiedSource(source)
 	if !live {
 		b.forgetPresent(source)
-		return false
+		return false, true
 	}
 	present, err := b.headPresentOf(id)
 	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
-		return false
+		return false, false
 	}
+	whole = true
 	why, restored := present.Get(presentUnreadableKey)
 	if restored {
 		slog.Warn("study index: unreadable, rebuilt from the declarations", "form", source, "err", string(why))
@@ -663,7 +686,7 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 	ix, err := studierEntries(present)
 	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
-		return false
+		return false, false
 	}
 	held := map[string]bool{}
 	for studier, e := range ix.Studiers {
@@ -689,11 +712,12 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStartIn(starts, studier, id)}); err != nil {
 			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", studier, "err", err)
 			restored = false
+			whole = whole && (errors.Is(err, ErrFormSealed) || errors.Is(err, errSourceGone))
 			continue
 		}
 		audit.Added++
 	}
-	return restored
+	return restored, whole
 }
 
 func (b *XwalBackend) forgetPresent(source string) {

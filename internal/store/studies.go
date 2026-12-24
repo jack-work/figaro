@@ -24,11 +24,23 @@ func isReservedStump(id string) bool {
 	return legacy
 }
 
+type declarations struct {
+	want       map[string][]string
+	unreadable []string
+	unfinished []string
+	stopped    error
+}
+
 func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable []string) {
+	d := b.scanDeclarations()
+	return d.want, d.unreadable
+}
+
+func (b *XwalBackend) scanDeclarations() declarations {
 	if hook := b.scanningDeclarations; hook != nil {
 		hook()
 	}
-	want = map[string][]string{}
+	d := declarations{want: map[string][]string{}}
 	for _, n := range b.store.Nodes() {
 		if n.ID == rootID || isReservedStump(n.ID) || b.Buried(n.ID) {
 			continue
@@ -37,24 +49,28 @@ func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable [
 		snap, err := b.peekFormState(n.ID)
 		if err != nil {
 			if !FormGone(err) {
-				unreadable = append(unreadable, n.ID)
+				d.unreadable = append(d.unreadable, n.ID)
+			}
+			if d.stopped == nil && isTheWholeStores(err) {
+				d.stopped = err
 			}
 			continue
 		}
 		declared, err := form.ReadStudies(snap)
 		if err != nil {
-			unreadable = append(unreadable, n.ID)
+			d.unreadable = append(d.unreadable, n.ID)
+			d.unfinished = append(d.unfinished, n.ID)
 			continue
 		}
 		for _, formID := range declared {
 			src := strings.TrimPrefix(formID, "@")
-			want[src] = append(want[src], n.ID)
+			d.want[src] = append(d.want[src], n.ID)
 		}
 	}
 	if hook := b.declarationsScanned; hook != nil {
 		hook()
 	}
-	return want, unreadable
+	return d
 }
 
 func (b *XwalBackend) peekFormState(id string) (form.Snapshot, error) {

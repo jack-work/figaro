@@ -115,6 +115,7 @@ func TestAHuskOutlivesARestartWhileItsStudierSleeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer again.Close()
+	again.ReconcileStudyIndex()
 	if n := again.CollectHusks(); n != 0 {
 		t.Fatalf("a husk with a sleeping studier was collected (%d)", n)
 	}
@@ -622,6 +623,7 @@ func unreadableStudierDelete(t *testing.T, registered bool) {
 	if _, err := be2.FormState(w); err == nil {
 		t.Fatal("the fixture's studier form still reads")
 	}
+	be2.ReconcileStudyIndex()
 	if err := be2.Remove(src, false); err != nil {
 		t.Fatal(err)
 	}
@@ -878,6 +880,7 @@ func TestAnUnreadableBoundFormKeepsNoHuskAndCanBeDeleted(t *testing.T) {
 	if _, err := be2.FormState(w); err == nil {
 		t.Fatal("the fixture's bound form still reads")
 	}
+	be2.ReconcileStudyIndex()
 	if err := be2.Remove(forms[0], false); err != nil {
 		t.Fatal(err)
 	}

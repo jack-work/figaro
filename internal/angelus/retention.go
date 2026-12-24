@@ -33,6 +33,7 @@ func (a *Angelus) retention(ctx context.Context) {
 	if _, ok := a.Backend.(formRetainer); !ok {
 		return
 	}
+	var clock passClock
 	timer := time.NewTimer(retentionFirst)
 	defer timer.Stop()
 	for {
@@ -42,8 +43,24 @@ func (a *Angelus) retention(ctx context.Context) {
 		case <-timer.C:
 		}
 		a.runRetentionPass(ctx)
-		timer.Reset(retentionEvery)
+		timer.Reset(clock.next(a.studiersInDoubt()))
 	}
+}
+
+type passClock struct{ again time.Duration }
+
+func (c *passClock) next(inDoubt bool) time.Duration {
+	if !inDoubt {
+		c.again = 0
+		return retentionEvery
+	}
+	c.again = min(max(2*c.again, retentionFirst), retentionEvery)
+	return c.again
+}
+
+func (a *Angelus) studiersInDoubt() bool {
+	d, ok := a.Backend.(interface{ StudiersInDoubt() bool })
+	return ok && d.StudiersInDoubt()
 }
 
 func (a *Angelus) runRetentionPass(ctx context.Context) {

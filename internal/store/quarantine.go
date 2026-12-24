@@ -32,6 +32,7 @@ func (b *XwalBackend) ReleaseQuarantine(id, channel string, offset int64, apply 
 	}
 	rel, err := b.store.trunks.ReleaseQuarantine(id, plan.Channel, offset, b.QuarantineDir(), true)
 	b.forgetAfterTheCut(id)
+	b.doubtWhatItDeclares(id)
 	if err == nil {
 		b.finishPassedOver(id, plan.Channel)
 	}

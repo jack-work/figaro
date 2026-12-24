@@ -67,6 +67,7 @@ func TestAHuskWhoseSealWasLostIsSealedAgainAndCollected(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer b.Close()
+		b.ReconcileStudyIndex()
 		b.CollectHusks()
 		_, here := b.store.trunks.Kind(src)
 		if here != studied {

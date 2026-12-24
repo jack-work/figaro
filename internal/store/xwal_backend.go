@@ -117,6 +117,7 @@ type XwalBackend struct {
 	going                atomic.Pointer[map[string]int]
 	studyLanded          func(observer, source string)
 	studyRegistered      func(observer, source string)
+	doubt                atomic.Pointer[studyDoubt]
 	stepsRun             bool
 	preparedRemoves      sync.Map
 	declarationsScanned  func()
@@ -240,6 +241,9 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 	}
 	b.live = live
 	b.foldAt = foldAt
+	if len(b.store.trunks.ListLight()) > 0 {
+		b.doubtAllStudiers()
+	}
 	for _, step := range []struct {
 		stage string
 		run   func() error

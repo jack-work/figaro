@@ -89,6 +89,7 @@ func TestAReconcileThatPutEveryDeclaredStudierMakesALostSetReadAgain(t *testing.
 			if _, held := ix.Studiers[bare(ws[0])]; held != tc.declared || len(ix.Studiers) > 1 {
 				t.Fatalf("the rebuilt set holds %+v, want the declared studier %v", ix.Studiers, tc.declared)
 			}
+			again.ReconcileStudyIndex()
 			if err := again.Remove(src, false); err != nil {
 				t.Fatal(err)
 			}

@@ -242,9 +242,9 @@ func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, e
 	}
 	if err != nil {
 		present, perr := b.presentOf(id)
-		return force || perr != nil || studiedIn(present), nil
+		return force || perr != nil || b.mayBeStudied(id)(present), nil
 	}
-	return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || studiedIn(present), nil })
+	return f.seal("deleted", formAt, func(_, present form.Snapshot) (bool, error) { return force || b.mayBeStudied(id)(present), nil })
 }
 
 func (b *XwalBackend) huskSealed(set []string, keep map[string]bool, pins map[string]string) error {
