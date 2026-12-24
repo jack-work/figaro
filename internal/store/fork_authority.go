@@ -153,7 +153,7 @@ func (s *XwalStore) formUnsynced(aria string) bool {
 			continue
 		}
 		cs.mu.Lock()
-		behind := cs.want > cs.done
+		behind := max(cs.want, cs.failed) > cs.done
 		cs.mu.Unlock()
 		if behind {
 			return true

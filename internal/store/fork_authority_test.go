@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -281,6 +282,38 @@ func TestAForkWithNoResidentBoardRefusesWhileTheParentsFormIsNotDurable(t *testi
 	narrowInTheWindow(t, be, gate, parent)
 	_, err = be.authorityAtFork(parent, 0, nil)
 	require.ErrorIs(t, err, ErrParentNotDurable)
+}
+
+// A sync that failed after its write was answered is still owed. While the disk
+// goes on failing the parent's last writes are not durable, and a fork that has
+// no form in memory to read them from is refused, as beside a sync in flight.
+func TestAForkWithNoResidentBoardRefusesAfterASyncThatFailedAndFailsAgain(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 50 * time.Millisecond
+	t.Cleanup(func() { syncWaitBudget = budget })
+	be, parent, _ := newConversation(t)
+	be.store.FlushSyncs()
+	gate := make(chan struct{})
+	cs := be.store.syncs.get(syncKey{aria: parent, channel: chanForm}, nil)
+	cs.mu.Lock()
+	whole := cs.sync
+	cs.sync = func(uint64) error {
+		<-gate
+		return syscall.EIO
+	}
+	cs.mu.Unlock()
+	_, err := be.ApplyForm(parent, setPatch(map[string]string{"written": "and answered"}))
+	require.NoError(t, err)
+	close(gate)
+	be.store.FlushSyncs()
+	_, err = be.authorityAtFork(parent, 0, nil)
+	require.ErrorIs(t, err, ErrParentNotDurable)
+
+	cs.mu.Lock()
+	cs.sync = whole
+	cs.mu.Unlock()
+	_, err = be.authorityAtFork(parent, 0, nil)
+	require.NoError(t, err, "the disk writes again and nothing is owed any more")
 }
 
 func TestAnInteriorForkCutInAnAncestorKeepsTheFormAsItStoodAtTheCut(t *testing.T) {
