@@ -1181,22 +1181,30 @@ func TestASuccessionDoesNotGoOnWithoutTheBoardOfItsPredecessor(t *testing.T) {
 }
 
 // The predecessor's lifetime and mantra are read when its successor's first
-// turn ends. It is not retired without them.
+// turn ends. It is not retired without them, and the successor, which has done
+// its part, keeps the roles however long that takes.
 func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
 	fault := angelus.NewFormFault(nil)
 	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
 	old := r.aria(succeeding(nil))
+	role := r.role(old, map[string]any{"name": "warden"})
 	ownerSets(t, r.a, old, map[string]any{"mantra": "tend the vines"})
 	next := r.heldAtItsRamp(old)
 
 	fault.Break(old)
 	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next})
+	r.hs.SweepSuccessionsAt(time.Now().Add(31 * time.Minute))
 	fault.Heal()
 	require.False(t, r.retired(old))
+	require.Empty(t, r.failed(old))
 	require.Equal(t, "ramping", r.hs.SuccessionPhase(old))
 	require.Equal(t, "tend the vines", r.key(old, "mantra"))
+	require.Equal(t, next, r.holder(role))
 
-	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
-	r.eventually(func() bool { return r.retired(old) }, "the predecessor never retired")
+	r.hs.SweepSuccessionsAt(time.Now().Add(32 * time.Minute))
+	require.True(t, r.retired(old), "nobody asked again")
 	require.Equal(t, "SUCCEEDED: tend the vines", r.key(old, "mantra"))
+	require.Equal(t, next, r.holder(role))
+	require.Equal(t, "0", r.key(next, "system.ttl"))
+	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
 }

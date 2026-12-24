@@ -761,7 +761,7 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 	}
 	r, snap, err := h.retirementOf(rec.Old)
 	if err != nil {
-		slog.Error("succession: the predecessor is retired when its successor's next turn ends", "aria", rec.Old, "successor", rec.Successor, "err", err)
+		h.retireLater(rec, err)
 		return
 	}
 	old, err := h.successionParty(ctx, rec.Old)
@@ -796,6 +796,17 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 		h.pageSuccession(ctx, rec.Old, r, fmt.Sprintf(
 			"figaro %s handed over to %s but could not be purged, so it is retired and goes with its ttl instead. Reason: %s.",
 			rec.Old, rec.Successor, unpurged))
+	}
+}
+
+func (h *handlers) retireLater(rec successionRecord, why error) {
+	if rec.DeadlineMS == 0 {
+		return
+	}
+	slog.Error("succession: the predecessor is retired once its board reads", "aria", rec.Old, "successor", rec.Successor, "err", why)
+	rec.DeadlineMS = 0
+	if err := h.succ.put(rec); err != nil {
+		slog.Error("succession: record that only the predecessor's retirement is left", "aria", rec.Old, "err", err)
 	}
 }
 
@@ -906,11 +917,16 @@ func (h *handlers) sweepSuccessions() {
 	h.succ.load()
 	now := h.succ.now().UnixMilli()
 	for _, rec := range h.succ.all() {
-		if rec.DeadlineMS == 0 || rec.DeadlineMS > now {
+		if rec.DeadlineMS > now {
 			continue
 		}
 		h.succ.run.Lock()
-		if cur := h.succ.of(rec.Old); cur != nil && cur.Phase == rec.Phase && cur.DeadlineMS <= now {
+		cur := h.succ.of(rec.Old)
+		switch {
+		case cur == nil || cur.Phase != rec.Phase || cur.DeadlineMS > now:
+		case cur.Phase == successionRamping && cur.DeadlineMS == 0:
+			h.completeSuccession(h.ownerContext(), *cur)
+		case cur.DeadlineMS != 0:
 			what := "the final handoff turn"
 			if cur.Phase == successionRamping {
 				what = "the successor's first turn"
