@@ -1063,7 +1063,10 @@ func (h *handlers) seat(ctx context.Context, params json.RawMessage) (interface{
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
-	roles, _ := h.angelus.roles()
+	roles, err := h.angelus.rolesOrScan()
+	if err != nil {
+		return nil, fmt.Errorf("seat: which roles %s holds cannot be read: %w", req.FigaroID, err)
+	}
 	if err := h.refuseSucceedWithoutGrant(ctx, roles.holding(req.FigaroID)...); err != nil {
 		return nil, err
 	}

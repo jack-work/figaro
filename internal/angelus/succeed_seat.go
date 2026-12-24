@@ -81,7 +81,10 @@ func (h *handlers) precheckHandover(ctx context.Context, req rpc.ForkRequest) (j
 	if store.RetiredIn(snap) || !h.angelus.isLiveAria(source) {
 		return nil, fmt.Errorf("fork: %s is already retired, so it has nothing left to hand over", source)
 	}
-	roles, _ := h.angelus.roles()
+	roles, err := h.angelus.rolesOrScan()
+	if err != nil {
+		return nil, fmt.Errorf("fork: which roles %s holds cannot be read: %w", source, err)
+	}
 	if err := h.refuseSucceedWithoutGrant(ctx, roles.holding(source)...); err != nil {
 		return nil, err
 	}
