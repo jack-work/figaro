@@ -552,6 +552,46 @@ func TestNobodyIsDetachedBeforeItsScopesAreDurable(t *testing.T) {
 	f.requireFree(t, f.survive, wide)
 }
 
+// A cut that stops half-way has detached some already. They stay where they
+// were drawn, also those that nobody had drawn by hand: without a home of
+// their own they would stand at the top, away from the figaro they belong to.
+func TestWhoIsCutFreeKeepsItsPlaceWhenTheNextCannotBe(t *testing.T) {
+	f := strandedFork(t)
+	_, deep, err := f.b.Fork(f.survive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawnUnder := func(when, want string) {
+		t.Helper()
+		if up, _ := f.b.store.tree.Parent(deep); up != want {
+			t.Fatalf("%s: %s is drawn under %q, want %s", when, deep, up, want)
+		}
+	}
+	drawnUnder("control", f.survive)
+	f.b.SetDetachCarry(func(ids []string) error {
+		if slices.Equal(ids, []string{f.survive}) {
+			return errors.New("the scopes cannot be read")
+		}
+		return f.narrow.carry(ids)
+	})
+	pins := map[string]string{f.survive: f.home, deep: f.survive}
+	var partly *hierarchy.PartlyGoneError
+	if err := f.b.HierarchyEngine().Remove(f.doomed, true, nil, pins, 0); !errors.As(err, &partly) {
+		t.Fatalf("the delete: %v, want it to stop between its two survivors", err)
+	}
+	if up, _ := f.b.store.TopologyAdjacency().From(deep); up == f.survive {
+		t.Fatal("control: the first survivor was not cut free")
+	}
+	drawnUnder("after a cut that stopped", f.survive)
+	f.b.SetDetachCarry(f.narrow.carry)
+	pass(f.b)
+	if _, here := f.b.store.trunks.Kind(f.doomed); here {
+		t.Fatal("the sealed root is still here after a pass that could cut its survivor free")
+	}
+	f.requireFree(t, f.survive, wide)
+	drawnUnder("after the pass", f.survive)
+}
+
 // A sync that failed after its write was answered is owed again. To take it for
 // done would detach the survivor on the strength of scopes that a power cut
 // takes away.

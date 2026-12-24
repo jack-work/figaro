@@ -534,10 +534,13 @@ func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) er
 }
 
 func (s *XwalStore) cutFree(r removal) error {
+	free := map[string]string{}
 	for _, orphan := range s.stillHere(r.orphans) {
 		if err := s.cutOneFree(orphan); err != nil {
+			s.rehome(free)
 			return err
 		}
+		free[orphan] = r.homes[orphan]
 	}
 	s.rehome(r.homes)
 	return nil
