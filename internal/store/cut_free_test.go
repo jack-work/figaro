@@ -519,6 +519,85 @@ func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 	}
 }
 
+// A figaro that moves away can be drawn under one that stays. While the old home
+// still holds it, no delete takes it along: the departure counts its whole tree,
+// finds one missing and never ends. An answered move ends by itself, and one that
+// nobody answers does not hold the parent, for the child can be lifted.
+func TestADeleteLeavesWhoIsMovingBelowIt(t *testing.T) {
+	type fixture struct {
+		b               *XwalBackend
+		x, child, token string
+		c               xwal.Component
+	}
+	departed := func(t *testing.T) fixture {
+		t.Helper()
+		b := drawnBackend(t, t.TempDir())
+		a, child, _ := movingPair(t, b)
+		x := newWatchers(t, b, 1)[0]
+		if err := b.Arrange(map[string]string{child: x}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		c, token := exportedForMove(t, b, a)
+		if err := b.moves.Depart(Departure{Token: token, To: "elsewhere", Component: c}); err != nil {
+			t.Fatal(err)
+		}
+		return fixture{b: b, x: x, child: child, token: token, c: c}
+	}
+	settles := func(t *testing.T, f fixture) {
+		t.Helper()
+		if err := f.b.RemoveMoved(f.c, f.token, f.b.StudiersOfEach(f.c.TrunkIDs())); err != nil {
+			t.Fatalf("the settle: %v", err)
+		}
+	}
+	gone := func(t *testing.T, f fixture) {
+		t.Helper()
+		if _, here := f.b.store.trunks.Kind(f.x); here {
+			t.Fatal("the figaro that was killed is still here")
+		}
+	}
+	t.Run("buried and not yet unlinked", func(t *testing.T) {
+		f := departed(t)
+		if err := f.b.moves.Settle(f.token); err != nil {
+			t.Fatal(err)
+		}
+		ids := f.c.TrunkIDs()
+		told := f.b.StudiersOfEach(ids)
+		for _, id := range ids {
+			if err := f.b.sealMoved(id, told[id]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.b.buryAs(movedAway, ids, false)
+		for _, recursive := range []bool{false, true} {
+			if err := f.b.Remove(f.x, recursive); !errors.Is(err, ErrIsMoving) {
+				t.Fatalf("recursive %v: %v, want ErrIsMoving", recursive, err)
+			}
+			requireTakesWrites(t, f.b, f.x)
+		}
+		settles(t, f)
+		if err := f.b.Remove(f.x, false); err != nil {
+			t.Fatalf("a delete after the move settled: %v", err)
+		}
+		gone(t, f)
+	})
+	t.Run("not answered yet", func(t *testing.T) {
+		f := departed(t)
+		if err := f.b.Remove(f.x, true); !errors.Is(err, ErrIsMoving) {
+			t.Fatalf("a delete that takes it along: %v, want ErrIsMoving", err)
+		}
+		requireTakesWrites(t, f.b, f.x)
+		h := hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{})
+		if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: f.x, Lift: true}); err != nil {
+			t.Fatalf("a delete that keeps the children: %v", err)
+		}
+		gone(t, f)
+		if _, here := f.b.store.trunks.Kind(f.child); !here {
+			t.Fatal("the child that moves went with it")
+		}
+		settles(t, f)
+	})
+}
+
 // A form write is answered while its sync is still pending on a slow disk; the
 // detach and the unlink are durable at once. A power cut between the two would
 // leave the survivor detached with the wider scopes it had before.

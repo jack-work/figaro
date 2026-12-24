@@ -158,6 +158,8 @@ func (b *XwalBackend) forgetMeta(id string) {
 	_ = os.Remove(b.metaPath(id))
 }
 
+var ErrIsMoving = errors.New("is moving; try again when the move settles")
+
 var ErrStudiersChanged = errors.New("move: a studier came after the tells; it is told at the next settle")
 
 func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[string][]string) error {

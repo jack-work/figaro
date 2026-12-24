@@ -198,6 +198,11 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	late := without(set, marked)
 	e.b.shiftGoing(late, 1)
 	marked = append(marked, late...)
+	for _, t := range set {
+		if t != id && e.b.departing(t) {
+			return fmt.Errorf("%s below it %w", t, ErrIsMoving)
+		}
+	}
 	dead := slices.DeleteFunc(slices.Clone(set), func(t string) bool { return t == id || !e.b.Buried(t) })
 	living := without(set, dead)
 	if formAt != 0 && len(living) > 1 {

@@ -445,6 +445,9 @@ func (a *Angelus) removeDecided(id string, taken []string) error {
 func (a *Angelus) notYetIfMoved(err error) error {
 	var held *authz.HeldError
 	switch {
+	case errors.Is(err, store.ErrIsMoving):
+		slog.Info("delete not taken: a node below it is moving", "err", err)
+		return errNotYet
 	case errors.Is(err, store.ErrDeleteSetChanged), errors.Is(err, hierarchy.ErrPlanMismatch):
 		slog.Info("delete not taken: the nodes it would take changed since the decision", "err", err)
 		return errNotYet
