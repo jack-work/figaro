@@ -19,7 +19,10 @@ func (p *Policies) provenFigaro(r Request, figaro string) string {
 		}
 		return ""
 	}
-	if r.Endpoint == EndpointBox && p.pinnedToBox(r.Subject, figaro) {
+	if r.Endpoint != EndpointBox {
+		return ""
+	}
+	if pinned, _ := p.pinnedToBox(r.Subject, figaro); pinned {
 		return figaro
 	}
 	return ""
