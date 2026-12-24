@@ -318,7 +318,7 @@ type removePreparer interface {
 
 func (h *Hierarchy) prepareRemove(ctx context.Context, by Principal, p Plan) func() {
 	pr, ok := h.eng.(removePreparer)
-	if !ok || !p.Op.Deletes() || p.Op.committedByCaller() || p.Node == "" {
+	if !ok || !p.Op.Deletes() || p.Lift || p.Op.committedByCaller() || p.Node == "" {
 		return func() {}
 	}
 	h.mu.Lock()

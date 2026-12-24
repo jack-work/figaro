@@ -412,6 +412,37 @@ func TestLiftedChildrenAreNotPutBackUnderAFigaroThatIsGone(t *testing.T) {
 	}
 }
 
+// A kill that keeps the children marks as going only who goes. A child that is
+// lifted lives, and whoever wakes or casts it while the kill runs is not told
+// that it is being deleted.
+func TestAChildThatAKillLiftsIsNotBeingDeleted(t *testing.T) {
+	f := strandedFork(t)
+	stages := 0
+	f.b.removeStage = func(id, stage string) {
+		if id != f.doomed {
+			return
+		}
+		stages++
+		if !f.b.BeingDeleted(f.doomed) {
+			t.Errorf("%s: the figaro that is killed is not being deleted", stage)
+		}
+		for _, lives := range []string{f.forkee, f.survive} {
+			if f.b.BeingDeleted(lives) {
+				t.Errorf("%s: %s lives and is being deleted", stage, lives)
+			}
+		}
+	}
+	h := hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{})
+	if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: f.doomed, Lift: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.b.removeStage = nil
+	if stages == 0 {
+		t.Fatal("no stage of the kill was seen")
+	}
+	requireTakesWrites(t, f.b, f.forkee)
+}
+
 // A form that is sealed and not yet buried belongs to whoever sealed it: the
 // going mark, set before the first seal, says so. A pass that runs meanwhile
 // takes nothing, and a study is told to come again. The engine is asked
