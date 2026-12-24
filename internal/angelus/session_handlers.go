@@ -96,6 +96,17 @@ func (h *handlers) sendingThroughRole(ctx context.Context, ref string, params js
 	if params, err = rpc.WithAria(params, holder); err != nil {
 		return nil, err
 	}
+	if !h.knownID(holder) {
+		placed, node, _, err := h.placeParams(ctx, rpc.MethodQua, params)
+		if err != nil {
+			return nil, h.refusedAsRole(ctx, err, role, holder, ref)
+		}
+		if node != "" {
+			res, err := h.forward(ctx, node, rpc.MethodQua, placed)
+			return res, h.refusedAsRole(ctx, err, role, holder, ref)
+		}
+		params = placed
+	}
 	res, err := next(ctx, params)
 	return res, h.refusedAsRole(ctx, err, role, holder, ref)
 }
