@@ -206,7 +206,7 @@ func (h *handlers) callPeer(ctx context.Context, l *peer.Link, node, method stri
 
 func killsAtAVersion(method string, params json.RawMessage) bool {
 	var req rpc.KillRequest
-	return method == rpc.MethodKill && json.Unmarshal(params, &req) == nil && req.IfVersion != 0
+	return method == rpc.MethodKill && (json.Unmarshal(params, &req) != nil || req.IfVersion != 0)
 }
 
 func movedAway(err error) (string, bool) {

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/peer/peertest"
 	"github.com/jack-work/jkrpc"
 )
@@ -91,5 +92,25 @@ func TestAKillAtAVersionIsNotHandedToANodeThatWouldIgnoreTheVersion(t *testing.T
 			require.True(t, stands, "the kill at a stale version removed %s", id)
 			require.Zero(t, owner.kills.Load(), "the older node saw the kill")
 		})
+	}
+}
+
+// A version this node cannot read is still a version somebody asked for. An
+// older node would drop the field and remove at any.
+func TestAKillWhoseVersionCannotBeReadCountsAsOneAtAVersion(t *testing.T) {
+	for params, want := range map[string]bool{
+		`{"figaro_id":"a","now":true}`:                    false,
+		`{"figaro_id":"a","now":true,"if_version":0}`:     false,
+		`{"figaro_id":"a","now":true,"if_version":7}`:     true,
+		`{"figaro_id":"a","now":true,"if_version":"7"}`:   true,
+		`{"figaro_id":"a","now":true,"if_version":-1}`:    true,
+		`{"figaro_id":"a","now":true,"if_version":[7,8]}`: true,
+	} {
+		if got := angelus.KillsAtAVersionForTest(rpc.MethodKill, params); got != want {
+			t.Errorf("%s counts as a kill at a version: %v, want %v", params, got, want)
+		}
+	}
+	if angelus.KillsAtAVersionForTest(rpc.MethodSet, `{"if_version":7}`) {
+		t.Error("a set at a version counts as a kill")
 	}
 }

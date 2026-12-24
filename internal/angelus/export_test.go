@@ -245,3 +245,7 @@ func (hs *Handlers) DuringTellForTest(fn func()) {
 func (hs *Handlers) OwnerForTest(id string) (string, bool) { return hs.h.fed.dir.Owner(id) }
 
 func (hs *Handlers) LearnForTest(id, node string) { hs.h.fed.dir.Learn(id, node) }
+
+func KillsAtAVersionForTest(method string, params string) bool {
+	return killsAtAVersion(method, []byte(params))
+}
