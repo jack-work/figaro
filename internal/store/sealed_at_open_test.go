@@ -120,3 +120,33 @@ func TestAMemberSealedForADeleteIsLeftToTheMoveItStandsIn(t *testing.T) {
 		t.Fatalf("the settle is refused: %v", err)
 	}
 }
+
+// The burial mark and the seal are two files. A stop can keep the mark of a
+// form that was to be unlinked and lose its seal: it is hidden, and nobody else
+// looks for it.
+func TestABuriedFormWhoseSealWasLostIsCollected(t *testing.T) {
+	dir := t.TempDir()
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _, err := b.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Close()
+	if err := writeJSON(b.metaPath(src), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), MetaVersion: CurrentMetaVersion}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = NewXwalBackend(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ReconcileStudyIndex()
+	if n := b.CollectHusks(); n != 1 {
+		t.Fatalf("collected %d, want the form that was deleted", n)
+	}
+	if _, here := b.store.trunks.Kind(src); here {
+		t.Fatal("a deleted form keeps its files for good")
+	}
+}

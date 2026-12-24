@@ -101,7 +101,10 @@ func (b *XwalBackend) deadToCollect() []string {
 			return false
 		}
 		snap, err := b.FormState(id)
-		return err != nil || !sealedToDelete(snap)
+		if err != nil {
+			return isTheWholeStores(err)
+		}
+		return sealedBecause(snap) == movedAway
 	})
 }
 
