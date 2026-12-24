@@ -178,6 +178,7 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 		// The form is unkeyed: a patch is a declaration of intent, not a fact
 		// about a turn.
 		Unkeyed: []string{chanForm},
+		Derived: isDerivedChannel,
 	}
 }
 
