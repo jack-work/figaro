@@ -167,6 +167,27 @@ parts with a note saying so, newest images last. It never touches text. If the t
 "request too large" and names the knob. Only the request changes: the
 aria's history keeps its images.
 
+## Thinking on the messages format
+
+With `system.thinking_effort` or `system.thinking_budget` set, a model is asked
+for adaptive thinking and an effort. Claude up to 4.5 gets a budget instead.
+Unsigned thinking goes back to models that are not Claude, as input.
+
+A model that refuses this before it answers is asked again, and what it took is
+kept for that model until the daemon restarts. If the refusal names the kind of
+thinking, only that changes. If it names no cause, the request goes out with a
+budget and without unsigned thinking. If that is refused too, the first refusal
+is shown and nothing is kept.
+
+A route that allows one attempt only (`@auto`) is never asked twice. It learns
+from a refusal that names the kind of thinking, and nothing from one without a
+name. The way out there is to ask for no thinking, or to choose the model by
+name instead of `@auto`:
+
+```bash
+figaro unset system.thinking_effort system.thinking_budget
+```
+
 ## Route order
 
 1. The first `[[routing.rule]]` whose `model` glob matches.

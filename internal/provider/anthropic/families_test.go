@@ -2,8 +2,12 @@ package anthropic
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +19,8 @@ import (
 )
 
 // One row is one model family on the messages format: the shape of thinking it
-// takes, the refusal it gives to the other, the shape of each request figaro
+// takes ("any" is either), the refusal it gives to the other and to unsigned
+// thinking that comes back, the shape of each request figaro
 // sends turn by turn, and the thinking keys of the last request. A new family
 // is a new row.
 type familyRow struct {
@@ -26,6 +31,10 @@ type familyRow struct {
 	Takes          string          `json:"takes"`
 	Refusal        string          `json:"refusal"`
 	RefusalEnabled string          `json:"refusal_enabled"`
+	RefusalBack    string          `json:"refusal_back"`
+	Code           string          `json:"code"`
+	Status         int             `json:"status"`
+	RefusalBody    json.RawMessage `json:"refusal_body"`
 	Pinned         bool            `json:"pinned"`
 	Unsigned       bool            `json:"unsigned"`
 	Redacted       bool            `json:"redacted"`
@@ -82,13 +91,20 @@ func (row familyRow) replies(turn *familyTurn, answers *int) func([]byte) (int, 
 	return func(raw []byte) (int, string) {
 		var req familyRequest
 		_ = json.Unmarshal(raw, &req)
-		if shape := req.shape(); shape != row.Takes {
-			said := row.Refusal
+		shape, said := req.shape(), row.Refusal
+		refusesBack := row.RefusalBack != "" && len(req.thinkingBack()) > 0
+		if refusesBack {
+			said = row.RefusalBack
+		}
+		if refusesBack || shape != row.Takes && row.Takes != "any" {
 			if shape == thinkingBudgeted && row.RefusalEnabled != "" {
 				said = row.RefusalEnabled
 			}
-			body, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": "invalid_request_error", "message": said}})
-			return http.StatusBadRequest, string(body)
+			body, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": "invalid_request_error", "code": row.Code, "message": said}})
+			if row.RefusalBody != nil {
+				body = row.RefusalBody
+			}
+			return cmp.Or(row.Status, http.StatusBadRequest), string(body)
 		}
 		*answers++
 		blocks := []nativeBlock{{Type: "thinking", Thinking: fmt.Sprintf("thought %d", *answers), Signature: fmt.Sprintf("signature %d", *answers)}}
@@ -175,4 +191,25 @@ func TestEachModelFamilyOnTheMessagesFormat(t *testing.T) {
 			t.Run(row.Name+"/"+route, func(t *testing.T) { row.run(t, route == "routed") })
 		}
 	}
+}
+
+// A vendor may quote in its refusal the message it refused, so the line about
+// the healing says what was done and never what the vendor said.
+func TestTheHealingIsLoggedWithoutTheVendorsWords(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+
+	asked := 0
+	err := (&Anthropic{}).sendInTheShapeTheModelTakes(context.Background(), func() error {
+		if asked++; asked == 1 {
+			return &thinkingShapeRefused{err: errors.New("quoted: my private message"), status: 422, model: "some-model", takes: thinkingAsBefore}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 2, asked)
+	require.Contains(t, log.String(), "model=some-model status=422 why=\"it names no cause\"")
+	require.NotContains(t, log.String(), "private message")
 }

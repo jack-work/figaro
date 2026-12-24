@@ -64,18 +64,22 @@ func isUnsignedThinking(b nativeBlock) bool { return b.Type == "thinking" && b.S
 
 func isAnyThinking(b nativeBlock) bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
 
+func carriesUnsignedThinking(row json.RawMessage) bool {
+	if !bytes.Contains(row, thinkingToken) {
+		return false
+	}
+	if refs, ok := scanBlocks(row); ok {
+		return slices.ContainsFunc(refs, func(b blockRef) bool { return b.typ == "thinking" && !b.signed })
+	}
+	var m nativeMessage
+	return json.Unmarshal(row, &m) == nil && slices.ContainsFunc(m.Content, isUnsignedThinking)
+}
+
 func dropUnsignedAnswersThinkingSeq(in provider.RowSeq) provider.RowSeq {
 	return func(yield func(json.RawMessage, uint64) bool) {
 		in(func(row json.RawMessage, lt uint64) bool {
-			if !bytes.Contains(row, thinkingToken) {
-				return yield(row, lt)
-			}
-			refs, ok := scanBlocks(row)
-			if ok && !slices.ContainsFunc(refs, func(b blockRef) bool { return b.typ == "thinking" && !b.signed }) {
-				return yield(row, lt)
-			}
 			var m nativeMessage
-			if json.Unmarshal(row, &m) != nil || !slices.ContainsFunc(m.Content, isUnsignedThinking) {
+			if !carriesUnsignedThinking(row) || json.Unmarshal(row, &m) != nil {
 				return yield(row, lt)
 			}
 			m.Content = slices.DeleteFunc(m.Content, isAnyThinking)

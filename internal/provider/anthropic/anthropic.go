@@ -817,7 +817,8 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 	if !inBand {
 		src = dropEffortRowsSeq(src)
 	}
-	if provider.MayBeClaude(model) {
+	shape := a.thinkingShape(model)
+	if provider.MayBeClaude(model) || shape == thinkingAsBefore {
 		src = dropUnsignedAnswersThinkingSeq(src)
 	}
 	rows := coalesceRowsSeq(pairToolCallsSeq(dropDuplicateResultsSeq(src)))
@@ -830,7 +831,7 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 		}
 	}
 	rows = markRowsSeq(rows, tailMark, messageTags(snapshot, a.route().Caps))
-	applyThinking(&req, snapshot, a.thinkingShape(model), inBand)
+	applyThinking(&req, snapshot, shape, inBand)
 	return req, rows, nil
 }
 
@@ -1026,7 +1027,7 @@ func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provide
 			errBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
-			return nil, thinkingShapeRefusal(req, resp.StatusCode, errBody, err)
+			return nil, a.shapeRefusal(req, projected, resp.StatusCode, errBody, err)
 		}
 		return resp, nil
 	}
@@ -1157,7 +1158,7 @@ func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput
 			return fmt.Errorf("%s: HTTP 409 rejection", label)
 		}
 		err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
-		return thinkingShapeRefusal(req, resp.StatusCode, errBody, err)
+		return a.shapeRefusal(req, rows, resp.StatusCode, errBody, err)
 	}
 
 	return a.land(a.drainSSE(ctx, resp.Body, model, bus))(label, bus)
