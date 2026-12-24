@@ -55,18 +55,32 @@ func (a *Angelus) DefaultTopologyGuard() authz.TopologyGuard {
 }
 
 func (a *Angelus) fanoutLimit(id string) (int, bool, error) {
-	if a.Backend != nil {
-		if n, ok := a.Backend.NodeLink(id); !ok || n.Kind == nullKind || n.Kind == outfitKind {
-			return 0, false, nil
-		}
+	if !a.takesFanoutLimit(id) {
+		return 0, false, nil
 	}
 	return a.fanoutLimitHeld(id, id)
+}
+
+func (a *Angelus) takesFanoutLimit(id string) bool {
+	if a.Backend == nil {
+		return false
+	}
+	n, ok := a.Backend.NodeLink(id)
+	return ok && n.Kind != nullKind && n.Kind != outfitKind
 }
 
 func (a *Angelus) fanoutLimitHeld(ownOf string, holders ...string) (int, bool, error) {
 	if a.Backend == nil {
 		return 0, false, nil
 	}
+	roles, err := a.rolesOrScan()
+	if err != nil {
+		return 0, false, err
+	}
+	return a.fanoutLimitIn(roles, ownOf, holders...)
+}
+
+func (a *Angelus) fanoutLimitIn(roles roleSet, ownOf string, holders ...string) (int, bool, error) {
 	snap, err := a.Backend.FormState(ownOf)
 	if err != nil {
 		return 0, false, err
@@ -75,15 +89,20 @@ func (a *Angelus) fanoutLimitHeld(ownOf string, holders ...string) (int, bool, e
 	if err != nil {
 		return 0, false, err
 	}
-	roles, _ := a.roles()
 	for _, holder := range holders {
 		for _, roleID := range roles.holding(holder) {
-			rsnap, rerr := a.Backend.FormState(roleID)
-			if rerr != nil || routingAlias(rsnap) {
+			rsnap, err := a.Backend.FormState(roleID)
+			if err != nil {
+				return 0, false, fmt.Errorf("role %s: %w", roleID, err)
+			}
+			if routingAlias(rsnap) {
 				continue
 			}
-			n, ok, nerr := form.FanoutMaxChildren(rsnap)
-			if nerr != nil || !ok {
+			n, ok, err := form.FanoutMaxChildren(rsnap)
+			if err != nil {
+				return 0, false, fmt.Errorf("role %s: %w", roleID, err)
+			}
+			if !ok {
 				continue
 			}
 			if !bestOK || n < best {
