@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -65,11 +66,133 @@ func TestAFormWhoseChannelDoesNotOpenIsAnErrorAndIsWholeAfterwards(t *testing.T)
 	require.Error(t, err, "a write went on top of a form that was not read")
 
 	require.NoError(t, os.Chmod(dir, 0o755))
-	require.Eventually(t, func() bool { return whole(reopened()) }, 10*time.Second, time.Millisecond)
+	require.True(t, whole(be.FormState(id)), "the form stays refused after the shortage")
 	_, err = be.ApplyForm(id, set("second"))
 	require.NoError(t, err)
 	snap, err = be.FormState(id)
 	require.NoError(t, err)
 	require.NotNil(t, snap.Lookup("first"))
 	require.NotNil(t, snap.Lookup("second"))
+}
+
+func shutForm(t *testing.T, prepare func(b *XwalBackend) string) (b *XwalBackend, id, key, dir string, open func()) {
+	t.Helper()
+	return shutChannel(t, chanForm, prepare)
+}
+
+// shutChannel is a store opened anew in which one channel of one node does not
+// open until open is called. Nothing has asked for it yet. Its directory is
+// closed, but of the timeline only the segment files: beside them lies the
+// marker of the node. A channel without records of its own has no such file.
+func shutChannel(t *testing.T, channel string, prepare func(b *XwalBackend) string) (b *XwalBackend, id, key, dir string, open func()) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads what is closed to others")
+	}
+	root := t.TempDir()
+	b, err := NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	id = prepare(b)
+	key, ok := b.store.trunks.HeadNode(id)
+	require.True(t, ok)
+	require.NoError(t, b.Close())
+	b, err = NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = b.Close() })
+	dir = filepath.Join(root, channel, key)
+	closed, readable := []string{dir}, os.FileMode(0o755)
+	if channel == chanIR {
+		closed, err = filepath.Glob(filepath.Join(dir, "*.jsonl"))
+		require.NoError(t, err)
+		require.NotEmpty(t, closed)
+		readable = 0o644
+	}
+	mode := func(m os.FileMode) {
+		for _, path := range closed {
+			require.NoError(t, os.Chmod(path, m))
+		}
+	}
+	mode(0)
+	t.Cleanup(func() { mode(readable) })
+	return b, id, key, dir, func() { mode(readable) }
+}
+
+// The board says what to keep. One failed opening must not read as a board
+// that asks for nothing, when the trim right after it can open the channel.
+func TestAFormThatCouldNotBeAskedIsNotTrimmed(t *testing.T) {
+	b, _, key, dir, open := shutForm(t, func(b *XwalBackend) string {
+		id, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"seed": json.RawMessage(`0`)}, nil))
+		require.NoError(t, err)
+		patchBoard(t, b, id, 0, 160)
+		setRetention(t, b, id, RetentionNone)
+		return id
+	})
+	floor, skip := b.retentionFloor(key)
+	open()
+	segments := func() []string {
+		segs, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+		require.NoError(t, err)
+		return segs
+	}
+	before := segments()
+	require.Greater(t, len(before), 2, "control: there is something to trim")
+	if !skip {
+		_, err := b.store.trunks.RetainBelow(key, chanForm, floor, false)
+		require.NoError(t, err)
+	}
+	require.Equal(t, before, segments())
+	require.True(t, skip)
+}
+
+// The records are all there, but the state at the head of the last segment does
+// not decode, so nobody can say what the board asks for. A trim then takes the
+// records the form can still be opened from.
+func TestAFormWhoseStateDoesNotDecodeIsNotTrimmed(t *testing.T) {
+	root := t.TempDir()
+	b, err := NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	id, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"seed": json.RawMessage(`0`)}, nil))
+	require.NoError(t, err)
+	patchBoard(t, b, id, 0, 160)
+	want, err := b.FormState(id)
+	require.NoError(t, err)
+	key, ok := b.store.trunks.HeadNode(id)
+	require.True(t, ok)
+	require.NoError(t, b.Close())
+	require.NoError(t, os.RemoveAll(checkpointDirOf(root, id)))
+	dir := filepath.Join(root, chanForm, key)
+	spoilLastHeader(t, dir)
+
+	b, err = NewXwalBackend(root, 64<<10)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = b.Close() })
+	before, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	require.NoError(t, err)
+	require.Greater(t, len(before), 2, "control: there is something to trim")
+	_, err = b.RetainForms(context.Background(), false, 0)
+	require.NoError(t, err)
+	after, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	got, err := b.FormState(id)
+	require.NoError(t, err)
+	require.Equal(t, snapJSON(t, want), snapJSON(t, got))
+}
+
+// A birth is measured against what the child inherits. One failed opening must
+// not read as nothing inherited, when the write right after it goes through.
+func TestABirthThatCannotSeeWhatItInheritsIsRefused(t *testing.T) {
+	b, id, _, _, open := shutForm(t, func(b *XwalBackend) string {
+		outfit, err := b.CreateOutfit("o", message.Patch{})
+		require.NoError(t, err)
+		id, err := b.CreateConversation(outfit)
+		require.NoError(t, err)
+		return id
+	})
+	_, _, _, err := b.store.writeBirth(id, message.Patch{}, birthSpec{lift: func(inherited uint64, patch message.Patch) (message.Patch, error) {
+		open()
+		t.Errorf("the birth was measured against version %d", inherited)
+		return patch, nil
+	}})
+	require.ErrorIs(t, err, os.ErrPermission)
 }
