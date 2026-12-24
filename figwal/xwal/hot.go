@@ -362,7 +362,7 @@ func (t *Trunks) lastBorrowReturned(h *trunkStore) (closes bool) {
 	if fn := t.takeDrainedLocked(); fn != nil {
 		go fn()
 	}
-	if h.retired && h.refs == 0 {
+	if h.retired {
 		t.flushStoreLocked(h)
 	}
 	closes = h.retired && h.refs == 0 && len(h.unflushed) == 0
@@ -535,6 +535,9 @@ func (t *Trunks) flushStoreLocked(h *trunkStore, asked ...string) {
 			}
 			flushing = head
 			err := t.syncHead(key, head.x)
+			if err == nil {
+				err = head.x.syncAll()
+			}
 			flushing = nil
 			if err != nil {
 				slog.Error("xwal: a retired hot store's tail could not be flushed; its node refuses new heads until it is", "node", head.x.key, "err", err)
