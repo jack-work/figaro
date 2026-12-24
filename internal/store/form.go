@@ -1060,6 +1060,9 @@ func (l *xwalFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) er
 		return err
 	}
 	defer xw.Close()
+	if err := xw.OpenChannel(chanForm); err != nil {
+		return err
+	}
 	first, last, _ := xw.ChannelBounds(chanForm)
 	if first == 0 && last > 0 {
 		first = 1
