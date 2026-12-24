@@ -35,15 +35,6 @@ func (b *XwalBackend) warnBlind(unreadable []string) {
 		"forms", forms)
 }
 
-func (b *XwalBackend) studied(id string) bool {
-	ix, err := b.keptStudyIndexOf(id)
-	if err != nil {
-		return true
-	}
-	_, studied := ix.Floor()
-	return studied
-}
-
 func (b *XwalBackend) CollectHusks() int {
 	b.ttlMu.Lock()
 	b.seedLifetimesLocked()
@@ -79,7 +70,7 @@ func (b *XwalBackend) CollectHusks() int {
 			}
 		}
 	}
-	return collected + b.collectLegacyHusks(b.studied)
+	return collected + b.collectLegacyHusks()
 }
 
 func (b *XwalBackend) collectHusk(id string) bool {

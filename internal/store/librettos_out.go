@@ -219,14 +219,22 @@ func (b *XwalBackend) legacyHusk(source string) (*Form, bool) {
 	return f, true
 }
 
-func (b *XwalBackend) collectLegacyHusks(owed func(string) bool) int {
+func (b *XwalBackend) collectLegacyHusks() int {
+	stumps := slices.DeleteFunc(b.store.trunks.Stumps(), func(st xwal.StumpInfo) bool {
+		_, legacy := legacyLibrettoSource(st.Name)
+		return !legacy
+	})
+	if len(stumps) == 0 {
+		return 0
+	}
+	declared, unreadable := b.studiersBySource()
+	if len(unreadable) > 0 {
+		return 0
+	}
 	n := 0
-	for _, st := range b.store.trunks.Stumps() {
-		source, ok := legacyLibrettoSource(st.Name)
-		if !ok {
-			continue
-		}
-		if owed(source) {
+	for _, st := range stumps {
+		source, _ := legacyLibrettoSource(st.Name)
+		if len(declared[strings.TrimPrefix(source, "@")]) > 0 {
 			continue
 		}
 		b.modelsMu.Lock()

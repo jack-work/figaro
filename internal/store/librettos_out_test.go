@@ -4,6 +4,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -216,6 +217,82 @@ func requireFolded(t *testing.T, fx legacyFixture, b *XwalBackend) {
 		if seen[src] != len(fx.stamped[src]) {
 			t.Fatalf("%s stamped %d records, read back %d", src, len(fx.stamped[src]), seen[src])
 		}
+	}
+}
+
+// The form was deleted before the upgrade and its studier has had no turn
+// since: nothing indexes that study, so only the declaration says that the
+// stump is still owed.
+func TestADeadFormsLibrettoStaysUntilNobodyDeclaresIt(t *testing.T) {
+	dir := t.TempDir()
+	fx := buildLegacyStore(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	stands := func() bool { return b.store.trunks.IsStump(legacyLibrettoPrefix + trimSigil(fx.dead)) }
+	settle := func() {
+		b.ReconcileStudyIndex()
+		b.CollectHusks()
+	}
+	declare := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudyPath(fx.dead):                         json.RawMessage("true"),
+		form.StudyGlobPath(fx.dead, form.WholeFormGlob): json.RawMessage("true"),
+	}, nil)
+	if _, err := b.declareStudyPaths(fx.aria, declare); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	settle()
+	if !stands() {
+		t.Fatal("the libretto of a dead form was collected under a studier that still declares it")
+	}
+	last := fx.stamped[fx.dead][len(fx.stamped[fx.dead])-1]
+	s, err := b.Studied(fx.dead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.StateAt(last.version); err != nil || userKeys(got) != last.state {
+		t.Fatalf("the dead form at its last stamp reads %s (%v), want %s", userKeys(got), err, last.state)
+	}
+	if _, err := b.DropForm(fx.aria, fx.dead); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if stands() {
+		t.Fatal("the libretto of a dead form nobody declares was not collected")
+	}
+}
+
+func TestADeadFormsLibrettoStaysWhileABoundFormCannotBeRead(t *testing.T) {
+	dir := t.TempDir()
+	fx := buildLegacyStore(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	blind := newWatchers(t, b, 2)[1]
+	if _, err := b.DropForm(fx.aria, fx.dead); err != nil {
+		t.Fatal(err)
+	}
+	b.dropForm(blind)
+	b.forgetReadable(blind)
+	check := b.checkChannel
+	b.checkChannel = func(node, channel string) error {
+		if node == blind {
+			return errors.New("unreadable")
+		}
+		return check(node, channel)
+	}
+	stands := func() bool { return b.store.trunks.IsStump(legacyLibrettoPrefix + trimSigil(fx.dead)) }
+	if b.CollectHusks(); !stands() {
+		t.Fatal("the libretto of a dead form was collected while a bound form that may study it cannot be read")
+	}
+	b.checkChannel = check
+	if b.CollectHusks(); stands() {
+		t.Fatal("the libretto of a dead form was not collected once every bound form reads again")
 	}
 }
 
