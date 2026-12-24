@@ -3,6 +3,7 @@ package xwal
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -63,7 +64,13 @@ func (t *Trunks) Reparent(node, under string) error {
 			return err
 		}
 	}
-	birth, _ := readNodeMarker(t.irDir(node))
+	birth, found, err := readNodeMarker(t.irDir(node))
+	if err == nil && !found {
+		err = fs.ErrNotExist
+	}
+	if err != nil {
+		return fmt.Errorf("xwal: %q is not moved, its marker in %s cannot be read: %w", node, t.irDir(node), err)
+	}
 	if err := writeNodeMarker(t.irDir(node), nodeMarker{from: under, kind: n.Kind, trunk: n.Trunk, bases: birth.bases}); err != nil {
 		return err
 	}

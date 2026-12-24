@@ -32,8 +32,11 @@ func ReadLayout(root string) (Layout, error) {
 		if !e.IsDir() {
 			continue
 		}
-		marker, ok := readNodeMarker(filepath.Join(root, m.Main, e.Name()))
-		if !ok {
+		marker, found, err := readNodeMarker(filepath.Join(root, m.Main, e.Name()))
+		if err != nil {
+			return Layout{}, err
+		}
+		if !found {
 			continue
 		}
 		l.Nodes[keyName(e.Name())] = NodeInfo{Trunk: marker.trunk, From: marker.from, Kind: marker.kind}

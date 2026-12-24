@@ -92,7 +92,7 @@ func probeCrashCopy(t *testing.T, dir string, want map[uint64]string, forks ...s
 		if !e.IsDir() {
 			continue
 		}
-		m, ok := readNodeMarker(filepath.Join(dir, "ir", e.Name()))
+		m, ok, _ := readNodeMarker(filepath.Join(dir, "ir", e.Name()))
 		if !ok || m.trunk == "" {
 			continue
 		}

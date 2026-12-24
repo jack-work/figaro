@@ -1,7 +1,9 @@
 package xwal
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -370,8 +372,8 @@ func (x *Index) RebuildFrom(mainDir string, pending map[string]nodeMarker) error
 }
 
 func (x *Index) addLocked(dir, key string, isRoot bool) error {
-	n, ok := readNodeMarker(dir)
-	if !ok && !isRoot {
+	n, found, err := readNodeMarker(dir)
+	if (!found || err != nil) && !isRoot {
 		return nil
 	}
 	return x.addMarkerLocked(key, n, isRoot)
@@ -436,10 +438,13 @@ func nodeMarkerBody(n nodeMarker) []byte {
 	return body
 }
 
-func readNodeMarker(dir string) (n nodeMarker, ok bool) {
+func readNodeMarker(dir string) (n nodeMarker, found bool, err error) {
 	b, err := os.ReadFile(filepath.Join(dir, nodeMarkerName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nodeMarker{}, false, nil
+	}
 	if err != nil {
-		return nodeMarker{}, false
+		return nodeMarker{}, false, err
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		k, v, found := strings.Cut(strings.TrimSpace(line), "=")
@@ -465,7 +470,7 @@ func readNodeMarker(dir string) (n nodeMarker, ok bool) {
 			n.bases[ch] = base
 		}
 	}
-	return n, true
+	return n, true, nil
 }
 
 func (t *Trunks) Vanished(trunk string) (bool, error) {
@@ -481,18 +486,12 @@ func (t *Trunks) Vanished(trunk string) (bool, error) {
 			continue
 		}
 		dir := filepath.Join(t.root, t.main, e.Name())
-		if n, ok := readNodeMarker(dir); ok {
-			if n.trunk == trunk {
-				return false, nil
-			}
-			continue
-		}
-		unmarked, err := absent(filepath.Join(dir, nodeMarkerName))
-		if err == nil && !unmarked {
-			err = fmt.Errorf("the marker in %s cannot be read", dir)
-		}
+		n, found, err := readNodeMarker(dir)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("the marker in %s cannot be read: %w", dir, err)
+		}
+		if found && n.trunk == trunk {
+			return false, nil
 		}
 	}
 	return true, nil

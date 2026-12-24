@@ -1,6 +1,7 @@
 package xwal
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -40,10 +41,50 @@ func TestAMoveOfANodeWhoseBirthStillWaitsIsWrittenDown(t *testing.T) {
 	require.NoError(t, f.Reparent(node, under))
 	require.NoError(t, f.CommitBirth(trunk))
 
-	m, ok := readNodeMarker(f.irDir(node))
+	m, ok, _ := readNodeMarker(f.irDir(node))
 	require.True(t, ok)
 	require.Equal(t, under, m.from, "the waiting marker undid the move")
 	require.Greater(t, m.bases[f.main], uint64(1), "the marker lost where the node was forked")
 	require.NoError(t, f.Refresh())
 	require.Equal(t, under, f.idx.ParentOf(node))
+}
+
+// A move writes the marker of the node anew. The points it was forked at stand
+// nowhere else, so a marker that cannot be read is not written over.
+func TestANodeWhoseMarkerCannotBeReadIsNotMoved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 file")
+	}
+	for name, hide := range map[string]func(t *testing.T, path string) (back func()){
+		"closed": func(t *testing.T, path string) func() {
+			require.NoError(t, os.Chmod(path, 0))
+			return func() { require.NoError(t, os.Chmod(path, 0o644)) }
+		},
+		"gone": func(t *testing.T, path string) func() {
+			require.NoError(t, os.Rename(path, path+".aside"))
+			return func() { require.NoError(t, os.Rename(path+".aside", path)) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _, node, under := movableFork(t)
+			path := filepath.Join(f.irDir(node), nodeMarkerName)
+			before, _, err := readNodeMarker(f.irDir(node))
+			require.NoError(t, err)
+			require.Greater(t, before.bases[f.main], uint64(1), "setup")
+
+			back := hide(t, path)
+			require.ErrorContains(t, f.Reparent(node, under), f.irDir(node))
+			back()
+			require.Equal(t, before.from, f.idx.ParentOf(node))
+			after, _, err := readNodeMarker(f.irDir(node))
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+
+			require.NoError(t, f.Reparent(node, under), "control")
+			after, _, err = readNodeMarker(f.irDir(node))
+			require.NoError(t, err)
+			require.Equal(t, before.bases, after.bases)
+			require.Equal(t, under, after.from)
+		})
+	}
 }

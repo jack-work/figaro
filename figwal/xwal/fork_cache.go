@@ -147,8 +147,11 @@ func (t *Trunks) repairForkMarkers() error {
 			continue
 		}
 		t.cfg.stepped()
-		m, ok := readNodeMarker(t.irDir(key))
-		if !ok {
+		m, found, err := readNodeMarker(t.irDir(key))
+		if err != nil {
+			return fmt.Errorf("xwal: repair the fork markers of %q: %w", key, err)
+		}
+		if !found {
 			continue
 		}
 		for _, ch := range slices.Sorted(maps.Keys(m.bases)) {

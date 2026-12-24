@@ -62,7 +62,7 @@ func TestOpenRejectsMultipleHeads(t *testing.T) {
 	// Forge a second node claiming the first node's trunk id, the shape a
 	// lost mint counter produced; open must refuse it.
 	secondBranch := f.head(second)
-	n, ok := readNodeMarker(f.irDir(secondBranch))
+	n, ok, _ := readNodeMarker(f.irDir(secondBranch))
 	if !ok {
 		t.Fatalf("no node marker for %s", secondBranch)
 	}

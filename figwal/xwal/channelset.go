@@ -269,8 +269,11 @@ func (x *XWAL) restoreLostForkMarker(name, dir string) error {
 		return nil
 	}
 	node := x.branch[0]
-	m, ok := readNodeMarker(filepath.Join(x.root, x.main, fsName(node)))
-	if !ok || m.bases[name] <= 1 {
+	m, found, err := readNodeMarker(filepath.Join(x.root, x.main, fsName(node)))
+	if err != nil {
+		return fmt.Errorf("xwal: channel %q of %q has no fork marker, and the node's own cannot be read: %w", name, node, err)
+	}
+	if !found || m.bases[name] <= 1 {
 		return nil
 	}
 	unlock := lockAbsorb(canonicalDir(dir))

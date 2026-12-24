@@ -191,7 +191,11 @@ func planMainMarkers(mainDir string) (map[string]nodeMarker, error) {
 		}
 		// Already migrated: its marker is authoritative, and a node already
 		// demoted carries no trunk, so it does not compete for the head.
-		if existing, ok := readNodeMarker(filepath.Join(mainDir, rel)); ok && existing.trunk != "" {
+		existing, _, err := readNodeMarker(filepath.Join(mainDir, rel))
+		if err != nil {
+			return nil, err
+		}
+		if existing.trunk != "" {
 			carriers[existing.trunk] = append(carriers[existing.trunk], rel)
 		}
 	}
@@ -220,7 +224,9 @@ func planMainMarkers(mainDir string) (map[string]nodeMarker, error) {
 			if !ok {
 				// An already-migrated head that a deeper node outranks: rewriting
 				// it is the only way to leave one head.
-				m, _ = readNodeMarker(filepath.Join(mainDir, rel))
+				if m, _, err = readNodeMarker(filepath.Join(mainDir, rel)); err != nil {
+					return nil, err
+				}
 			}
 			m.trunk = ""
 			markers[rel] = m
@@ -313,10 +319,8 @@ func mainParentLeaf(mainDir, rel string) string {
 	if p := parentLeaf(rel); p != "" {
 		return p
 	}
-	if m, ok := readNodeMarker(filepath.Join(mainDir, rel)); ok {
-		return m.from
-	}
-	return ""
+	m, _, _ := readNodeMarker(filepath.Join(mainDir, rel))
+	return m.from
 }
 
 // readLegacyPair reads the pre-.node identity: .from holding "parent\nkind",
@@ -385,8 +389,8 @@ func checkForkMarker(chanDir, rel string, codec segment.SegmentCodec) error {
 // is false when the node already has a .node.
 func plannedMarker(chanDir, rel string) (m nodeMarker, need bool, err error) {
 	dir := filepath.Join(chanDir, rel)
-	if _, ok := readNodeMarker(dir); ok {
-		return nodeMarker{}, false, nil
+	if _, found, err := readNodeMarker(dir); found || err != nil {
+		return nodeMarker{}, false, err
 	}
 	// A store flattened before the markers merged is already at depth 1 and
 	// carries the .from/.kind pair; it is taken as written.

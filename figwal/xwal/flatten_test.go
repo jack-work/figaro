@@ -200,7 +200,7 @@ func nest(t *testing.T, dir string) {
 		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		m, ok := readNodeMarker(filepath.Join(mainDir, e.Name()))
+		m, ok, _ := readNodeMarker(filepath.Join(mainDir, e.Name()))
 		if !ok {
 			t.Fatalf("fixture node %q has no .node", e.Name())
 		}
@@ -681,7 +681,7 @@ func TestFlattenLeavesOneHeadPerTrunkChain(t *testing.T) {
 	if want := filepath.Base(child); head != want {
 		t.Errorf("head of the chain is %q, want the DEEPEST node %q", head, want)
 	}
-	if m, ok := readNodeMarker(filepath.Join(dir, "ir", filepath.Base(parent))); !ok || m.trunk != "" {
+	if m, ok, _ := readNodeMarker(filepath.Join(dir, "ir", filepath.Base(parent))); !ok || m.trunk != "" {
 		t.Errorf("ancestor %q still claims a trunk: %+v", parent, m)
 	}
 	// The demoted ancestor is still lineage, so the head reads through it.

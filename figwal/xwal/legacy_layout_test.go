@@ -17,7 +17,7 @@ func TestLegacyPairIsRefusedThenMigrated(t *testing.T) {
 	}
 	key := f.head(string(trunk))
 	nodeDir := f.irDir(key)
-	n, ok := readNodeMarker(nodeDir)
+	n, ok, _ := readNodeMarker(nodeDir)
 	if !ok {
 		t.Fatalf("no marker at %s", nodeDir)
 	}
@@ -48,7 +48,7 @@ func TestLegacyPairIsRefusedThenMigrated(t *testing.T) {
 	if _, err := Flatten(dir); err != nil {
 		t.Fatal(err)
 	}
-	if m, ok := readNodeMarker(nodeDir); !ok || m.from != n.from || m.trunk != n.trunk || m.kind != n.kind {
+	if m, ok, _ := readNodeMarker(nodeDir); !ok || m.from != n.from || m.trunk != n.trunk || m.kind != n.kind {
 		t.Fatalf("migrated marker %+v, want %+v (ok %v)", m, n, ok)
 	}
 	for _, legacy := range []string{legacyFromName, legacyTrunkName} {

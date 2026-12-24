@@ -253,7 +253,7 @@ func detachInterruptedAt(t *testing.T, own bool, k int) {
 			t.Errorf("%s .fork is %q after the re-run, want base=1", ch, b)
 		}
 	}
-	if m, _ := readNodeMarker(filepath.Join(f.dir, "main", fsName(f.node))); m.from != "" {
+	if m, _, _ := readNodeMarker(filepath.Join(f.dir, "main", fsName(f.node))); m.from != "" {
 		t.Errorf("the re-run left .node from=%q, want the node detached", m.from)
 	}
 }
@@ -502,7 +502,7 @@ func TestARootLevelNodeForksTheStoreRootAtTwo(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ := s.HeadNode(tr)
-	m, ok := readNodeMarker(filepath.Join(dir, "main", fsName(node)))
+	m, ok, _ := readNodeMarker(filepath.Join(dir, "main", fsName(node)))
 	if !ok || m.from != "" {
 		t.Fatalf("root-level node marker %+v, want from= empty", m)
 	}
@@ -704,7 +704,7 @@ func interruptedImageWithAppends(t *testing.T) (dir, parentNode, node string) {
 	for _, p := range []string{".lock", ".unclean"} {
 		os.Remove(filepath.Join(f.dir, p))
 	}
-	m, ok := readNodeMarker(filepath.Join(f.dir, "main", fsName(f.node)))
+	m, ok, _ := readNodeMarker(filepath.Join(f.dir, "main", fsName(f.node)))
 	if !ok || m.from == "" {
 		t.Fatalf("the interrupted child's .node %+v names no parent", m)
 	}

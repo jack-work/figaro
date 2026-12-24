@@ -537,7 +537,7 @@ func TestAMovedNodeWithALostForkMarkerStillReadsWhatItInherited(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := m.dst.head(m.c)
-	marker, ok := readNodeMarker(m.dst.irDir(key))
+	marker, ok, _ := readNodeMarker(m.dst.irDir(key))
 	if !ok {
 		t.Fatal("the moved node has no .node")
 	}

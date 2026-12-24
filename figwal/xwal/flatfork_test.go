@@ -432,7 +432,7 @@ func TestLegacyMarkersMigrateWithFlatten(t *testing.T) {
 			continue
 		}
 		nd := filepath.Join(dir, "ir", e.Name())
-		n, ok := readNodeMarker(nd)
+		n, ok, _ := readNodeMarker(nd)
 		if !ok {
 			continue
 		}

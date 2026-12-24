@@ -41,7 +41,10 @@ func StampedOwnLogs(root string, apply bool) ([]StampedOwnLog, error) {
 	var out []StampedOwnLog
 	for _, key := range slices.Sorted(maps.Keys(layout.Nodes)) {
 		irDir := filepath.Join(root, layout.Main, fsName(key))
-		m, _ := readNodeMarker(irDir)
+		m, _, err := readNodeMarker(irDir)
+		if err != nil {
+			return out, err
+		}
 		for _, ch := range layout.Channels {
 			dir := filepath.Join(root, ch, fsName(key))
 			if ch == layout.Main {
