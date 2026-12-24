@@ -285,6 +285,8 @@ func (h *Hierarchy) doomed(id string) bool {
 	return ok && e.Doomed(id)
 }
 
+func (h *Hierarchy) takesNobody(id string) bool { return h.buried(id) || h.doomed(id) }
+
 func (h *Hierarchy) living(ids []string) []string {
 	return slices.DeleteFunc(slices.Clone(ids), h.buried)
 }
@@ -1162,7 +1164,7 @@ func (h *Hierarchy) home(id string, doomed map[string]bool, tree *overlay) strin
 	seen := map[string]bool{id: true}
 	for up, ok := h.eng.Stored(id); ok && up != "" && !seen[up]; up, ok = h.eng.Stored(up) {
 		seen[up] = true
-		if doomed[up] || h.buried(up) || !h.isAria(up) || standsBelow(tree.parent, up, id) {
+		if doomed[up] || h.takesNobody(up) || !h.isAria(up) || standsBelow(tree.parent, up, id) {
 			continue
 		}
 		if h.fits(id, up) {
@@ -1178,7 +1180,7 @@ func (h *Hierarchy) topAbove(id string, doomed map[string]bool, tree *overlay) s
 	for up, _ := h.eng.Stored(id); up != "" && !seen[up]; up, _ = h.eng.Stored(up) {
 		seen[up] = true
 		_, ends := h.eng.Placement(up)
-		if !h.isAria(up) && !doomed[up] && !h.buried(up) && outlasts(ends, stay) && !standsBelow(tree.parent, up, id) {
+		if !h.isAria(up) && !doomed[up] && !h.takesNobody(up) && outlasts(ends, stay) && !standsBelow(tree.parent, up, id) {
 			return up
 		}
 	}

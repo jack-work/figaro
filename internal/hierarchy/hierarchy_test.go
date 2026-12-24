@@ -501,21 +501,25 @@ func TestNoHomeClosesARingInTheTreeThatIsWritten(t *testing.T) {
 
 type engineWithDead struct {
 	*fakeEngine
-	dead map[string]bool
+	dead, sealed map[string]bool
 }
 
 func (e engineWithDead) Buried(id string) bool { return e.dead[id] }
 
+func (e engineWithDead) Doomed(id string) bool { return e.dead[id] || e.sealed[id] }
+
 // A deleted form stays in the tree while somebody studies it, and nobody is
-// shown it. Whoever goes home passes over it, to the next one above.
+// shown it; before that it is sealed, and still shown. Whoever goes home
+// passes over both, to the next one above.
 func TestNobodyGoesHomeUnderADeletedForm(t *testing.T) {
 	for _, row := range []struct {
-		name string
-		dead map[string]bool
-		want string
+		name         string
+		dead, sealed map[string]bool
+		want         string
 	}{
-		{"its form lives", nil, "F"},
-		{"its form is deleted", map[string]bool{"F": true}, "null"},
+		{"its form lives", nil, nil, "F"},
+		{"its form is deleted", map[string]bool{"F": true}, nil, "null"},
+		{"its form is sealed", nil, map[string]bool{"F": true}, "null"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f := chain()
@@ -523,7 +527,7 @@ func TestNobodyGoesHomeUnderADeletedForm(t *testing.T) {
 			f.over = map[string]string{"Z": "D", "Y": "F", "H": "Z"}
 			f.zone["D"] = "judge"
 			f.tops = map[string]bool{"null": true, "F": true}
-			h := hierarchy.New(engineWithDead{f, row.dead}, hierarchytest.Open{})
+			h := hierarchy.New(engineWithDead{f, row.dead, row.sealed}, hierarchytest.Open{})
 			if _, err := h.Apply(context.Background(), anyone, hierarchy.Plan{Op: hierarchy.Kill, Node: "Y"}); err != nil {
 				t.Fatal(err)
 			}

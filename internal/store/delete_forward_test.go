@@ -482,6 +482,51 @@ func TestAnEdgeIsTakenAwayOnlyFromWhoDoesNotFallUnderASealedOne(t *testing.T) {
 	}
 }
 
+// Between its seal and its burial a deleted figaro is still shown. Whoever loses
+// its place then does not go home under it: a kill would leave the child under
+// what the next pass takes, and a departure could not write the new places of
+// those it leaves behind.
+func TestNobodyGoesHomeUnderASealedFigaro(t *testing.T) {
+	must := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, act := range map[string]func(t *testing.T, f strandedForks, h *hierarchy.Hierarchy) (child string){
+		"a kill takes the history between, and its place does not fit it": func(t *testing.T, f strandedForks, h *hierarchy.Hierarchy) string {
+			_, child, err := f.b.Fork(f.survive)
+			must(t, err)
+			must(t, f.b.Arrange(map[string]string{child: f.studier}, nil, nil))
+			_, err = f.b.ApplyForm(f.studier, setPatch(map[string]string{"system.sandbox": "judge"}))
+			must(t, err)
+			sealAsDeleted(t, f.b, f.doomed)
+			_, err = h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: f.survive})
+			must(t, err)
+			return child
+		},
+		"the figaro it stands under leaves for another host": func(t *testing.T, f strandedForks, h *hierarchy.Hierarchy) string {
+			must(t, f.b.Arrange(map[string]string{f.survive: f.studier}, nil, nil))
+			sealAsDeleted(t, f.b, f.doomed)
+			_, err := h.Under(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Depart, Node: f.studier}, func(hierarchy.Plan) error { return nil })
+			must(t, err)
+			return f.survive
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := strandedFork(t)
+			child := act(t, f, hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{}))
+			if up, _ := f.b.store.tree.Parent(child); up == f.doomed || up == f.studier {
+				t.Errorf("the child is drawn under %s, want it at the top", up)
+			}
+			if n := pass(f.b); n != 1 {
+				t.Errorf("the pass collected %d, want the sealed figaro", n)
+			}
+			requireTakesWrites(t, f.b, child)
+		})
+	}
+}
+
 // A kill that keeps the children marks as going only who goes. A child that is
 // lifted lives, and whoever wakes or casts it while the kill runs is not told
 // that it is being deleted.
