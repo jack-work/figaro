@@ -185,3 +185,73 @@ func TestABackendMovesAComponentWhole(t *testing.T) {
 	}
 	talk(t, dst, b, 3, "delta")
 }
+
+// A component that moves out and back is live again on its first home: the
+// departure buried it there, and the return's arrival clears that burial, so
+// the arias list and wake as before the round trip (#399).
+func TestAComponentMovedOutAndBackIsLiveAgain(t *testing.T) {
+	home, away := moveBackend(t), moveBackend(t)
+	outfit, err := home.CreateOutfit("o", form.Build(form.Snapshot{}, map[string]json.RawMessage{"credo": json.RawMessage(`"figaro"`)}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := home.CreateConversation(outfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := talk(t, home, a, 1, "alpha")
+	b, _, err := home.ForkWith(a, at, birth("b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	talk(t, home, b, 2, "beta")
+	move := func(from, to *XwalBackend, token string) {
+		t.Helper()
+		out, err := from.ExportComponent(b, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		digest, err := out.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := to.BeginImport(token, out.Component)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shipOutbound(t, out, g)
+		if err := to.CommitImport(g, digest, out.Metas); err != nil {
+			t.Fatal(err)
+		}
+		if err := from.RemoveMoved(out.Component, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move(home, away, "c0ffee01")
+	for _, id := range []string{a, b} {
+		if !home.Buried(id) {
+			t.Fatalf("%s not buried on its first home after leaving", id)
+		}
+	}
+	move(away, home, "c0ffee02")
+	listed := map[string]bool{}
+	for _, id := range home.ConversationIDs() {
+		listed[id] = true
+	}
+	for _, id := range []string{a, b} {
+		if home.Buried(id) {
+			t.Fatalf("%s still buried on its first home after moving back", id)
+		}
+		if _, ok := home.Node(id); !ok {
+			t.Fatalf("%s not a node on its first home after moving back", id)
+		}
+		if m, _ := home.Meta(id); m != nil && m.TombstonedAtMS != 0 {
+			t.Fatalf("%s meta after moving back: %+v", id, m)
+		}
+	}
+	if !listed[a] {
+		t.Fatalf("%s not listed on its first home after moving back: %v", a, home.ConversationIDs())
+	}
+	talk(t, home, b, 3, "gamma")
+}
