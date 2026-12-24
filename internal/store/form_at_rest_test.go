@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -42,8 +43,8 @@ func newBusySource(t *testing.T, lines int) *busySource {
 	}
 	for range lines {
 		s.register()
+		s.answered()
 	}
-	s.answered()
 	s.held.hold.Store(true)
 	return s
 }
@@ -166,10 +167,11 @@ func TestAnEvictionLeavesAFormWithWorkLeft(t *testing.T) {
 	cases := []struct {
 		name  string
 		lines int
+		folds bool
 		more  func(s *busySource)
 	}{
 		{name: "a line in flight", more: func(*busySource) {}},
-		{name: "a fold behind a line in flight", lines: presentCompactEvery - 2,
+		{name: "a fold behind a line in flight", lines: presentCompactEvery - 2, folds: true,
 			more: func(s *busySource) { s.register() }},
 		{name: "a patch and a register in one batch behind a line in flight", more: func(s *busySource) {
 			id := fmt.Sprintf("%032x", 0xabc)
@@ -202,7 +204,13 @@ func TestAnEvictionLeavesAFormWithWorkLeft(t *testing.T) {
 				}
 			}
 			s.register()
+			if _, err := os.Stat(s.b.presentPath(s.src)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the sidecar was folded before the fsync landed (%v)", err)
+			}
 			s.land()
+			if _, err := os.Stat(s.b.presentPath(s.src)); (err == nil) != tc.folds {
+				t.Fatalf("after the fsync landed the sidecar has a snapshot %v, want %v", err == nil, tc.folds)
+			}
 			s.evicted()
 			s.keepsEveryAnswer()
 			s.register()
@@ -213,6 +221,8 @@ func TestAnEvictionLeavesAFormWithWorkLeft(t *testing.T) {
 	}
 }
 
+// After a quarantine release the steps of the open run on the live store, and
+// a form they open for a moment may be a form somebody else writes.
 func TestAFormOpenedBrieflyStaysWhileAWriteOfAnotherLands(t *testing.T) {
 	s := newBusySource(t, 0)
 	s.b.dropForm(s.src)
