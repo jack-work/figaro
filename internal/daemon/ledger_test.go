@@ -674,11 +674,34 @@ func nodeOf(t *testing.T, storeDir, id string) string {
 }
 
 func TestALedgerWhoseFormIsGoneIsMintedAnew(t *testing.T) {
-	t.Run("nobody studies it", func(t *testing.T) { ledgerMintedAnew(t, false) })
-	t.Run("somebody studies it, so it stays hidden", func(t *testing.T) { ledgerMintedAnew(t, true) })
+	for name, remove := range map[string]func(t *testing.T, b *store.XwalBackend, id string){
+		"nobody studies it": func(t *testing.T, b *store.XwalBackend, id string) {
+			require.NoError(t, hierarchytest.Of(b).Remove(id, false))
+			require.False(t, b.IsHusk(id))
+		},
+		"somebody studies it, so it stays hidden": func(t *testing.T, b *store.XwalBackend, id string) {
+			outfit, err := b.CreateOutfit("o", form.Build(form.Snapshot{}, nil, nil))
+			require.NoError(t, err)
+			studier, err := b.CreateConversation(outfit)
+			require.NoError(t, err)
+			_, err = b.StudyForm(studier, id, nil)
+			require.NoError(t, err)
+			require.NoError(t, hierarchytest.Of(b).Remove(id, false))
+			require.True(t, b.IsHusk(id))
+		},
+		"its delete stopped after the seal, so it still reads": func(t *testing.T, b *store.XwalBackend, id string) {
+			_, err := b.ApplyFormPrivileged(id, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+				store.TombstoneKey: json.RawMessage(`"deleted"`), store.TombstoneHuskKey: json.RawMessage(`false`),
+			}, nil))
+			require.NoError(t, err)
+			require.False(t, b.Buried(id))
+		},
+	} {
+		t.Run(name, func(t *testing.T) { ledgerMintedAnew(t, remove) })
+	}
 }
 
-func ledgerMintedAnew(t *testing.T, studied bool) {
+func ledgerMintedAnew(t *testing.T, remove func(t *testing.T, b *store.XwalBackend, id string)) {
 	n := newLedgerNode(t, newEstateRoot(t))
 	n.start()
 	pointer := filepath.Join(string(n.dir()), "ledger.form")
@@ -686,18 +709,8 @@ func ledgerMintedAnew(t *testing.T, studied bool) {
 	require.NoError(t, err)
 	n.halt()
 	n.open()
-	id := strings.TrimSpace(string(before))
 	n.backend.ReconcileStudyIndex()
-	if studied {
-		outfit, err := n.backend.CreateOutfit("o", form.Build(form.Snapshot{}, nil, nil))
-		require.NoError(t, err)
-		studier, err := n.backend.CreateConversation(outfit)
-		require.NoError(t, err)
-		_, err = n.backend.StudyForm(studier, id, nil)
-		require.NoError(t, err)
-	}
-	require.NoError(t, hierarchytest.Of(n.backend).Remove(id, false))
-	require.Equal(t, studied, n.backend.IsHusk(id))
+	remove(t, n.backend, strings.TrimSpace(string(before)))
 	require.NoError(t, n.backend.Close())
 
 	m := n.start()

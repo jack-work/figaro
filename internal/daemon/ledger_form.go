@@ -52,6 +52,10 @@ func (f *ledgerForm) Load() ([]troupe.Entry, error) {
 		slog.Warn("troupe ledger form is gone; minting another, peers will refill it", "form", f.id, "err", err)
 		return nil, f.mint()
 	}
+	if b, ok := f.backend.(interface{ BeingDeleted(id string) bool }); ok && b.BeingDeleted(f.id) {
+		slog.Warn("troupe ledger form is being deleted; minting another, peers will refill it", "form", f.id)
+		return nil, f.mint()
+	}
 	stored, ok := snap.Get(entriesKey)
 	if !ok {
 		return nil, nil
