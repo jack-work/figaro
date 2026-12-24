@@ -173,7 +173,7 @@ func (h *handlers) forward(ctx context.Context, node, method string, params json
 		return nil, err
 	}
 	defer done()
-	raw, err := l.Call(ctx, method, params)
+	raw, err := h.callPeer(ctx, l, node, method, params)
 	if to, ok := movedAway(err); ok && to != node && !h.isSelf(to) {
 		h.fed.dir.Learn(rpc.AriaOf(params), to)
 		l2, done2, lerr := h.linkFor(ctx, to)
@@ -182,13 +182,31 @@ func (h *handlers) forward(ctx context.Context, node, method string, params json
 		}
 		defer done2()
 		node, l = to, l2
-		raw, err = l.Call(ctx, method, params)
+		raw, err = h.callPeer(ctx, l, node, method, params)
 	}
 	if err != nil {
 		return nil, err
 	}
 	h.learnFrom(node, method, params, raw)
 	return raw, nil
+}
+
+func (h *handlers) callPeer(ctx context.Context, l *peer.Link, node, method string, params json.RawMessage) (json.RawMessage, error) {
+	if killsAtAVersion(method, params) {
+		resp, err := h.helloOf(ctx, l, node)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(resp.Capabilities, rpc.CapKillIfVer) {
+			return nil, fmt.Errorf("%s: %s is on node %s, which runs an older figaro and does not know %s: it would remove the form at any version; nothing was removed", method, rpc.AriaOf(params), node, rpc.CapKillIfVer)
+		}
+	}
+	return l.Call(ctx, method, params)
+}
+
+func killsAtAVersion(method string, params json.RawMessage) bool {
+	var req rpc.KillRequest
+	return method == rpc.MethodKill && json.Unmarshal(params, &req) == nil && req.IfVersion != 0
 }
 
 func movedAway(err error) (string, bool) {

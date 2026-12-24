@@ -727,19 +727,27 @@ func (h *handlers) towardsMoved(ctx context.Context, method string, t store.Tomb
 	return t.ID, to, nil
 }
 
-func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to string) error {
+func (h *handlers) helloOf(ctx context.Context, link *peer.Link, to string) (rpc.HelloResponse, error) {
 	hello, _ := json.Marshal(rpc.HelloRequest{Version: rpc.ProtocolVersion, Node: h.nodeID()})
 	raw, err := link.Call(ctx, rpc.MethodHello, hello)
 	if err != nil {
 		var answered *jkrpc.Error
 		if errors.As(err, &answered) {
-			return fmt.Errorf("node %s refused the hello: %w", to, err)
+			return rpc.HelloResponse{}, fmt.Errorf("node %s refused the hello: %w", to, err)
 		}
-		return fmt.Errorf("node %s: hello: %w", to, err)
+		return rpc.HelloResponse{}, fmt.Errorf("node %s: hello: %w", to, err)
 	}
 	var resp rpc.HelloResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return fmt.Errorf("node %s: hello: %w", to, err)
+		return rpc.HelloResponse{}, fmt.Errorf("node %s: hello: %w", to, err)
+	}
+	return resp, nil
+}
+
+func (h *handlers) refuseAnOlderStore(ctx context.Context, link *peer.Link, to string) error {
+	resp, err := h.helloOf(ctx, link, to)
+	if err != nil {
+		return err
 	}
 	mine := h.storeGeneration()
 	switch {

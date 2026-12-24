@@ -241,3 +241,7 @@ func (hs *Handlers) DuringTellForTest(fn func()) {
 		return formdelta.TellAllMovedAway(t, r, ids, to)
 	}
 }
+
+func (hs *Handlers) OwnerForTest(id string) (string, bool) { return hs.h.fed.dir.Owner(id) }
+
+func (hs *Handlers) LearnForTest(id, node string) { hs.h.fed.dir.Learn(id, node) }

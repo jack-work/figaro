@@ -56,6 +56,8 @@ type fedNode struct {
 	pendingPeers []func() config.Peer
 	alsoOwners   []string
 	prov         provider.Provider
+	older        bool
+	kills        atomic.Int32
 }
 
 const fedPolicy = `
@@ -187,6 +189,9 @@ func (n *fedNode) start() {
 		Ctx:           n.ctx,
 		FormTemplates: template.New("t"),
 	})
+	if n.older {
+		n.runsBeforeConditionalKills()
+	}
 	n.a.Handlers = n.hs.Map
 	go n.a.Run(n.ctx)
 	t.Cleanup(func() { n.a.Shutdown(0) })
