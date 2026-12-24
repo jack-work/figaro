@@ -202,6 +202,62 @@ func TestAConditionalDeleteThroughTheHierarchySeesALaterWrite(t *testing.T) {
 	}
 }
 
+// A husk stays drawn under the form it was born of. It is not a child that
+// anybody has to name, it is not held to the version of its parent, and the
+// parent does not take it along while somebody studies it.
+func TestTheDeadUnderAFormAreNotItsChildren(t *testing.T) {
+	withHusk := func(t *testing.T) (b *XwalBackend, parent, husk string) {
+		b, parent, w := racingStudyDelete(t)
+		husk, _, err := b.CreateForm(parent, setPatch(map[string]string{"brief": "a child"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.StudyForm(w, husk, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Remove(husk, false); err != nil {
+			t.Fatal(err)
+		}
+		if !b.IsHusk(husk) {
+			t.Fatal("the fixture has no husk")
+		}
+		return b, parent, husk
+	}
+	readable := func(t *testing.T, b *XwalBackend, husk string) {
+		t.Helper()
+		if _, err := b.Studied(husk); err != nil {
+			t.Fatalf("the studier lost the husk: %v", err)
+		}
+	}
+	t.Run("a delete at a version", func(t *testing.T) {
+		b, parent, husk := withHusk(t)
+		at, err := b.FormVersion(parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := hierarchy.New(b.HierarchyEngine(), hierarchytest.Open{})
+		if _, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: parent, FormAt: at}); err != nil {
+			t.Fatalf("a delete of a form with a husk under it: %v", err)
+		}
+		if !b.IsHusk(parent) {
+			t.Fatal("the parent of a husk is not a husk")
+		}
+		readable(t, b, husk)
+	})
+	t.Run("the collector of default forms", func(t *testing.T) {
+		b, parent, husk := withHusk(t)
+		at, err := b.FormVersion(parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.collectUnstudiedAt(parent, at) {
+			t.Fatal("a default form was collected from above a husk")
+		}
+		readable(t, b, husk)
+		requireTakesWrites(t, b, parent)
+	})
+}
+
 func (f strandedForks) requireFree(t *testing.T, id, want string) {
 	t.Helper()
 	for up, _ := f.b.store.TopologyAdjacency().From(id); up != ""; up, _ = f.b.store.TopologyAdjacency().From(up) {
@@ -300,7 +356,7 @@ func TestADeleteWithAHuskAmongItsSurvivorsGoesThrough(t *testing.T) {
 					t.Errorf("collected %d husks, want 1", n)
 				}
 			}
-			if err := f.remove(true, 0); err != nil {
+			if err := f.b.Remove(f.doomed, true); err != nil {
 				t.Fatalf("the delete: %v", err)
 			}
 			for _, id := range []string{f.doomed, f.forkee} {

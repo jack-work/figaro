@@ -11,6 +11,139 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
+func goneOrHusk(r grantRig, id string) bool { return absent(r, id) || r.backend.Buried(id) }
+
+// studiedHusk kills C while W studies it: C stays for W, buried, and nobody
+// but the store knows that it is still drawn under X.
+func studiedHusk(t *testing.T, r grantRig, w, c string) {
+	t.Helper()
+	if _, err := r.backend.StudyForm(w, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := killAs(r, rpc.KillRequest{FigaroID: c, Now: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// huskInDoubt kills C while the store does not know who studies what: a fork
+// whose studies cannot be read puts every source in doubt until a pass.
+func huskInDoubt(t *testing.T, r grantRig, w, c string) {
+	t.Helper()
+	unread := form.Build(form.Snapshot{}, map[string]json.RawMessage{form.StudyKeysKey: json.RawMessage(`7`)}, nil)
+	if _, err := r.backend.ApplyFormPrivileged(w, unread); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.backend.Fork(w); err != nil {
+		t.Fatal(err)
+	}
+	if !r.backend.StudiersInDoubt() {
+		t.Fatal("control: nothing is in doubt")
+	}
+	if _, err := killAs(r, rpc.KillRequest{FigaroID: c, Now: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A husk lies in the set a delete of its parent takes, but it is no figaro
+// anybody can still act on: it is no child that has to be named, it has no
+// sandbox to read and no lifetime to mark. Whoever judges the set passes over
+// it, or the parent stands for as long as somebody studies the dead child.
+func TestAFigaroWithAHuskUnderItIsKilledLikeOneWithNothing(t *testing.T) {
+	husks := []struct {
+		name    string
+		make    func(t *testing.T, r grantRig, w, c string)
+		studied bool
+	}{
+		{"studied", studiedHusk, true},
+		{"kept in doubt", huskInDoubt, false},
+	}
+	ways := []struct {
+		name string
+		take func(t *testing.T, r grantRig, x string)
+	}{
+		{"kill --now", func(t *testing.T, r grantRig, x string) {
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: x, Now: true}); err != nil {
+				t.Fatalf("kill: %v", err)
+			}
+		}},
+		{"kill -r --now", func(t *testing.T, r grantRig, x string) {
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: x, Recursive: true, Now: true}); err != nil {
+				t.Fatalf("kill -r: %v", err)
+			}
+		}},
+		{"a kill with a grace, then its purge", func(t *testing.T, r grantRig, x string) {
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: x, GraceMS: time.Hour.Milliseconds()}); err != nil {
+				t.Fatalf("kill with a grace: %v", err)
+			}
+			if !reapedIn(t, r, x) {
+				t.Fatal("the kill did not reap X")
+			}
+			purgeDue(t, r, x)
+		}},
+		{"a kill -r with a grace, then its purge", func(t *testing.T, r grantRig, x string) {
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: x, Recursive: true, GraceMS: time.Hour.Milliseconds()}); err != nil {
+				t.Fatalf("kill -r with a grace: %v", err)
+			}
+			if !reapedIn(t, r, x) {
+				t.Fatal("the kill did not reap X")
+			}
+			purgeDue(t, r, x)
+		}},
+		{"a spent ttl, then its purge", func(t *testing.T, r grantRig, x string) {
+			age(t, r.a, x, 72*time.Hour, 48*time.Hour, map[string]string{"system.keepalive": "0"})
+			r.a.SweepLifetimesNow()
+			if !reapedIn(t, r, x) {
+				t.Fatal("the sweep did not reap X")
+			}
+			purgeDue(t, r, x)
+		}},
+	}
+	for _, husk := range husks {
+		for _, way := range ways {
+			t.Run(husk.name+", "+way.name, func(t *testing.T) {
+				r, p, x, c := guardChain(t)
+				w := ariasFork(t, r, p)
+				husk.make(t, r, w, c)
+				if !r.backend.IsHusk(c) || goneOrHusk(r, x) {
+					t.Fatalf("control: C is a husk %v, X is gone %v", r.backend.IsHusk(c), goneOrHusk(r, x))
+				}
+				way.take(t, r, x)
+				if !goneOrHusk(r, x) {
+					t.Fatal("X still stands above its dead child")
+				}
+				for _, id := range []string{p, w} {
+					if goneOrHusk(r, id) || reapedIn(t, r, id) {
+						t.Fatalf("the kill of X took %s", id)
+					}
+				}
+				if husk.studied {
+					if _, err := r.backend.Studied(c); err != nil {
+						t.Fatalf("W cannot read what it studies any more: %v", err)
+					}
+					r.backend.ReconcileStudyIndex()
+					r.backend.CollectHusks()
+					if _, err := r.backend.Studied(c); err != nil {
+						t.Fatalf("a pass took the husk from its studier: %v", err)
+					}
+					if _, err := r.backend.DropForm(w, c); err != nil {
+						t.Fatal(err)
+					}
+					if err := r.backend.SettleDroppedStudy(w, c); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.backend.ReconcileStudyIndex()
+				r.backend.CollectHusks()
+				for _, id := range []string{x, c} {
+					if !absent(r, id) {
+						t.Fatalf("%s stays in the store when nobody studies it", id)
+					}
+				}
+			})
+		}
+	}
+}
+
 func killAs(r grantRig, req rpc.KillRequest) (rpc.KillResponse, error) {
 	out, err := r.call(asOwner(), rpc.MethodKill, req)
 	if err != nil {

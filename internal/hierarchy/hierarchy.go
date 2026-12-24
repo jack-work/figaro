@@ -273,11 +273,24 @@ func (h *Hierarchy) DrawnByHand(id string) (string, bool) {
 	return over, true
 }
 
+func (h *Hierarchy) buried(id string) bool {
+	e, ok := h.eng.(interface{ Buried(id string) bool })
+	return ok && e.Buried(id)
+}
+
+func (h *Hierarchy) living(ids []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), h.buried)
+}
+
+func (h *Hierarchy) livingChildren(id string) []string {
+	return h.living(h.eng.DrawnChildren(id))
+}
+
 func (h *Hierarchy) Children(id string) []string {
 	if h == nil || h.eng == nil {
 		return nil
 	}
-	return h.eng.DrawnChildren(id)
+	return h.livingChildren(id)
 }
 
 func (h *Hierarchy) Check(ctx context.Context, by Principal, p Plan) (Plan, error) {
@@ -788,7 +801,7 @@ func (h *Hierarchy) deriveDemote(id, prefer string) ([]Move, string, error) {
 		return nil, "", fmt.Errorf("demote: %q is a root", id)
 	}
 	o := newOverlay(h.eng)
-	for _, kid := range h.eng.DrawnChildren(id) {
+	for _, kid := range h.livingChildren(id) {
 		if kid != under {
 			o.set(kid, under)
 		}
@@ -819,7 +832,7 @@ func (h *Hierarchy) deriveSeat(pred, succ string) ([]Move, error) {
 		return nil, fmt.Errorf("seat: %q is drawn above %q, so it cannot take its place", succ, pred)
 	}
 	o := newOverlay(h.eng)
-	for _, kid := range h.eng.DrawnChildren(pred) {
+	for _, kid := range h.livingChildren(pred) {
 		if kid != succ {
 			o.set(kid, succ)
 		}
@@ -831,7 +844,7 @@ func (h *Hierarchy) deriveSeat(pred, succ string) ([]Move, error) {
 
 func (h *Hierarchy) demoteTarget(id, prefer string) string {
 	var kids []Node
-	for _, k := range h.eng.DrawnChildren(id) {
+	for _, k := range h.livingChildren(id) {
 		n, ok := h.eng.Node(k)
 		if !ok || !n.Aria {
 			continue
@@ -948,7 +961,7 @@ func (h *Hierarchy) derivePlace(id, under string) ([]Move, error) {
 	if _, ok := h.eng.Node(under); !ok {
 		return nil, fmt.Errorf("place: no node %q", under)
 	}
-	if len(h.eng.DrawnChildren(id)) > 0 {
+	if len(h.livingChildren(id)) > 0 {
 		return nil, fmt.Errorf("place: %q already has children; arrange it instead", id)
 	}
 	if _, drawn := h.eng.Overrides()[id]; drawn {
@@ -965,21 +978,22 @@ func (h *Hierarchy) deriveDelete(id string, recursive bool) ([]string, []Move, e
 	if _, ok := h.eng.Node(id); !ok {
 		return nil, nil, fmt.Errorf("no aria %q", id)
 	}
-	taken := h.eng.DeleteSet(id)
+	whole := h.eng.DeleteSet(id)
+	taken := slices.DeleteFunc(slices.Clone(whole), func(t string) bool { return t != id && h.buried(t) })
 	if len(taken) == 0 {
 		taken = []string{id}
 	}
 	if !recursive && len(taken) > 1 {
 		return nil, nil, HasChildren(id, len(taken)-1)
 	}
-	doomed := make(map[string]bool, len(taken))
-	for _, t := range taken {
+	doomed := map[string]bool{id: true}
+	for _, t := range whole {
 		doomed[t] = true
 	}
 	var moves []Move
 	homed := map[string]bool{}
 	rehome := func(orphan string) {
-		if homed[orphan] {
+		if homed[orphan] || h.buried(orphan) {
 			return
 		}
 		homed[orphan] = true
@@ -1013,7 +1027,7 @@ func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Mo
 		return nil, nil, fmt.Errorf("no aria %q", id)
 	}
 	parent, _ := h.eng.Drawn(id)
-	kids := slices.Clone(h.eng.DrawnChildren(id))
+	kids := slices.Clone(h.livingChildren(id))
 	sort.Strings(kids)
 	var moves []Move
 	lifted := map[string]bool{}
@@ -1027,7 +1041,7 @@ func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Mo
 	}
 	if op == Kill {
 		for _, orphan := range h.eng.StorageOrphans(id) {
-			if lifted[orphan] {
+			if lifted[orphan] || h.buried(orphan) {
 				continue
 			}
 			from, _ := h.eng.Drawn(orphan)
@@ -1140,7 +1154,7 @@ func (h *Hierarchy) home(id string, doomed map[string]bool) string {
 	seen := map[string]bool{id: true}
 	for up, ok := h.eng.Stored(id); ok && up != "" && !seen[up]; up, ok = h.eng.Stored(up) {
 		seen[up] = true
-		if doomed[up] || !h.isAria(up) {
+		if doomed[up] || h.buried(up) || !h.isAria(up) {
 			continue
 		}
 		if h.fits(id, up) {

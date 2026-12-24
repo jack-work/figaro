@@ -307,10 +307,10 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	}
 	b.shiftGoing([]string{id}, 1)
 	defer b.shiftGoing([]string{id}, -1)
-	bar := &birthBar{store: b.store}
+	bar := b.birthBar()
 	defer bar.lift()
 	decided, err := bar.decide(id, false, nil, b.store.homeAsDrawn)
-	if err != nil {
+	if err != nil || len(decided.taken) > 1 {
 		return false
 	}
 	b.atRemoveStage(id, "barred")

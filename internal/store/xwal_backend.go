@@ -1669,7 +1669,9 @@ func (b *XwalBackend) metaCache(ariaID string) *metaCache {
 	return c
 }
 
-func (b *XwalBackend) DeleteSet(ariaID string) []string { return b.store.DeleteSet(ariaID) }
+func (b *XwalBackend) DeleteSet(ariaID string) []string {
+	return slices.DeleteFunc(b.store.DeleteSet(ariaID), func(id string) bool { return id != ariaID && b.Buried(id) })
+}
 
 // bury tombstones each doomed form, then forgets the aria's caches, for every
 // id in the set: a recursive delete must not leave children's forms resident,

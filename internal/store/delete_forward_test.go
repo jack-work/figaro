@@ -116,35 +116,50 @@ func TestADeleteCutBetweenItsSealsIsFinishedByTheNextPass(t *testing.T) {
 }
 
 // The same without a crash: the delete fails after its first seal. What it had
-// sealed is hidden at once and goes with the next pass.
+// sealed is hidden at once and goes with the next pass, or with the delete that
+// is asked again, for which it is no child any more.
 func TestADeleteThatFailsAfterASealHandsOnWhatItSealed(t *testing.T) {
-	f := strandedFork(t)
-	f.b.formSealing = func(id string) {
-		if id != f.doomed {
-			return
-		}
-		doomed, err := f.b.form(id)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		doomed.failed.Store(&formFailure{err: errors.New("the disk said no")})
+	for _, again := range []bool{false, true} {
+		t.Run(map[bool]string{false: "to the pass", true: "to the next delete"}[again], func(t *testing.T) {
+			f := strandedFork(t)
+			f.b.formSealing = func(id string) {
+				if id != f.doomed {
+					return
+				}
+				doomed, err := f.b.form(id)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				doomed.failed.Store(&formFailure{err: errors.New("the disk said no")})
+			}
+			err := f.remove(true, 0)
+			var partly *hierarchy.PartlyGoneError
+			if !errors.As(err, &partly) || !slices.Equal(partly.Gone, []string{f.forkee}) || !slices.Equal(partly.Spared, []string{f.doomed}) {
+				t.Fatalf("the delete: %v, want %s gone and %s spared", err, f.forkee, f.doomed)
+			}
+			f.b.formSealing = nil
+			f.b.dropForm(f.doomed)
+			if !f.b.Buried(f.forkee) {
+				t.Fatal("the sealed fork can still be seen")
+			}
+			requireTakesWrites(t, f.b, f.doomed)
+			if again {
+				if err := f.b.Remove(f.doomed, false); err != nil {
+					t.Fatalf("asked again: %v", err)
+				}
+				if _, here := f.b.store.trunks.Kind(f.doomed); here {
+					t.Fatal("asked again, and it still stands")
+				}
+			} else if n := pass(f.b); n != 1 {
+				t.Fatalf("collected %d, want the one that was sealed", n)
+			}
+			if _, here := f.b.store.trunks.Kind(f.forkee); here {
+				t.Fatal("the sealed fork is still in the store")
+			}
+			requireTakesWrites(t, f.b, f.survive)
+		})
 	}
-	err := f.remove(true, 0)
-	var partly *hierarchy.PartlyGoneError
-	if !errors.As(err, &partly) || !slices.Equal(partly.Gone, []string{f.forkee}) || !slices.Equal(partly.Spared, []string{f.doomed}) {
-		t.Fatalf("the delete: %v, want %s gone and %s spared", err, f.forkee, f.doomed)
-	}
-	f.b.formSealing = nil
-	f.b.dropForm(f.doomed)
-	if !f.b.Buried(f.forkee) {
-		t.Fatal("the sealed fork can still be seen")
-	}
-	requireTakesWrites(t, f.b, f.doomed)
-	if n := pass(f.b); n != 1 {
-		t.Fatalf("collected %d, want the one that was sealed", n)
-	}
-	requireTakesWrites(t, f.b, f.survive)
 }
 
 // The burial mark of an answered delete is a plain file and may be lost. The

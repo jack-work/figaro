@@ -1246,7 +1246,7 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if !req.Recursive && len(expect) > 1 {
 		expect = nil
 	}
-	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, h.unburied(checked.Delete)) {
+	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, checked.Delete) {
 		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group, checked.Delete)
 	}
 	if req.IfVersion != 0 {
@@ -1377,14 +1377,6 @@ func (h *handlers) forgetDeleted(ids []string) {
 
 func intersect(a, b []string) []string {
 	return slices.DeleteFunc(slices.Clone(a), func(id string) bool { return !slices.Contains(b, id) })
-}
-
-func (h *handlers) unburied(ids []string) []string {
-	b, ok := h.angelus.Backend.(buriedAsker)
-	if !ok {
-		return ids
-	}
-	return slices.DeleteFunc(slices.Clone(ids), b.Buried)
 }
 
 func mintedBy(ctx context.Context) store.BirthOption {
