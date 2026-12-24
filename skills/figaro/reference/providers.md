@@ -344,6 +344,16 @@ question out for that model until the daemon restarts.
 switch starts a new Responses cache lineage so opaque reasoning is never
 replayed under a different model.
 
+### Reasoning on the chat format
+
+A gateway routed to `chat` gets `system.thinking_effort` as `reasoning_effort`,
+moved to the nearest level its catalog lists for the model. With the key unset,
+a `default_rung` in the provider file is asked in its place. With neither, or
+for a model the catalog says does not reason, nothing is asked and the model
+keeps its own default. An effort that is part of the model's name is said by the
+name alone. Reasoning that comes back is shown and is returned to the provider
+with the later requests; it counts as input there.
+
 ## What CTX counts
 
 `figaro status` and the `CTX` column in `figaro list` report **context used**:
