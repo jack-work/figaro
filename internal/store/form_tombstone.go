@@ -73,6 +73,15 @@ func sealedForUnlink(snap form.Snapshot) bool {
 	return form.RuntimeHas(snap, TombstoneKey) && ok && string(raw) == "false"
 }
 
+const movedAway = "moved"
+
+func sealedBecause(snap form.Snapshot) string {
+	raw, _ := snap.Get(TombstoneKey)
+	var reason string
+	_ = json.Unmarshal(raw, &reason)
+	return reason
+}
+
 func (f *Form) seal(reason string, ifVersion uint64, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
 	w, husk := sealWrite(reason, ifVersion, keep)
 	t, err := f.submit(w)
@@ -147,7 +156,7 @@ func (b *XwalBackend) finishSealedDeletesAtOpen() error {
 			continue
 		}
 		snap, err := b.FormState(id)
-		if err != nil || !sealedForUnlink(snap) {
+		if err != nil || !sealedForUnlink(snap) || sealedBecause(snap) == movedAway {
 			continue
 		}
 		b.dropHandle(id)

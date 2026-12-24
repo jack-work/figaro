@@ -164,7 +164,7 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[strin
 	for _, id := range ids {
 		b.atRemoveStage(id, "moving")
 	}
-	b.buryAs("moved", ids, false)
+	b.buryAs(movedAway, ids, false)
 	b.store.mu.Lock()
 	_, err := b.store.trunks.RemoveComponent(c, token)
 	b.store.mu.Unlock()
@@ -267,7 +267,7 @@ func (b *XwalBackend) sealMoved(id string, told []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.seal("moved", 0, keptByNoneUntold(told))
+	_, err = f.seal(movedAway, 0, keptByNoneUntold(told))
 	return err
 }
 
