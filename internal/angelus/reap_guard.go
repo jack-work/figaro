@@ -11,7 +11,10 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 )
 
-var errBeingReaped = errors.New("it is being reaped")
+var (
+	errBeingReaped  = errors.New("it is being reaped")
+	errBeingDeleted = errors.New("it is being deleted")
+)
 
 type reapGuard struct {
 	mu      sync.Mutex
@@ -42,6 +45,21 @@ func (g *reapGuard) enter(ids ...string) (func(), error) {
 			}
 		}
 	}, nil
+}
+
+type deleteAsker interface {
+	BeingDeleted(id string) bool
+}
+
+func (a *Angelus) enterLiving(ids ...string) (func(), error) {
+	if b, ok := a.Backend.(deleteAsker); ok {
+		for _, id := range ids {
+			if b.BeingDeleted(id) {
+				return nil, fmt.Errorf("%s: %w", id, errBeingDeleted)
+			}
+		}
+	}
+	return a.guard.enter(ids...)
 }
 
 func (g *reapGuard) seal(ids []string) (func(), string) {

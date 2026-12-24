@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/figwal/xwal"
 )
 
@@ -346,5 +347,51 @@ func TestAHuskThatArrivesByAMoveTakesNoForkEither(t *testing.T) {
 	}
 	if _, err := dst.store.trunks.ForkTail(root); err != nil {
 		t.Fatalf("a fork of the figaro that arrived with it: %v", err)
+	}
+}
+
+// A move seals the old home only after the new one has its copy, so nobody
+// arrives with a tombstone, and a figaro that comes home still takes forks.
+func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
+	here, there := drawnBackend(t, t.TempDir()), drawnBackend(t, t.TempDir())
+	id := newWatchers(t, here, 1)[0]
+	talk(t, here, id, 1, "alpha")
+	for i, leg := range [][2]*XwalBackend{{here, there}, {there, here}} {
+		from, to := leg[0], leg[1]
+		token := []string{"feedf00d", "beeff00d"}[i]
+		out, err := from.ExportComponent(id, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		digest, err := out.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := to.BeginImport(token, out.Component)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shipOutbound(t, out, g)
+		if err := to.CommitImport(g, digest, out.Metas); err != nil {
+			t.Fatal(err)
+		}
+		if err := from.RemoveMoved(out.Component, token, nil); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := to.FormState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if form.RuntimeHas(snap, TombstoneKey) {
+			t.Fatalf("leg %d: it arrived with a tombstone", i+1)
+		}
+		fork, _, err := to.ForkWith(id, 0, birth("a fork"))
+		if err != nil {
+			t.Fatalf("leg %d: a fork after the arrival: %v", i+1, err)
+		}
+		if err := to.Remove(fork, false); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

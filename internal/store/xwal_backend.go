@@ -904,6 +904,9 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(RetiredKey)))
 	}
 	inherited, _ := b.FormState(parent)
+	if err := refuseBirthUnderASeal(parent, inherited); err != nil {
+		return "", 0, err
+	}
 	if inherited.Has(SystemSuccessionFailedKey) {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{SystemSuccessionFailedKey}))
 	}
@@ -984,6 +987,9 @@ func (b *XwalBackend) RecordBaseTurn(trunk string, baseLT, turn uint64, exact bo
 func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...BirthOption) (string, uint64, error) {
 	patch = b.withRoute(parent, patch)
 	inherited, _ := b.FormState(parent)
+	if err := refuseBirthUnderASeal(parent, inherited); err != nil {
+		return "", 0, err
+	}
 	if err := form.CheckKind(inherited, inherited.Apply(patch), true); err != nil {
 		return "", 0, err
 	}
@@ -1035,6 +1041,10 @@ func (b *XwalBackend) CreateConversation(outfitID string, opts ...BirthOption) (
 	return id, nil
 }
 func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
+	inherited, _ := b.FormState(ariaID)
+	if err := refuseBirthUnderASeal(ariaID, inherited); err != nil {
+		return "", "", err
+	}
 	cont, alt, err = b.store.Fork(ariaID)
 	if err == nil {
 		b.born(cont)
@@ -1044,6 +1054,10 @@ func (b *XwalBackend) Fork(ariaID string) (cont, alt string, err error) {
 	return cont, alt, err
 }
 func (b *XwalBackend) ForkAt(ariaID string, atMainLT uint64) (cont, alt string, err error) {
+	inherited, _ := b.FormState(ariaID)
+	if err := refuseBirthUnderASeal(ariaID, inherited); err != nil {
+		return "", "", err
+	}
 	cont, alt, err = b.store.ForkAt(ariaID, atMainLT)
 	if err == nil {
 		b.born(cont)

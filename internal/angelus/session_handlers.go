@@ -22,7 +22,7 @@ func (h *handlers) bind(ctx context.Context, params json.RawMessage) (interface{
 	if err := h.requireAria(req.FigaroID); err != nil {
 		return nil, fmt.Errorf("bind: %w", err)
 	}
-	done, err := h.angelus.guard.enter(req.FigaroID)
+	done, err := h.angelus.enterLiving(req.FigaroID)
 	if err != nil {
 		return nil, fmt.Errorf("bind: %w", err)
 	}

@@ -317,3 +317,45 @@ func TestOnlyASealOfADeleteIsTakenForOne(t *testing.T) {
 		}
 	}
 }
+
+// A fork of a sealed form would be born sealed, and the pass would take it for
+// a member of the delete: a figaro that was answered a moment ago would go.
+func TestNoBirthInheritsASeal(t *testing.T) {
+	dir := t.TempDir()
+	f := strandedForkIn(t, dir)
+	template, _, err := f.b.CreateForm("", setPatch(map[string]string{"brief": "a template"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{f.doomed, template} {
+		f.b.removeStage = func(_, stage string) {
+			if stage == "decided" {
+				panic(errCutBetweenSeals)
+			}
+		}
+		pins := map[string]string{f.survive: f.home}
+		cutAt(t, f.b, func() error { return f.b.HierarchyEngine().Remove(id, true, nil, pins, 0) })
+	}
+	f = f.onTheNextStart(t, dir)
+	for what, bear := range map[string]func() error{
+		"ForkWith":        func() error { _, _, err := f.b.ForkWith(f.doomed, 0, birth("late")); return err },
+		"ForkWith before": func() error { _, _, err := f.b.ForkWith(f.doomed, 1, birth("late")); return err },
+		"Fork":            func() error { _, _, err := f.b.Fork(f.doomed); return err },
+		"ForkAt":          func() error { _, _, err := f.b.ForkAt(f.doomed, 1); return err },
+		"CreateForm":      func() error { _, _, err := f.b.CreateForm(template, birth("late")); return err },
+	} {
+		if err := bear(); !errors.Is(err, ErrBeingDeleted) {
+			t.Errorf("%s of a sealed form: %v, want ErrBeingDeleted", what, err)
+		}
+	}
+	if err := f.b.Arrange(map[string]string{f.survive: f.doomed}, nil, nil); !errors.Is(err, ErrBeingDeleted) {
+		t.Errorf("a figaro put under a sealed one: %v, want ErrBeingDeleted", err)
+	}
+	pass(f.b)
+	for _, id := range []string{f.doomed, f.forkee, template} {
+		if _, here := f.b.store.trunks.Kind(id); here {
+			t.Errorf("%s is still here after the pass", id)
+		}
+	}
+	f.requireFree(t, f.survive, wide)
+}

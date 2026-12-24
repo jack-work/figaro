@@ -72,7 +72,7 @@ func (h *handlers) castForHub(ctx context.Context, ariaID string, req rpc.CastRe
 	if b == nil {
 		return rpc.CastResponse{}, fmt.Errorf("cast: no backend")
 	}
-	done, err := h.angelus.guard.enter(ariaID)
+	done, err := h.angelus.enterLiving(ariaID)
 	if err != nil {
 		return rpc.CastResponse{}, fmt.Errorf("cast: %w", err)
 	}

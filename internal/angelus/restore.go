@@ -36,7 +36,7 @@ func (h *handlers) restoreByID(ctx context.Context, ariaID, wokeBy string) (figa
 	if h.angelus.draining() {
 		return nil, errWakeWhileDraining
 	}
-	done, err := h.angelus.guard.enter(ariaID)
+	done, err := h.angelus.enterLiving(ariaID)
 	if err != nil {
 		return nil, err
 	}

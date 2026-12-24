@@ -2,12 +2,15 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"iter"
 	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/topo"
 )
 
@@ -248,6 +251,36 @@ func (b *XwalBackend) goneOrGoing(id string) bool {
 		return true
 	}
 	return b.Buried(id) && !b.IsHusk(id)
+}
+
+var ErrBeingDeleted = xwal.ErrBeingDeleted
+
+func (b *XwalBackend) BeingDeleted(id string) bool {
+	if isReservedForm(id) || !huskKind(b.store.trunks.Kind(id)) {
+		return false
+	}
+	return b.doomed(id) || b.goingNow(id) && !b.departing(id)
+}
+
+func refuseBirthUnderASeal(parent string, inherited form.Snapshot) error {
+	if form.RuntimeHas(inherited, TombstoneKey) {
+		return fmt.Errorf("fork: %s %w", parent, ErrBeingDeleted)
+	}
+	return nil
+}
+
+func (b *XwalBackend) refuseChildrenOfTheDoomed(parents iter.Seq[string]) error {
+	asked := map[string]bool{}
+	for up := range parents {
+		if asked[up] {
+			continue
+		}
+		asked[up] = true
+		if huskKind(b.store.trunks.Kind(up)) && b.doomed(up) {
+			return fmt.Errorf("nothing goes under it: %s %w", up, ErrBeingDeleted)
+		}
+	}
+	return nil
 }
 
 func (b *XwalBackend) doomed(id string) bool {

@@ -323,8 +323,12 @@ func (h *handlers) judgeAndRoute(ctx context.Context, hb *ariaHub, method, id st
 	if err := h.refuseModelVerbsOnLog(method, id, dressed); err != nil {
 		return nil, false, err
 	}
-	if targets := roleTargetsIn(method, dressed); len(targets) > 0 {
-		done, err := h.angelus.guard.enter(targets...)
+	targets := roleTargetsIn(method, dressed)
+	if method == rpc.MethodCast {
+		targets = append(targets, id)
+	}
+	if len(targets) > 0 {
+		done, err := h.angelus.enterLiving(targets...)
 		if err != nil {
 			return nil, false, fmt.Errorf("%s: %w", method, err)
 		}
@@ -615,7 +619,7 @@ func (h *handlers) formCreate(ctx context.Context, params json.RawMessage) (inte
 		return nil, err
 	}
 	if targets := roleTargetsOf(patch); len(targets) > 0 {
-		done, err := h.angelus.guard.enter(targets...)
+		done, err := h.angelus.enterLiving(targets...)
 		if err != nil {
 			return nil, fmt.Errorf("form.create: %w", err)
 		}

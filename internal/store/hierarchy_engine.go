@@ -125,12 +125,18 @@ func (e *hierarchyEngine) WriteDrawn(set map[string]string, remove []string) err
 	if !ok {
 		return hierarchy.ErrUnsupported
 	}
+	if err := e.b.refuseChildrenOfTheDoomed(maps.Values(set)); err != nil {
+		return err
+	}
 	return w.Write(set, remove)
 }
 
 func (e *hierarchyEngine) MoveStorage(id, under string) error {
 	if e.b.closed.Load() {
 		return ErrClosed
+	}
+	if err := e.b.refuseChildrenOfTheDoomed(slices.Values([]string{under})); err != nil {
+		return err
 	}
 	return e.s().move(id, under)
 }
