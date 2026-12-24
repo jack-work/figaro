@@ -1,12 +1,15 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/hierarchy"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 )
 
 var errCutBetweenSeals = errors.New("cut between two seals")
@@ -127,8 +130,10 @@ func TestADeleteThatFailsAfterASealHandsOnWhatItSealed(t *testing.T) {
 		}
 		doomed.failed.Store(&formFailure{err: errors.New("the disk said no")})
 	}
-	if err := f.remove(true, 0); err == nil {
-		t.Fatal("the delete went through on a form that takes no seal")
+	err := f.remove(true, 0)
+	var partly *hierarchy.PartlyGoneError
+	if !errors.As(err, &partly) || !slices.Equal(partly.Gone, []string{f.forkee}) || !slices.Equal(partly.Spared, []string{f.doomed}) {
+		t.Fatalf("the delete: %v, want %s gone and %s spared", err, f.forkee, f.doomed)
 	}
 	f.b.formSealing = nil
 	f.b.dropForm(f.doomed)
@@ -358,4 +363,36 @@ func TestNoBirthInheritsASeal(t *testing.T) {
 		}
 	}
 	f.requireFree(t, f.survive, wide)
+}
+
+// The children that a kill lifts stay lifted once their old parent is sealed:
+// put back under it they would hang under what is hidden and must go.
+func TestLiftedChildrenAreNotPutBackUnderAFigaroThatIsGone(t *testing.T) {
+	for _, sealed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "refused before the seal", true: "failed after it"}[sealed], func(t *testing.T) {
+			f := strandedFork(t)
+			carries := 0
+			f.b.SetDetachCarry(func(ids []string) error {
+				if carries++; sealed == (carries > 1) {
+					return errors.New("the scopes cannot be read")
+				}
+				return f.narrow.carry(ids)
+			})
+			h := hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{})
+			_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: f.doomed, Lift: true})
+			var partly *hierarchy.PartlyGoneError
+			if err == nil || errors.As(err, &partly) != sealed {
+				t.Fatalf("the kill: %v, want it to fail, partly done %v", err, sealed)
+			}
+			if up, _ := f.b.store.tree.Parent(f.forkee); (up == f.doomed) == sealed {
+				t.Fatalf("the child is drawn under %s", up)
+			}
+			requireTakesWrites(t, f.b, f.forkee)
+			f.b.SetDetachCarry(f.narrow.carry)
+			want := map[bool]int{false: 0, true: 1}[sealed]
+			if n := pass(f.b); n != want {
+				t.Fatalf("collected %d, want %d", n, want)
+			}
+		})
+	}
 }

@@ -1070,8 +1070,9 @@ func (h *Hierarchy) lifting(p Plan, then func() error) error {
 		return fmt.Errorf("lifting the children of %s: %w", p.Node, err)
 	}
 	err := then()
-	if err == nil {
-		return nil
+	var partly *PartlyGoneError
+	if err == nil || errors.As(err, &partly) && slices.Contains(partly.Gone, p.Node) {
+		return err
 	}
 	if uerr := h.eng.WriteDrawn(undoSet, undoRemove); uerr != nil {
 		return errors.Join(err, fmt.Errorf("putting the children of %s back: %w", p.Node, uerr))

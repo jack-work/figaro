@@ -213,10 +213,11 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		e.b.atRemoveStage(id, "decided")
 		err = e.b.carryOutSealed(decided, keep)
 	}
-	if err != nil {
-		e.b.burySealed(sealed)
+	if err == nil || len(sealed) == 0 {
+		return err
 	}
-	return err
+	e.b.burySealed(sealed)
+	return &hierarchy.PartlyGoneError{Gone: sealed, Spared: without(set, sealed), Err: err}
 }
 
 func (b *XwalBackend) leavesFirst(set []string) []string {

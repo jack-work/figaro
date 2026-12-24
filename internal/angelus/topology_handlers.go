@@ -1246,7 +1246,7 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if !req.Recursive && len(expect) > 1 {
 		expect = nil
 	}
-	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, checked.Delete) {
+	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, h.unburied(checked.Delete)) {
 		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group, checked.Delete)
 	}
 	if req.IfVersion != 0 {
@@ -1311,6 +1311,12 @@ func (h *handlers) removeAria(ctx context.Context, by hierarchy.Principal, asked
 	if err := h.refuseUnreadableBoxes(orSelf(plan.Delete, id)); err != nil {
 		return nil, err
 	}
+	var working []string
+	for _, n := range orSelf(plan.Delete, id) {
+		if f := h.angelus.Registry.Get(n); f != nil && f.Info().State != "idle" {
+			working = append(working, n)
+		}
+	}
 	if h.angelus.Registry.Get(id) != nil {
 		if err := h.angelus.Registry.Kill(id); err != nil {
 			return nil, err
@@ -1331,16 +1337,22 @@ func (h *handlers) removeAria(ctx context.Context, by hierarchy.Principal, asked
 	if h.angelus.Backend != nil {
 		asked.Delete, asked.Moves = plan.Delete, plan.Moves
 		applied, err := h.angelus.topology().Apply(ctx, by, asked)
+		var partly *hierarchy.PartlyGoneError
+		if errors.As(err, &partly) {
+			for _, n := range partly.Gone {
+				h.stopAria(n)
+			}
+			h.forgetDeleted(partly.Gone)
+			slog.Warn("a delete was finished in part", "id", id, "op", asked.Op.String(), "gone", partly.Gone, "spared", partly.Spared, "err", partly.Err)
+			if cut := intersect(partly.Spared, working); len(cut) > 0 {
+				err = fmt.Errorf("%w; the running turn of %s was cut", err, strings.Join(cut, ", "))
+			}
+		}
 		if err != nil {
 			return nil, deleteSetChanged(err)
 		}
 		removed = orSelf(applied.Delete, id)
-		for _, n := range applied.Delete {
-			h.angelus.held.release(n)
-			if err := h.angelus.Spool.Remove(n); err != nil {
-				slog.Warn("spool remove", "id", n, "err", err)
-			}
-		}
+		h.forgetDeleted(applied.Delete)
 	}
 
 	// The endpoint outlives the agent, not the aria; this EOF must not happen on hibernate.
@@ -1352,6 +1364,27 @@ func (h *handlers) removeAria(ctx context.Context, by hierarchy.Principal, asked
 
 	slog.Info("killed figaro", "id", id, "op", asked.Op.String(), "taken", removed)
 	return removed, nil
+}
+
+func (h *handlers) forgetDeleted(ids []string) {
+	for _, n := range ids {
+		h.angelus.held.release(n)
+		if err := h.angelus.Spool.Remove(n); err != nil {
+			slog.Warn("spool remove", "id", n, "err", err)
+		}
+	}
+}
+
+func intersect(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(id string) bool { return !slices.Contains(b, id) })
+}
+
+func (h *handlers) unburied(ids []string) []string {
+	b, ok := h.angelus.Backend.(buriedAsker)
+	if !ok {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), b.Buried)
 }
 
 func mintedBy(ctx context.Context) store.BirthOption {

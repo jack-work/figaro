@@ -2,11 +2,17 @@ package angelus_test
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/hierarchy"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -63,4 +69,36 @@ func TestAFigaroSealedForItsDeleteIsTreatedAsGone(t *testing.T) {
 		t.Fatalf("the pass collected %d, want X", n)
 	}
 	requireStillNarrow(t, r, f, "after the pass")
+}
+
+// A kill that fails once X is sealed answers with an error, and X is gone all
+// the same: what was spooled for X is dropped as after any kill, and nothing of
+// F, which lives.
+func TestAKillThatFailsAfterItsSealsClearsUpAfterWhoIsGone(t *testing.T) {
+	r, _, x, f := strandedFork(t, "")
+	dir := t.TempDir()
+	r.a.Spool = figaro.NewSpool(dir)
+	for _, id := range []string{x, f} {
+		if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	carries := 0
+	r.backend.SetDetachCarry(func([]string) error {
+		if carries++; carries > 1 {
+			return errors.New("the scopes cannot be read")
+		}
+		return nil
+	})
+	_, err := killAs(r, rpc.KillRequest{FigaroID: x, Now: true})
+	var partly *hierarchy.PartlyGoneError
+	if !errors.As(err, &partly) || !slices.Equal(partly.Gone, []string{x}) || len(partly.Spared) != 0 {
+		t.Fatalf("the kill: %v, want it to say that X is deleted", err)
+	}
+	if r.a.Spool.Holds(x) {
+		t.Fatal("a prompt still waits for a figaro that is gone")
+	}
+	if !r.a.Spool.Holds(f) {
+		t.Fatal("the prompt of a figaro that lives was dropped")
+	}
 }
