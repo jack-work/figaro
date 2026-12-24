@@ -37,6 +37,7 @@ const (
 	successionQuoteCap       = 16 << 10
 	successionFailedTTL      = 24 * time.Hour
 	successionUnreadHold     = time.Hour
+	successionAskAgain       = 5 * time.Minute
 	succeededPrefix          = "SUCCEEDED: "
 )
 
@@ -50,18 +51,19 @@ type successionRecord struct {
 }
 
 type successions struct {
-	run  sync.Mutex
-	mu   sync.Mutex
-	once sync.Once
-	path string
-	recs map[string]*successionRecord
-	told map[string]map[string]time.Time
-	form *store.Form
-	now  func() time.Time
+	run   sync.Mutex
+	mu    sync.Mutex
+	once  sync.Once
+	path  string
+	recs  map[string]*successionRecord
+	told  map[string]map[string]time.Time
+	asked map[string]time.Time
+	form  *store.Form
+	now   func() time.Time
 }
 
 func newSuccessions(path string) *successions {
-	return &successions{path: path, recs: map[string]*successionRecord{}, told: map[string]map[string]time.Time{}, form: store.NewMemForm(), now: time.Now}
+	return &successions{path: path, recs: map[string]*successionRecord{}, told: map[string]map[string]time.Time{}, asked: map[string]time.Time{}, form: store.NewMemForm(), now: time.Now}
 }
 
 func (s *successions) load() {
@@ -242,12 +244,21 @@ func (h *handlers) advanceSuccession(e figaro.TurnEnd) {
 	defer h.succ.run.Unlock()
 	ctx := h.ownerContext()
 	if rec := h.succ.succeededBy(e.ID); rec != nil {
-		if e.Failed && rec.DeadlineMS != 0 {
+		first := rec.DeadlineMS != 0
+		if first && e.Failed {
 			h.failSuccession(ctx, *rec, fmt.Sprintf("the first turn of successor %s failed: %s", e.ID, e.Reason))
 			return
 		}
+		if first {
+			rec.DeadlineMS = 0
+			if err := h.succ.put(*rec); err != nil {
+				slog.Error("succession: record that the successor's first turn has ended", "aria", rec.Old, "err", err)
+			}
+		}
 		h.completeSuccession(ctx, *rec)
-		return
+		if first {
+			return
+		}
 	}
 	if rec := h.succ.of(e.ID); rec != nil {
 		if rec.Phase != successionHandoff || !e.Handoff {
@@ -327,6 +338,9 @@ func (h *handlers) rolesHeldBy(id string) (out []heldRole, unread []unreadForm) 
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
+	sort.SliceStable(unread, func(i, j int) bool {
+		return h.indexedRoleTarget(unread[i].id) == id && h.indexedRoleTarget(unread[j].id) != id
+	})
 	return out, unread
 }
 
@@ -775,6 +789,7 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 	if h.pausedByTheStop(rec, "retire the predecessor") {
 		return
 	}
+	h.succ.asked[rec.Old] = h.succ.now()
 	var unpurged error
 	if rec.Purge {
 		if unpurged = h.purgePredecessor(ctx, rec); unpurged == nil {
@@ -782,6 +797,11 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 		}
 	}
 	r, snap, err := h.retirementOf(rec.Old)
+	if store.FormGone(err) {
+		slog.Warn("succession complete, the predecessor is gone and is not retired", "aria", rec.Old, "successor", rec.Successor)
+		h.forgetOpenRetirement(rec.Old)
+		return
+	}
 	if err != nil {
 		h.retireLater(ctx, rec, err)
 		return
@@ -807,12 +827,12 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 		h.retireLater(ctx, rec, err)
 		return
 	}
-	if seat := h.seatInPlaceOf(ctx, rec.Successor, rec.Old, false); seat.FailedAt != "" || seat.Demote.Unsupported || !seat.Demote.Preferred {
+	if _, next, err := h.retirementOf(rec.Successor); err == nil && store.RetiredIn(next) {
+		slog.Info("succession: the successor has handed over itself, so nobody is seated", "aria", rec.Old, "successor", rec.Successor)
+	} else if seat := h.seatInPlaceOf(ctx, rec.Successor, rec.Old, false); seat.FailedAt != "" || seat.Demote.Unsupported || !seat.Demote.Preferred {
 		slog.Warn("succession: the successor was not seated in its predecessor's place", "aria", rec.Old, "successor", rec.Successor, "failed_at", seat.FailedAt, "err", seat.Error, "under", seat.Demote.Under)
 	}
-	if err := h.succ.remove(rec.Old); err != nil {
-		slog.Error("succession: forget a finished succession", "aria", rec.Old, "err", err)
-	}
+	h.forgetOpenRetirement(rec.Old)
 	slog.Info("succession complete", "aria", rec.Old, "successor", rec.Successor, "roles", rec.Roles)
 	if unpurged != nil {
 		h.pageSuccession(ctx, rec.Old, r, fmt.Sprintf(
@@ -821,18 +841,28 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 	}
 }
 
+const theRetirement = "the retirement"
+
 func (h *handlers) retireLater(ctx context.Context, rec successionRecord, why error) {
-	if rec.DeadlineMS == 0 {
+	if _, told := h.succ.told[rec.Old][theRetirement]; told {
 		return
 	}
+	h.succ.told[rec.Old] = map[string]time.Time{theRetirement: h.succ.now()}
 	slog.Error("succession: the predecessor is not retired yet and is asked again", "aria", rec.Old, "successor", rec.Successor, "err", why)
-	rec.DeadlineMS = 0
-	if err := h.succ.put(rec); err != nil {
-		slog.Error("succession: record that only the predecessor's retirement is left", "aria", rec.Old, "err", err)
+	r, _, err := h.retirementOf(rec.Old)
+	if err != nil {
+		r, _, _ = h.retirementOf(rec.Successor)
 	}
-	r, _, _ := h.retirementOf(rec.Old)
 	h.pageSuccession(ctx, rec.Old, r, fmt.Sprintf(
 		"figaro %s handed over to %s, which holds its roles, but is not retired yet. Reason: %s. It is asked again until it is; this is said once.", rec.Old, rec.Successor, why))
+}
+
+func (h *handlers) forgetOpenRetirement(old string) {
+	delete(h.succ.told, old)
+	delete(h.succ.asked, old)
+	if err := h.succ.remove(old); err != nil {
+		slog.Error("succession: forget a finished succession", "aria", old, "err", err)
+	}
 }
 
 func (h *handlers) purgePredecessor(ctx context.Context, rec successionRecord) error {
@@ -841,9 +871,7 @@ func (h *handlers) purgePredecessor(ctx context.Context, rec successionRecord) e
 		slog.Error("succession: the predecessor could not be purged and is retired instead", "aria", rec.Old, "successor", rec.Successor, "err", err)
 		return err
 	}
-	if err := h.succ.remove(rec.Old); err != nil {
-		slog.Error("succession: forget a finished succession", "aria", rec.Old, "err", err)
-	}
+	h.forgetOpenRetirement(rec.Old)
 	slog.Info("succession complete, predecessor purged", "aria", rec.Old, "successor", rec.Successor, "roles", rec.Roles)
 	return nil
 }
@@ -1038,7 +1066,9 @@ func (h *handlers) sweepSuccessions() {
 		switch {
 		case cur == nil || cur.Phase != rec.Phase || cur.DeadlineMS > now:
 		case cur.Phase == successionRamping && cur.DeadlineMS == 0:
-			h.completeSuccession(h.ownerContext(), *cur)
+			if h.succ.now().Sub(h.succ.asked[cur.Old]) >= successionAskAgain {
+				h.completeSuccession(h.ownerContext(), *cur)
+			}
 		case cur.DeadlineMS != 0:
 			what := "the final handoff turn"
 			if cur.Phase == successionRamping {

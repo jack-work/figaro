@@ -23,6 +23,7 @@ import (
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/figaro/wire"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/turns"
@@ -1243,7 +1244,7 @@ func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
 	require.Equal(t, "tend the vines", r.key(old, "mantra"))
 	require.Equal(t, next, r.holder(role))
 
-	r.hs.SweepSuccessionsAt(time.Now().Add(32 * time.Minute))
+	r.hs.SweepSuccessionsAt(time.Now().Add(37 * time.Minute))
 	require.True(t, r.retired(old), "nobody asked again")
 	require.Equal(t, "SUCCEEDED: tend the vines", r.key(old, "mantra"))
 	require.Equal(t, next, r.holder(role))
@@ -1292,20 +1293,34 @@ func TestAStoreThatCannotOpenItsFilesNamesNoForm(t *testing.T) {
 	require.Empty(t, r.failed(old))
 }
 
-// Many damaged forms are not all listed.
+// Many damaged forms are not all listed. The roles of the figaro itself hold it
+// until they read, so they come first.
 func TestAPageNamesFiveFormsAndTheNumberOfTheRest(t *testing.T) {
 	fault := angelus.NewFormFault(nil)
 	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
 	king := r.aria(nil)
 	old := r.aria(succeeding(map[string]any{"page": king}))
-	for range 8 {
-		id, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+	var own []string
+	for i := range 12 {
+		if i%4 == 3 {
+			own = append(own, r.role(old, map[string]any{"name": fmt.Sprintf("seat %d", i)}))
+			continue
+		}
+		_, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
 		require.NoError(t, err)
-		fault.Break(id)
 	}
-	r.hs.EndTurnForTest(r.turnEnd(old, false))
-	r.eventually(func() bool { return strings.Contains(r.heard(king), "and 3 more") }, "nobody was told")
+	r.a.SeedRolesNow()
+	atThreshold := r.turnEnd(old, false)
+	all := r.a.Backend.Forms()
+	for _, f := range all {
+		fault.Break(f.ID)
+	}
+	r.hs.EndTurnForTest(atThreshold)
+	r.eventually(func() bool { return strings.Contains(r.heard(king), fmt.Sprintf("and %d more", len(all)-5)) }, "nobody was told")
 	require.Equal(t, 5, strings.Count(r.heard(king), "Look at it first"))
+	for _, id := range own {
+		require.Contains(t, r.heard(king), id, "a role of its own, which holds it for good, is not named")
+	}
 }
 
 // The predecessor has to be awake to retire. One that cannot be woken in that
@@ -1327,7 +1342,61 @@ func TestAPredecessorThatCannotBeWokenIsRetiredLater(t *testing.T) {
 
 	letGo()
 	r.hs.SweepSuccessionsAt(time.Now().Add(32 * time.Minute))
+	require.False(t, r.retired(old), "a sweep asks at most once in five minutes")
+	r.hs.SweepSuccessionsAt(time.Now().Add(37 * time.Minute))
 	require.True(t, r.retired(old))
+	require.Equal(t, next, r.holder(role))
+	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+}
+
+// Only the retirement of its predecessor is open, and it may stay so. The
+// successor works, reaches its own threshold and hands over like anybody. When
+// the first one's board reads again nobody ends a turn that would ask, so the
+// sweep does, and no record is left.
+func TestASuccessorHandsOverWhileItsPredecessorIsNotRetired(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	first := r.aria(succeeding(map[string]any{"page": king}))
+	role := r.role(first, map[string]any{"name": "warden"})
+	second := r.heldAtItsRamp(first)
+	fault.Break(first)
+	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+	r.eventually(func() bool { return strings.Contains(r.heard(king), "is not retired yet") }, "nobody was told")
+	waitIdle(t, r.a, second)
+	require.Equal(t, "ramping", r.hs.SuccessionPhase(first))
+
+	r.hs.EndTurnForTest(r.turnEnd(second, false))
+	r.eventually(func() bool { return r.hs.SuccessionPhase(second) == "" && r.retired(second) }, "the successor never handed over")
+	third := r.holder(role)
+	require.NotContains(t, []string{first, second}, third)
+	require.Equal(t, "ramping", r.hs.SuccessionPhase(first), "control: the first retirement is no longer open")
+
+	fault.Heal()
+	require.False(t, r.retired(first))
+	r.hs.SweepSuccessionsAt(time.Now().Add(6 * time.Minute))
+	require.True(t, r.retired(first))
+	require.Empty(t, r.hs.SuccessionPhase(first))
+	require.Equal(t, third, r.holder(role))
+}
+
+// Whoever hears that a predecessor is not retired may kill it. There is nobody
+// to retire then, and the record goes.
+func TestAPredecessorThatIsKilledMeanwhileLeavesNoRecord(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	old := r.aria(succeeding(nil))
+	role := r.role(old, map[string]any{"name": "warden"})
+	next := r.heldAtItsRamp(old)
+	waitIdle(t, r.a, old)
+	fault.Break(old)
+	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next})
+	fault.Heal()
+	require.Equal(t, "ramping", r.hs.SuccessionPhase(old))
+	_ = r.a.Registry.Kill(old)
+	require.NoError(t, hierarchytest.Of(fault.XwalBackend).Remove(old, false))
+	r.hs.SweepSuccessionsAt(time.Now().Add(6 * time.Minute))
+	require.Empty(t, r.hs.SuccessionPhase(old))
 	require.Equal(t, next, r.holder(role))
 	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
 }
