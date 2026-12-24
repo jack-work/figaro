@@ -214,7 +214,12 @@ func (h *handlers) holdOf(set []string, root string, now time.Time) (string, str
 		if a.keptAlive(id, def, now) {
 			return id, "accessed within its keepalive", nil
 		}
-		if snap, err := a.Backend.FormState(id); err == nil && store.KeepSet(snap) {
+		snap, err := a.Backend.FormState(id)
+		if err != nil {
+			slog.Warn("gc: a form cannot be read, so its figaro is kept", "aria", id, "err", err)
+			return id, "its form cannot be read, so nobody can say whether system.keep is set", nil
+		}
+		if store.KeepSet(snap) {
 			return id, "system.keep is set", nil
 		}
 	}

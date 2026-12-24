@@ -7,12 +7,9 @@ import (
 )
 
 type MemLog[T any] struct {
-	mu       sync.Mutex
-	state    atomic.Pointer[memState[T]]
-	verified atomic.Bool
+	mu    sync.Mutex
+	state atomic.Pointer[memState[T]]
 }
-
-func (l *MemLog[T]) VerifyOnce() bool { return l.verified.CompareAndSwap(false, true) }
 
 type memState[T any] struct {
 	entries    []Entry[T]

@@ -34,6 +34,8 @@ var trunkRegistry = struct {
 
 var errOpenHeads = errors.New("open head(s)")
 
+var errOpenPanicked = errors.New("xwal: opening the node panicked")
+
 func (t *Trunks) openHeadRefs() int {
 	t.hotMu.Lock()
 	defer t.hotMu.Unlock()
@@ -116,36 +118,47 @@ func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error
 	t.hotMu.Unlock()
 
 	if creator {
-		head.x, head.err = open(t.root, t.cfg, h.store, branch...)
-		t.hotMu.Lock()
-		if head.err != nil && h.heads[key] == head {
-			delete(h.heads, key)
-		}
-		close(head.ready)
-		t.hotMu.Unlock()
+		t.openHead(h, key, head, branch)
 	} else {
 		<-head.ready
 	}
 	if head.err != nil {
-		t.hotMu.Lock()
-		head.refs--
-		t.hotMu.Unlock()
-		_ = t.releaseHot(h)
+		_ = t.returnHead(h, head)
 		return nil, nil, head.err
 	}
 
 	var once sync.Once
 	var releaseErr error
 	release := func() error {
-		once.Do(func() {
-			t.hotMu.Lock()
-			head.refs--
-			t.hotMu.Unlock()
-			releaseErr = t.releaseHot(h)
-		})
+		once.Do(func() { releaseErr = t.returnHead(h, head) })
 		return releaseErr
 	}
 	return head.x, release, nil
+}
+
+func (t *Trunks) openHead(h *trunkStore, key string, head *hotHead, branch []string) {
+	var x *XWAL
+	err := errOpenPanicked
+	defer func() {
+		t.hotMu.Lock()
+		head.x, head.err = x, err
+		if err != nil && h.heads[key] == head {
+			delete(h.heads, key)
+		}
+		close(head.ready)
+		t.hotMu.Unlock()
+		if err == errOpenPanicked {
+			_ = t.returnHead(h, head)
+		}
+	}()
+	x, err = open(t.root, t.cfg, h.store, branch...)
+}
+
+func (t *Trunks) returnHead(h *trunkStore, head *hotHead) error {
+	t.hotMu.Lock()
+	head.refs--
+	t.hotMu.Unlock()
+	return t.releaseHot(h)
 }
 
 // evictLineage unloads a trunk's hot head: buffered entries are flushed
@@ -333,7 +346,7 @@ func (t *Trunks) releaseHot(h *trunkStore) error {
 	if fn := t.takeDrainedLocked(); fn != nil {
 		go fn()
 	}
-	if h.retired && h.refs == 0 {
+	if h.retired {
 		t.flushStoreLocked(h)
 	}
 	closeStore := h.retired && h.refs == 0 && len(h.unflushed) == 0
@@ -491,7 +504,11 @@ func (t *Trunks) flushStoreLocked(h *trunkStore) {
 		if head.x == nil || head.err != nil {
 			continue
 		}
-		if err := t.syncHead(key, head.x); err != nil {
+		err := t.syncHead(key, head.x)
+		if err == nil {
+			err = head.x.syncAll()
+		}
+		if err != nil {
 			slog.Error("xwal: a retired hot store's tail could not be flushed; its node refuses new heads until it is", "node", head.x.key, "err", err)
 			if h.unflushed == nil {
 				h.unflushed = map[string]error{}

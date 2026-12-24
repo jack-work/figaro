@@ -177,6 +177,7 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 		// The form is unkeyed: a patch is a declaration of intent, not a fact
 		// about a turn.
 		Unkeyed: []string{chanForm},
+		Derived: isDerivedChannel,
 	}
 }
 
@@ -463,6 +464,20 @@ func (s *XwalStore) openNode(id string) (*xwal.XWAL, error) {
 	return nil, err
 }
 
+func (s *XwalStore) channelsOpen(id string, channels ...string) error {
+	xw, err := s.openNode(id)
+	if err != nil {
+		return err
+	}
+	defer xw.Close()
+	for _, channel := range channels {
+		if err := xw.OpenChannel(channel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // outfitStump is the content version alone: the name is already inside the
 // hash and the birth record. The "@" makes it unmistakably not an aria id.
 func outfitStump(ver string) string { return "@" + ver }
@@ -626,6 +641,9 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 		return 0, message.Patch{}, 0, err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanForm); err != nil {
+		return 0, message.Patch{}, 0, err
+	}
 	if b.lift != nil {
 		if patch, err = b.lift(inheritedFormVersion(x), patch); err != nil {
 			return 0, message.Patch{}, 0, err

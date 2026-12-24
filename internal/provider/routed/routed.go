@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"text/template"
 	"time"
 
@@ -370,9 +369,13 @@ func (p *Provider) Send(ctx context.Context, in provider.SendInput, bus provider
 		}
 		ctx = provider.WithAttemptCredential(provider.WithSingleAttempt(ctx), credential)
 	}
-	watched := &watchBus{Bus: bus}
+	watched := &provider.WatchBus{Bus: bus}
 	err = p.sendVia(ctx, t, model, in, watched)
-	if err == nil || watched.spoke.Load() || ctx.Err() != nil {
+	if err == nil || watched.Spoke() || ctx.Err() != nil {
+		return err
+	}
+	var lost *provider.RowsLostError
+	if errors.As(err, &lost) {
 		return err
 	}
 	var fallback *provider.RouteFallback
@@ -1063,39 +1066,4 @@ func (p *Provider) KeepsCacheOnChange(key string, snap form.Snapshot) bool {
 	default:
 		return false
 	}
-}
-
-type watchBus struct {
-	provider.Bus
-	spoke atomic.Bool
-}
-
-func (b *watchBus) PushDelta(content message.Content) {
-	b.spoke.Store(true)
-	b.Bus.PushDelta(content)
-}
-
-func (b *watchBus) PushFigaro(msg message.Message, cache ...provider.AssistantCache) {
-	b.spoke.Store(true)
-	b.Bus.PushFigaro(msg, cache...)
-}
-
-func (b *watchBus) PushToolInvokeStart(toolCallID, toolName string) {
-	b.spoke.Store(true)
-	b.Bus.PushToolInvokeStart(toolCallID, toolName)
-}
-
-func (b *watchBus) PushToolInvokeDelta(toolCallID, partialJSON string) {
-	b.spoke.Store(true)
-	b.Bus.PushToolInvokeDelta(toolCallID, partialJSON)
-}
-
-func (b *watchBus) PushToolReady(call message.Content) {
-	b.spoke.Store(true)
-	b.Bus.PushToolReady(call)
-}
-
-func (b *watchBus) PushMessageEnd(stopReason string) {
-	b.spoke.Store(true)
-	b.Bus.PushMessageEnd(stopReason)
 }

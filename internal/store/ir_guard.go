@@ -30,6 +30,9 @@ const (
 func (l *figIRLog) Append(e arialog.Entry[message.Message]) (arialog.Entry[message.Message], error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.opens(); err != nil {
+		return arialog.Entry[message.Message]{}, err
+	}
 	pending := l.openInvokes()
 
 	results, others := splitToolResults(e.Payload)
@@ -91,6 +94,13 @@ func (l *figIRLog) Append(e arialog.Entry[message.Message]) (arialog.Entry[messa
 	return stamped, nil
 }
 
+func (l *figIRLog) opens() error {
+	if l.backend == nil {
+		return nil
+	}
+	return l.backend.store.channelsOpen(l.ariaID, chanIR, chanForm)
+}
+
 func GuardIR(inner arialog.Log[message.Message]) arialog.Log[message.Message] {
 	return &figIRLog{Log: inner}
 }
@@ -98,6 +108,8 @@ func GuardIR(inner arialog.Log[message.Message]) arialog.Log[message.Message] {
 func (l *figIRLog) TailAfter(lt uint64) ([]arialog.Entry[message.Message], int) {
 	return arialog.TailAfter(l.Log, lt)
 }
+
+func (l *figIRLog) Extent() (arialog.Extent[message.Message], error) { return arialog.ExtentOf(l.Log) }
 
 func (l *figIRLog) HidesOwnRows() bool { return arialog.ViewHidesOwnRows(l.Log) }
 
@@ -112,6 +124,9 @@ func (l *figIRLog) ScanRange(from, to uint64, yield func(arialog.Entry[message.M
 func (l *figIRLog) CloseOpenToolCalls() (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := l.opens(); err != nil {
+		return 0, err
+	}
 	pending := l.openInvokes()
 	if len(pending) == 0 {
 		return 0, nil
@@ -230,6 +245,9 @@ func (b *XwalBackend) UnmatchedToolCalls(ariaID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := b.store.channelsOpen(ariaID, chanIR); err != nil {
+		return 0, err
+	}
 	return len(unansweredInvokes(h.ir.Read())), nil
 }
 
@@ -287,6 +305,10 @@ func (b *XwalBackend) RepairToolCalls(ariaID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	guard := &figIRLog{Log: h.ir, backend: b, ariaID: ariaID}
+	if err := guard.opens(); err != nil {
+		return 0, err
+	}
 	open := unansweredInvokes(h.ir.Read())
 	if len(open) == 0 {
 		return 0, nil
@@ -296,7 +318,6 @@ func (b *XwalBackend) RepairToolCalls(ariaID string) (int, error) {
 		closing.Content = append(closing.Content,
 			message.ToolResultContent(inv.ToolCallID, inv.ToolName, toolClosedNotice, true))
 	}
-	guard := &figIRLog{Log: h.ir, backend: b, ariaID: ariaID}
 	if _, err := guard.write(arialog.Entry[message.Message]{Payload: closing}); err != nil {
 		return 0, err
 	}

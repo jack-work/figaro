@@ -315,6 +315,6 @@ func TestConfidentialOAuthEnforcesHTTPSAndCredentialNames(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "https")
 
-	_, _, err = mintRefreshWithSecret(context.Background(), oauthClient(), "http://oauth2.example/token", "cid", "s3cr3t", "rt")
+	_, _, err = mintRefreshWithSecret(context.Background(), oidcHTTP, "http://oauth2.example/token", "cid", "s3cr3t", "rt")
 	require.ErrorContains(t, err, "https")
 }

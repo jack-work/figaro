@@ -25,7 +25,8 @@ type QueuedPrompt struct {
 	Merged []uint64 `json:"merged,omitempty"`
 	// Form rides only on drained payloads, so what was drained can be
 	// persisted losslessly.
-	Form *FormInput `json:"form,omitempty"`
+	Form      *FormInput `json:"form,omitempty"`
+	HandsFree bool       `json:"hands_free,omitempty"`
 }
 
 type QueueOutcome string

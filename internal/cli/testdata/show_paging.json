@@ -1,5 +1,11 @@
 {
   "show": [
+    {"name":"last-turn-that-began-a-study-larger-than-a-page", "why":"#390: 1.2 MB of messages take three pages, and the 600 KB of form changes come once a page, not once a message",
+     "turns":[{"turn":7,"blocks":[{"type":"thinking","text":"m","repeat":20480,"count":60}]}],
+     "form_bytes":614400, "last_is_tail":true,
+     "args":["--last","1","-j"],
+     "want":[{"turn":7,"from":0,"nodes":60}],
+     "pages":3, "wire_bytes":3200000},
     {"name":"reviewer-probe-progress-thinking-final", "why":"a 600 KiB thought splits one turn over pages; --to on that turn must still return all three nodes",
      "turns":[{"turn":7,"blocks":[{"type":"prose","text":"Synthetic progress"},{"type":"thinking","text":"x","repeat":614400},{"type":"prose","text":"Synthetic final answer"}]}],
      "args":["--from","7","--to","7","-j"],

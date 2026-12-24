@@ -1195,6 +1195,9 @@ In order, stopping at the first step that fails:
      the linger window, else the predecessor retires with --ttl 10m.
      Something that holds it (a bound shell, a recent branch) delays the
      reap. A reaped predecessor stays in ` + "`figaro reaped`" + `.
+     Run from a figaro (its tool shell), a linger that would end the
+     predecessor later than its own system.ttl is refused before step 1:
+     a figaro's tools only shorten a lifetime.
 
 Nothing is rolled back. A step that fails leaves the ones before it in
 place, and the error lists the commands that finish the job by hand.

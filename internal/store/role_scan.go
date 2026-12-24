@@ -44,6 +44,9 @@ func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
 		return "", err
 	}
 	defer xw.Close()
+	if err := xw.OpenChannel(chanForm); err != nil {
+		return "", err
+	}
 	first, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return "", nil
@@ -52,13 +55,14 @@ func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
 		first = 1
 	}
 	target := ""
-	if header, segBase, err := xw.SegmentHeaderAt(chanForm, last); err == nil && segBase > 1 && len(header) > 0 {
-		if target, err = watermarkTarget(header); err != nil {
-			return "", err
-		}
-		if segBase > first {
-			first = segBase
-		}
+	header, segBase, err := xw.SegmentHeaderAt(chanForm, last)
+	if err == nil && segBase > 1 {
+		target, err = watermarkTarget(header)
+		first = max(first, segBase)
+	}
+	if err != nil {
+		_ = xw.Close()
+		return b.roleTargetInForm(formID)
 	}
 	for lt := first; lt <= last; lt++ {
 		rec, err := xw.ReadAt(chanForm, lt)
@@ -79,16 +83,23 @@ func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
 	return target, nil
 }
 
-func watermarkTarget(header []byte) (string, error) {
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(header, &top); err != nil {
+func (b *XwalBackend) roleTargetInForm(formID string) (string, error) {
+	snap, err := b.FormState(formID)
+	if err != nil {
 		return "", err
 	}
-	raw, ok := top[targetAriaKey]
-	if !ok {
-		return "", nil
+	return listedValue(snap, targetAriaKey), nil
+}
+
+func watermarkTarget(header []byte) (string, error) {
+	if len(header) == 0 {
+		return "", errFormStartLost
 	}
-	return lifetimeString(raw), nil
+	snap, _, err := decodeFormWatermark(header)
+	if err != nil {
+		return "", err
+	}
+	return listedValue(snap, targetAriaKey), nil
 }
 
 func (b *XwalBackend) StaleRoleIndexForTest(formID, target string) {

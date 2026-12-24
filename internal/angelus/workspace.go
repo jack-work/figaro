@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
@@ -120,6 +122,16 @@ func (h *handlers) refuseUnreadableBoxes(ids []string) error {
 		}
 	}
 	return nil
+}
+
+func (h *handlers) withoutUnboundForms(ids []string) []string {
+	if h.angelus.Backend == nil {
+		return ids
+	}
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		n, ok := h.angelus.Backend.NodeLink(id)
+		return ok && n.Kind == store.KindForm
+	})
 }
 
 func (h *handlers) sandboxOf(id string) string {

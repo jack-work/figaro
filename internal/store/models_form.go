@@ -34,6 +34,9 @@ func openCompactingStumpLog(s *XwalStore, stump string) (*compactingStumpLog, er
 		return nil, err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanForm); err != nil {
+		return nil, err
+	}
 	_, last, _ := x.ChannelBounds(chanForm)
 	if err := l.loadBase(x, last); err != nil {
 		return nil, err

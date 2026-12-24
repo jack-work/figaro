@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ type showPagingBlock struct {
 	Type   string `json:"type"`
 	Text   string `json:"text"`
 	Repeat int    `json:"repeat"`
+	Count  int    `json:"count"`
 }
 
 func (b showPagingBlock) body() string {
@@ -44,8 +46,12 @@ type showPagingFixture struct {
 			Turn   uint64            `json:"turn"`
 			Blocks []showPagingBlock `json:"blocks"`
 		} `json:"turns"`
+		FormBytes  int              `json:"form_bytes"`
+		LastIsTail bool             `json:"last_is_tail"`
 		Args       []string         `json:"args"`
 		Want       []showPagingPart `json:"want"`
+		Pages      int              `json:"pages"`
+		WireBytes  int              `json:"wire_bytes"`
 		MoreBefore bool             `json:"more_before"`
 		Notice     string           `json:"notice"`
 	} `json:"show"`
@@ -70,6 +76,15 @@ func loadShowPaging(t *testing.T) showPagingFixture {
 	require.NoError(t, err)
 	var f showPagingFixture
 	require.NoError(t, json.Unmarshal(raw, &f))
+	for _, row := range f.Show {
+		for i, turn := range row.Turns {
+			var blocks []showPagingBlock
+			for _, b := range turn.Blocks {
+				blocks = append(blocks, slices.Repeat([]showPagingBlock{b}, max(b.Count, 1))...)
+			}
+			row.Turns[i].Blocks = blocks
+		}
+	}
 	return f
 }
 
@@ -90,13 +105,20 @@ func pagingSummary(parts []aria.TurnPart, withMarkdown bool) []showPagingPart {
 }
 
 // show -j over a real served store: every selected turn arrives whole, in
-// source order, however many 512 KiB pages it spans.
+// source order, however many 512 KiB pages it spans. A row with pages also
+// counts what the read cost: a turn that began a 520 KB study came one message
+// a page, each with the whole study again (#390).
 func TestShowJSONReturnsWholeTurnsAcrossPages(t *testing.T) {
 	for _, tc := range loadShowPaging(t).Show {
 		t.Run(tc.Name, func(t *testing.T) {
 			backend, id := store.NewTestAria(t, "show-paging", message.Patch{})
 			ir, err := backend.OpenFigIR(id)
 			require.NoError(t, err)
+			if tc.FormBytes > 0 {
+				_, err := backend.ApplyForm(id, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+					"brief": json.RawMessage(`"` + strings.Repeat("b", tc.FormBytes) + `"`)}, nil))
+				require.NoError(t, err)
+			}
 			source := map[uint64][]showPagingBlock{}
 			var last uint64
 			for _, turn := range tc.Turns {
@@ -114,11 +136,13 @@ func TestShowJSONReturnsWholeTurnsAcrossPages(t *testing.T) {
 					require.NoError(t, err)
 				}
 			}
-			_, err = ir.Append(arialog.Entry[message.Message]{Payload: message.Message{
-				Role: message.RoleInput, TurnID: last + 1, Content: []message.Content{message.TextContent("sealing question")},
-			}})
-			require.NoError(t, err)
-			_, runtime := serveBackend(t, backend)
+			if !tc.LastIsTail {
+				_, err = ir.Append(arialog.Entry[message.Message]{Payload: message.Message{
+					Role: message.RoleInput, TurnID: last + 1, Content: []message.Content{message.TextContent("sealing question")},
+				}})
+				require.NoError(t, err)
+			}
+			acli, runtime := serveBackend(t, backend)
 			loaded := isolateColdStart(t, runtime)
 
 			notice := stderrOf(t)
@@ -141,6 +165,29 @@ func TestShowJSONReturnsWholeTurnsAcrossPages(t *testing.T) {
 			if tc.Notice != "" {
 				require.Contains(t, notice.String(), tc.Notice)
 			}
+			if tc.Pages == 0 {
+				return
+			}
+			pages, wireBytes := 0, 0
+			_, err = gatherShowTurns(context.Background(), func(ctx context.Context, req rpc.ReadRequest) (aria.Page, error) {
+				p, err := acli.Read(ctx, req)
+				require.NoError(t, err)
+				raw, err := json.Marshal(p)
+				require.NoError(t, err)
+				pages++
+				wireBytes += len(raw)
+				held := 0
+				for _, part := range p.Parts {
+					for _, d := range part.FormDeltas {
+						held += len(d.Value)
+					}
+				}
+				require.GreaterOrEqual(t, held, tc.FormBytes, "page %d came without the form changes of its turn", pages)
+				return p, nil
+			}, id, parseShowArgs(tc.Args))
+			require.NoError(t, err)
+			require.Equal(t, tc.Pages, pages, "pages read, %d bytes in all", wireBytes)
+			require.LessOrEqual(t, wireBytes, tc.WireBytes)
 		})
 	}
 }

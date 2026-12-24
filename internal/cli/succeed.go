@@ -100,6 +100,69 @@ func refuseUnboundedRetire(plan succeedPlan) error {
 	return fmt.Errorf("--ttl %s: a retiring succession reaps its predecessor within %s, the bound the daemon admits it past the child limits for; use a shorter --ttl, or --linger for a longer window", shortDuration(plan.ttl), rpc.MaxAbdicationTTL)
 }
 
+func (p succeedPlan) abdicationWritesLifetime() bool {
+	return p.ttl > 0 && (p.abdication == abdicateLinger || daemonLacks(rpc.CapForkSucceed))
+}
+
+func (p succeedPlan) windowName() string {
+	switch {
+	case p.abdication == abdicateRetire:
+		return "--ttl " + shortDuration(p.ttl)
+	case p.roleWindow:
+		return fmt.Sprintf("the role's %s %s", succeedLingerKey, shortDuration(p.ttl))
+	}
+	return "--linger " + shortDuration(p.ttl)
+}
+
+func refuseLengthenedLifetime(plan succeedPlan, pred string, board form.Snapshot, createdAt int64, caller string, now time.Time) error {
+	if caller == "" || plan.ttl <= 0 {
+		return nil
+	}
+	raw, ok := board.Get(store.SystemTTLKey)
+	if !ok {
+		return nil
+	}
+	held := form.ScalarString(raw)
+	end, _ := store.ParseTTL(store.TTLFromRetirement(createdAt, plan.ttl, now))
+	shortens, err := form.LifetimeShortens(held, store.TTLFromRetirement(createdAt, plan.ttl, now.Add(succeedTimeout)))
+	if err != nil {
+		return fmt.Errorf("%s cannot be checked against the system.ttl %s of %s (%v), and the tools of figaro %s only shorten a lifetime, so that last step would be refused; nothing moved. Have the owner set a valid system.ttl on it first",
+			plan.windowName(), raw, ariaName(pred), err, ariaName(caller))
+	}
+	if shortens {
+		return nil
+	}
+	return fmt.Errorf("%s would end %s about %s after its birth, not before its system.ttl %s with %s to spare, and the tools of figaro %s only shorten a lifetime, so that last step would be refused; nothing moved. Retire it within its lifetime with --ttl, or have the owner lengthen its system.ttl first",
+		plan.windowName(), ariaName(pred), shortDuration(end), held, shortDuration(succeedTimeout), ariaName(caller))
+}
+
+func lifetimeRefusal(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, pred *rpc.FigaroInfoResponse) error {
+	caller := rpc.CallerFromEnv()
+	if caller == "" {
+		return nil
+	}
+	f, err := acli.Form(ctx, pred.ID)
+	if err != nil {
+		return fmt.Errorf("the board of %s cannot be read to check its lifetime: %w", ariaName(pred.ID), err)
+	}
+	return refuseLengthenedLifetime(plan, pred.ID, f.Snapshot, pred.CreatedAt, caller, time.Now())
+}
+
+func bornLifetimeNote(ctx context.Context, acli *sdk.Angelus, successor string) string {
+	born, err := acli.Form(ctx, successor)
+	if err != nil {
+		return ""
+	}
+	v := born.Snapshot.Lookup(store.SystemTTLKey)
+	if v == nil {
+		return ""
+	}
+	if d, err := store.ParseTTL(*v); err != nil || d <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s is born with system.ttl %s, the seat's lifetime: it is reaped that long after its birth unless the owner sets system.ttl 0 on it", ariaName(successor), *v)
+}
+
 func seatedSuccessorOf(ctx context.Context, acli *sdk.Angelus, source string) string {
 	listing, err := acli.ListGlobal(ctx)
 	if err != nil {
@@ -393,6 +456,11 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 		return r, r.fail("assert", err)
 	}
 	role, old := parties.role.ID, parties.predecessor
+	if plan.abdicationWritesLifetime() {
+		if err := lifetimeRefusal(ctx, acli, plan, old); err != nil {
+			return r, r.fail("assert", err)
+		}
+	}
 	r.Role, r.Predecessor, r.Mantra, r.OtherRoles = role, old.ID, old.Mantra, parties.otherRoles
 	if n := len(old.BoundPIDs); n > 0 && plan.ttl > 0 {
 		r.warn("%d shell(s) attend %s and hold it from the reap until they move", n, ariaName(old.ID))
@@ -436,6 +504,9 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 		}
 		out, err := acli.ForkWith(ctx, req)
 		if err != nil && req.Abdicates && strings.Contains(err.Error(), rpc.AbdicationNeedsTrunks) {
+			if lerr := lifetimeRefusal(ctx, acli, plan, old); lerr != nil {
+				return r, r.fail("fork", lerr)
+			}
 			r.warn("the daemon keeps no trunks, so %s was not retired in the fork: the succession meets the ordinary limits", ariaName(old.ID))
 			req.Abdicates, req.RetireTTL = false, 0
 			out, err = acli.ForkWith(ctx, req)
@@ -454,6 +525,9 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 		}
 		if moved := dressMovedRoute(ctx, acli, plan.dress, role, r.Successor); moved != "" {
 			r.warn("%s", moved)
+		}
+		if note := bornLifetimeNote(ctx, acli, r.Successor); note != "" {
+			r.warn("%s", note)
 		}
 	}
 
@@ -667,7 +741,7 @@ func runSucceed(plan succeedPlan, asJSON bool) error {
 		return fmt.Errorf("connect angelus: %w", err)
 	}
 	defer acli.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), succeedTimeout)
 	defer cancel()
 	progress := func(s string) {
 		if !asJSON {
@@ -696,11 +770,11 @@ func runSucceed(plan succeedPlan, asJSON bool) error {
 	return nil
 }
 
-const succeedPagerTimeout = 2 * time.Minute
+const succeedTimeout = 2 * time.Minute
 
 func (in *interactiveInput) commandSucceed(args []string) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), succeedPagerTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), succeedTimeout)
 		defer cancel()
 		msg, err := in.succeed(ctx, args)
 		if err != nil {

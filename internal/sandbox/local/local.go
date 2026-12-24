@@ -78,7 +78,7 @@ func (p Provider) Open(_ context.Context, spec sandbox.Spec) (sandbox.Sandbox, e
 		Workspace: spec.Workspace,
 		Cgroup:    cgroup,
 		Env:       MergeEnv(p.environ(), spec.Env),
-		Argv:      func(_, command string) []string { return []string{bashPath(), "-c", command} },
+		Argv:      func(_, command string) []string { return toolArgv(command) },
 		Files:     FS{},
 		Claims:    sandbox.Isolation{Provider: "local", Persistent: true},
 	})

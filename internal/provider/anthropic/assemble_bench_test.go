@@ -31,7 +31,7 @@ func BenchmarkAssembleBody(b *testing.B) {
 		b.Run("slice/"+strconv.Itoa(n), func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				perMessage, lts := provider.CollectRows(provider.TranslationRows(rows, 0))
+				perMessage, lts := provider.CollectRows(rowsAsSent(rows))
 				req, err := a.projectMessagesWithLTs(oneRowEach(perMessage), lts, snap, nil, 4096, false, "claude-opus-5")
 				if err != nil {
 					b.Fatal(err)
@@ -44,7 +44,7 @@ func BenchmarkAssembleBody(b *testing.B) {
 		b.Run("streamed/"+strconv.Itoa(n), func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
-				req, seq, err := a.projectRequest(provider.TranslationRows(rows, 0), snap, nil, 4096, false, "claude-opus-5")
+				req, seq, err := a.projectRequest(rowsAsSent(rows), snap, nil, 4096, false, "claude-opus-5")
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -70,7 +70,7 @@ func TestStreamedAssemblyDoesNotRetainTheConversation(t *testing.T) {
 	a := &Anthropic{Model: "claude-opus-5", ReminderRenderer: "tag"}
 
 	sliceLive := func() uint64 {
-		perMessage, lts := provider.CollectRows(provider.TranslationRows(rows, 0))
+		perMessage, lts := provider.CollectRows(rowsAsSent(rows))
 		req, err := a.projectMessagesWithLTs(oneRowEach(perMessage), lts, snap, nil, 4096, false, "claude-opus-5")
 		require.NoError(t, err)
 		w := &liveAtEnd{}
@@ -80,7 +80,7 @@ func TestStreamedAssemblyDoesNotRetainTheConversation(t *testing.T) {
 	}()
 
 	streamedLive := func() uint64 {
-		req, seq, err := a.projectRequest(provider.TranslationRows(rows, 0), snap, nil, 4096, false, "claude-opus-5")
+		req, seq, err := a.projectRequest(rowsAsSent(rows), snap, nil, 4096, false, "claude-opus-5")
 		require.NoError(t, err)
 		w := &liveAtEnd{}
 		require.NoError(t, bodyFuncSeq(req, seq)(w))
@@ -118,7 +118,7 @@ func (w *liveAtEnd) Write(p []byte) (int, error) {
 
 func bodyBytes(t *testing.T, a *Anthropic, rows arialog.Log[[]json.RawMessage], snap form.Snapshot) uint64 {
 	t.Helper()
-	req, seq, err := a.projectRequest(provider.TranslationRows(rows, 0), snap, nil, 4096, false, "claude-opus-5")
+	req, seq, err := a.projectRequest(rowsAsSent(rows), snap, nil, 4096, false, "claude-opus-5")
 	require.NoError(t, err)
 	c := &counter{}
 	require.NoError(t, bodyFuncSeq(req, seq)(c))
@@ -194,4 +194,17 @@ func padding(i int) string {
 		s = append(s, fmt.Sprintf("message %d payload ", i)...)
 	}
 	return string(s[:512])
+}
+
+func rowsAsSent(rows arialog.Log[[]json.RawMessage]) provider.RowSeq {
+	return func(yield func(json.RawMessage, uint64) bool) {
+		arialog.Scan(rows, 0, 0, func(e arialog.Entry[[]json.RawMessage]) bool {
+			for _, raw := range e.Payload {
+				if len(raw) > 0 && !yield(raw, e.FigaroLT) {
+					return false
+				}
+			}
+			return true
+		})
+	}
 }

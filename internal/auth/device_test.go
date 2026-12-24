@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -39,16 +40,16 @@ func TestDeviceFlowPollsThroughStandardErrors(t *testing.T) {
 	defer srv.Close()
 
 	cfg := DeviceCodeConfig{ClientID: "c", DeviceURL: srv.URL + "/device", TokenURL: srv.URL + "/token"}
-	tok, next, err := pollDeviceToken(cfg, "dc", time.Second)
+	tok, next, err := pollDeviceToken(context.Background(), cfg, "dc", time.Second)
 	if err != nil || tok.AccessToken != "" || next != time.Second {
 		t.Fatalf("pending poll: tok=%+v next=%v err=%v", tok, next, err)
 	}
-	tok, _, err = pollDeviceToken(cfg, "dc", time.Second)
+	tok, _, err = pollDeviceToken(context.Background(), cfg, "dc", time.Second)
 	if err != nil || tok.AccessToken != "granted" {
 		t.Fatalf("granted poll: tok=%+v err=%v", tok, err)
 	}
 
-	resp, err := postDeviceForm(cfg, cfg.DeviceURL, url.Values{"client_id": {"c"}})
+	resp, err := postDeviceForm(context.Background(), cfg, cfg.DeviceURL, url.Values{"client_id": {"c"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestDeviceFlowSlowDownBacksOff(t *testing.T) {
 		w.Write([]byte(`{"error":"slow_down"}`))
 	}))
 	defer srv.Close()
-	_, next, err := pollDeviceToken(DeviceCodeConfig{TokenURL: srv.URL}, "dc", 5*time.Second)
+	_, next, err := pollDeviceToken(context.Background(), DeviceCodeConfig{TokenURL: srv.URL}, "dc", 5*time.Second)
 	if err != nil || next != 10*time.Second {
 		t.Fatalf("next=%v err=%v, want 10s", next, err)
 	}
@@ -73,7 +74,7 @@ func TestDeviceFlowSurfacesDenial(t *testing.T) {
 		w.Write([]byte(`{"error":"access_denied","error_description":"user said no"}`))
 	}))
 	defer srv.Close()
-	_, _, err := pollDeviceToken(DeviceCodeConfig{TokenURL: srv.URL}, "dc", time.Second)
+	_, _, err := pollDeviceToken(context.Background(), DeviceCodeConfig{TokenURL: srv.URL}, "dc", time.Second)
 	if err == nil || !strings.Contains(err.Error(), "user said no") {
 		t.Fatalf("err = %v", err)
 	}
@@ -87,7 +88,7 @@ func TestDeviceFlowKeepsTheRefreshTokenAndLifetime(t *testing.T) {
 		w.Write([]byte(`{"token_type":"Bearer","scope":"https://cognitiveservices.azure.com/.default","expires_in":4532,"ext_expires_in":4532,"access_token":"eyA","refresh_token":"0.AR"}`))
 	}))
 	defer srv.Close()
-	tok, _, err := pollDeviceToken(DeviceCodeConfig{TokenURL: srv.URL}, "dc", time.Second)
+	tok, _, err := pollDeviceToken(context.Background(), DeviceCodeConfig{TokenURL: srv.URL}, "dc", time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

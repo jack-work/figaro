@@ -50,6 +50,7 @@ type promptSegment struct {
 	notice    bool
 	handoff   bool
 	delivery  string
+	handsFree bool
 }
 
 type event struct {
@@ -144,6 +145,7 @@ type Agent struct {
 	journal *journal
 	// turnFirstLT is the LT of the record that opened the current turn; zero between turns.
 	turnFirstLT uint64
+	rowsMemory  *provider.RowsMemory
 	streamCuts  int
 	lengthCuts  int
 	backend     store.Backend // nil = ephemeral
@@ -276,6 +278,7 @@ func NewAgent(cfg Config) *Agent {
 		agentSince:  now,
 		wokeBy:      cfg.WokeBy,
 		spool:       cfg.Spool,
+		rowsMemory:  &provider.RowsMemory{},
 		cancel:      cancel,
 		done:        make(chan struct{}),
 	}
@@ -652,9 +655,23 @@ func (a *Agent) quaEvent(ctx context.Context, req rpc.QuaRequest, sender, princi
 		evt.traces = []string{req.TraceParent}
 	}
 	if req.Text != "" || evt.entry {
-		evt.segments = []promptSegment{{sender: sender, principal: principal, text: req.Text}}
+		evt.segments = []promptSegment{{sender: sender, principal: principal, text: req.Text, handsFree: req.HandsFree && !provider.FigaroSender(sender)}}
 	}
 	return evt, nil
+}
+
+func spoken(e event) bool {
+	said := false
+	for _, s := range e.segments {
+		if s.text == "" {
+			continue
+		}
+		if !s.handsFree {
+			return false
+		}
+		said = true
+	}
+	return said
 }
 
 // promptIDs is the id plus every id folded into it: the set a turn stamp must cover.
@@ -677,11 +694,12 @@ func (a *Agent) QueuedPrompts(carriers bool) (string, []rpc.QueuedPrompt) {
 			continue
 		}
 		out = append(out, rpc.QueuedPrompt{
-			ID:     it.ID,
-			Text:   it.Text,
-			State:  it.State,
-			At:     it.At,
-			Merged: it.Merged,
+			ID:        it.ID,
+			Text:      it.Text,
+			State:     it.State,
+			At:        it.At,
+			Merged:    it.Merged,
+			HandsFree: it.HandsFree,
 		})
 	}
 	return snap.Epoch, out
@@ -745,12 +763,13 @@ func (a *Agent) Hangup(disposition rpc.QueueDisposition) rpc.InterruptResponse {
 		for _, e := range a.inbox.DrainUserPrompts() {
 			e.ack(LogAppend{Err: errDroppedBeforeAppend})
 			resp.Queue = append(resp.Queue, rpc.QueuedPrompt{
-				ID:     e.id,
-				Text:   e.text,
-				State:  rpc.QueueStateQueued,
-				At:     e.at,
-				Merged: e.merged,
-				Form:   e.form,
+				ID:        e.id,
+				Text:      e.text,
+				State:     rpc.QueueStateQueued,
+				At:        e.at,
+				Merged:    e.merged,
+				Form:      e.form,
+				HandsFree: spoken(e),
 			})
 		}
 		resp.Cleared = true
@@ -953,6 +972,7 @@ func (a *Agent) runWithRecovery(ctx context.Context) {
 		default:
 		}
 
+		a.rowsMemory = &provider.RowsMemory{}
 		a.mu.Lock()
 		a.figLog = a.newLog()
 		a.journal = a.newJournal(a.figLog)

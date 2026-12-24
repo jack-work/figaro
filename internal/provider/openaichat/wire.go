@@ -136,6 +136,7 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 				if r := provider.SenderReminder(c.Sender); r != "" && c.Text != "" {
 					text = joinText(text, r)
 				}
+				text = joinText(text, provider.HandsFreeLabel(c))
 				text = joinText(text, provider.Prose(c.Text))
 				spoke = spoke || c.Text != ""
 			case message.ContentToolResult:
@@ -181,6 +182,7 @@ func encodeMessage(msg message.Message, blocks bool, reminders []string) ([]chat
 		for _, r := range reminders {
 			text = joinText(text, r)
 		}
+		text = joinText(text, provider.HandsFreeGuidance(msg))
 		out := results
 		if text != "" {
 			content, err := textContent(text, blocks)

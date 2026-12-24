@@ -52,6 +52,7 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer x.Close()
 	type pending struct {
 		channel, dir string
 		log          *log.Log
@@ -66,13 +67,11 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 		if _, serr := os.Stat(dir); os.IsNotExist(serr) {
 			continue
 		} else if serr != nil {
-			x.Close()
 			return "", serr
 		}
 		dirs = append(dirs, dir)
 		chLog, lerr := ch.Log()
 		if lerr != nil {
-			x.Close()
 			return "", fmt.Errorf("xwal: detach %q channel %q: %w", node, c.Name, lerr)
 		}
 		base := chLog.ForkBase()
@@ -91,11 +90,9 @@ func (t *Trunks) absorbForDetach(node string) (string, error) {
 	}
 	for _, p := range absorb {
 		if err := absorbPrefix(p.dir, p.log, p.base, p.initial, x.codec); err != nil {
-			x.Close()
 			return "", fmt.Errorf("xwal: detach %q channel %q: %w", node, p.channel, err)
 		}
 	}
-	x.Close()
 
 	for _, dir := range dirs {
 		if err := writeForkMarker(dir, 1); err != nil {

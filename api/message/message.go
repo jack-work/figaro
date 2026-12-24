@@ -145,6 +145,8 @@ type Content struct {
 
 	Delivery string `json:"delivery,omitempty"`
 
+	HandsFree bool `json:"hands_free,omitempty"`
+
 	Signature string `json:"signature,omitempty"`
 }
 
@@ -208,6 +210,11 @@ type Message struct {
 func TextContent(text string) Content {
 	return Content{Type: ContentProse, Text: text}
 }
+
+const (
+	ResumeSender     = "angelus"
+	SuccessionSender = "figaro"
+)
 
 // SenderText with an empty sender serializes byte-identically to TextContent.
 func SenderText(sender, text string) Content {

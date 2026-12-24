@@ -1031,19 +1031,12 @@ func ttlShortened(before, after form.Snapshot) bool {
 	if !ok {
 		return false
 	}
-	now, err := store.ParseTTL(lifetimeText(raw))
-	if err != nil || now <= 0 {
-		return false
+	was := ""
+	if held, ok := before.Get(store.SystemTTLKey); ok {
+		was = lifetimeText(held)
 	}
-	was, ok := before.Get(store.SystemTTLKey)
-	if !ok {
-		return true
-	}
-	old, err := store.ParseTTL(lifetimeText(was))
-	if err != nil {
-		return false
-	}
-	return old <= 0 || now <= old
+	shortens, err := form.LifetimeShortens(was, lifetimeText(raw))
+	return err == nil && shortens
 }
 
 func lifetimeText(raw json.RawMessage) string {

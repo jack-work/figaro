@@ -40,7 +40,7 @@ func FromMap(m map[string]json.RawMessage) Snapshot {
 	sort.Strings(keys)
 	var t ptree
 	for _, k := range keys {
-		t = t.setPath(strings.Split(k, "."), NewValue(append(json.RawMessage(nil), m[k]...)))
+		t = t.setPathOwned(strings.Split(k, "."), NewValue(append(json.RawMessage(nil), m[k]...)))
 	}
 	return Snapshot{t: t, raw: &rawBox{}}
 }
@@ -498,11 +498,11 @@ func (p *jsonTree) object() (ptree, error) {
 			if err != nil {
 				return ptree{}, err
 			}
-			t = ptree{root: setEntry(t.root, &node{key: key, kids: kids, branch: true})}
+			t = ptree{root: setEntryOwned(t.root, &node{key: key, kids: kids, branch: true})}
 		} else {
 			start := p.i
 			p.value()
-			t = ptree{root: setEntry(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
+			t = ptree{root: setEntryOwned(t.root, &node{key: key, value: NewValue(p.b[start:p.i:p.i])})}
 		}
 		p.space()
 		if p.at(',') {

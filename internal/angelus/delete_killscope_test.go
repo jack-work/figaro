@@ -15,6 +15,7 @@ import (
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/angelus"
+	"github.com/jack-work/figaro/internal/figaro/wire"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/jkrpc"
 )
@@ -107,16 +108,21 @@ func TestADeleteKillsTheBoxedSessionsOfEveryFigaroItTakes(t *testing.T) {
 func TestADeleteIsRefusedWhileTheBoxOfAFigaroItTakesCannotBeRead(t *testing.T) {
 	for _, c := range []struct {
 		name   string
-		broken func(root, child string) string
+		broken func(root, child, form string) string
 		req    func(root string) rpc.KillRequest
 	}{
-		{"kill -r --now, the root unreadable", func(root, _ string) string { return root }, func(root string) rpc.KillRequest {
+		{"kill -r --now, the root unreadable", func(root, _, _ string) string { return root }, func(root string) rpc.KillRequest {
 			return rpc.KillRequest{FigaroID: root, Recursive: true, Now: true}
 		}},
-		{"kill -r --now, the child unreadable", func(_, child string) string { return child }, func(root string) rpc.KillRequest {
+		{"kill -r --now, the child unreadable", func(_, child, _ string) string { return child }, func(root string) rpc.KillRequest {
 			return rpc.KillRequest{FigaroID: root, Recursive: true, Now: true}
 		}},
-		{"kill -r with a grace, the child unreadable", func(_, child string) string { return child }, func(root string) rpc.KillRequest {
+		{"kill -r with a grace, the child unreadable", func(_, child, _ string) string { return child }, func(root string) rpc.KillRequest {
+			return rpc.KillRequest{FigaroID: root, Recursive: true, GraceMS: time.Hour.Milliseconds()}
+		}},
+		// The grace writes a mark on each it takes, so one that cannot be
+		// read must stop it before the first.
+		{"kill -r with a grace, a form under it unreadable", func(_, _, form string) string { return form }, func(root string) rpc.KillRequest {
 			return rpc.KillRequest{FigaroID: root, Recursive: true, GraceMS: time.Hour.Milliseconds()}
 		}},
 	} {
@@ -126,18 +132,28 @@ func TestADeleteIsRefusedWhileTheBoxOfAFigaroItTakesCannotBeRead(t *testing.T) {
 			r := newRigProviding(t, defaultPolicy, fmt.Sprintf("[sandbox.boxes.judge]\nexec = %q\n", k.sock),
 				func(string, provider.Knobs) (provider.Provider, error) { return &mockProviderForIntegration{}, nil },
 				angelus.ReadsFormsThrough(fault))
+			if err := wire.Install(r.backend.Store(), t.TempDir(), wire.Capabilities{Trunks: true}); err != nil {
+				t.Fatal(err)
+			}
 			root, err := r.create(asOwner(), "judged")
 			if err != nil {
 				t.Fatal(err)
 			}
 			child := ariasFork(t, r, root.FigaroID)
-			fault.Break(c.broken(root.FigaroID, child))
+			form, _, err := r.backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.backend.HierarchyEngine().WriteDrawn(map[string]string{form: root.FigaroID}, nil); err != nil {
+				t.Fatal(err)
+			}
+			fault.Break(c.broken(root.FigaroID, child, form))
 			_, err = killAs(r, c.req(root.FigaroID))
 			fault.Heal()
 			if err == nil || !strings.Contains(err.Error(), "cannot be read") {
 				t.Fatalf("delete while a taken figaro's box cannot be read = %v, want refused", err)
 			}
-			for _, id := range []string{root.FigaroID, child} {
+			for _, id := range []string{root.FigaroID, child, form} {
 				if absent(r, id) || reapedIn(t, r, id) {
 					t.Errorf("a refused delete took %s", id)
 				}
@@ -150,6 +166,30 @@ func TestADeleteIsRefusedWhileTheBoxOfAFigaroItTakesCannotBeRead(t *testing.T) {
 			}
 			if got := k.scopes(); !slices.Contains(got, root.FigaroID) || !slices.Contains(got, child) {
 				t.Errorf("control: the healed delete killscoped %v", got)
+			}
+		})
+	}
+}
+
+// A form that stands by itself runs nothing, so no box holds sessions of it.
+// It can be killed when it cannot be read, or a damaged one could never be.
+func TestAnUnboundFormThatCannotBeReadCanBeKilled(t *testing.T) {
+	for name, now := range map[string]bool{"kill": false, "kill --now": true} {
+		t.Run(name, func(t *testing.T) {
+			fault := angelus.NewFormFault(nil)
+			r := newRigProviding(t, defaultPolicy, "",
+				func(string, provider.Knobs) (provider.Provider, error) { return &mockProviderForIntegration{}, nil },
+				angelus.ReadsFormsThrough(fault))
+			id, _, err := r.backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fault.Break(id)
+			if _, err := killAs(r, rpc.KillRequest{FigaroID: id, Now: now}); err != nil {
+				t.Fatalf("an unbound form that cannot be read: %v", err)
+			}
+			if !absent(r, id) {
+				t.Fatal("the form is still there")
 			}
 		})
 	}

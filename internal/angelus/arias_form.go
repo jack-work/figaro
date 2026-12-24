@@ -979,7 +979,7 @@ func ariasSnapshot(rows []rpc.FigaroInfoResponse, peers, more int) form.Snapshot
 }
 
 func snapshotOf(keys map[string]json.RawMessage) form.Snapshot {
-	return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, keys, nil))
+	return form.FromMap(keys)
 }
 
 func flatten(layout map[string]*ariasRow, top map[string]json.RawMessage) map[string]json.RawMessage {

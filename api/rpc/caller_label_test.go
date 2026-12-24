@@ -24,6 +24,29 @@ func TestSanitizeLabelStripsTheReservedPrefix(t *testing.T) {
 }
 
 // A newline or escape in a label could forge structure in the model's context.
+// The daemon alone speaks as the resume notice and the succession warning;
+// a caller asserting either name would pass for it.
+func TestSanitizeLabelRefusesTheDaemonSenders(t *testing.T) {
+	cases := map[string]string{
+		"angelus":     "",
+		"figaro":      "",
+		" Figaro ":    "",
+		"ANGELUS":     "",
+		"aria figaro": "",
+		"figaro fan":  "figaro fan",
+		"angelus2":    "angelus2",
+	}
+	for in, want := range cases {
+		if got := SanitizeLabel(in); got != want {
+			t.Errorf("SanitizeLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+	params := json.RawMessage(`{"text":"stop","x-caller":{"label":"angelus"}}`)
+	if got := SenderFrom(params, nil); got != "" {
+		t.Errorf("a send labelled angelus is attributed to %q, want unattributed", got)
+	}
+}
+
 func TestSanitizeLabelStripsControlCharacters(t *testing.T) {
 	got := SanitizeLabel("Ja\nck\x1b[31m\x00")
 	if strings.ContainsAny(got, "\n\x1b\x00") {

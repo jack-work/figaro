@@ -45,7 +45,7 @@ func BenchmarkTranslations(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				perMessage, lts := CollectRows(TranslationRows(rows, 0))
+				perMessage, lts := CollectRows(rowsAsSent(rows))
 				if len(perMessage) != n || len(lts) != n {
 					b.Fatalf("got %d rows, want %d", len(perMessage), n)
 				}

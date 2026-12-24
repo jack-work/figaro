@@ -26,7 +26,10 @@ func (h *handlers) refuseCastPlacement(ctx context.Context, method, id string, p
 	}
 	snap, err := h.angelus.Backend.FormState(roleID)
 	if err != nil {
-		return nil
+		if _, known := h.angelus.Backend.NodeLink(roleID); !known {
+			return nil
+		}
+		return fmt.Errorf("placement: who holds %s cannot be read: %w", roleID, err)
 	}
 	holder := snap.Lookup("target-aria")
 	if holder == nil || *holder == "" || *holder == id {

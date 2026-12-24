@@ -171,7 +171,7 @@ func TestAStudyEndedAtAMoveIsNotShownDeadWhenItsFormComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	told := lastLT(t, src, w)
+	told := newestLT(t, src, w)
 	if _, err := dst.ApplyForm(a, returnPatch(map[string]string{"away": `"on-b"`})); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestAStudyEndedAtAMoveIsNotShownDeadWhenItsFormComesBack(t *testing.T) {
 	}
 }
 
-func lastLT(t *testing.T, be *store.XwalBackend, w string) uint64 {
+func newestLT(t *testing.T, be *store.XwalBackend, w string) uint64 {
 	t.Helper()
 	log, err := be.OpenFigIR(w)
 	if err != nil {

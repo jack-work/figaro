@@ -123,3 +123,28 @@ func TestFlushFailureKeepsPendingAndRetriesCleanly(t *testing.T) {
 		t.Fatalf("read 3: %d bytes, %v", len(got), err)
 	}
 }
+
+// A retired hot store is flushed at every return, so the flush of a log with
+// nothing in its buffer must not go to its files. Without them it would panic.
+func TestASyncWithNothingInTheBufferTouchesNoFile(t *testing.T) {
+	l, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Write(1, []byte(`{"i":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	files := l.inner
+	l.inner = nil
+	err = l.Sync()
+	l.inner = files
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

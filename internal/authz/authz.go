@@ -360,14 +360,20 @@ func Enforce(p *Policies) Policy {
 			return Deny("%s has no verb, so no policy can allow it", r.Method)
 		}
 		figaro, dropped := r.Identity.FigaroID, false
-		if (r.Endpoint == EndpointBox || r.Endpoint == EndpointHost) && !p.pinnedToBox(r.Subject, figaro) {
-			if box, _ := BoxOf(r.Subject.Principal); r.Endpoint == EndpointBox && verb != rpc.VerbNone && p.claimRequiredIn(box) {
-				if figaro == "" {
-					return Deny("%s: box %s's endpoint takes only calls that name their figaro (sandbox.boxes.%s.figaro_claim = \"required\")", r.Method, box, box)
-				}
-				return Deny("%s: figaro %s does not run in box %s, whose endpoint takes only calls that name one that does (sandbox.boxes.%s.figaro_claim = \"required\")", r.Method, figaro, box, box)
+		if r.Endpoint == EndpointBox || r.Endpoint == EndpointHost {
+			pinned, unread := p.pinnedToBox(r.Subject, figaro)
+			if unread {
+				return Deny("%s: the form of figaro %s cannot be read, so nobody can say which box it runs in; ask again", r.Method, figaro)
 			}
-			figaro, dropped = "", figaro != ""
+			if !pinned {
+				if box, _ := BoxOf(r.Subject.Principal); r.Endpoint == EndpointBox && verb != rpc.VerbNone && p.claimRequiredIn(box) {
+					if figaro == "" {
+						return Deny("%s: box %s's endpoint takes only calls that name their figaro (sandbox.boxes.%s.figaro_claim = \"required\")", r.Method, box, box)
+					}
+					return Deny("%s: figaro %s does not run in box %s, whose endpoint takes only calls that name one that does (sandbox.boxes.%s.figaro_claim = \"required\")", r.Method, figaro, box, box)
+				}
+				figaro, dropped = "", figaro != ""
+			}
 		}
 		if figaro != "" && p.dropsClaim(r.Endpoint, figaro, r.Method) {
 			figaro, dropped = "", true
@@ -519,17 +525,20 @@ func poolNamed(params json.RawMessage) (string, error) {
 	return req.Pool, nil
 }
 
-func (p *Policies) pinnedToBox(s jkauthz.Subject, figaro string) bool {
+func (p *Policies) pinnedToBox(s jkauthz.Subject, figaro string) (pinned, unread bool) {
 	box, ok := BoxOf(s.Principal)
 	if !ok || figaro == "" {
-		return false
+		return false, false
 	}
 	m, _ := p.schema.Selectors.(selectors)
 	if m.facts == nil {
-		return false
+		return false, false
 	}
 	held, read := m.facts.SandboxOf(figaro)
-	return read && held == box
+	if !read {
+		return false, p.holdsFigaro(figaro)
+	}
+	return held == box, false
 }
 
 func allowedByAnother(view FigaroView, r Request, refused rpc.Verb, res Resource) bool {

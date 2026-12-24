@@ -171,10 +171,16 @@ func encodeMessage(msg message.Message, reminders []string) ([]Content, error) {
 				if sr := provider.SenderReminder(c.Sender); sr != "" {
 					parts = append(parts, Part{Text: sr})
 				}
+				if l := provider.HandsFreeLabel(c); l != "" {
+					parts = append(parts, Part{Text: l})
+				}
 				parts = append(parts, Part{Text: provider.Prose(c.Text)})
 			}
 		}
 		parts = placeReminders(parts, reminders)
+		if g := provider.HandsFreeGuidance(msg); g != "" {
+			parts = placeReminders(parts, []string{g})
+		}
 		parts = resultsFirstParts(parts)
 		if len(parts) == 0 {
 			return nil, nil

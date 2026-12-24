@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 	"sort"
-	"sync/atomic"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -15,7 +14,6 @@ type treeLog[T any] struct {
 	key   func(arialog.Entry[T]) uint64
 
 	seedOnAppend bool
-	verified     atomic.Bool
 	cache        *fwtree.Cache[arialog.Entry[T]]
 	lineage      func() []fwtree.Ref
 	node         string
@@ -291,7 +289,7 @@ func clipToBracket[T any](rows []arialog.Entry[T], from, to uint64, key func(ari
 
 func (l *treeLog[T]) Len() int { return l.inner.Len() }
 
-func (l *treeLog[T]) VerifyOnce() bool { return l.verified.CompareAndSwap(false, true) }
+func (l *treeLog[T]) Extent() (arialog.Extent[T], error) { return arialog.ExtentOf(l.inner) }
 
 func (l *treeLog[T]) ReadFrom(figaroLT uint64, n int) []arialog.Entry[T] {
 	if figaroLT == 0 {

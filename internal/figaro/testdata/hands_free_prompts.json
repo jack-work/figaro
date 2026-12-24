@@ -1,0 +1,18 @@
+[
+  {"name": "A1 spoken alone", "sends": [{"text": "what's next on the list", "hands_free": true, "principal": "user:1000"}],
+   "blocks": [{"text": "what's next on the list", "hands_free": true}], "spoken": true},
+  {"name": "A2 typed alone", "sends": [{"text": "run the tests", "principal": "user:1000"}],
+   "blocks": [{"text": "run the tests"}], "spoken": false},
+  {"name": "A3 spoken then typed merge into two blocks", "sends": [{"text": "add milk", "hands_free": true, "principal": "user:1000"}, {"text": "and eggs", "principal": "user:2000"}],
+   "blocks": [{"text": "add milk", "hands_free": true}, {"text": "and eggs"}], "spoken": false},
+  {"name": "A4 typed then spoken merge into two blocks", "sends": [{"text": "and eggs", "principal": "user:2000"}, {"text": "add milk", "hands_free": true, "principal": "user:1000"}],
+   "blocks": [{"text": "and eggs"}, {"text": "add milk", "hands_free": true}], "spoken": false},
+  {"name": "A5 same principal still two blocks", "sends": [{"text": "add milk", "hands_free": true, "principal": "user:1000"}, {"text": "and eggs", "principal": "user:1000"}],
+   "blocks": [{"text": "add milk", "hands_free": true}, {"text": "and eggs"}], "spoken": false},
+  {"name": "two spoken sends fold into one spoken block", "sends": [{"text": "add milk", "hands_free": true, "principal": "user:1000"}, {"text": "and eggs", "hands_free": true, "principal": "user:1000"}],
+   "blocks": [{"text": "add milk\n\nand eggs", "hands_free": true}], "spoken": true},
+  {"name": "A12 respool keeps the flag", "respool": true, "sends": [{"text": "add milk", "hands_free": true, "principal": "user:1000"}, {"text": "and eggs", "principal": "user:1000"}],
+   "blocks": [{"text": "add milk", "hands_free": true}, {"text": "and eggs"}], "spoken": false},
+  {"name": "A12 respool of a spoken send alone", "respool": true, "sends": [{"text": "add milk", "hands_free": true, "principal": "user:1000"}],
+   "blocks": [{"text": "add milk", "hands_free": true}], "spoken": true}
+]

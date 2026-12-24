@@ -22,6 +22,7 @@ import (
 	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/peer"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/internal/troupe"
@@ -590,4 +591,102 @@ func TestAStartRewritesALedgerStoredUnderTheRetiredKey(t *testing.T) {
 		require.Contains(t, s, `"endpoint":`)
 		require.NotContains(t, s, `"door":`)
 	}
+}
+
+// A start that cannot read the ledger for a moment must leave it alone: it
+// may hold the only copy of the entries.
+func TestALedgerThatCannotBeReadIsKeptForTheNextStart(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 directory")
+	}
+	for name, tc := range map[string]struct {
+		what       func(node, pointer, storeDir string) string
+		beforeOpen bool
+	}{
+		"its channel does not open": {what: func(node, _, storeDir string) string { return filepath.Join(storeDir, "form", node) }},
+		"its node is not known, for the marker is unread": {beforeOpen: true,
+			what: func(node, _, storeDir string) string { return filepath.Join(storeDir, "ir", node, ".node") }},
+		"the file that names it is unread": {beforeOpen: true, what: func(_, pointer, _ string) string { return pointer }},
+	} {
+		t.Run(name, func(t *testing.T) { ledgerKeptWhileUnread(t, tc.what, tc.beforeOpen) })
+	}
+}
+
+func ledgerKeptWhileUnread(t *testing.T, what func(node, pointer, storeDir string) string, beforeOpen bool) {
+	root := newEstateRoot(t)
+	n := newLedgerNode(t, root)
+	pointer := filepath.Join(string(n.dir()), "ledger.form")
+	named := func() string {
+		raw, err := os.ReadFile(pointer)
+		require.NoError(t, err)
+		return strings.TrimSpace(string(raw))
+	}
+	m := n.start()
+	revoked, err := troupe.SignRevoke(root.key, "estate", "node-x", time.Now())
+	require.NoError(t, err)
+	_, err = m.Merge(revoked)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(storedEntries(t, n)) == 2 }, 3*time.Second, 10*time.Millisecond)
+	want, id := storedEntries(t, n), named()
+	shut := what(nodeOf(t, n.storeDir, id), pointer, n.storeDir)
+	mode, err := os.Stat(shut)
+	require.NoError(t, err)
+	n.halt()
+
+	if !beforeOpen {
+		n.open()
+	}
+	require.NoError(t, os.Chmod(shut, 0))
+	t.Cleanup(func() { _ = os.Chmod(shut, mode.Mode()) })
+	if beforeOpen {
+		n.open()
+	}
+	loaded, err := config.Load(n.cfgDir)
+	require.NoError(t, err)
+	a := angelus.New(angelus.Config{RuntimeDir: t.TempDir(), Backend: n.backend})
+	require.NoError(t, admitLocal(a, loaded.Config.Authz))
+	require.NoError(t, federateIn(context.Background(), a, loaded, n.stateDir), "the whole daemon stops for it")
+	require.NotNil(t, a.Peers)
+	require.Empty(t, a.Peers.Nodes())
+	require.IsNotType(t, m, a.Peers)
+	require.NoError(t, n.backend.Close())
+	require.NoError(t, os.Chmod(shut, mode.Mode()))
+	require.Equal(t, id, named(), "another ledger took its place")
+
+	n.start()
+	require.Equal(t, id, named())
+	require.Equal(t, want, storedEntries(t, n))
+}
+
+func nodeOf(t *testing.T, storeDir, id string) string {
+	t.Helper()
+	markers, err := filepath.Glob(filepath.Join(storeDir, "ir", "*", ".node"))
+	require.NoError(t, err)
+	for _, m := range markers {
+		raw, err := os.ReadFile(m)
+		require.NoError(t, err)
+		if slices.Contains(strings.Split(string(raw), "\n"), "trunk="+id) {
+			return filepath.Base(filepath.Dir(m))
+		}
+	}
+	t.Fatalf("no node of %s", id)
+	return ""
+}
+
+func TestALedgerWhoseFormIsGoneIsMintedAnew(t *testing.T) {
+	n := newLedgerNode(t, newEstateRoot(t))
+	n.start()
+	pointer := filepath.Join(string(n.dir()), "ledger.form")
+	before, err := os.ReadFile(pointer)
+	require.NoError(t, err)
+	n.halt()
+	n.open()
+	require.NoError(t, hierarchytest.Of(n.backend).Remove(strings.TrimSpace(string(before)), false))
+	require.NoError(t, n.backend.Close())
+
+	m := n.start()
+	after, err := os.ReadFile(pointer)
+	require.NoError(t, err)
+	require.NotEqual(t, string(before), string(after))
+	require.Len(t, m.Entries(), 1)
 }

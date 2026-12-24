@@ -366,13 +366,14 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 			}
 			return nil
 		},
-		AriaID:    a.id,
-		FigLog:    a.figLog,
-		Snapshot:  snap,
-		Form:      a.formAccessor(),
-		Studies:   a.studyAccessors(),
-		Tools:     a.toolDefs(snap),
-		MaxTokens: a.formInt("system.max_tokens"),
+		AriaID:     a.id,
+		FigLog:     a.figLog,
+		Snapshot:   snap,
+		Form:       a.formAccessor(),
+		Studies:    a.studyAccessors(),
+		Tools:      a.toolDefs(snap),
+		MaxTokens:  a.formInt("system.max_tokens"),
+		RowsMemory: a.rowsMemory,
 	}
 	sendDone := make(chan error, 1)
 	started := time.Now()
@@ -876,13 +877,14 @@ func senderRuns(segments []promptSegment) []message.Content {
 		if seg.text == "" {
 			continue
 		}
-		if n := len(out); n > 0 && seg.delivery == "" && out[n-1].Delivery == "" && out[n-1].Sender == seg.sender && out[n-1].Principal == seg.principal {
+		if n := len(out); n > 0 && seg.delivery == "" && out[n-1].Delivery == "" && out[n-1].HandsFree == seg.handsFree && out[n-1].Sender == seg.sender && out[n-1].Principal == seg.principal {
 			out[n-1].Text += "\n\n" + seg.text
 			continue
 		}
 		c := message.SenderText(seg.sender, seg.text)
 		c.Principal = seg.principal
 		c.Delivery = seg.delivery
+		c.HandsFree = seg.handsFree
 		out = append(out, c)
 	}
 	return out

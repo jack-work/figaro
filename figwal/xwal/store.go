@@ -29,6 +29,7 @@ type StoreOptions struct {
 	Genesis     []byte
 	MintTrunkID func(kind string, taken func(prefix string) bool) string
 	Progress    func()
+	Derived     func(channel string) bool
 }
 
 type Store struct {
@@ -301,6 +302,7 @@ func (o StoreOptions) config() Config {
 		Genesis:           o.Genesis,
 		MintTrunkID:       o.MintTrunkID,
 		progress:          o.Progress,
+		Derived:           o.Derived,
 	}
 	opaque, unkeyed := nameSet(o.Opaque), nameSet(o.Unkeyed)
 	seen := map[string]bool{o.Main: true}

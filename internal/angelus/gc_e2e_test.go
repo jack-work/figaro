@@ -38,11 +38,21 @@ type gcRig struct {
 // would then choose.
 func newGCRig(t *testing.T) gcRig {
 	t.Helper()
+	return newGCRigOver(t, nil)
+}
+
+func newGCRigOver(t *testing.T, over func(*store.XwalBackend) store.Backend) gcRig {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(dir+"/outfits", 0o700))
 	require.NoError(t, os.WriteFile(dir+"/outfits/mock.toml", []byte("[system]\nprovider = \"mock\"\nmodel = \"mock-model\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(dir+"/config.toml", []byte("default_outfit = \"mock\"\n[memory]\nkeepalive_minutes = 0\n"), 0o600))
-	withSpool := func(a *angelus.Angelus, _ *store.XwalBackend) { a.Spool = figaro.NewSpool(dir + "/spool") }
+	withSpool := func(a *angelus.Angelus, b *store.XwalBackend) {
+		a.Spool = figaro.NewSpool(dir + "/spool")
+		if over != nil {
+			a.Backend = over(b)
+		}
+	}
 	a, acli, ctx, hs := daemonWithHandlers(t, dir, withSpool)
 	return gcRig{a: a, acli: acli, ctx: ctx, hs: hs, dir: dir}
 }
@@ -256,6 +266,24 @@ func TestEveryHoldKeepsAMatch(t *testing.T) {
 			require.Equal(t, id, k.HeldBy)
 		})
 	}
+}
+
+// system.keep stands on the form. While that cannot be read nobody knows
+// whether the figaro may go, so it stays.
+func TestGCKeepsAFigaroWhoseFormCannotBeRead(t *testing.T) {
+	var fault *angelus.FormFault
+	r := newGCRigOver(t, func(b *store.XwalBackend) store.Backend { fault = angelus.NewFormFault(b); return fault })
+	id := idleSince(t, r.a, r.acli, r.ctx, 40*24*time.Hour)
+	sel := rpc.GCSelector{OlderMS: month.Milliseconds()}
+	require.Equal(t, []string{id}, chosen(planGC(t, r.a, r.acli, r.ctx, sel)), "control: it is chosen while its form can be read")
+
+	fault.Break(id)
+	plan := planGC(t, r.a, r.acli, r.ctx, sel)
+	fault.Heal()
+	require.Empty(t, plan.Candidates)
+	k, ok := keptFor(plan, id)
+	require.True(t, ok, "not listed as kept: %+v", plan.Kept)
+	require.Contains(t, k.Why, "its form cannot be read")
 }
 
 func keyPatch(key string, v any) *form.Patch {

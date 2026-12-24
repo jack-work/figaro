@@ -577,6 +577,11 @@ figaro provider logout copilot     remove figaro's copy
 with no flow (`openrouter`, `gateway`) asks for an API key and seals it into
 `providers/<name>.toml` as `AGE-ENC[...]`.
 
+A device-code sign-in asks for its answer after 10, 20 and 40 seconds and then
+every 30, or at the provider's own interval when that is longer. It shows the
+time left and stops by itself when the code ends, after ten minutes at most.
+Start it again to get a new code.
+
 `ls` lists sources in the order above, so the first is the one in use. `copilot`
 is the exception: unless `token_mode = "direct"`, it uses only the credential
 hush holds, and its other sources are what would be handed to hush again the

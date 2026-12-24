@@ -84,6 +84,9 @@ type stampedLog struct {
 
 func (l *stampedLog) Read() []arialog.Entry[message.Message] { return l.entries }
 func (l *stampedLog) Len() int                               { return len(l.entries) }
+func (l *stampedLog) PeekTail() (arialog.Entry[message.Message], bool) {
+	return l.entries[len(l.entries)-1], true
+}
 func (l *stampedLog) ReadFrom(from uint64, limit int) []arialog.Entry[message.Message] {
 	var out []arialog.Entry[message.Message]
 	for _, e := range l.entries {

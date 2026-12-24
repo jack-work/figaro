@@ -84,7 +84,7 @@ func TestADeviceFlowPollErrorArrivesQuoted(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(body)
 		}))
-		_, _, err := pollDeviceToken(DeviceCodeConfig{ClientID: "c", TokenURL: srv.URL}, "dc", time.Second)
+		_, _, err := pollDeviceToken(context.Background(), DeviceCodeConfig{ClientID: "c", TokenURL: srv.URL}, "dc", time.Second)
 		srv.Close()
 		assertNoRawControl(t, err)
 	}

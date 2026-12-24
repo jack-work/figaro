@@ -1229,23 +1229,36 @@ type xwalFormLog struct {
 	backend *XwalBackend
 	ariaID  string
 	base    uint64
+	baseErr error
 }
 
+var errFormStartLost = errors.New("the state this form starts from cannot be read")
+
 func (l *xwalFormLog) Base() FormBase {
-	l.base = 0
+	base, err := l.readBase()
+	l.base, l.baseErr = base.Version, err
+	return base
+}
+
+func (l *xwalFormLog) readBase() (FormBase, error) {
 	xw, err := l.backend.store.openNode(l.ariaID)
 	if err != nil {
-		return FormBase{}
+		return FormBase{}, err
 	}
 	defer xw.Close()
+	if err := xw.OpenChannel(chanForm); err != nil {
+		return FormBase{}, err
+	}
 	_, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
-		return FormBase{}
+		return FormBase{}, nil
 	}
 	var out FormBase
-	header, segBase, err := xw.SegmentHeaderAt(chanForm, last)
-	if err == nil && segBase > 1 && len(header) > 0 {
-		if snap, seqs, err := decodeFormWatermark(header); err == nil {
+	header, segBase, headerErr := xw.SegmentHeaderAt(chanForm, last)
+	if headerErr == nil && segBase > 1 && len(header) > 0 {
+		var snap form.Snapshot
+		var seqs map[string]uint64
+		if snap, seqs, headerErr = decodeFormWatermark(header); headerErr == nil {
 			out = FormBase{Snapshot: snap, Version: segBase - 1, Seqs: seqs}
 		}
 	}
@@ -1261,8 +1274,7 @@ func (l *xwalFormLog) Base() FormBase {
 			out = FormBase{Snapshot: snap, Version: c.Version, Seqs: seqs}
 		}
 	}
-	l.base = out.Version
-	return out
+	return out, headerErr
 }
 
 func (l *xwalFormLog) checkpointDir() string {
@@ -1347,7 +1359,10 @@ func (l *xwalFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) er
 	if first == 0 && last > 0 {
 		first = 1
 	}
-	if from == 0 && l.base > 0 {
+	if from == 0 {
+		if floor := xw.ChannelFloor(chanForm); floor > l.base {
+			return errors.Join(fmt.Errorf("%w, and the records up to %d are gone: %w", errFormStartLost, floor, disk.ErrCompacted), l.baseErr)
+		}
 		from = l.base + 1
 	}
 	if from > first {

@@ -7,6 +7,8 @@ import (
 
 	"github.com/jack-work/hush/managed"
 
+	"github.com/jack-work/figaro/internal/auth"
+	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/cli"
 	"github.com/jack-work/figaro/internal/daemon"
 )
@@ -19,6 +21,7 @@ func main() {
 		return
 	}
 
+	auth.KeepTokenCooldownsIn(filepath.Join(boot.StateDir(), "token-cooldown"))
 	name := filepath.Base(os.Args[0])
 	if name == "figarod" || os.Getenv("_FIGARO_DAEMON") == "1" || (len(os.Args) > 1 && os.Args[1] == "--angelus") {
 		daemon.Run()

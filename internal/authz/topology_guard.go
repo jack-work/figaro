@@ -409,10 +409,7 @@ func (g TopologyGuard) rehomes(p hierarchy.Plan) error {
 		if !p.Op.Deletes() || m.Tree != hierarchy.Drawn {
 			return fmt.Errorf("a re-home rides only a delete, in the drawn tree: %s", m.Node)
 		}
-		if m.To == "" || g.Placement == nil {
-			continue
-		}
-		if !hierarchy.Fits(g.Placement, m.Node, m.To) {
+		if g.Placement != nil && !m.Fits(g.Placement) {
 			return fmt.Errorf("%s may not be re-homed under %s: another sandbox or a nearer deadline", m.Node, m.To)
 		}
 	}

@@ -49,39 +49,12 @@ func (t *Trunks) removeStumpLocked(name string) error {
 }
 
 func (t *Trunks) StumpHead(name string) (*XWAL, error) {
-	releaseLineage := t.holdLineageHead("stump:" + name)
-	if err := beginRootBorrow(t.registryRoot, t); err != nil {
-		releaseLineage()
-		return nil, err
-	}
-	if err := t.ensureCurrentTopology(); err != nil {
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
-		return nil, err
-	}
-	t.mu.RLock()
-	n := t.node(name)
-	if n == nil || n.Kind != "loadout" {
-		t.mu.RUnlock()
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
-		return nil, fmt.Errorf("xwal: no stump %q", name)
-	}
-	x, release, err := t.borrowHotUntracked([]string{name})
-	t.mu.RUnlock()
-	if err != nil {
-		endRootBorrow(t.registryRoot, t)
-		releaseLineage()
-		return nil, err
-	}
-	view := x.sharedView(release, func() {
-		endRootBorrow(t.registryRoot, t)
-	}, t.retireRootHotPreservingValidation)
-	view.releaseLineage = releaseLineage
-	view.borrowRoot = t.registryRoot
-	view.borrowOwner = t
-	view.afterRelease = t.finishCloseIfDrained
-	return view, nil
+	return t.viewNode("stump:"+name, func() (string, error) {
+		if n := t.node(name); n == nil || n.Kind != "loadout" {
+			return "", fmt.Errorf("xwal: no stump %q", name)
+		}
+		return name, nil
+	})
 }
 
 func (t *Trunks) SpawnUnderStump(name string) (TrunkID, error) {

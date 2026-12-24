@@ -106,7 +106,7 @@ func (a *Anthropic) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error
 		return nil, fmt.Errorf("anthropic open translator log: %w", err)
 	}
 	if !a.invalidateIfStale(s) {
-		return nil, fmt.Errorf("anthropic translator log invalidation failed")
+		return nil, fmt.Errorf("anthropic: %w", provider.ErrRowsUnchecked)
 	}
 	a.cache = s
 	return s, nil
@@ -178,9 +178,11 @@ func apiErrorMessage(status int, body []byte) string {
 	return fmt.Sprintf("HTTP %d: %s", status, string(body))
 }
 
+const thinkingBoundElsewhere = "The block is bound to a different conversation"
+
 var imageTooBig = regexp.MustCompile(`image exceeds [0-9.]+ MB maximum: [0-9]+ bytes > ([0-9]+) bytes`)
 
-func refusalOf(status int, body []byte, err error) error {
+func (a *Anthropic) refusalOf(status int, body []byte, err error) error {
 	if status != http.StatusBadRequest {
 		return err
 	}
@@ -192,6 +194,9 @@ func refusalOf(status int, body []byte, err error) error {
 	}
 	if json.Unmarshal(body, &parsed) != nil || parsed.Error.Type != "invalid_request_error" {
 		return err
+	}
+	if strings.Contains(parsed.Error.Message, thinkingBoundElsewhere) {
+		return &provider.ThinkingRefused{Err: err}
 	}
 	m := imageTooBig.FindStringSubmatch(parsed.Error.Message)
 	if m == nil {
@@ -632,6 +637,9 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 				if r := provider.SenderReminder(c.Sender); r != "" && c.Text != "" {
 					blocks = append(blocks, nativeBlock{Type: "text", Text: r})
 				}
+				if l := provider.HandsFreeLabel(c); l != "" {
+					blocks = append(blocks, nativeBlock{Type: "text", Text: l})
+				}
 				blocks = append(blocks, nativeBlock{Type: "text", Text: provider.Prose(c.Text)})
 			case message.ContentImage:
 				if _, claimed := toolImages[c.ToolCallID]; claimed && c.ToolCallID != "" {
@@ -660,6 +668,7 @@ func (a *Anthropic) renderMessage(msg message.Message, prevSnap *form.Snapshot) 
 		reminders := append(patchBlocks, provider.StudyReminderTexts(msg, bound)...)
 		reminders = append(reminders, provider.ForkReminderTexts(msg, bound)...)
 		blocks = placeReminders(blocks, provider.JoinReminders(reminders))
+		blocks = placeReminders(blocks, provider.HandsFreeGuidance(msg))
 		if len(blocks) == 0 {
 			return nativeMessage{}, false
 		}
@@ -931,7 +940,13 @@ func countCacheMarkers(req nativeRequest) int {
 	return n
 }
 
-func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
+func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
+	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
+		return a.send(ctx, in, bus)
+	})
+}
+
+func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provider.Bus) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if a.SendFigaroID {
 		ctx = provider.WithFigaroID(ctx, in.AriaID)
@@ -998,7 +1013,7 @@ func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provide
 		if resp.StatusCode != http.StatusOK {
 			errBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			return nil, refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
+			return nil, a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
 		}
 		return resp, nil
 	}
@@ -1068,7 +1083,13 @@ func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 
 type TransportFn func(ctx context.Context, body *provider.RequestBody, header http.Header) (*http.Response, error)
 
-func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) (err error) {
+func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) error {
+	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
+		return a.sendWithTransport(ctx, in, bus, oauth, fn)
+	})
+}
+
+func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) (err error) {
 	ctx = wirelog.WithAria(ctx, in.AriaID)
 	if dir := in.Snapshot.Lookup("system.environment.figaro_wire_dir"); dir != nil && *dir != "" {
 		ctx = wirelog.WithLogging(ctx, in.AriaID, *dir)
@@ -1120,7 +1141,7 @@ func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput
 		if resp.StatusCode == http.StatusConflict {
 			return fmt.Errorf("%s: HTTP 409 rejection", label)
 		}
-		return refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
+		return a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
 	}
 
 	return a.land(a.drainSSE(ctx, resp.Body, model, bus))(label, bus)
@@ -1182,7 +1203,7 @@ func (a *Anthropic) resolveModel(snap form.Snapshot) string {
 }
 
 func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage], form provider.Form, studies map[string]provider.Form) (provider.RowSeq, error) {
-	if _, err := provider.CatchUp(provider.CatchUpConfig{
+	seq, err := provider.RequestRows(provider.CatchUpConfig{
 		Context:     ctx,
 		Log:         figLog,
 		Translator:  rows,
@@ -1190,6 +1211,7 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 		Studies:     studies,
 		Fingerprint: a.Fingerprint(),
 		Provider:    a.Name(),
+		Channel:     a.CacheNamespace,
 		Encode:      a.encode,
 		Phase:       provider.TracePhases(ctx),
 		ReportEncodeError: func(lt uint64, err error) {
@@ -1199,14 +1221,11 @@ func (a *Anthropic) catchUp(ctx context.Context, figLog arialog.Log[message.Mess
 			slog.Error("anthropic write row", "flt", lt, "err", err)
 		},
 		ReportStopped: provider.LogCatchUpStopped(a.Name()),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("anthropic catch up: %w", err)
 	}
-	to, ok := provider.TranslationTail(rows)
-	if !ok {
-		return nil, nil
-	}
-	return provider.TranslationRows(rows, to), nil
+	return seq, nil
 }
 
 const sseReadTimeout = 5 * time.Minute

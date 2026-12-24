@@ -183,6 +183,9 @@ func (b *XwalBackend) headState(key string) (form.Snapshot, bool) {
 		return form.Snapshot{}, false
 	}
 	defer xw.Close()
+	if err := xw.OpenChannel(chanForm); err != nil {
+		return form.Snapshot{}, false
+	}
 	_, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return form.Snapshot{}, true

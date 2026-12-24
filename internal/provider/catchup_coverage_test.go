@@ -4,22 +4,12 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/arialog"
 )
-
-// freshHandle is a reopened log: the once-per-handle hole check fires again
-// over the same rows.
-type freshHandle struct {
-	*arialog.MemLog[[]json.RawMessage]
-	verified atomic.Bool
-}
-
-func (l *freshHandle) VerifyOnce() bool { return l.verified.CompareAndSwap(false, true) }
 
 func countingConfig(log arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage], calls *int) CatchUpConfig {
 	cfg := catchUpTestConfig(log, rows)
@@ -31,8 +21,7 @@ func countingConfig(log arialog.Log[message.Message], rows arialog.Log[[]json.Ra
 	return cfg
 }
 
-// Coverage is a count, not a derivation: a complete channel opened afresh
-// costs no encode.
+// Coverage is a count, not a derivation: a complete channel costs no encode.
 func TestACleanCatchUpEncodesNothing(t *testing.T) {
 	log := arialog.NewMemLog[message.Message]()
 	rows := arialog.NewMemLog[[]json.RawMessage]()
@@ -51,7 +40,7 @@ func TestACleanCatchUpEncodesNothing(t *testing.T) {
 	}
 
 	calls = 0
-	stats, err := CatchUp(countingConfig(log, &freshHandle{MemLog: rows}, &calls))
+	stats, err := CatchUp(countingConfig(log, rows, &calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +79,11 @@ func TestEmptyEncodesOwnEmptyRows(t *testing.T) {
 			t.Fatalf("row %d: payload=%d hash=%q, want an empty stamped row", r.FigaroLT, len(r.Payload), r.FigaroHash)
 		}
 	}
-	for range TranslationRows(rows, 0) {
+	for range rowsAsSent(rows) {
 		t.Fatal("an empty row reached the send path")
 	}
 
-	second, err := CatchUp(countingConfig(log, &freshHandle{MemLog: rows}, new(int)))
+	second, err := CatchUp(countingConfig(log, rows, new(int)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,5 +144,18 @@ func TestAnEmptyRowCommitsNoCursor(t *testing.T) {
 	}
 	if got := strings.Join(rendered[2], " "); got != "k3 k4 k5 k6" {
 		t.Fatalf("the empty entry's window did not ride the next row: got %q, all %v", got, rendered)
+	}
+}
+
+func rowsAsSent(rows arialog.Log[[]json.RawMessage]) RowSeq {
+	return func(yield func(json.RawMessage, uint64) bool) {
+		arialog.Scan(rows, 0, 0, func(e arialog.Entry[[]json.RawMessage]) bool {
+			for _, raw := range e.Payload {
+				if len(raw) > 0 && !yield(raw, e.FigaroLT) {
+					return false
+				}
+			}
+			return true
+		})
 	}
 }

@@ -18,6 +18,8 @@ import (
 
 const entriesKey = "entries"
 
+var errLedgerUnread = errors.New("the troupe ledger cannot be read")
+
 type ledgerForm struct {
 	backend store.Backend
 	troupe  string
@@ -39,11 +41,14 @@ func (f *ledgerForm) Load() ([]troupe.Entry, error) {
 		return nil, f.mint()
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errLedgerUnread, err)
 	}
 	f.id = strings.TrimSpace(string(raw))
 	snap, err := f.backend.FormState(f.id)
 	if err != nil {
+		if gone, unsure := f.vanished(); !gone {
+			return nil, errors.Join(fmt.Errorf("%w: form %s, named in %s: %w", errLedgerUnread, f.id, f.idFile, err), unsure)
+		}
 		slog.Warn("troupe ledger form is gone; minting another, peers will refill it", "form", f.id, "err", err)
 		return nil, f.mint()
 	}
@@ -65,6 +70,17 @@ func (f *ledgerForm) Load() ([]troupe.Entry, error) {
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+func (f *ledgerForm) vanished() (bool, error) {
+	if f.id == "" {
+		return true, nil
+	}
+	b, ok := f.backend.(interface{ Vanished(id string) (bool, error) })
+	if !ok {
+		return false, nil
+	}
+	return b.Vanished(f.id)
 }
 
 func (f *ledgerForm) mint() error {
