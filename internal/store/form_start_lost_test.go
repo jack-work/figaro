@@ -97,6 +97,43 @@ func TestAFormWithoutItsStartOpensOnlyFromAllItsRecords(t *testing.T) {
 	}
 }
 
+// The scan of the roles starts where the form does. Without that start it
+// must not answer from the records that are left.
+func TestARoleWithoutItsStartIsNotScannedAsNoRole(t *testing.T) {
+	for name, trimmed := range map[string]bool{"every record is kept": false, "the records before are gone": true} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			b, err := NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			role, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{targetAriaKey: json.RawMessage(`"holder"`)}, nil))
+			require.NoError(t, err)
+			patchBoard(t, b, role, 0, 160)
+			if trimmed {
+				done, err := b.RetainForms(context.Background(), false, 0)
+				require.NoError(t, err)
+				require.Len(t, done, 1)
+			}
+			node, ok := b.store.trunks.HeadNode(role)
+			require.True(t, ok)
+			require.NoError(t, b.Close())
+			require.NoError(t, os.RemoveAll(checkpointDirOf(root, role)))
+			spoilLastHeader(t, filepath.Join(root, chanForm, node))
+
+			b, err = NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			defer b.Close()
+			forms, err := b.ScanRoleForms()
+			if trimmed {
+				require.ErrorIs(t, err, errFormStartLost)
+				require.ErrorContains(t, err, role)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "holder", forms[role])
+		})
+	}
+}
+
 func spoilLastHeader(t *testing.T, dir string) {
 	t.Helper()
 	segs, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
