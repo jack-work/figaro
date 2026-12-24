@@ -268,7 +268,7 @@ var errUnreadableForm = errors.New("the form cannot be opened")
 func (b *XwalBackend) sealing(id string, seal func(*Form) (bool, error)) (bool, error) {
 	for {
 		f, err := b.form(id)
-		if isTheWholeStores(err) {
+		if IsTheWholeStores(err) {
 			return false, err
 		}
 		if err != nil {

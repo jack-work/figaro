@@ -16,12 +16,12 @@ var errNotWritten = errors.New("the store takes no write")
 
 var stopsAnOpen = []error{errNotWritten, ErrFormUnavailable, syscall.ENOSPC, syscall.EDQUOT, syscall.EROFS, syscall.EMFILE, syscall.ENFILE, ErrClosed, context.Canceled}
 
-func isTheWholeStores(err error) bool {
+func IsTheWholeStores(err error) bool {
 	return slices.ContainsFunc(stopsAnOpen, func(whole error) bool { return errors.Is(err, whole) })
 }
 
 func passOver(step, id string, err error) error {
-	if err == nil || isTheWholeStores(err) {
+	if err == nil || IsTheWholeStores(err) {
 		return err
 	}
 	slog.Error("opening the store: one figaro or form cannot be read and is passed over; the open goes on",

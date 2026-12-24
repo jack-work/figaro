@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jack-work/jkauthz"
@@ -290,6 +292,12 @@ type unreadForm struct {
 	err error
 }
 
+func (u unreadForm) damaged() bool {
+	var path *fs.PathError
+	var errno syscall.Errno
+	return !store.IsTheWholeStores(u.err) && !errors.As(u.err, &path) && !errors.As(u.err, &errno)
+}
+
 func (h *handlers) rolesHeldBy(id string) (out []heldRole, unread []unreadForm) {
 	b := h.angelus.Backend
 	for _, f := range b.Forms() {
@@ -388,8 +396,8 @@ func (h *handlers) beginSuccession(ctx context.Context, e figaro.TurnEnd) {
 	}
 	rec := successionRecord{Old: e.ID, Phase: successionHandoff}
 	roles, unread := h.rolesHeldBy(e.ID)
-	maps.DeleteFunc(h.succ.told[e.ID], func(id string, _ time.Time) bool { return !slices.Contains(unreadIDs(unread), id) })
-	if waits := slices.DeleteFunc(slices.Clone(unread), func(u unreadForm) bool { return h.heldLongEnough(e.ID, u.id) }); len(waits) > 0 {
+	h.succ.forgetWhatReads(e.ID, unread)
+	if waits := slices.DeleteFunc(slices.Clone(unread), func(u unreadForm) bool { return h.heldLongEnough(e.ID, u) }); len(waits) > 0 {
 		h.putOffSuccession(ctx, e.ID, r, waits)
 		return
 	}
@@ -489,6 +497,10 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 	}
 	roles, unread := h.rolesHeldBy(rec.Old)
 	for _, u := range unread {
+		if store.IsTheWholeStores(u.err) {
+			h.failSuccession(ctx, rec, fmt.Sprintf("the store cannot read its forms now: %s", withoutPath(u.err)))
+			return
+		}
 		if h.indexedRoleTarget(u.id) == rec.Old || slices.Contains(rec.Roles, u.id) {
 			h.failSuccession(ctx, rec, fmt.Sprintf("role %s cannot be read: %s", u.id, u.err))
 			return
@@ -867,37 +879,91 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 }
 
 func (h *handlers) putOffSuccession(ctx context.Context, old string, r store.Retirement, waits []unreadForm) {
-	slog.Error("succession put off to the end of the next turn", "aria", old, "unread", unreadIDs(waits), "err", waits[0].err)
-	news := slices.DeleteFunc(slices.Clone(waits), func(u unreadForm) bool { _, told := h.succ.told[old][u.id]; return told })
+	slog.Error("succession put off to the end of the next turn", "aria", old, "unread", len(waits), "first", waits[0].id, "err", waits[0].err)
+	news := h.succ.tellOnce(old, waits)
 	if len(news) == 0 {
 		return
-	}
-	if h.succ.told[old] == nil {
-		h.succ.told[old] = map[string]time.Time{}
-	}
-	for _, u := range news {
-		h.succ.told[old][u.id] = h.succ.now()
 	}
 	h.pageSuccession(ctx, old, r, fmt.Sprintf(
 		"figaro %s reached its context threshold and could not start to hand over, for these forms cannot be read:%s\n"+
 			"It asks again at the end of each turn. Its own board and a form known as its role hold it until they read again; any other form holds it for an hour and is passed over then. "+
-			"The way out: restore the form (figaro doctor quarantine ls), or kill it if it is not needed. This is said once for each form.", old, describeUnread(news)))
+			"While the store as a whole cannot open its files, nothing is passed over. This is said once.", old, describeUnread(news)))
 }
 
-func (h *handlers) heldLongEnough(old, formID string) bool {
-	since, told := h.succ.told[old][formID]
-	return told && h.indexedRoleTarget(formID) != old && h.succ.now().Sub(since) >= successionUnreadHold
+func (s *successions) tellOnce(old string, waits []unreadForm) (news []unreadForm) {
+	if s.told[old] == nil {
+		s.told[old] = map[string]time.Time{}
+	}
+	for _, u := range waits {
+		key := tellingOf(u)
+		if _, told := s.told[old][key]; !told {
+			s.told[old][key] = s.now()
+			news = append(news, u)
+		}
+	}
+	return news
 }
 
-const passedOverNote = "If one of them was a role of the predecessor, it still points there and wants a cast to the successor. The way out: restore the form (figaro doctor quarantine ls), or kill it if it is not needed."
+func (s *successions) forgetWhatReads(old string, unread []unreadForm) {
+	maps.DeleteFunc(s.told[old], func(key string, _ time.Time) bool {
+		return !slices.ContainsFunc(unread, func(u unreadForm) bool { return key == u.id || key == tellingOf(u) })
+	})
+}
+
+func withoutPath(err error) error {
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		return errno
+	}
+	return err
+}
+
+const theWholeStore = "the store"
+
+func tellingOf(u unreadForm) string {
+	if store.IsTheWholeStores(u.err) {
+		return theWholeStore
+	}
+	return u.id
+}
+
+func (h *handlers) heldLongEnough(old string, u unreadForm) bool {
+	since, told := h.succ.told[old][u.id]
+	return told && !store.IsTheWholeStores(u.err) && h.indexedRoleTarget(u.id) != old && h.succ.now().Sub(since) >= successionUnreadHold
+}
+
+const (
+	passedOverNote  = "If one of them was a role of the predecessor, it still points there and wants a cast to the successor."
+	namedUnreadMost = 5
+)
 
 func describeUnread(unread []unreadForm) string {
 	var b strings.Builder
+	named, more, storeSaid := 0, 0, false
 	for _, u := range unread {
-		fmt.Fprintf(&b, "\n- %s: %s", u.id, u.err)
-		if strings.HasPrefix(u.id, "@") {
-			fmt.Fprintf(&b, " (figaro kill %s)", u.id)
+		if store.IsTheWholeStores(u.err) {
+			if !storeSaid {
+				fmt.Fprintf(&b, "\n- the store as a whole cannot open its files now: %s. No form is damaged by that.", withoutPath(u.err))
+			}
+			storeSaid = true
+			continue
 		}
+		if named == namedUnreadMost {
+			more++
+			continue
+		}
+		named++
+		fmt.Fprintf(&b, "\n- %s: %s.", u.id, u.err)
+		switch {
+		case !strings.HasPrefix(u.id, "@"):
+		case u.damaged():
+			fmt.Fprintf(&b, " Look at it first: figaro state show --id %s; if it is broken, restore or kill it.", u.id)
+		default:
+			b.WriteString(" Its file could not be read; that says nothing about the form itself.")
+		}
+	}
+	if more > 0 {
+		fmt.Fprintf(&b, "\n- and %d more", more)
 	}
 	return b.String()
 }

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1146,7 +1148,7 @@ func TestASuccessionStopsOnlyForAnUnreadRoleOfItsOwn(t *testing.T) {
 			require.NotEqual(t, old, r.holder(forms["own"]))
 			if tc.atTheMint == "plain" {
 				next := r.hs.SuccessorOf(old)
-				r.eventually(func() bool { return strings.Contains(r.heard(next), "figaro kill "+plain) }, "the successor does not hear what was passed over")
+				r.eventually(func() bool { return strings.Contains(r.heard(next), "figaro state show --id "+plain) }, "the successor does not hear what was passed over")
 			}
 		})
 	}
@@ -1166,7 +1168,7 @@ func TestAFormNobodyKnowsAsARoleHoldsASuccessionForAnHour(t *testing.T) {
 	r.a.SeedRolesNow()
 	r.p.set(func() { r.p.holdFrom[old] = 1 })
 	atThreshold, told := r.turnEnd(old, false), time.Now()
-	named := func() int { return strings.Count(r.heard(king), "figaro kill "+plain) }
+	named := func() int { return strings.Count(r.heard(king), "figaro state show --id "+plain) }
 
 	fault.Break(plain)
 	r.hs.EndTurnAtForTest(told, atThreshold)
@@ -1174,7 +1176,11 @@ func TestAFormNobodyKnowsAsARoleHoldsASuccessionForAnHour(t *testing.T) {
 	r.eventually(func() bool { return named() == 1 }, "nobody was told")
 	r.hs.EndTurnAtForTest(told.Add(59*time.Minute), atThreshold)
 	require.Empty(t, r.hs.SuccessionPhase(old), "it did not wait for the hour")
+	fault.BreakWith(plain, fmt.Errorf("form %s: %w", plain, syscall.EMFILE))
 	r.hs.EndTurnAtForTest(told.Add(61*time.Minute), atThreshold)
+	require.Empty(t, r.hs.SuccessionPhase(old), "the hour was up while the store as a whole could not read")
+	fault.Break(plain)
+	r.hs.EndTurnAtForTest(told.Add(62*time.Minute), atThreshold)
 	require.Equal(t, "handoff", r.hs.SuccessionPhase(old), "one form that cannot be read holds the seat for good")
 	r.eventually(func() bool { return named() == 2 }, "nobody was told what was passed over")
 	require.Contains(t, r.heard(king), "it still points there and wants a cast")
@@ -1243,6 +1249,63 @@ func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
 	require.Equal(t, next, r.holder(role))
 	require.Equal(t, "0", r.key(next, "system.ttl"))
 	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+}
+
+// With no file handle left every form of the node that is not open fails to
+// read, healthy ones all of them. Whoever is told is a figaro that may act on
+// what it reads: it hears of the store once, and of no form and no command.
+func TestAStoreThatCannotOpenItsFilesNamesNoForm(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	role := r.role(old, map[string]any{"name": "warden"})
+	forms := []string{role}
+	for range 10 {
+		id, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+		require.NoError(t, err)
+		forms = append(forms, id)
+	}
+	r.a.SeedRolesNow()
+	r.p.set(func() { r.p.holdFrom[old] = 1 })
+	atThreshold, told := r.turnEnd(old, false), time.Now()
+	for _, id := range forms {
+		fault.BreakWith(id, fmt.Errorf("open /store/form/%s: %w", id, syscall.EMFILE))
+	}
+	pages := func() int { return strings.Count(r.heard(king), "could not start to hand over") }
+	r.hs.EndTurnAtForTest(told, atThreshold)
+	r.eventually(func() bool { return pages() == 1 }, "nobody was told")
+	for _, after := range []time.Duration{time.Minute, 2 * time.Hour} {
+		r.hs.EndTurnAtForTest(told.Add(after), atThreshold)
+		require.Empty(t, r.hs.SuccessionPhase(old), "%s: it went on past forms that are whole", after)
+	}
+	fault.Heal()
+	require.Contains(t, r.heard(king), syscall.EMFILE.Error())
+	require.NotContains(t, r.heard(king), "kill")
+	for _, id := range forms {
+		require.NotContains(t, r.heard(king), id)
+	}
+
+	r.hs.EndTurnAtForTest(told.Add(3*time.Hour), atThreshold)
+	require.Equal(t, "handoff", r.hs.SuccessionPhase(old))
+	require.Equal(t, 1, pages(), "the same was told again")
+	require.Empty(t, r.failed(old))
+}
+
+// Many damaged forms are not all listed.
+func TestAPageNamesFiveFormsAndTheNumberOfTheRest(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	for range 8 {
+		id, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+		require.NoError(t, err)
+		fault.Break(id)
+	}
+	r.hs.EndTurnForTest(r.turnEnd(old, false))
+	r.eventually(func() bool { return strings.Contains(r.heard(king), "and 3 more") }, "nobody was told")
+	require.Equal(t, 5, strings.Count(r.heard(king), "Look at it first"))
 }
 
 // The predecessor has to be awake to retire. One that cannot be woken in that

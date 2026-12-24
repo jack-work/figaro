@@ -137,7 +137,7 @@ func (b *XwalBackend) migrateOneForm(id, kind string, pending []FormMigration) (
 	}
 	var r formMigrated
 	f, release, err := b.openFormBriefly(id)
-	if isTheWholeStores(err) {
+	if IsTheWholeStores(err) {
 		return r, err
 	}
 	if err != nil {

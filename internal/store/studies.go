@@ -52,7 +52,7 @@ func (b *XwalBackend) scanDeclarations() declarations {
 			if !FormGone(err) {
 				d.unreadable = append(d.unreadable, n.ID)
 			}
-			if d.stopped == nil && isTheWholeStores(err) {
+			if d.stopped == nil && IsTheWholeStores(err) {
 				d.stopped = err
 			}
 			continue
