@@ -219,6 +219,11 @@ type buriedAsker interface {
 	Buried(id string) bool
 }
 
+func buriedIn(b store.Backend, id string) bool {
+	asker, ok := b.(buriedAsker)
+	return ok && asker.Buried(id)
+}
+
 func (h *handlers) nodesOnly(only map[string]bool, global bool) []store.NodeView {
 	buried, _ := h.angelus.Backend.(buriedAsker)
 	ids := make([]string, 0, len(only))

@@ -83,7 +83,7 @@ func (f storeFacts) SandboxOf(aria string) (string, bool) {
 
 func (f storeFacts) Ancestry(aria string) ([]string, bool) {
 	n, ok := f.backend.NodeLink(aria)
-	if !ok {
+	if !ok || buriedIn(f.backend, aria) {
 		return nil, false
 	}
 	out := []string{aria}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -82,6 +83,44 @@ func TestACastWaitsWhileTheRoleCannotBeRead(t *testing.T) {
 	}
 	if err := cast("@" + strings.Repeat("0", 32)); err != nil {
 		t.Fatalf("a role that is not known is not for this check: %v", err)
+	}
+}
+
+// What is deleted while somebody studies it stays, hidden. Its form gives no
+// answer for good, so nobody is told to ask again: a figaro like that is not
+// here, and a role like that is one nobody knows.
+func TestADeletedFormThatIsStillStudiedIsNotOneThatCannotBeRead(t *testing.T) {
+	b, studier := store.NewTestAria(t, "o", form.Build(form.Snapshot{}, nil, nil))
+	h := &handlers{angelus: &Angelus{Backend: b}}
+	role := mintForm(t, h, "name", `"seat"`)
+	_, figaro, err := b.Fork(studier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := storeFacts{backend: b}
+	if _, held := facts.Ancestry(figaro); !held {
+		t.Fatal("control: a figaro that lives here is held here")
+	}
+	for _, id := range []string{role, figaro} {
+		if _, err := b.StudyForm(studier, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := hierarchytest.Of(b).Remove(id, false); err != nil {
+			t.Fatal(err)
+		}
+		if !b.IsHusk(id) {
+			t.Fatalf("control: %s left nothing", id)
+		}
+	}
+	if chain, held := facts.Ancestry(figaro); held {
+		t.Errorf("a deleted figaro is held here, under %v", chain)
+	}
+	raw, err := json.Marshal(rpc.CastRequest{FormID: role})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.refuseCastPlacement(context.Background(), rpc.MethodCast, "someone", raw); err != nil {
+		t.Errorf("a cast into a deleted role: %v, want it left to the cast itself", err)
 	}
 }
 

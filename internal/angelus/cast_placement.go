@@ -26,7 +26,7 @@ func (h *handlers) refuseCastPlacement(ctx context.Context, method, id string, p
 	}
 	snap, err := h.angelus.Backend.FormState(roleID)
 	if err != nil {
-		if _, known := h.angelus.Backend.NodeLink(roleID); !known {
+		if _, known := h.angelus.Backend.NodeLink(roleID); !known || buriedIn(h.angelus.Backend, roleID) {
 			return nil
 		}
 		return fmt.Errorf("placement: who holds %s cannot be read: %w", roleID, err)
