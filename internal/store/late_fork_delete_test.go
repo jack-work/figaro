@@ -13,7 +13,9 @@ import (
 // A birth takes no lock, so a fork can come at any moment of a delete. Before
 // the bar it is born, and the delete, decided without it, refuses with nothing
 // sealed. After the bar it is refused and says why. Either way no living
-// figaro is left sealed and no fork that was answered is lost.
+// figaro is left sealed and no fork that was answered is lost. The two late
+// moments ask the store under the backend: the backend refuses a fork of a
+// sealed figaro by itself, and a birth past that look meets the bar alone.
 func TestAForkAtAnyMomentOfADeleteIsBornWholeOrRefused(t *testing.T) {
 	moments := []struct {
 		name string
@@ -72,6 +74,10 @@ func TestAForkAtAnyMomentOfADeleteIsBornWholeOrRefused(t *testing.T) {
 					}
 					asked = true
 					defer close(answered)
+					if m >= 3 {
+						late, _, _, forkErr = b.store.ForkWith(ids[shape.from], 0, birth("late"))
+						return
+					}
 					late, _, forkErr = b.ForkWith(ids[shape.from], 0, birth("late"))
 				}
 				written := make(chan struct{})
