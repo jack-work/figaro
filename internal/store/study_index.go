@@ -587,6 +587,7 @@ func (b *XwalBackend) inheritStudies(parent, child string) {
 func (b *XwalBackend) releaseStudies(ariaID string) {
 	declared, err := b.studiesOfBoundForm(ariaID)
 	if err != nil {
+		slog.Warn("purge: the studies cannot be read; the next pass takes the entries they left", "aria", ariaID, "err", err)
 		return
 	}
 	for _, source := range declared {
