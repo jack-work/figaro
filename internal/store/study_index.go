@@ -357,6 +357,7 @@ func (b *XwalBackend) retainStudy(source, studier string, from uint64) (added bo
 
 type pendingRetain struct {
 	source string
+	submit func() (*Form, Ticket, error)
 	form   *Form
 	ticket Ticket
 	added  bool
@@ -368,19 +369,31 @@ func (b *XwalBackend) submitRetain(source, studier string, from uint64) *pending
 	if r.err = checkIndexIDs(source, studier); r.err != nil {
 		return r
 	}
-	r.form, r.ticket, r.err = b.submitStudierWrite(source, registerDecision(studier, from, &r.added))
+	r.submit = func() (*Form, Ticket, error) {
+		return b.submitStudierWrite(source, registerDecision(studier, from, &r.added))
+	}
+	r.form, r.ticket, r.err = r.submit()
 	return r
 }
 
 func (r *pendingRetain) await() (bool, error) {
-	err := r.err
-	if err == nil {
-		_, err = r.form.AwaitWrite(context.Background(), r.ticket)
+	err := r.answer()
+	for errors.Is(err, ErrFormClosed) {
+		r.form, r.ticket, r.err = r.submit()
+		err = r.answer()
 	}
 	if errors.Is(err, errSourceGone) {
 		return false, fmt.Errorf("%s: no such form: %w", r.source, ErrFormSealed)
 	}
 	return r.added && err == nil, err
+}
+
+func (r *pendingRetain) answer() error {
+	if r.err != nil {
+		return r.err
+	}
+	_, err := r.form.AwaitWrite(context.Background(), r.ticket)
+	return err
 }
 
 func registerDecision(studier string, from uint64, added *bool) Decision {

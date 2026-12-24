@@ -433,9 +433,9 @@ func TestAStudyAndADeleteStartedTogetherNeverLeaveAGoneFormDeclared(t *testing.T
 	}
 }
 
-// The race above, held still: the delete buries the source as a husk, which
-// closes its form, while the refused study's drop waits in that form's queue.
-func TestARefusedStudyIsWithdrawnThoughTheHuskClosesTheFormUnderItsDrop(t *testing.T) {
+// The race above, held still: the source's form is closed while the refused
+// study's drop waits in its queue. The drop is asked of the reopened form.
+func TestARefusedStudyIsWithdrawnThoughItsFormIsClosedUnderTheDrop(t *testing.T) {
 	be, err := NewXwalBackend(t.TempDir(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -472,11 +472,12 @@ func TestARefusedStudyIsWithdrawnThoughTheHuskClosesTheFormUnderItsDrop(t *testi
 		refused <- err
 	}()
 	<-queued
-	be.buryAsHusk(src)
+	be.dropForm(src)
 	close(release)
 	if err := <-refused; !errors.Is(err, ErrSourceGoing) {
 		t.Fatalf("the study of a form being deleted: %v, want ErrSourceGoing", err)
 	}
+	be.buryAsHusk(src)
 	be.unmarkRemoving(going)
 	if snap, err := be.FormState(w); err != nil || slices.Contains(studiesOf(snap), src) {
 		t.Fatalf("the refused study left its declaration (%v)", err)
@@ -487,6 +488,45 @@ func TestARefusedStudyIsWithdrawnThoughTheHuskClosesTheFormUnderItsDrop(t *testi
 	be.CollectHusks()
 	if _, here := be.store.trunks.Kind(src); here {
 		t.Fatal("the husk nobody studies was not collected")
+	}
+}
+
+func TestARegisterWhoseFormIsClosedUnderItIsAskedAgain(t *testing.T) {
+	be, err := NewXwalBackend(t.TempDir(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { be.Close() })
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "source"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWatchers(t, be, 1)[0]
+	f, err := be.form(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, release := make(chan struct{}), make(chan struct{})
+	drainThrough(f, func([]*formWrite) {
+		close(queued)
+		<-release
+	})
+	added := make(chan bool, 1)
+	go func() {
+		fresh, err := be.retainStudy(src, w, 7)
+		if err != nil {
+			t.Errorf("the register: %v", err)
+		}
+		added <- fresh
+	}()
+	<-queued
+	be.dropForm(src)
+	close(release)
+	if !<-added {
+		t.Error("the register did not say that it added the studier")
+	}
+	if from, held := startOf(be, src, w); !held || from != 7 {
+		t.Fatalf("the source holds the studier %v from %d, want it from 7", held, from)
 	}
 }
 
