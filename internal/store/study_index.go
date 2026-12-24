@@ -619,33 +619,51 @@ func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) Stu
 		for _, id := range want[source] {
 			declared[strings.TrimPrefix(id, "@")] = id
 		}
-		b.reconcileSource(source, declared, starts, &audit)
+		if restored := b.reconcileSource(source, declared, starts, &audit); !restored || len(unreadable) > 0 {
+			continue
+		}
+		if err := b.clearUnreadable(source); err != nil {
+			slog.Warn("study index: rebuilt from the declarations and still marked unreadable", "form", source, "err", err)
+			continue
+		}
+		audit.Rebuilt++
 	}
 	return audit
 }
 
-func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) {
+func (b *XwalBackend) clearUnreadable(source string) error {
+	return b.studierWrite(source, b.unlessUnlinking(source, func(_, present form.Snapshot) (form.Patch, form.Patch, error) {
+		why, lost := present.Get(presentUnreadableKey)
+		if !lost {
+			return form.Patch{}, form.Patch{}, nil
+		}
+		return form.Patch{}, form.Build(form.Snapshot{}.SetPath(presentUnreadableKey, why), nil, []string{presentUnreadableKey}), nil
+	}))
+}
+
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) (restored bool) {
 	if err := checkIndexIDs(source); err != nil {
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
-		return
+		return false
 	}
 	id, live := b.studiedSource(source)
 	if !live {
 		b.forgetPresent(source)
-		return
+		return false
 	}
 	present, err := b.headPresentOf(id)
 	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
-		return
+		return false
 	}
-	if why, lost := present.Get(presentUnreadableKey); lost {
-		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", string(why))
+	why, restored := present.Get(presentUnreadableKey)
+	if restored {
+		slog.Warn("study index: unreadable, rebuilt from the declarations", "form", source, "err", string(why))
 	}
 	ix, err := studierEntries(present)
 	if err != nil {
 		slog.Warn("study index: unreadable, the floor stays as it was", "form", source, "err", err)
-		return
+		return false
 	}
 	held := map[string]bool{}
 	for studier, e := range ix.Studiers {
@@ -670,10 +688,12 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		}
 		if err := b.putStudyEntry(source, bare, StudyEntry{From: b.studyStartIn(starts, studier, id)}); err != nil {
 			slog.Warn("study index: a declared studier not indexed", "form", source, "aria", studier, "err", err)
+			restored = false
 			continue
 		}
 		audit.Added++
 	}
+	return restored
 }
 
 func (b *XwalBackend) forgetPresent(source string) {

@@ -195,9 +195,11 @@ func (b *XwalBackend) StudiersOfEach(ids []string) map[string][]string {
 	declared, _ := b.studiersBySource()
 	for _, id := range ids {
 		var of []string
-		if ix, err := b.keptStudyIndexOf(id); err == nil {
-			for s := range ix.Studiers {
-				of = append(of, sourceID(b, s))
+		if present, err := b.headPresentOf(id); err == nil {
+			if ix, err := studierEntries(present); err == nil {
+				for s := range ix.Studiers {
+					of = append(of, sourceID(b, s))
+				}
 			}
 		}
 		for _, s := range declared[strings.TrimPrefix(id, "@")] {
