@@ -3,11 +3,13 @@ package angelus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/store"
 )
 
 func mintRoleFor(t *testing.T, hs *Handlers, holder string) string {
@@ -55,6 +57,32 @@ func roleTarget(t *testing.T, hs *Handlers, role string) string {
 		return ""
 	}
 	return *v
+}
+
+// Who holds a role is read from its form. While that cannot be read the cast
+// waits; a role nobody knows is refused where it was, by the cast itself.
+func TestACastWaitsWhileTheRoleCannotBeRead(t *testing.T) {
+	fault := NewFormFault(store.NewTestBackend(t))
+	h := &handlers{angelus: &Angelus{Backend: fault}}
+	role := mintForm(t, h, "name", `"seat"`)
+	cast := func(role string) error {
+		raw, err := json.Marshal(rpc.CastRequest{FormID: role})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.refuseCastPlacement(context.Background(), rpc.MethodCast, "someone", raw)
+	}
+	fault.Break(role)
+	if err := cast(role); !errors.Is(err, errFormFault) || !strings.Contains(err.Error(), role) {
+		t.Fatalf("a cast into a role that cannot be read: %v", err)
+	}
+	fault.Heal()
+	if err := cast(role); err != nil {
+		t.Fatalf("a cast into a role nobody holds: %v", err)
+	}
+	if err := cast("@" + strings.Repeat("0", 32)); err != nil {
+		t.Fatalf("a role that is not known is not for this check: %v", err)
+	}
 }
 
 // Once a role has a holder, a labeled figaro that is neither the holder
