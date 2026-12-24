@@ -81,6 +81,11 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 	arriving := slices.Collect(maps.Keys(members))
 	b.doubtStudiersOf(arriving...)
 	for _, id := range arriving {
+		if _, here := b.store.trunks.Kind(id); !here {
+			b.dropHandle(id)
+			b.forgetReadable(id)
+			b.dropForm(id)
+		}
 		b.atRemoveStage(id, "arriving")
 	}
 	if err := g.Commit(digest); err != nil {
@@ -93,9 +98,6 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 	}
 	b.doubtStudiersOf(arriving...)
 	for id := range members {
-		b.dropHandle(id)
-		b.forgetReadable(id)
-		b.dropForm(id)
 		b.unbury(id)
 	}
 	for id, m := range decoded {

@@ -484,9 +484,17 @@ func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 			t.Fatal(err)
 		}
 		shipOutbound(t, out, g)
+		to.removeStage = func(arriving, stage string) {
+			to.mu.Lock()
+			defer to.mu.Unlock()
+			if _, resident := to.forms[id]; resident && arriving == id && stage == "arriving" {
+				t.Errorf("leg %d: the form it left is still in memory as it arrives, and dropping it later may close a new one", i+1)
+			}
+		}
 		if err := to.CommitImport(g, digest, out.Metas); err != nil {
 			t.Fatal(err)
 		}
+		to.removeStage = nil
 		opened := false
 		from.removeStage = func(moved, stage string) {
 			if moved == id && stage == "buried" {
