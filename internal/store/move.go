@@ -68,9 +68,23 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 		return err
 	}
 	for id, m := range decoded {
+		lives, err := b.store.trunks.Holds(id)
+		if err != nil {
+			return err
+		}
+		if lives {
+			mine, err := b.Meta(id)
+			if err != nil {
+				return err
+			}
+			if mine != nil {
+				decoded[id] = mine
+				continue
+			}
+		}
 		c := b.metaCache(id)
 		c.mu.Lock()
-		err := b.writeMetaRawLocked(id, c, m)
+		err = b.writeMetaRawLocked(id, c, m)
 		c.mu.Unlock()
 		if err != nil {
 			return err

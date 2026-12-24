@@ -95,7 +95,8 @@ func TestAFigarosRowsCanBeCleared(t *testing.T) {
 
 // Two imports of one figaro can be staged at once. The second to commit wrote
 // its metas first and was refused after, and the figaro that lives here had
-// the wrong minter, lifetime and counts from then on.
+// the wrong minter, lifetime and counts from then on. An import that landed
+// and is repeated must not put back what the sender knew either.
 func TestAnImportThatIsRefusedLeavesTheMetaOfTheFigaroThatLivesHere(t *testing.T) {
 	src, home := moveBackend(t), moveBackend(t)
 	outfit, err := src.CreateOutfit("o", message.Patch{})
@@ -134,14 +135,20 @@ func TestAnImportThatIsRefusedLeavesTheMetaOfTheFigaroThatLivesHere(t *testing.T
 	if err := imports[0].Admitted(); err != nil {
 		t.Errorf("the import that landed can not be repeated: %v", err)
 	}
+	if err := home.UpdateMeta(id, func(m *AriaMeta) { m.Mantra = "at home" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := home.CommitImport(imports[0], digest, out.Metas); err != nil {
+		t.Errorf("the import that landed, repeated: %v", err)
+	}
 	other := map[string]json.RawMessage{id: json.RawMessage(`{"mantra":"somebody else's"}`)}
 	if err := home.CommitImport(imports[1], digest, other); !errors.Is(err, xwal.ErrTrunkExists) {
 		t.Errorf("the second import: %v, want %v", err, xwal.ErrTrunkExists)
 	}
-	if m, err := home.Meta(id); err != nil || m == nil || m.Mantra != "moving" || m.TTLMS != 3600000 {
+	if m, err := home.Meta(id); err != nil || m == nil || m.Mantra != "at home" || m.TTLMS != 3600000 {
 		t.Errorf("the meta of the figaro that lives here is now %+v, %v", m, err)
 	}
-	if raw, err := os.ReadFile(home.metaPath(id)); err != nil || !strings.Contains(string(raw), `"moving"`) {
+	if raw, err := os.ReadFile(home.metaPath(id)); err != nil || !strings.Contains(string(raw), `"at home"`) {
 		t.Errorf("on disk it is %s, %v", raw, err)
 	}
 }
