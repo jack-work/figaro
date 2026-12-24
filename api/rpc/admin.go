@@ -311,14 +311,13 @@ type ResidentsResponse struct {
 }
 
 type QuarantineEntry struct {
-	Figaro       string   `json:"figaro"`
-	Node         string   `json:"node"`
-	Channel      string   `json:"channel"`
-	Segment      string   `json:"segment"`
-	Offset       int64    `json:"offset"`
-	Shared       []string `json:"shared,omitempty"`
-	Keeps        []string `json:"keeps,omitempty"`
-	HoldsDeletes bool     `json:"holds_deletes,omitempty"`
+	Figaro  string   `json:"figaro"`
+	Node    string   `json:"node"`
+	Channel string   `json:"channel"`
+	Segment string   `json:"segment"`
+	Offset  int64    `json:"offset"`
+	Shared  []string `json:"shared,omitempty"`
+	Keeps   []string `json:"keeps,omitempty"`
 }
 
 type QuarantineListResponse struct {

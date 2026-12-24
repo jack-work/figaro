@@ -77,9 +77,6 @@ func quarantineList(ctx context.Context, d quarantineEndpoint, o quarantineOpts)
 		if len(e.Keeps) > 0 {
 			fmt.Fprintf(o.Out, "  keeps the history of %s it studies until its form reads again or it is purged\n", strings.Join(e.Keeps, ", "))
 		}
-		if e.HoldsDeletes {
-			fmt.Fprintln(o.Out, "  while this form cannot be read, every delete keeps a husk and the husk collector waits; release it, or delete or purge this figaro")
-		}
 	}
 	return nil
 }

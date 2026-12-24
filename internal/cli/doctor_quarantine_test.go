@@ -66,7 +66,7 @@ func TestAQuarantineReleaseCutsOnlyOnExplicitConfirmation(t *testing.T) {
 type formQuarantineEndpoint struct{ fakeQuarantineEndpoint }
 
 func (f *formQuarantineEndpoint) QuarantineList(context.Context) (*rpc.QuarantineListResponse, error) {
-	return &rpc.QuarantineListResponse{Entries: []rpc.QuarantineEntry{{Figaro: "abc", Channel: "form", Segment: "/s/1.jsonl", Offset: 9, Keeps: []string{"@f00d"}, HoldsDeletes: true}, {Figaro: "gone", Channel: "form", Segment: "/s/2.jsonl", Offset: 3}}}, nil
+	return &rpc.QuarantineListResponse{Entries: []rpc.QuarantineEntry{{Figaro: "abc", Channel: "form", Segment: "/s/1.jsonl", Offset: 9, Keeps: []string{"@f00d"}}, {Figaro: "gone", Channel: "form", Segment: "/s/2.jsonl", Offset: 3}}}, nil
 }
 
 func TestAQuarantinedFormNamesTheStudyPinsItKeeps(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAQuarantinedFormNamesTheStudyPinsItKeeps(t *testing.T) {
 	if !strings.Contains(out.String(), "@f00d") {
 		t.Fatalf("a studier whose form cannot be read keeps its study pins, and the listing does not say which:\n%s", out.String())
 	}
-	if n := strings.Count(out.String(), "every delete keeps a husk"); n != 1 {
-		t.Fatalf("the hold on deletes is named %d times; only the live unreadable form holds them:\n%s", n, out.String())
+	if strings.Contains(out.String(), "husk") {
+		t.Fatalf("the listing says an unreadable form holds deletes, and a delete reads only its own studiers:\n%s", out.String())
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/config"
-	"github.com/jack-work/figaro/internal/hierarchy/hierarchytest"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -249,18 +248,5 @@ func TestAQuarantinedFormNamesTheStudiesItKeepsFromTheDaemonsOwnStore(t *testing
 	}
 	if !slices.ContainsFunc(e.Keeps, func(k string) bool { return strings.TrimPrefix(k, "@") == strings.TrimPrefix(src, "@") }) {
 		t.Fatalf("the unreadable form's entry does not name the study it keeps: %+v", e)
-	}
-	if !e.HoldsDeletes {
-		t.Fatalf("the unreadable form's entry does not say it holds deletes: %+v", e)
-	}
-	if err := hierarchytest.Of(be2).Remove(w, false); err != nil {
-		t.Fatal(err)
-	}
-	out, err = hs.Map[rpc.MethodQuarantineList](inProcess(context.Background()), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e, ok := entryOf(out); ok && e.HoldsDeletes {
-		t.Fatalf("a deleted unreadable form still says it holds deletes: %+v", e)
 	}
 }
