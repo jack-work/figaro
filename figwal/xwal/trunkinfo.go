@@ -229,6 +229,16 @@ func (t *Trunks) LightInfo(trunk TrunkID) (TrunkInfo, bool) {
 	return t.lightInfo(trunk, key), true
 }
 
+func (t *Trunks) Holds(trunk TrunkID) (bool, error) {
+	endRead, err := t.beginTrackedRead()
+	if err != nil {
+		return false, err
+	}
+	defer endRead()
+	_, ok := t.anchorOf(trunk)
+	return ok, nil
+}
+
 func (t *Trunks) Kind(trunk TrunkID) (string, bool) {
 	endRead, err := t.beginTrackedRead()
 	if err != nil {
