@@ -149,3 +149,30 @@ func TestModelsStumpIsNeverListed(t *testing.T) {
 		require.NotEqual(t, modelsStump, st.Name)
 	}
 }
+
+func TestACatalogWhoseChannelDoesNotOpenIsAnError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 directory")
+	}
+	root := t.TempDir()
+	be, err := NewXwalBackend(root, 0)
+	require.NoError(t, err)
+	f, err := be.ModelsForm()
+	require.NoError(t, err)
+	setModelsKey(t, f, "openai.refreshed_at", 1)
+	require.NoError(t, be.Close())
+
+	be, err = NewXwalBackend(root, 0)
+	require.NoError(t, err)
+	defer be.Close()
+	dir := filepath.Join(root, chanForm, modelsStump)
+	require.NoError(t, os.Chmod(dir, 0))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	_, err = openCompactingStumpLog(be.store, modelsStump)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.NoError(t, os.Chmod(dir, 0o755))
+	f, err = be.ModelsForm()
+	require.NoError(t, err)
+	snap, _ := f.Snapshot()
+	require.True(t, snap.Has("openai.refreshed_at"))
+}
