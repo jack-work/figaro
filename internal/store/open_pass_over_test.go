@@ -121,6 +121,14 @@ func TestTheUpgradeOpensOverOneDamagedFigaroOrForm(t *testing.T) {
 				declare(t, b, w, fx.live[0])
 				markConversation(t, b, w)
 			}},
+		{name: "the conversation of a studier whose studies are still a list", wantHusk: true,
+			damage: func(t *testing.T, b *XwalBackend, fx legacyFixture, w string) {
+				listed := map[string]json.RawMessage{form.StudiesKey: json.RawMessage(`["` + fx.live[0] + `"]`)}
+				if _, err := b.ApplyFormPrivileged(w, form.Build(form.Snapshot{}, listed, nil)); err != nil {
+					t.Fatal(err)
+				}
+				markConversation(t, b, w)
+			}},
 		{name: "the bound form of a studier its libretto names", wantHusk: true, closed: true,
 			damage: func(t *testing.T, b *XwalBackend, fx legacyFixture, w string) {
 				declare(t, b, w, fx.live[0])
@@ -208,6 +216,9 @@ func TestTheUpgradeOpensOverOneDamagedFigaroOrForm(t *testing.T) {
 			}
 			if _, err := b.FormState(w); (err != nil) != tc.closed {
 				t.Fatalf("the studier's bound form reads with %v, want it closed %v", err, tc.closed)
+			}
+			if of, err := b.StudiedBy(w); !tc.closed && (err != nil || slices.Contains(of, fx.live[0]) != tc.wantHusk) {
+				t.Fatalf("the studier, whose form is whole, studies %v (%v), want %s among them %v", of, err, fx.live[0], tc.wantHusk)
 			}
 			if _, err := b.OpenFigIR(fx.aria); err != nil {
 				t.Fatalf("a figaro nothing happened to does not open: %v", err)
