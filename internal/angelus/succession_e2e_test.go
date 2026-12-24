@@ -1368,13 +1368,15 @@ func TestAPredecessorThatCannotBeWokenIsRetiredLater(t *testing.T) {
 // Only the retirement of its predecessor is open, and it may stay so. The
 // successor works, reaches its own threshold and hands over like anybody. When
 // the first one's board reads again nobody ends a turn that would ask, so the
-// sweep does, and no record is left.
+// sweep does, and no record is left. The children of the first one follow the
+// seat to whoever holds it then.
 func TestASuccessorHandsOverWhileItsPredecessorIsNotRetired(t *testing.T) {
 	fault := angelus.NewFormFault(nil)
 	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
 	king := r.aria(nil)
 	first := r.aria(succeeding(map[string]any{"page": king}))
 	role := r.role(first, map[string]any{"name": "warden"})
+	child := r.forkOf(first)
 	second := r.heldAtItsRamp(first)
 	fault.Break(first)
 	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
@@ -1387,6 +1389,7 @@ func TestASuccessorHandsOverWhileItsPredecessorIsNotRetired(t *testing.T) {
 	third := r.holder(role)
 	require.NotContains(t, []string{first, second}, third)
 	require.Equal(t, "ramping", r.hs.SuccessionPhase(first), "control: the first retirement is no longer open")
+	require.Equal(t, third, r.hs.SuccessorOf(first), "whoever holds the seat now does not ask for the first one")
 
 	fault.Heal()
 	require.False(t, r.retired(first))
@@ -1394,6 +1397,11 @@ func TestASuccessorHandsOverWhileItsPredecessorIsNotRetired(t *testing.T) {
 	require.True(t, r.retired(first))
 	require.Empty(t, r.hs.SuccessionPhase(first))
 	require.Equal(t, third, r.holder(role))
+	eng := r.a.Backend.HierarchyEngine()
+	for what, id := range map[string]string{"the child of the first one": child, "the first one": first} {
+		up, _ := eng.Drawn(id)
+		require.Equal(t, third, up, "%s goes with whoever retires, not with the seat", what)
+	}
 }
 
 // Whoever hears that a predecessor is not retired may kill it. There is nobody
@@ -1415,4 +1423,19 @@ func TestAPredecessorThatIsKilledMeanwhileLeavesNoRecord(t *testing.T) {
 	require.Empty(t, r.hs.SuccessionPhase(old))
 	require.Equal(t, next, r.holder(role))
 	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+}
+
+// A crash between the mint and the last cast must not leave a successor that no
+// record names, with some of the roles.
+func TestASuccessorIsOnRecordBeforeItTakesARole(t *testing.T) {
+	r := successionDaemon(t)
+	old := r.aria(succeeding(nil))
+	r.role(old, map[string]any{"name": "warden"})
+	var named atomic.Value
+	r.hs.RefuseSuccessionCastsForTest(func(string) error {
+		named.CompareAndSwap(nil, r.hs.SuccessorOf(old))
+		return nil
+	})
+	next := r.heldAtItsRamp(old)
+	require.Equal(t, next, named.Load())
 }
