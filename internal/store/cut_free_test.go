@@ -592,6 +592,40 @@ func TestWhoIsCutFreeKeepsItsPlaceWhenTheNextCannotBe(t *testing.T) {
 	drawnUnder("after the pass", f.survive)
 }
 
+// Normalize copies the history of everybody it detaches, one after the other.
+// What an ancestor is narrowed to meanwhile was answered, and it holds for each
+// of them who still reads through that ancestor.
+func TestNormalizeTakesAlongWhatAnAncestorWasNarrowedToMeanwhile(t *testing.T) {
+	f := strandedFork(t)
+	_, second, err := f.b.Fork(f.doomed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.b.Arrange(map[string]string{second: f.home}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	carries := 0
+	f.b.SetDetachCarry(func(ids []string) error {
+		if err := f.narrow.carry(ids); err != nil {
+			return err
+		}
+		if carries++; carries == 1 {
+			f.narrowTo(t, narrow)
+		}
+		return nil
+	})
+	r, err := f.b.Normalize(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{f.survive, second} {
+		if !slices.Contains(r.Detached, id) {
+			t.Fatalf("detached %v, want %s among them", r.Detached, id)
+		}
+		f.requireFree(t, id, narrow)
+	}
+}
+
 // A sync that failed after its write was answered is owed again. To take it for
 // done would detach the survivor on the strength of scopes that a power cut
 // takes away.

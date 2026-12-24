@@ -1228,14 +1228,7 @@ func (s *XwalStore) Normalize(dryRun bool) (NormalizeReport, error) {
 		return r, fmt.Errorf("normalize: %w", err)
 	}
 	for _, id := range detach {
-		node, ok := s.trunks.HeadNode(id)
-		if !ok {
-			return r, fmt.Errorf("normalize: no node for %s", id)
-		}
-		if err := s.awaitParentSyncs(id); err != nil {
-			return r, fmt.Errorf("normalize: the scopes %s takes along: %w", id, err)
-		}
-		if err := s.trunks.Detach(node); err != nil {
+		if err := s.cutOneFree(id); err != nil {
 			return r, fmt.Errorf("normalize %s: %w", id, err)
 		}
 		r.Detached = append(r.Detached, id)
