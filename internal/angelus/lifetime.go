@@ -376,6 +376,18 @@ func (a *Angelus) roles() (roleSet, bool) {
 	return newRoleSet(forms), ready
 }
 
+func (a *Angelus) rolesOrScan() (roleSet, error) {
+	roles, ready := a.roles()
+	if ready {
+		return roles, nil
+	}
+	forms, err := a.scanRoleForms()
+	if err != nil {
+		return roleSet{}, err
+	}
+	return newRoleSet(forms), nil
+}
+
 var touchingMethods = map[string]bool{
 	rpc.MethodAttach: true,
 	rpc.MethodBind:   true,

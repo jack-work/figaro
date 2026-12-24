@@ -870,8 +870,16 @@ func (a *Angelus) fanoutOver() []rpc.FanoutOver {
 	}
 	c := a.settledFanout()
 	out := c.overQuota()
+	roles, err := a.rolesOrScan()
+	if err != nil {
+		slog.Warn("fanout: who holds which role cannot be read, so only quotas are compared", "err", err)
+		return out
+	}
 	for id, n := range c.parents() {
-		if max, ok, err := a.fanoutLimit(id); err == nil && ok && n > max {
+		if !a.takesFanoutLimit(id) {
+			continue
+		}
+		if max, ok, err := a.fanoutLimitIn(roles, id, id); err == nil && ok && n > max {
 			out = append(out, rpc.FanoutOver{ID: id, Over: fmt.Sprintf("holds %d live children of max_children %d", n, max)})
 		}
 	}

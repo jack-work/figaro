@@ -46,13 +46,9 @@ func (a *Angelus) outfitGrants(id string) (own, all []string, err error) {
 	if own, err = form.OutfitGrants(snap); err != nil {
 		return nil, nil, err
 	}
-	roles, ready := a.roles()
-	if !ready {
-		forms, err := a.scanRoleForms()
-		if err != nil {
-			return nil, nil, err
-		}
-		roles = newRoleSet(forms)
+	roles, err := a.rolesOrScan()
+	if err != nil {
+		return nil, nil, err
 	}
 	all = slices.Clone(own)
 	for _, role := range roles.holding(id) {
