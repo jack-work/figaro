@@ -73,7 +73,8 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 		return "", fmt.Errorf("default form record: %w", err)
 	}
 	if rec != nil {
-		if _, ok := backend.NodeLink(rec.FormID); !ok {
+		_, here := backend.NodeLink(rec.FormID)
+		if b, ok := backend.(deleteAsker); !here || ok && b.BeingDeleted(rec.FormID) {
 			rec = nil
 		}
 	}
