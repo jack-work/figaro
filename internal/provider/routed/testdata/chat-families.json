@@ -34,6 +34,12 @@
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
    ]},
 
+  {"name": "minimax cannot stop thinking", "source": "https://platform.minimax.io/docs/guides/text-m3-function-call", "model": "MiniMax-M4", "effort": "none",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"model \\\"MiniMax-M4\\\" requires adaptive thinking\"}}"], "deltas": [{"reasoning_content": "I need the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": ["none", ""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]}
+   ]},
+
   {"name": "mistral reasons in a list inside content", "source": "https://docs.mistral.ai/studio/conversations/reasoning", "model": "mistral-large-4-0", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["low", "medium", "high"]}, "effort": "max",
    "turns": [
      {"deltas": [{"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "I need "}]}]}, {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "the clock."}]}]}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": ["high"], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
@@ -45,6 +51,30 @@
    "turns": [
      {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Thursday."]},
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
+   ]},
+
+  {"name": "deepseek after another model", "source": "https://api-docs.deepseek.com/guides/thinking_mode/", "model": "explabs/deepseek-v4-pro", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]}, "effort": "high", "earlier": "It is Thursday.",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The `reasoning_content` in the thinking mode must be passed back to the API.\",\"type\":\"invalid_request_error\"}}"], "deltas": [{"reasoning_content": "Looking."}, {"content": "Thursday."}], "finish": "stop", "efforts": ["high", "high"], "shown": ["thinking: Looking.", "prose: Thursday."], "back": [{"content": "It is Thursday.", "reasoning_content": ""}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."], "back": [{"content": "It is Thursday.", "reasoning_content": ""}, {"content": "Thursday.", "reasoning_content": "Looking."}]}
+   ]},
+
+  {"name": "deepseek after another model, on a pinned route", "source": "https://api-docs.deepseek.com/guides/thinking_mode/", "model": "explabs/deepseek-v4-pro", "effort": "high", "earlier": "It is Thursday.", "pinned": true,
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The `reasoning_content` in the thinking mode must be passed back to the API.\"}}"], "efforts": ["high"], "fails": "must be passed back", "back": [{"content": "It is Thursday."}]},
+     {"deltas": [{"reasoning_content": "Looking."}, {"content": "Thursday."}], "finish": "stop", "efforts": ["high"], "shown": ["thinking: Looking.", "prose: Thursday."], "back": [{"content": "It is Thursday.", "reasoning_content": ""}]}
+   ]},
+
+  {"name": "a model that refuses the effort by name", "source": "a gateway that lists nothing", "model": "some-model-1", "effort": "high",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"Unsupported parameter: 'reasoning_effort'\"}}"], "deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
+   ]},
+
+  {"name": "a model that refuses the earlier reasoning", "source": "a gateway that lists nothing", "model": "some-model-2", "effort": "high",
+   "turns": [
+     {"deltas": [{"reasoning_content": "Looking."}, {"content": "Thursday."}], "finish": "stop", "efforts": ["high"], "shown": ["thinking: Looking.", "prose: Thursday."]},
+     {"refusals": ["{\"error\":{\"message\":\"Unknown parameter: 'messages[1].reasoning_content'\"}}"], "deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high", "high"], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
    ]},
 
   {"name": "reasoning and no answer is not an answer", "source": "figaro's own rule", "model": "explabs/deepseek-v4-pro", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]}, "effort": "high",

@@ -33,17 +33,20 @@ type chatFamilyRow struct {
 	Catalog map[string]any   `json:"catalog"`
 	Effort  string           `json:"effort"`
 	Earlier string           `json:"earlier"`
+	Pinned  bool             `json:"pinned"`
 	Turns   []chatFamilyTurn `json:"turns"`
 }
 
 // Refusals are the bodies answered with 400 before the stream. Shown is one
 // "type: text" for each block of the message that lands; none lands when empty.
+// Fails is what the error of the turn says. A pinned row may ask once a turn.
 type chatFamilyTurn struct {
 	Refusals []string          `json:"refusals"`
 	Deltas   []json.RawMessage `json:"deltas"`
 	Finish   string            `json:"finish"`
 	Efforts  []string          `json:"efforts"`
 	Shown    []string          `json:"shown"`
+	Fails    string            `json:"fails"`
 	Back     json.RawMessage   `json:"back"`
 }
 
@@ -131,6 +134,10 @@ func (row chatFamilyRow) run(t *testing.T) {
 		set[provider.ThinkingEffortKey], _ = json.Marshal(row.Effort)
 	}
 
+	ctx := context.Background()
+	if row.Pinned {
+		ctx = provider.WithSingleAttempt(ctx)
+	}
 	for n, next := range row.Turns {
 		turn = next
 		sent = nil
@@ -149,9 +156,14 @@ func (row chatFamilyRow) run(t *testing.T) {
 			_, err = native.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: lt, Payload: cache.Payload, Fingerprint: cache.Fingerprint})
 			require.NoError(t, err)
 		}}
-		require.NoError(t, p.Send(context.Background(), provider.SendInput{
+		err := p.Send(ctx, provider.SendInput{
 			AriaID: aria, FigLog: figLog, MaxTokens: 64, Snapshot: form.FromMap(set),
-		}, bus), "turn %d", n+1)
+		}, bus)
+		if next.Fails == "" {
+			require.NoError(t, err, "turn %d", n+1)
+		} else {
+			require.ErrorContains(t, err, next.Fails, "turn %d", n+1)
+		}
 
 		var efforts []string
 		for _, req := range sent {

@@ -41,6 +41,7 @@ type Provider struct {
 	cache          arialog.Log[[]json.RawMessage]
 
 	markMode provider.MarkMode
+	habits   map[string]reasoningHabit
 
 	Templates *template.Template
 
@@ -187,6 +188,8 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if err != nil {
 		return err
 	}
+	habit := p.reasoningHabitOf(req.Model)
+	req = habit.shape(req)
 	body, err := p.requestBody(ctx, req, in)
 	if err != nil {
 		return err
@@ -198,11 +201,31 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	defer func() { resp.Body.Close() }()
+	for resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(resp.Body)
-		return imagesRefusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody))
+		resp.Body.Close()
+		refusal := fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody)
+		healed, why := habit.afterRefusal(req, resp.StatusCode, errBody)
+		if why == "" {
+			return imagesRefusalOf(resp.StatusCode, errBody, refusal)
+		}
+		p.logHeal(req.Model, why, refusal)
+		if provider.SingleAttempt(ctx) {
+			p.rememberHabit(req.Model, healed)
+			return refusal
+		}
+		habit, req = healed, healed.shape(req)
+		if body, err = p.requestBody(ctx, req, in); err != nil {
+			return err
+		}
+		again, err := p.post(ctx, req, body)
+		if err != nil {
+			return err
+		}
+		resp = again
 	}
+	p.rememberHabit(req.Model, habit)
 
 	out, err := drainSSE(ctx, resp.Body, bus)
 	if err != nil {

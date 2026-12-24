@@ -3,6 +3,9 @@ package openaichat
 import (
 	"cmp"
 	"encoding/json"
+	"log/slog"
+	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
@@ -143,6 +146,122 @@ func (a assembled) returnReasoningWith(m *chatMessage) error {
 	}
 	m.Content = raw
 	return nil
+}
+
+func (m chatMessage) carriesReasoning() bool {
+	return (m.ReasoningContent != nil && *m.ReasoningContent != "") || m.Reasoning != "" || len(m.ReasoningDetails) > 0 ||
+		m.ReasoningText != "" || m.ReasoningOpaque != "" ||
+		slices.ContainsFunc(m.thinkingParts(), isThinkingPart)
+}
+
+func isThinkingPart(p contentPart) bool { return p.Type == "thinking" }
+
+func (m chatMessage) thinkingParts() []contentPart {
+	var parts []contentPart
+	if json.Unmarshal(m.Content, &parts) != nil || !slices.ContainsFunc(parts, isThinkingPart) {
+		return nil
+	}
+	return parts
+}
+
+func (m chatMessage) withoutReasoning() chatMessage {
+	m.ReasoningContent, m.Reasoning, m.ReasoningDetails = nil, "", nil
+	m.ReasoningText, m.ReasoningOpaque = "", ""
+	if parts := m.thinkingParts(); parts != nil {
+		m.Content = nil
+		if parts = slices.DeleteFunc(parts, isThinkingPart); len(parts) > 0 {
+			m.Content, _ = json.Marshal(parts)
+		}
+	}
+	return m
+}
+
+type reasoningHistory int
+
+const (
+	historyAsGiven reasoningHistory = iota
+	historyGapsEmpty
+	historyLeftOut
+)
+
+type reasoningHabit struct {
+	refusedEffort string
+	history       reasoningHistory
+}
+
+func (h reasoningHabit) shape(req chatRequest) chatRequest {
+	if req.ReasoningEffort == h.refusedEffort {
+		req.ReasoningEffort = ""
+	}
+	if h.history == historyAsGiven {
+		return req
+	}
+	rows := slices.Clone(req.Messages)
+	for i, row := range rows {
+		m := rowChat(row)
+		switch {
+		case m.Role != "assistant":
+			continue
+		case h.history == historyGapsEmpty && m.ReasoningContent == nil:
+			m.ReasoningContent = new(string)
+		case h.history == historyLeftOut && m.carriesReasoning():
+			m = m.withoutReasoning()
+		default:
+			continue
+		}
+		if raw, err := json.Marshal(m); err == nil {
+			rows[i] = raw
+		}
+	}
+	req.Messages = rows
+	return req
+}
+
+func (h reasoningHabit) afterRefusal(req chatRequest, status int, body []byte) (reasoningHabit, string) {
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return h, ""
+	}
+	said := strings.ToLower(string(body))
+	says := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(said, w) })
+	}
+	carried := func() bool {
+		return slices.ContainsFunc(req.Messages, func(row json.RawMessage) bool { return rowChat(row).carriesReasoning() })
+	}
+	switch {
+	case h.history == historyAsGiven && says("reasoning_content") && says("passed back", "pass back", "missing"):
+		h.history = historyGapsEmpty
+		return h, "earlier reasoning is missing from this conversation: sending it as empty"
+	case req.ReasoningEffort != "" && says("reasoning_effort", "reasoning effort", "reasoning.effort"):
+		h.refusedEffort = req.ReasoningEffort
+		return h, "the model refuses the effort: leaving it out"
+	case h.history == historyAsGiven && says("reasoning", "thinking") && carried():
+		h.history = historyLeftOut
+		return h, "the model refuses the earlier reasoning: leaving it out"
+	case req.ReasoningEffort != "" && says("reasoning", "thinking"):
+		h.refusedEffort = req.ReasoningEffort
+		return h, "the model refuses to be asked for reasoning: leaving the effort out"
+	}
+	return h, ""
+}
+
+func (p *Provider) reasoningHabitOf(model string) reasoningHabit {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.habits[model]
+}
+
+func (p *Provider) rememberHabit(model string, h reasoningHabit) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.habits == nil {
+		p.habits = map[string]reasoningHabit{}
+	}
+	p.habits[model] = h
+}
+
+func (p *Provider) logHeal(model, why string, refusal error) {
+	slog.Warn("openaichat "+why, "route", p.Route.Name, "model", model, "err", refusal)
 }
 
 func effortOf(snap form.Snapshot) string {
