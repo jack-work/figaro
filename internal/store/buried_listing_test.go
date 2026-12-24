@@ -21,7 +21,13 @@ func TestABuriedNodeIsNeverListed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, be.SetMeta(zombie, &AriaMeta{ReapedAtMS: 1, ReapedRoot: zombie}))
 
-	be.bury([]string{zombie})
+	note, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "a note"}))
+	require.NoError(t, err)
+	isNote := func(n NodeView) bool { return n.ID == note }
+	require.True(t, slices.ContainsFunc(be.Forms(), isNote), "control")
+
+	be.bury([]string{zombie, note})
+	require.False(t, slices.ContainsFunc(be.Forms(), isNote), "a buried form is listed")
 
 	listed := func(be *XwalBackend) {
 		t.Helper()

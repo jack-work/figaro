@@ -1125,7 +1125,7 @@ func (b *XwalBackend) Conversations() []NodeView {
 	return b.labelAll(b.unburied(b.store.Conversations()))
 }
 func (b *XwalBackend) Forms() []NodeView {
-	return slices.DeleteFunc(b.store.Forms(), func(n NodeView) bool { return b.IsHusk(n.ID) })
+	return b.unburied(b.store.Forms())
 }
 
 func (b *XwalBackend) UnreapedConversations() []NodeView {
