@@ -115,6 +115,7 @@ type XwalBackend struct {
 	scanningDeclarations func()
 	removeStage          func(id, stage string)
 	going                atomic.Pointer[map[string]int]
+	sealedAtScan         atomic.Pointer[[]string]
 	studyLanded          func(observer, source string)
 	studyRegistered      func(observer, source string)
 	doubt                atomic.Pointer[studyDoubt]

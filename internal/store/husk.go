@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/topo"
 )
 
 const blindWarnEvery = 10 * time.Minute
@@ -36,6 +37,50 @@ func (b *XwalBackend) warnBlind(unreadable []string) {
 }
 
 func (b *XwalBackend) CollectHusks() int {
+	b.buryWhatAStopLeftSealed()
+	dead := b.deadToCollect()
+	b.shiftGoing(dead, 1)
+	defer b.shiftGoing(dead, -1)
+	return b.unlinkDead(b.letGoLeavesFirst(dead)) + b.collectLegacyHusks()
+}
+
+func (b *XwalBackend) buryWhatAStopLeftSealed() {
+	found := b.sealedAtScan.Load()
+	if found == nil {
+		return
+	}
+	left := slices.DeleteFunc(slices.Clone(*found), func(id string) bool {
+		snap, err := b.peekFormState(id)
+		return err != nil || !sealedToDelete(snap) || b.goingNow(id) || b.Buried(id) || b.departing(id)
+	})
+	if len(left) == 0 {
+		return
+	}
+	b.shiftGoing(left, 1)
+	defer b.shiftGoing(left, -1)
+	defer b.store.trunks.BarBirths(left)()
+	b.burySealed(left)
+}
+
+func (b *XwalBackend) burySealed(ids []string) {
+	b.store.deleting.Lock()
+	defer b.store.deleting.Unlock()
+	ids = slices.DeleteFunc(b.store.stillHere(ids), b.Buried)
+	r := b.store.stayingWhereDrawn(ids)
+	bound := b.store.cutFreeWhoCanBe(&r)
+	for _, id := range ids {
+		if !bound[id] {
+			b.buryAsHusk(id)
+		}
+	}
+}
+
+func (b *XwalBackend) departing(id string) bool {
+	_, departing := b.moves.Tombstone(id)
+	return departing
+}
+
+func (b *XwalBackend) deadToCollect() []string {
 	b.ttlMu.Lock()
 	b.seedLifetimesLocked()
 	ids := make([]string, 0, len(b.buried))
@@ -43,78 +88,105 @@ func (b *XwalBackend) CollectHusks() int {
 		ids = append(ids, id)
 	}
 	b.ttlMu.Unlock()
-	b.shiftGoing(ids, 1)
-	marked := map[string]bool{}
-	for _, id := range ids {
-		marked[id] = true
-	}
-	defer func() {
-		var left []string
-		for id := range marked {
-			left = append(left, id)
+	return slices.DeleteFunc(b.store.stillHere(ids), func(id string) bool {
+		if b.goingNow(id) || b.departing(id) {
+			return true
 		}
-		b.shiftGoing(left, -1)
-	}()
-	collected := 0
-	for progress := true; progress; {
-		progress = false
-		for _, id := range ids {
-			if !marked[id] {
-				continue
-			}
-			if b.collectHusk(id) {
-				b.shiftGoing([]string{id}, -1)
-				delete(marked, id)
-				collected++
-				progress = true
-			}
+		if b.IsHusk(id) {
+			return false
 		}
-	}
-	return collected + b.collectLegacyHusks()
+		snap, err := b.FormState(id)
+		return err != nil || !sealedToDelete(snap)
+	})
 }
 
-func (b *XwalBackend) collectHusk(id string) bool {
-	if _, ok := b.store.trunks.Kind(id); !ok {
+func (b *XwalBackend) letGoLeavesFirst(dead []string) []string {
+	edges, at := b.store.tree.Edges(), b.store.TopologyAdjacency()
+	below := topo.ChildIndex(at, func(id string) (string, bool) {
+		if up, drawn := edges[id]; drawn {
+			return up, true
+		}
+		return at.From(id)
+	})
+	isDead := make(map[string]bool, len(dead))
+	for _, id := range dead {
+		isDead[id] = true
+	}
+	let := map[string]bool{}
+	var gone []string
+	var walk func(id string) bool
+	walk = func(id string) bool {
+		if done, seen := let[id]; seen || !isDead[id] {
+			return done
+		}
+		let[id] = false
+		bare := true
+		for _, child := range below[id] {
+			bare = walk(child) && bare
+		}
+		if bare && b.letGo(id) {
+			let[id] = true
+			gone = append(gone, id)
+		}
+		return let[id]
+	}
+	for _, id := range dead {
+		walk(id)
+	}
+	return gone
+}
+
+func (b *XwalBackend) letGo(id string) bool {
+	if b.seenStudied(id) {
 		return false
 	}
-	if meta, err := b.Meta(id); err != nil || meta == nil || !meta.Husk || meta.TombstonedAtMS == 0 {
+	gone, err := b.sealing(id, func(f *Form) (bool, error) {
+		if _, err := f.seal(deletedReason, 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
+			return false, err
+		}
+		return f.letHuskGo(b.mayBeStudied(id))
+	})
+	if errors.Is(err, errUnreadableForm) {
+		gone, err = true, nil
+	}
+	if err != nil || !gone {
 		return false
 	}
-	return b.collectUnused(id)
+	b.atRemoveStage(id, "decided")
+	return true
+}
+
+func (b *XwalBackend) unlinkDead(ids []string) int {
+	if len(ids) == 0 {
+		return 0
+	}
+	for _, id := range ids {
+		b.dropHandle(id)
+		b.forgetReadable(id)
+		b.dropForm(id)
+	}
+	b.store.deleting.Lock()
+	defer b.store.deleting.Unlock()
+	r := b.store.stayingWhereDrawn(ids)
+	bound := b.store.cutFreeWhoCanBe(&r)
+	collected := 0
+	for _, tree := range b.store.storedTrees(ids) {
+		if slices.ContainsFunc(tree, func(id string) bool { return bound[id] }) {
+			continue
+		}
+		b.atRemoveStage(tree[0], "unlinking")
+		if err := b.store.unlink(removal{id: tree[0], taken: tree, homes: r.homes}, nil, b.unlinked); err != nil {
+			slog.Warn("husk: not collected", "form", tree[0], "taken", len(tree), "err", err)
+			continue
+		}
+		collected += len(tree)
+	}
+	return collected
 }
 
 func (b *XwalBackend) seenStudied(id string) bool {
 	present, err := b.headPresentOf(id)
-	return err != nil || studiedIn(present)
-}
-
-func (b *XwalBackend) collectUnused(id string) bool {
-	if b.seenStudied(id) {
-		return false
-	}
-	bar := &birthBar{store: b.store}
-	defer bar.lift()
-	decided, err := bar.decide(id, false, nil, b.store.homeAsDrawn)
-	if err != nil {
-		return false
-	}
-	if gone, err := b.sealing(id, func(f *Form) (bool, error) {
-		if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
-			return false, err
-		}
-		return f.letHuskGo(b.mayBeStudied(id))
-	}); err != nil || !gone {
-		return false
-	}
-	b.atRemoveStage(id, "decided")
-	b.dropHandle(id)
-	b.forgetReadable(id)
-	b.dropForm(id)
-	if err := b.store.carryOutRemoval(decided, nil, b.unlinked); err != nil {
-		slog.Warn("husk: not collected", "form", id, "err", err)
-		return false
-	}
-	return true
+	return err != nil || b.mayBeStudied(id)(present)
 }
 
 func huskKind(kind string, ok bool) bool {
@@ -198,6 +270,8 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	if b.seenStudied(id) {
 		return false
 	}
+	b.shiftGoing([]string{id}, 1)
+	defer b.shiftGoing([]string{id}, -1)
 	bar := &birthBar{store: b.store}
 	defer bar.lift()
 	decided, err := bar.decide(id, false, nil, b.store.homeAsDrawn)

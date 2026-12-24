@@ -799,7 +799,7 @@ func TestTheCollectorWritesNoEntryForAHuskItAlreadyUnlinked(t *testing.T) {
 	if n := be.CollectHusks(); n != 1 {
 		t.Fatalf("collected %d husks, want 1", n)
 	}
-	be.collectHusk(src)
+	be.CollectHusks()
 	if _, err := be.retainStudy(src, ws[1], 1); err == nil {
 		t.Fatal("a register on an unlinked husk was accepted")
 	}

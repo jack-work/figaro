@@ -82,7 +82,12 @@ func drawnBackend(t *testing.T, dir string) *XwalBackend {
 // drawn under it.
 func strandedFork(t *testing.T) strandedForks {
 	t.Helper()
-	b := drawnBackend(t, t.TempDir())
+	return strandedForkIn(t, t.TempDir())
+}
+
+func strandedForkIn(t *testing.T, dir string) strandedForks {
+	t.Helper()
+	b := drawnBackend(t, dir)
 	f := strandedForks{b: b, narrow: &narrowings{b: b}}
 	b.SetDetachCarry(f.narrow.carry)
 	ws := newWatchers(t, b, 3)

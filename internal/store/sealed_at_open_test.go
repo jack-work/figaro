@@ -81,3 +81,42 @@ func TestAHuskWhoseSealWasLostIsSealedAgainAndCollected(t *testing.T) {
 		}
 	}
 }
+
+// A member that a delete had sealed before the move keeps that seal, and says
+// deleted, not moved. The departure is what tells the finisher to leave it.
+func TestAMemberSealedForADeleteIsLeftToTheMoveItStandsIn(t *testing.T) {
+	dir := t.TempDir()
+	b, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, child, _ := movingPair(t, b)
+	if _, err := b.sealDeleted(child, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	c, token := exportedForMove(t, b, a)
+	if err := b.moves.Depart(Departure{Token: token, To: "elsewhere", Component: c}); err != nil {
+		t.Fatal(err)
+	}
+	ids := c.TrunkIDs()
+	told := b.StudiersOfEach(ids)
+	for _, id := range ids {
+		if err := b.sealMoved(id, told[id]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.buryAs(movedAway, ids, false)
+	b.Close()
+	if b, err = NewXwalBackend(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ReconcileStudyIndex()
+	b.CollectHusks()
+	if _, here := b.store.trunks.Kind(child); !here {
+		t.Fatal("a member sealed for a delete was taken out of a departing component")
+	}
+	if err := b.RemoveMoved(c, token, b.StudiersOfEach(ids)); err != nil {
+		t.Fatalf("the settle is refused: %v", err)
+	}
+}

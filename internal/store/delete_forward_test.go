@@ -1,0 +1,319 @@
+package store
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/jack-work/figaro/api/form"
+)
+
+var errCutBetweenSeals = errors.New("cut between two seals")
+
+// cutAt runs a delete that stops, as a crash does, when the hook says so.
+func cutAt(t *testing.T, b *XwalBackend, remove func() error) {
+	t.Helper()
+	defer func() {
+		b.formSealing, b.removeStage = nil, nil
+		if r := recover(); r != nil && r != errCutBetweenSeals {
+			panic(r)
+		}
+	}()
+	if err := remove(); err != nil {
+		t.Fatalf("the delete ended before the cut: %v", err)
+	}
+	t.Fatal("the delete was not cut")
+}
+
+func cutBeforeSealing(b *XwalBackend, id string) {
+	b.formSealing = func(at string) {
+		if at == id {
+			panic(errCutBetweenSeals)
+		}
+	}
+}
+
+func pass(b *XwalBackend) int {
+	b.ReconcileStudyIndex()
+	return b.CollectHusks()
+}
+
+func (f strandedForks) onTheNextStart(t *testing.T, dir string) strandedForks {
+	t.Helper()
+	f.b.Close()
+	f.b = drawnBackend(t, elsewhere(t, dir))
+	f.narrow = &narrowings{b: f.b}
+	f.b.SetDetachCarry(f.narrow.carry)
+	return f
+}
+
+func requireTakesWrites(t *testing.T, b *XwalBackend, id string) {
+	t.Helper()
+	if _, err := b.ApplyForm(id, setPatch(map[string]string{"written": "after"})); err != nil {
+		t.Fatalf("%s lives and takes no write: %v", id, err)
+	}
+}
+
+// A form sealed for a delete is deleted. The pass finishes, forward, what a
+// delete left when it stopped after a seal; what was not sealed lives.
+func TestADeleteCutBetweenItsSealsIsFinishedByTheNextPass(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		cutAtDecided bool
+		studied      bool
+	}{
+		{name: "one of two is sealed"},
+		{name: "one of two is sealed, and studied", studied: true},
+		{name: "both are sealed", cutAtDecided: true},
+		{name: "both are sealed, one studied", cutAtDecided: true, studied: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			f := strandedForkIn(t, dir)
+			if tc.studied {
+				f.study(t, f.forkee)
+			}
+			if tc.cutAtDecided {
+				f.b.removeStage = func(_, stage string) {
+					if stage == "decided" {
+						panic(errCutBetweenSeals)
+					}
+				}
+			} else {
+				cutBeforeSealing(f.b, f.doomed)
+			}
+			cutAt(t, f.b, func() error { return f.remove(true, 0) })
+			f = f.onTheNextStart(t, dir)
+			if f.b.Buried(f.forkee) {
+				t.Fatal("the fixture's delete got as far as a burial")
+			}
+			pass(f.b)
+			_, here := f.b.store.trunks.Kind(f.forkee)
+			if here != tc.studied || f.b.IsHusk(f.forkee) != tc.studied {
+				t.Fatalf("the sealed fork is here %v and a husk %v, want %v", here, f.b.IsHusk(f.forkee), tc.studied)
+			}
+			switch _, here := f.b.store.trunks.Kind(f.doomed); {
+			case !tc.cutAtDecided:
+				if !here || f.b.Buried(f.doomed) {
+					t.Fatal("a figaro that was never sealed went with the others")
+				}
+				requireTakesWrites(t, f.b, f.doomed)
+				return
+			case tc.studied:
+				if !f.b.IsHusk(f.doomed) {
+					t.Fatal("the parent of a husk is not a husk")
+				}
+			case here:
+				t.Fatal("the sealed root is still here")
+			}
+			f.requireFree(t, f.survive, wide)
+		})
+	}
+}
+
+// The same without a crash: the delete fails after its first seal. What it had
+// sealed is hidden at once and goes with the next pass.
+func TestADeleteThatFailsAfterASealHandsOnWhatItSealed(t *testing.T) {
+	f := strandedFork(t)
+	f.b.formSealing = func(id string) {
+		if id != f.doomed {
+			return
+		}
+		doomed, err := f.b.form(id)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		doomed.failed.Store(&formFailure{err: errors.New("the disk said no")})
+	}
+	if err := f.remove(true, 0); err == nil {
+		t.Fatal("the delete went through on a form that takes no seal")
+	}
+	f.b.formSealing = nil
+	f.b.dropForm(f.doomed)
+	if !f.b.Buried(f.forkee) {
+		t.Fatal("the sealed fork can still be seen")
+	}
+	requireTakesWrites(t, f.b, f.doomed)
+	if n := pass(f.b); n != 1 {
+		t.Fatalf("collected %d, want the one that was sealed", n)
+	}
+	requireTakesWrites(t, f.b, f.survive)
+}
+
+// The burial mark of an answered delete is a plain file and may be lost. The
+// seal is not, and it is enough.
+func TestAnAnsweredDeleteWhoseMarkIsLostStaysADelete(t *testing.T) {
+	dir := t.TempDir()
+	f := strandedForkIn(t, dir)
+	f.study(t, f.doomed)
+	if err := f.remove(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.b.metaPath(f.doomed)); err != nil {
+		t.Fatal(err)
+	}
+	f = f.onTheNextStart(t, dir)
+	if f.b.Buried(f.doomed) {
+		t.Fatal("the fixture still holds the mark")
+	}
+	if n := pass(f.b); n != 0 {
+		t.Fatalf("collected %d, and the form is studied", n)
+	}
+	if !f.b.IsHusk(f.doomed) {
+		t.Fatal("a deleted figaro lives again")
+	}
+	if _, err := f.b.Studied(f.doomed); err != nil {
+		t.Fatalf("its studier lost it: %v", err)
+	}
+}
+
+// Nothing that a living figaro still reads through is hidden: the pass leaves
+// it as it is, finishes what it can, and comes back.
+func TestASealedFormStaysUntilItsSurvivorCanBeCutFree(t *testing.T) {
+	dir := t.TempDir()
+	f := strandedForkIn(t, dir)
+	f.b.removeStage = func(_, stage string) {
+		if stage == "decided" {
+			panic(errCutBetweenSeals)
+		}
+	}
+	cutAt(t, f.b, func() error { return f.remove(true, 0) })
+	f = f.onTheNextStart(t, dir)
+	f.b.SetDetachCarry(func([]string) error { return errors.New("the scopes cannot be read") })
+	if n := pass(f.b); n != 1 {
+		t.Fatalf("collected %d, want the fork that nobody reads through", n)
+	}
+	if f.b.Buried(f.doomed) {
+		t.Fatal("a form was hidden under a survivor who still reads through it")
+	}
+	f.b.SetDetachCarry(f.narrow.carry)
+	if n := pass(f.b); n != 1 {
+		t.Fatalf("collected %d, want the root", n)
+	}
+	f.requireFree(t, f.survive, wide)
+}
+
+// A move seals and unlinks its component itself, and refuses if a member is
+// missing. The collector keeps its hands off until the departure ends.
+func TestTheCollectorLeavesADepartingComponentAlone(t *testing.T) {
+	f := strandedFork(t)
+	if err := f.b.Remove(f.survive, false); err != nil {
+		t.Fatal(err)
+	}
+	cutBeforeSealing(f.b, f.doomed)
+	cutAt(t, f.b, func() error { return f.remove(true, 0) })
+	c, err := f.b.Component(f.doomed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.b.moves.Depart(Departure{Token: "m1", To: "elsewhere", Component: c}); err != nil {
+		t.Fatal(err)
+	}
+	if n := pass(f.b); n != 0 {
+		t.Fatalf("collected %d out of a departing component", n)
+	}
+	if _, here := f.b.store.trunks.Kind(f.forkee); !here || f.b.Buried(f.forkee) {
+		t.Fatal("a member was taken out of a departing component")
+	}
+	if err := f.b.moves.Cancel("m1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := pass(f.b); n != 1 {
+		t.Fatalf("collected %d after the move was called off, want 1", n)
+	}
+}
+
+// A purged group of forks is one tree: one walk decides it, leaves first, and
+// one unlink takes it, however deep it is.
+func TestADeadTreeIsCollectedInOneWalkAndOneUnlink(t *testing.T) {
+	const depth = 60
+	b := drawnBackend(t, t.TempDir())
+	ws := newWatchers(t, b, 2)
+	root, studier := ws[0], ws[1]
+	talk(t, b, root, 1, "alpha")
+	chain := []string{root}
+	for range depth {
+		_, next, err := b.Fork(chain[len(chain)-1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, next)
+	}
+	leaf := chain[len(chain)-1]
+	if _, err := b.StudyForm(studier, leaf, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Remove(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := b.CollectHusks(); n != 0 {
+		t.Fatalf("collected %d over a leaf that is studied", n)
+	}
+	if _, err := b.DropForm(studier, leaf); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SettleDroppedStudy(studier, leaf); err != nil {
+		t.Fatal(err)
+	}
+	var decided []string
+	unlinks := 0
+	b.removeStage = func(id, stage string) {
+		switch stage {
+		case "decided":
+			decided = append(decided, id)
+		case "unlinking":
+			unlinks++
+		}
+	}
+	if n := b.CollectHusks(); n != depth+1 {
+		t.Fatalf("collected %d, want all %d", n, depth+1)
+	}
+	slices.Reverse(chain)
+	if !slices.Equal(decided, chain) {
+		t.Fatalf("decided %v, want every one once and the leaves first, %v", decided, chain)
+	}
+	if unlinks != 1 {
+		t.Fatalf("%d unlinks for one tree", unlinks)
+	}
+}
+
+// A figaro whose form cannot be opened is decided on by the set of its
+// studiers alone, or its files would stay for good once a delete had to keep it.
+func TestADamagedHuskIsCollected(t *testing.T) {
+	dir := t.TempDir()
+	b := drawnBackend(t, dir)
+	damaged := newWatchers(t, b, 1)[0]
+	corruptBoundForm(t, dir, b, damaged)
+	b = drawnBackend(t, dir)
+	if _, err := b.FormState(damaged); err == nil {
+		t.Fatal("the fixture's form still reads")
+	}
+	b.buryAsHusk(damaged)
+	if n := pass(b); n != 1 {
+		t.Fatalf("collected %d, want the damaged husk nobody studies", n)
+	}
+	if _, here := b.store.trunks.Kind(damaged); here {
+		t.Fatal("the damaged figaro is still here")
+	}
+}
+
+// Only a delete's own seal says that a form is to go: not the seal of a move,
+// and not a tombstone from before there were husks.
+func TestOnlyASealOfADeleteIsTakenForOne(t *testing.T) {
+	set := func(kv map[string]string) form.Snapshot { return form.Snapshot{}.Apply(setPatch(kv)) }
+	for _, tc := range []struct {
+		snap form.Snapshot
+		want bool
+	}{
+		{set(map[string]string{TombstoneKey: "deleted", TombstoneHuskKey: "false"}), true},
+		{set(map[string]string{TombstoneKey: "moved", TombstoneHuskKey: "false"}), false},
+		{set(map[string]string{TombstoneKey: "deleted"}), false},
+		{set(map[string]string{"brief": "alive"}), false},
+	} {
+		if got := sealedToDelete(tc.snap); got != tc.want {
+			t.Errorf("%v reads as sealed for a delete: %v, want %v", tc.snap, got, tc.want)
+		}
+	}
+}

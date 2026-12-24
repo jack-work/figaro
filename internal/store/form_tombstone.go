@@ -164,7 +164,7 @@ func (b *XwalBackend) finishSealedDeletesAtOpen() error {
 			continue
 		}
 		snap, err := b.FormState(id)
-		if err != nil || !sealedForUnlink(snap) || sealedBecause(snap) == movedAway {
+		if err != nil || !sealedForUnlink(snap) || sealedBecause(snap) == movedAway || b.departing(id) {
 			continue
 		}
 		b.dropHandle(id)

@@ -333,10 +333,10 @@ func TestAConditionalDeleteRefusesWhatHasNoVersionToJudge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := be.sealForDelete([]string{outfit}, 7); err == nil {
+	if _, _, err := be.sealForDelete([]string{outfit}, 7); err == nil {
 		t.Fatal("a delete at a version went on over a node whose version nobody judged")
 	}
-	if _, err := be.sealForDelete([]string{outfit}, 0); err != nil {
+	if _, _, err := be.sealForDelete([]string{outfit}, 0); err != nil {
 		t.Fatalf("a delete with no version is refused: %v", err)
 	}
 }

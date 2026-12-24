@@ -202,12 +202,15 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		return err
 	}
 	e.b.atRemoveStage(id, "carried")
-	keep, err := e.b.sealForDelete(set, formAt)
-	if err != nil {
-		return err
+	keep, sealed, err := e.b.sealForDelete(set, formAt)
+	if err == nil {
+		e.b.atRemoveStage(id, "decided")
+		err = e.b.carryOutSealed(decided, keep)
 	}
-	e.b.atRemoveStage(id, "decided")
-	return e.b.carryOutSealed(decided, keep)
+	if err != nil {
+		e.b.burySealed(sealed)
+	}
+	return err
 }
 
 func (b *XwalBackend) leavesFirst(set []string) []string {
@@ -220,12 +223,12 @@ func (b *XwalBackend) leavesFirst(set []string) []string {
 	return order
 }
 
-func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]bool, error) {
-	keep := map[string]bool{}
+func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (keep map[string]bool, sealed []string, err error) {
+	keep = map[string]bool{}
 	for _, t := range b.leavesFirst(set) {
 		if !huskKind(b.store.trunks.Kind(t)) {
 			if formAt != 0 {
-				return nil, fmt.Errorf("delete %s at version %d: it is neither a form nor a figaro, so it has no version to judge", t, formAt)
+				return nil, sealed, fmt.Errorf("delete %s at version %d: it is neither a form nor a figaro, so it has no version to judge", t, formAt)
 			}
 			continue
 		}
@@ -235,13 +238,14 @@ func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]boo
 		}
 		husk, err := b.sealDeleted(t, force, formAt)
 		if err != nil {
-			return nil, fmt.Errorf("delete %s: %w", t, err)
+			return nil, sealed, fmt.Errorf("delete %s: %w", t, err)
 		}
+		sealed = append(sealed, t)
 		if husk {
 			keep[t] = true
 		}
 	}
-	return keep, nil
+	return keep, sealed, nil
 }
 
 func (b *XwalBackend) standsAt(id string, version uint64) error {
@@ -506,15 +510,80 @@ func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) er
 
 func (s *XwalStore) cutFree(r removal) error {
 	for _, orphan := range s.stillHere(r.orphans) {
-		if err := s.carryOut([]string{orphan}); err != nil {
-			return err
-		}
-		if err := s.detach(orphan); err != nil {
+		if err := s.cutOneFree(orphan); err != nil {
 			return err
 		}
 	}
 	s.rehome(r.homes)
 	return nil
+}
+
+func (s *XwalStore) cutOneFree(orphan string) error {
+	if err := s.carryOut([]string{orphan}); err != nil {
+		return err
+	}
+	return s.detach(orphan)
+}
+
+func (s *XwalStore) stayingWhereDrawn(taken []string) removal {
+	r := removal{taken: taken, orphans: s.boundaryOf(taken), homes: map[string]string{}}
+	doomed := make(map[string]bool, len(taken))
+	for _, id := range taken {
+		doomed[id] = true
+	}
+	for _, orphan := range r.orphans {
+		r.homes[orphan], _ = s.homeAsDrawn(orphan, doomed)
+	}
+	return r
+}
+
+func (s *XwalStore) cutFreeWhoCanBe(r *removal) (bound map[string]bool) {
+	bound = map[string]bool{}
+	at := s.TopologyAdjacency()
+	for _, orphan := range s.stillHere(r.orphans) {
+		err := s.cutOneFree(orphan)
+		if err == nil {
+			continue
+		}
+		slog.Warn("delete: a figaro whose history runs through a deleted one is not cut free yet, so that one stays", "aria", orphan, "err", err)
+		delete(r.homes, orphan)
+		for up, ok := at.From(orphan); ok && up != ""; up, ok = at.From(up) {
+			bound[up] = true
+		}
+	}
+	s.rehome(r.homes)
+	return bound
+}
+
+func (s *XwalStore) storedTrees(ids []string) [][]string {
+	in := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		in[id] = true
+	}
+	at := s.TopologyAdjacency()
+	rootOf := func(id string) string {
+		for up, ok := at.From(id); ok && in[up]; up, ok = at.From(up) {
+			id = up
+		}
+		return id
+	}
+	var roots []string
+	trees := map[string][]string{}
+	for _, id := range ids {
+		root := rootOf(id)
+		if trees[root] == nil {
+			roots = append(roots, root)
+			trees[root] = []string{root}
+		}
+		if id != root {
+			trees[root] = append(trees[root], id)
+		}
+	}
+	out := make([][]string, 0, len(roots))
+	for _, root := range roots {
+		out = append(out, trees[root])
+	}
+	return out
 }
 
 func (s *XwalStore) detach(id string) error {
