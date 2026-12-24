@@ -23,6 +23,7 @@ type channelSyncer struct {
 	mu      sync.Mutex
 	want    uint64
 	done    uint64
+	failed  uint64
 	running bool
 	waiters []syncWaiter
 	idle    chan struct{}
@@ -152,8 +153,12 @@ func (cs *channelSyncer) run() {
 		if err == nil && target > cs.done {
 			cs.done = target
 		}
+		if err == nil && target >= cs.failed {
+			cs.failed = 0
+		}
 		if err != nil {
 			cs.want = cs.done
+			cs.failed = max(cs.failed, target)
 		}
 		kept := cs.waiters[:0]
 		for _, w := range cs.waiters {
@@ -237,8 +242,16 @@ func (s *XwalStore) awaitParentSyncs(aria string) error {
 	var all []asked
 	for _, cs := range s.syncs.of(aria) {
 		cs.mu.Lock()
-		all = append(all, asked{cs, cs.want})
+		want, failed := cs.want, cs.failed
 		cs.mu.Unlock()
+		if failed > want {
+			last, err := s.lastIndexOf(aria, cs.key.channel)
+			if err != nil {
+				return fmt.Errorf("%s after a failed sync: %w", cs.key.channel, err)
+			}
+			want = max(want, min(failed, last))
+		}
+		all = append(all, asked{cs, want})
 	}
 	var errs []error
 	for _, a := range all {
@@ -251,6 +264,22 @@ func (s *XwalStore) awaitParentSyncs(aria string) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *XwalStore) lastIndexOf(aria, channel string) (uint64, error) {
+	x, err := s.openNode(aria)
+	if err != nil {
+		return 0, err
+	}
+	defer x.Close()
+	if err := x.OpenChannel(channel); err != nil {
+		return 0, err
+	}
+	_, last, ok := x.ChannelBounds(channel)
+	if !ok {
+		return 0, fmt.Errorf("%s has no channel %q to read", aria, channel)
+	}
+	return last, nil
 }
 
 func (s *XwalStore) settleParent(aria string) {

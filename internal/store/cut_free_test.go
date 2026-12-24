@@ -6,6 +6,8 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -492,4 +494,63 @@ func TestNobodyIsDetachedBeforeItsScopesAreDurable(t *testing.T) {
 		t.Fatal("the sealed root is still here after the disk caught up")
 	}
 	f.requireFree(t, f.survive, wide)
+}
+
+// A sync that failed after its write was answered is owed again. To take it for
+// done would detach the survivor on the strength of scopes that a power cut
+// takes away.
+func TestNobodyIsDetachedOnAFailedSync(t *testing.T) {
+	budget := syncWaitBudget
+	syncWaitBudget = 50 * time.Millisecond
+	t.Cleanup(func() { syncWaitBudget = budget })
+	f := strandedFork(t)
+	f.b.store.FlushSyncs()
+	gate := make(chan struct{})
+	answered := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(answered)
+	var broken atomic.Bool
+	broken.Store(true)
+	cs := f.b.store.syncs.get(syncKey{aria: f.survive, channel: chanForm}, nil)
+	cs.mu.Lock()
+	whole := cs.sync
+	cs.sync = func(through uint64) error {
+		<-gate
+		if broken.Load() {
+			return syscall.EIO
+		}
+		return whole(through)
+	}
+	cs.mu.Unlock()
+	f.b.SetDetachCarry(func(ids []string) error {
+		err := f.narrow.carry(ids)
+		answered()
+		f.b.store.FlushSyncs()
+		return err
+	})
+	err := f.remove(true, 0)
+	var partly *hierarchy.PartlyGoneError
+	if !errors.As(err, &partly) || !errors.Is(err, syscall.EIO) {
+		t.Fatalf("the delete: %v, want it held back by the sync that failed", err)
+	}
+	if up, _ := f.b.store.TopologyAdjacency().From(f.survive); up != f.doomed {
+		t.Fatalf("the survivor is stored under %q already", up)
+	}
+	broken.Store(false)
+	pass(f.b)
+	if _, here := f.b.store.trunks.Kind(f.doomed); here {
+		t.Fatal("the sealed root is still here though the disk writes again")
+	}
+	f.requireFree(t, f.survive, wide)
+}
+
+// A channel that does not open has no last index to tell, and 0 would mean that
+// nothing is owed.
+func TestTheLastIndexOfAChannelThatDoesNotOpenIsAnError(t *testing.T) {
+	f := strandedFork(t)
+	if last, err := f.b.store.lastIndexOf(f.survive, chanForm); err != nil || last == 0 {
+		t.Fatalf("control: the last index is %d, %v", last, err)
+	}
+	if last, err := f.b.store.lastIndexOf(f.survive, "no-such-channel"); err == nil {
+		t.Fatalf("a channel that does not open ends at %d", last)
+	}
 }
