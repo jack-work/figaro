@@ -51,6 +51,9 @@ func (l *stumpFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) e
 		return err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanForm); err != nil {
+		return err
+	}
 	first, last, _ := x.ChannelBounds(chanForm)
 	if first == 0 && last > 0 {
 		first = 1
@@ -84,7 +87,7 @@ func OpenTopologyTree(s *XwalStore, dir string) (*TopologyTree, error) {
 	}
 	f, err := OpenForm(&stumpFormLog{store: s, stump: topologyStump})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the drawn tree in %s cannot be read: %w", filepath.Join(s.root, chanForm, topologyStump), err)
 	}
 	t := &TopologyTree{form: f, topo: s.TopologyAdjacency()}
 	if err := t.migrate(filepath.Join(dir, "trunks.json")); err != nil {
