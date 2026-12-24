@@ -400,10 +400,11 @@ func (p *Provider) handOver(assistant message.Message, output []json.RawMessage,
 func withoutBareReasoning(output []json.RawMessage) []json.RawMessage {
 	return slices.DeleteFunc(slices.Clone(output), func(raw json.RawMessage) bool {
 		var item struct {
-			Type      string `json:"type"`
-			Encrypted string `json:"encrypted_content"`
+			Type      string            `json:"type"`
+			Encrypted string            `json:"encrypted_content"`
+			Content   []json.RawMessage `json:"content"`
 		}
-		return json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" && item.Encrypted == ""
+		return json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" && item.Encrypted == "" && len(item.Content) == 0
 	})
 }
 
@@ -1264,9 +1265,13 @@ func decodeResponseAssistant(response responseObject) (message.Message, error) {
 				Arguments:  arguments,
 			})
 		case "reasoning":
-			for _, summary := range item.Summary {
-				if summary.Text != "" {
-					out.Content = append(out.Content, message.Content{Type: message.ContentThinking, Text: summary.Text})
+			thoughts := item.Summary
+			if len(thoughts) == 0 {
+				thoughts = item.Content
+			}
+			for _, thought := range thoughts {
+				if thought.Text != "" {
+					out.Content = append(out.Content, message.Content{Type: message.ContentThinking, Text: thought.Text})
 				}
 			}
 		}

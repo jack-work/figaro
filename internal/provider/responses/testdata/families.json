@@ -2,14 +2,24 @@
   "thought": {"type": "response.reasoning_summary_text.delta", "output_index": 0, "summary_index": 0, "delta": "**Counting**"},
   "cut": {"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}}},
   "answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
-  "bare thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "**Counting**"}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}}
+  "bare thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "**Counting**"}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "raw thought": {"type": "response.reasoning_text.delta", "output_index": 0, "content_index": 0, "delta": "Count."},
+  "raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "unsigned raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}}
 },
 "rows": [
+  {"name": "Grok writing its reasoning as the item's own text", "model": "grok-4.7", "turns": [
+    {"replies": [{"stream": ["raw thought", "raw thought, answer"]}], "shown": ["thinking Count.", "prose 42"]}]},
+
   {"name": "a thought cut short is shown and not sent back", "model": "gpt-6-luna", "turns": [
     {"replies": [{"stream": ["thought", "cut"]}], "shown": ["thinking **Counting**"], "fails": "responses: incomplete response (content_filter)"},
     {"replies": [{"stream": ["answer"]}], "back": ["message user", "message user"], "shown": ["prose 42"]}]},
 
   {"name": "Muse refuses a reasoning id without its encrypted content", "model": "muse-spark-1.3", "turns": [
     {"replies": [{"stream": ["thought", "bare thought, answer"]}], "shown": ["thinking **Counting**", "prose 42"]},
-    {"replies": [{"stream": ["answer"]}], "back": ["message user", "message assistant", "message user"], "shown": ["prose 42"]}]}
+    {"replies": [{"stream": ["answer"]}], "back": ["message user", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "reasoning that is only text goes back as it came", "model": "gpt-oss-120b", "turns": [
+    {"replies": [{"stream": ["raw thought", "unsigned raw thought, answer"]}], "shown": ["thinking Count.", "prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "back": ["message user", "reasoning", "message assistant", "message user"], "shown": ["prose 42"]}]}
 ]}
