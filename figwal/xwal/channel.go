@@ -18,7 +18,6 @@ type channel struct {
 	dir         string
 	openMu      sync.Mutex
 	opener      func() (*log.Log, error)
-	openErr     error
 	lg          *log.Log
 	fold        FoldFunc
 	initial     []byte
@@ -36,15 +35,11 @@ type channel struct {
 func (ch *channel) Log() (*log.Log, error) {
 	ch.openMu.Lock()
 	defer ch.openMu.Unlock()
-	if ch.openErr != nil {
-		return nil, ch.openErr
-	}
 	if ch.lg != nil && (!ch.lg.Absent() || !pathExists(ch.dir)) {
 		return ch.lg, nil
 	}
 	l, err := ch.opener()
 	if err != nil {
-		ch.openErr = err
 		return nil, err
 	}
 	ch.lg = l
@@ -61,13 +56,7 @@ func (ch *channel) absorbInitial() []byte {
 func (ch *channel) setLog(l *log.Log) {
 	ch.openMu.Lock()
 	defer ch.openMu.Unlock()
-	ch.lg, ch.openErr = l, nil
-}
-
-func (ch *channel) forgetFailedOpen() {
-	ch.openMu.Lock()
-	defer ch.openMu.Unlock()
-	ch.openErr = nil
+	ch.lg = l
 }
 
 func (ch *channel) opened() *log.Log {
@@ -307,7 +296,6 @@ func (x *XWAL) OpenChannel(name string) error {
 	if ch == nil {
 		return nil
 	}
-	ch.forgetFailedOpen()
 	_, err := ch.Log()
 	return err
 }

@@ -73,7 +73,7 @@ func (b *XwalBackend) RetainFormsCounted(ctx context.Context, dryRun bool, pace 
 func (b *XwalBackend) retentionFloor(key string) (uint64, bool) {
 	snap, ok := b.headState(key)
 	if !ok {
-		return 0, false
+		return 0, true
 	}
 	mode := RetentionModeOf(snap)
 	if mode == "" && HistoryOf(snap) == HistoryShort {
@@ -150,6 +150,9 @@ func (b *XwalBackend) headState(key string) (form.Snapshot, bool) {
 		return form.Snapshot{}, false
 	}
 	defer xw.Close()
+	if err := xw.OpenChannel(chanForm); err != nil {
+		return form.Snapshot{}, false
+	}
 	_, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return form.Snapshot{}, true

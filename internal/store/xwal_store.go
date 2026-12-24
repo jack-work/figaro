@@ -460,6 +460,15 @@ func (s *XwalStore) openNode(id string) (*xwal.XWAL, error) {
 	return nil, err
 }
 
+func (s *XwalStore) channelOpens(id, channel string) error {
+	xw, err := s.openNode(id)
+	if err != nil {
+		return err
+	}
+	defer xw.Close()
+	return xw.OpenChannel(channel)
+}
+
 // outfitStump is the content version alone: the name is already inside the
 // hash and the birth record. The "@" makes it unmistakably not an aria id.
 func outfitStump(ver string) string { return "@" + ver }
@@ -623,6 +632,9 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 		return 0, message.Patch{}, 0, err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanForm); err != nil {
+		return 0, message.Patch{}, 0, err
+	}
 	if b.lift != nil {
 		if patch, err = b.lift(inheritedFormVersion(x), patch); err != nil {
 			return 0, message.Patch{}, 0, err
