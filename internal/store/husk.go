@@ -31,7 +31,7 @@ func (b *XwalBackend) warnBlind(unreadable []string) {
 	if !b.blindWarned.CompareAndSwap(last, &blindWarning{forms: forms, at: time.Now()}) {
 		return
 	}
-	slog.Warn("bound forms cannot be read: their studies are not reconciled until they read again or are deleted",
+	slog.Warn("bound forms cannot be read: their studies are not reconciled until they read again, and a deleted form that only they study goes without telling them",
 		"forms", forms)
 }
 
