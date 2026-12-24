@@ -7,6 +7,7 @@ import (
 
 type blockRef struct {
 	typ, id, toolUseID string
+	signed             bool
 }
 
 var roleHead = []byte(`{"role":"`)
@@ -43,13 +44,19 @@ func scanBlocks(row []byte) ([]blockRef, bool) {
 			if !eachMember(row, at, func(k []byte, bv int, bend int) bool {
 				var dst *string
 				switch {
+				case bytes.Equal(k, []byte("signature")):
+					if row[bv] != '"' {
+						return bytes.Equal(row[bv:bend], []byte("null"))
+					}
+					b.signed = bend-bv > len(`""`)
+					return true
 				case bytes.Equal(k, []byte("type")):
 					dst = &b.typ
 				case bytes.Equal(k, []byte("id")):
 					dst = &b.id
 				case bytes.Equal(k, []byte("tool_use_id")):
 					dst = &b.toolUseID
-				case bytes.EqualFold(k, []byte("type")), bytes.EqualFold(k, []byte("id")), bytes.EqualFold(k, []byte("tool_use_id")):
+				case bytes.EqualFold(k, []byte("type")), bytes.EqualFold(k, []byte("id")), bytes.EqualFold(k, []byte("tool_use_id")), bytes.EqualFold(k, []byte("signature")):
 					return false
 				default:
 					return true

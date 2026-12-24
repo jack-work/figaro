@@ -16,6 +16,13 @@ func WantsThinkingBudget(model string) bool {
 	return budgetedClaude.MatchString(strings.ToLower(model))
 }
 
+var claudeNames = regexp.MustCompile(`claude|anthropic|opus|sonnet|haiku|fable|mythos`)
+
+func MayBeClaude(model string) bool {
+	name := strings.ToLower(model)
+	return name == "" || strings.HasSuffix(name, "@auto") || claudeNames.MatchString(name)
+}
+
 var messageEffortFragments = []string{
 	"opus-5",
 	"sonnet-5-5", "sonnet-5.5",

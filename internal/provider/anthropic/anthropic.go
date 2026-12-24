@@ -462,12 +462,12 @@ func cacheableToolUse(b nativeBlock) bool {
 	return ok
 }
 
-func cacheableNativeBlock(b nativeBlock) (keep, fatal bool) {
+func cacheableNativeBlock(b nativeBlock, keepUnsigned bool) (keep, fatal bool) {
 	switch b.Type {
 	case "text":
 		return strings.TrimSpace(b.Text) != "", false
 	case "thinking":
-		return b.Signature != "", false
+		return b.Signature != "" || keepUnsigned && strings.TrimSpace(b.Thinking) != "", false
 	case "redacted_thinking":
 		return b.Data != "", false
 	case "tool_use":
@@ -811,6 +811,9 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 	inBand := provider.SupportsMessageEffort(model)
 	if !inBand {
 		src = dropEffortRowsSeq(src)
+	}
+	if provider.MayBeClaude(model) {
+		src = dropUnsignedAnswersThinkingSeq(src)
 	}
 	rows := coalesceRowsSeq(pairToolCallsSeq(dropDuplicateResultsSeq(src)))
 
@@ -1162,12 +1165,13 @@ func (a *Anthropic) shapeRequest(label string, req nativeRequest, rows provider.
 }
 
 func (a *Anthropic) assistantCacheNative(msg nativeMessage) (provider.AssistantCache, error) {
+	keepUnsigned := !provider.MayBeClaude(msg.Model) && msg.StopReason != string(message.StopAborted)
 	msg.StopReason = ""
 	msg.Model = ""
 	msg.Usage = nil
 	var content []nativeBlock
 	for _, b := range msg.Content {
-		keep, fatal := cacheableNativeBlock(b)
+		keep, fatal := cacheableNativeBlock(b, keepUnsigned)
 		if fatal {
 			content = nil
 			break

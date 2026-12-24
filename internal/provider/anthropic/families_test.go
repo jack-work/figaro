@@ -27,12 +27,18 @@ type familyRow struct {
 	Refusal        string          `json:"refusal"`
 	RefusalEnabled string          `json:"refusal_enabled"`
 	Pinned         bool            `json:"pinned"`
+	Unsigned       bool            `json:"unsigned"`
+	Redacted       bool            `json:"redacted"`
 	Turns          []familyTurn    `json:"turns"`
 	Thinking       json.RawMessage `json:"thinking"`
 	OutputConfig   json.RawMessage `json:"output_config"`
 }
 
+// Back is the thinking the last request of the turn carries. Model, when set,
+// is the model the figaro is moved to before the turn.
 type familyTurn struct {
+	Model  string   `json:"model"`
+	Back   []string `json:"back"`
 	Answer string   `json:"answer"`
 	Sent   []string `json:"sent"`
 	Fails  string   `json:"fails"`
@@ -41,6 +47,27 @@ type familyTurn struct {
 type familyRequest struct {
 	Thinking     json.RawMessage `json:"thinking"`
 	OutputConfig json.RawMessage `json:"output_config"`
+	Messages     []nativeMessage `json:"messages"`
+}
+
+func (r familyRequest) thinkingBack() []string {
+	var back []string
+	for _, m := range r.Messages {
+		for _, b := range m.Content {
+			if b.Type == "redacted_thinking" {
+				back = append(back, b.Data)
+			}
+			if b.Type != "thinking" {
+				continue
+			}
+			said := b.Thinking
+			if b.Signature != "" {
+				said += ", " + b.Signature
+			}
+			back = append(back, said)
+		}
+	}
+	return back
 }
 
 func (r familyRequest) shape() string {
@@ -65,8 +92,15 @@ func (row familyRow) replies(turn *familyTurn, answers *int) func([]byte) (int, 
 		}
 		*answers++
 		blocks := []nativeBlock{{Type: "thinking", Thinking: fmt.Sprintf("thought %d", *answers), Signature: fmt.Sprintf("signature %d", *answers)}}
+		if row.Unsigned {
+			blocks[0].Signature = ""
+		}
 		if turn.Answer == "tool" {
-			return http.StatusOK, streamed(append(blocks, nativeBlock{Type: "tool_use", ID: fmt.Sprintf("toolu_%d", *answers), Name: "bash"}), "tool_use")
+			blocks = append(blocks, nativeBlock{Type: "tool_use", ID: fmt.Sprintf("toolu_%d", *answers), Name: "bash"})
+			if row.Redacted {
+				blocks = append(blocks, nativeBlock{Type: "redacted_thinking", Data: fmt.Sprintf("redacted %d", *answers)})
+			}
+			return http.StatusOK, streamed(blocks, "tool_use")
 		}
 		return http.StatusOK, streamed(append(blocks, nativeBlock{Type: "text", Text: "done"}), "end_turn")
 	}
@@ -91,15 +125,20 @@ func (row familyRow) run(t *testing.T, routed bool) {
 	r.vendor.reply = row.replies(&turn, &answers)
 	for n, next := range row.Turns {
 		turn = next
+		if turn.Model != "" {
+			moved, _ := json.Marshal(turn.Model)
+			r.set(f, map[string]json.RawMessage{"system.model": moved})
+		}
 		before := len(r.vendor.sent)
 		err := r.send(f)
-		var shapes []string
+		var shapes, back []string
 		for _, raw := range r.vendor.sent[before:] {
 			var req familyRequest
 			require.NoError(t, json.Unmarshal(raw, &req))
-			shapes = append(shapes, req.shape())
+			shapes, back = append(shapes, req.shape()), req.thinkingBack()
 		}
 		require.Equal(t, turn.Sent, shapes, "turn %d", n+1)
+		require.Equal(t, turn.Back, back, "turn %d: the thinking that goes back", n+1)
 		if turn.Fails != "" {
 			require.ErrorContains(t, err, turn.Fails, "turn %d", n+1)
 			continue
@@ -109,12 +148,10 @@ func (row familyRow) run(t *testing.T, routed bool) {
 		shown := entries[len(entries)-1].Payload.Content
 		require.Equal(t, message.ContentThinking, shown[0].Type)
 		require.Equal(t, fmt.Sprintf("thought %d", answers), shown[0].Text)
-		if answers > 1 {
-			last := string(r.vendor.sent[len(r.vendor.sent)-1])
-			require.Contains(t, last, fmt.Sprintf(`"signature":"signature %d"`, answers-1), "the thinking before a tool call goes back with its result")
-		}
 		if turn.Answer == "tool" {
 			r.closeCalls(f, prefixStep{}, false)
+		} else {
+			r.prompt(f, prefixStep{Prompt: &message.Content{Text: "and tomorrow"}})
 		}
 	}
 	var last familyRequest

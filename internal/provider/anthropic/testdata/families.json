@@ -1,32 +1,32 @@
 [
   {"name": "gemini neon on a gateway", "model": "gemini-4-neon", "effort": "medium", "takes": "adaptive",
    "refusal": "\"thinking.type.enabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior.",
-   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"]}],
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
 
   {"name": "gemini behind a vendor prefix, asked by a budget", "model": "explabs/gemini-4-neon", "effort": "", "budget": 4000, "takes": "adaptive",
    "refusal": "\"thinking.type.enabled\" is not supported for this model.",
-   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"]}],
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "high"}},
 
   {"name": "claude of today", "model": "claude-opus-4-8", "effort": "low", "takes": "adaptive",
    "refusal": "\"thinking.type.enabled\" is not supported for this model.",
-   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"]}],
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "low"}},
 
   {"name": "claude up to 4.5", "model": "claude-haiku-4-5", "effort": "medium", "takes": "enabled",
    "refusal": "adaptive thinking is not supported on this model",
-   "turns": [{"answer": "tool", "sent": ["enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "turns": [{"answer": "tool", "sent": ["enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
 
   {"name": "a model that takes only a budget is asked again and remembered", "model": "some-model-1", "effort": "medium", "takes": "enabled",
    "refusal": "thinking: Input tag 'adaptive' found using 'type' does not match any of the expected tags: 'disabled', 'enabled'",
-   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
 
   {"name": "a listed claude that a gateway moved to adaptive", "model": "claude-sonnet-4-5", "effort": "medium", "takes": "adaptive",
    "refusal": "\"thinking.type.enabled\" is not supported for this model.",
-   "turns": [{"answer": "tool", "sent": ["enabled", "adaptive"]}, {"answer": "end", "sent": ["adaptive"]}],
+   "turns": [{"answer": "tool", "sent": ["enabled", "adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
    "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
 
   {"name": "a model that refuses both says so with its first refusal", "model": "some-model-2", "effort": "medium", "takes": "neither",
@@ -42,5 +42,23 @@
   {"name": "another refusal is not asked again", "model": "gemini-4-neon", "effort": "medium", "takes": "neither",
    "refusal": "max_tokens: too large",
    "turns": [{"sent": ["adaptive"], "fails": "max_tokens: too large"}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a family that signs no thinking gets it back, claude after it does not", "model": "glm-5", "effort": "medium", "takes": "adaptive", "unsigned": true,
+   "turns": [{"answer": "tool", "sent": ["adaptive"]},
+             {"answer": "end", "sent": ["adaptive"], "back": ["thought 1"]},
+             {"answer": "tool", "sent": ["adaptive"], "model": "gemini/claude-opus-4-8"},
+             {"answer": "end", "sent": ["adaptive"], "model": "glm-5", "back": ["thought 1", "thought 2"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "an auto route may answer with claude: unsigned thinking stays home", "model": "best@auto", "effort": "medium", "takes": "adaptive", "unsigned": true,
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "explabs ends a tool turn with a redacted block, claude after it gets neither", "model": "explabs/glm-5", "effort": "medium", "takes": "adaptive", "unsigned": true, "redacted": true,
+   "turns": [{"answer": "tool", "sent": ["adaptive"]},
+             {"answer": "end", "sent": ["adaptive"], "back": ["thought 1", "redacted 1"]},
+             {"answer": "end", "sent": ["adaptive"], "model": "gemini/claude-opus-4-8"},
+             {"answer": "end", "sent": ["adaptive"], "model": "explabs/glm-5", "back": ["thought 1", "redacted 1", "thought 2"]}],
    "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}}
 ]

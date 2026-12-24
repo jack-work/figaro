@@ -52,3 +52,24 @@ func TestOnlyClaudeUpTo45WantsAThinkingBudget(t *testing.T) {
 		}
 	}
 }
+
+// A name that does not say who answers may be Claude, which refuses thinking
+// that came back without its signature.
+func TestANameThatHidesTheVendorMayBeClaude(t *testing.T) {
+	for model, want := range map[string]bool{
+		"claude-opus-5":           true,
+		"gemini/claude-opus-5-5":  true,
+		"us.anthropic.some-model": true,
+		"Sonnet-5":                true,
+		"best@auto":               true,
+		"":                        true,
+		"gemini-4-neon":           false,
+		"explabs/gemini-4-neon":   false,
+		"glm-5":                   false,
+		"deepseek-v4-pro":         false,
+	} {
+		if got := MayBeClaude(model); got != want {
+			t.Errorf("MayBeClaude(%q) = %v, want %v", model, got, want)
+		}
+	}
+}

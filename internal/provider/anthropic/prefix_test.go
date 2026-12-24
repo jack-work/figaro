@@ -248,7 +248,7 @@ func streamed(blocks []nativeBlock, stop string) string {
 	}
 	event("message_start", map[string]any{"message": map[string]any{}})
 	for i, block := range blocks {
-		event("content_block_start", map[string]any{"index": i, "content_block": map[string]any{"type": block.Type, "id": block.ID, "name": block.Name}})
+		event("content_block_start", map[string]any{"index": i, "content_block": map[string]any{"type": block.Type, "id": block.ID, "name": block.Name, "data": block.Data}})
 		delta := func(kind, field, value string) {
 			if value != "" {
 				event("content_block_delta", map[string]any{"index": i, "delta": map[string]any{"type": kind, field: value}})
