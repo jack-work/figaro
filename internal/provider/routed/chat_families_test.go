@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/figaro/internal/upstream"
 )
 
 // One row is one model family on the chat format: its catalog row, the effort
@@ -37,11 +39,14 @@ type chatFamilyRow struct {
 	Turns   []chatFamilyTurn `json:"turns"`
 }
 
-// Refusals are the bodies answered with 400 before the stream. Shown is one
-// "type: text" for each block of the message that lands; none lands when empty.
+// Refusals are the bodies answered before the stream, with 400 or with the
+// status at the same place in Statuses. They come from the vendor, not from a
+// gateway that is down, which the transport would ask again by itself. Shown is
+// one "type: text" for each block of the message that lands.
 // Fails is what the error of the turn says. A pinned row may ask once a turn.
 type chatFamilyTurn struct {
 	Refusals []string          `json:"refusals"`
+	Statuses []int             `json:"statuses"`
 	Deltas   []json.RawMessage `json:"deltas"`
 	Finish   string            `json:"finish"`
 	Efforts  []string          `json:"efforts"`
@@ -77,7 +82,17 @@ func shownBlock(c message.Content) string {
 	return string(c.Type) + ": " + c.Text + c.ToolName
 }
 
+// A refusal may quote what it refused. This stands for a user's words in it.
+const quotedInput = "QUOTED-INPUT"
+
 func (row chatFamilyRow) run(t *testing.T) {
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer func() {
+		slog.SetDefault(before)
+		require.NotContains(t, logged.String(), quotedInput, "the log carries what the refusal quoted")
+	}()
 	var turn chatFamilyTurn
 	var sent []chatFamilyRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +111,12 @@ func (row chatFamilyRow) run(t *testing.T) {
 		if len(turn.Refusals) > 0 {
 			body := turn.Refusals[0]
 			turn.Refusals = turn.Refusals[1:]
-			http.Error(w, body, http.StatusBadRequest)
+			status := http.StatusBadRequest
+			if len(turn.Statuses) > 0 {
+				status, turn.Statuses = turn.Statuses[0], turn.Statuses[1:]
+			}
+			w.Header().Set(upstream.ServedHeader, "vendor")
+			http.Error(w, body, status)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -188,8 +188,9 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if err != nil {
 		return err
 	}
+	blocks := p.plan().Blocks
 	habit := p.reasoningHabitOf(req.Model)
-	req = habit.shape(req)
+	req = habit.shape(req, blocks)
 	body, err := p.requestBody(ctx, req, in)
 	if err != nil {
 		return err
@@ -202,20 +203,29 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		return err
 	}
 	defer func() { resp.Body.Close() }()
+	var unnamed error
 	for resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		if unnamed != nil && provider.RefusesTheRequest(resp.StatusCode) {
+			return unnamed
+		}
 		refusal := fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody)
 		healed, why := habit.afterRefusal(req, resp.StatusCode, errBody)
 		if why == "" {
-			return imagesRefusalOf(resp.StatusCode, errBody, refusal)
+			refusal = imagesRefusalOf(resp.StatusCode, errBody, refusal)
+			if provider.SingleAttempt(ctx) || !mayBeOverReasoning(req, resp.StatusCode, errBody) {
+				return refusal
+			}
+			unnamed, healed = refusal, reasoningHabit{history: historyNeverSent}
+			why = "the refusal names no cause: asking once with no effort and no earlier reasoning"
 		}
-		p.logHeal(req.Model, why, refusal)
+		p.logHeal(req.Model, resp.StatusCode, why)
 		if provider.SingleAttempt(ctx) {
 			p.rememberHabit(req.Model, healed)
 			return refusal
 		}
-		habit, req = healed, healed.shape(req)
+		habit, req = healed, healed.shape(req, blocks)
 		if body, err = p.requestBody(ctx, req, in); err != nil {
 			return err
 		}

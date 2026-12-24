@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"log/slog"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -49,6 +48,8 @@ func (d reasoningDetail) text(key string) string {
 	_ = json.Unmarshal(d[key], &s)
 	return s
 }
+
+func (d reasoningDetail) readable() string { return d.text("text") + d.text("summary") }
 
 func (d reasoningDetail) continuedBy(next reasoningDetail) bool {
 	kind := next.text("type")
@@ -106,7 +107,7 @@ func (r *reasoning) takeDetails(raw json.RawMessage) string {
 		if next == nil {
 			continue
 		}
-		readable += next.text("text") + next.text("summary")
+		readable += next.readable()
 		if n := len(r.Details); n > 0 && r.Details[n-1].continuedBy(next) {
 			r.Details[n-1].extend(next)
 			continue
@@ -164,24 +165,54 @@ func (m chatMessage) thinkingParts() []contentPart {
 	return parts
 }
 
-func (m chatMessage) withoutReasoning() chatMessage {
+func (m chatMessage) withoutReasoning(blocks bool) chatMessage {
 	m.ReasoningContent, m.Reasoning, m.ReasoningDetails = nil, "", nil
 	m.ReasoningText, m.ReasoningOpaque = "", ""
 	if parts := m.thinkingParts(); parts != nil {
 		m.Content = nil
 		if parts = slices.DeleteFunc(parts, isThinkingPart); len(parts) > 0 {
-			m.Content, _ = json.Marshal(parts)
+			m.Content, _ = textContent(parts[0].Text, blocks)
 		}
 	}
 	return m
+}
+
+func (m chatMessage) withReasoningAsContent() chatMessage {
+	thought := m.Reasoning
+	if thought == "" {
+		for _, d := range m.ReasoningDetails {
+			thought += d.readable()
+		}
+	}
+	if thought != "" {
+		m.Reasoning, m.ReasoningDetails = "", nil
+	}
+	m.ReasoningContent = &thought
+	return m
+}
+
+func (m chatMessage) carriesSignedCall() bool {
+	return slices.ContainsFunc(m.ToolCalls, func(c toolCall) bool { return len(c.ExtraContent) > 0 })
+}
+
+func (m chatMessage) carriesState() bool {
+	return m.ReasoningContent != nil || m.carriesReasoning() || m.carriesSignedCall()
+}
+
+func (m chatMessage) withoutState(blocks bool) chatMessage {
+	for i := range m.ToolCalls {
+		m.ToolCalls[i].ExtraContent = nil
+	}
+	return m.withoutReasoning(blocks)
 }
 
 type reasoningHistory int
 
 const (
 	historyAsGiven reasoningHistory = iota
-	historyGapsEmpty
+	historyAsContent
 	historyLeftOut
+	historyNeverSent
 )
 
 type reasoningHabit struct {
@@ -189,8 +220,8 @@ type reasoningHabit struct {
 	history       reasoningHistory
 }
 
-func (h reasoningHabit) shape(req chatRequest) chatRequest {
-	if req.ReasoningEffort == h.refusedEffort {
+func (h reasoningHabit) shape(req chatRequest, blocks bool) chatRequest {
+	if req.ReasoningEffort == h.refusedEffort || h.history == historyNeverSent {
 		req.ReasoningEffort = ""
 	}
 	if h.history == historyAsGiven {
@@ -202,10 +233,12 @@ func (h reasoningHabit) shape(req chatRequest) chatRequest {
 		switch {
 		case m.Role != "assistant":
 			continue
-		case h.history == historyGapsEmpty && m.ReasoningContent == nil:
-			m.ReasoningContent = new(string)
+		case h.history == historyAsContent && m.ReasoningContent == nil:
+			m = m.withReasoningAsContent()
 		case h.history == historyLeftOut && m.carriesReasoning():
-			m = m.withoutReasoning()
+			m = m.withoutReasoning(blocks)
+		case h.history == historyNeverSent && m.carriesState():
+			m = m.withoutState(blocks)
 		default:
 			continue
 		}
@@ -217,25 +250,24 @@ func (h reasoningHabit) shape(req chatRequest) chatRequest {
 	return req
 }
 
+func (r chatRequest) anyMessage(is func(chatMessage) bool) bool {
+	return slices.ContainsFunc(r.Messages, func(row json.RawMessage) bool { return is(rowChat(row)) })
+}
+
 func (h reasoningHabit) afterRefusal(req chatRequest, status int, body []byte) (reasoningHabit, string) {
-	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+	if !provider.RefusesTheRequest(status) {
 		return h, ""
 	}
 	said := strings.ToLower(string(body))
-	says := func(words ...string) bool {
-		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(said, w) })
-	}
-	carried := func() bool {
-		return slices.ContainsFunc(req.Messages, func(row json.RawMessage) bool { return rowChat(row).carriesReasoning() })
-	}
+	says := func(words ...string) bool { return containsAny(said, words...) }
 	switch {
 	case h.history == historyAsGiven && says("reasoning_content") && says("passed back", "pass back", "missing"):
-		h.history = historyGapsEmpty
-		return h, "earlier reasoning is missing from this conversation: sending it as empty"
+		h.history = historyAsContent
+		return h, "the model wants earlier reasoning as reasoning_content: sending it there, empty where there is none"
 	case req.ReasoningEffort != "" && says("reasoning_effort", "reasoning effort", "reasoning.effort"):
 		h.refusedEffort = req.ReasoningEffort
 		return h, "the model refuses the effort: leaving it out"
-	case h.history == historyAsGiven && says("reasoning", "thinking") && carried():
+	case h.history == historyAsGiven && says("reasoning", "thinking") && req.anyMessage(chatMessage.carriesReasoning):
 		h.history = historyLeftOut
 		return h, "the model refuses the earlier reasoning: leaving it out"
 	case req.ReasoningEffort != "" && says("reasoning", "thinking"):
@@ -243,6 +275,46 @@ func (h reasoningHabit) afterRefusal(req chatRequest, status int, body []byte) (
 		return h, "the model refuses to be asked for reasoning: leaving the effort out"
 	}
 	return h, ""
+}
+
+type refusalNames struct {
+	Param any `json:"param"`
+	Code  any `json:"code"`
+	Type  any `json:"type"`
+}
+
+func (n refusalNames) anotherCause() bool {
+	param, _ := n.Param.(string)
+	code, _ := n.Code.(string)
+	kind, _ := n.Type.(string)
+	return param != "" && !containsAny(param, "messages", "reasoning", "thinking", "extra_content") ||
+		containsAny(code+" "+kind, "context_length", "not_found", "quota", "billing", "rate_limit", "access",
+			"permission", "auth", "api_key", "content_filter", "content_policy", "unsupported_capability")
+}
+
+func containsAny(s string, words ...string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
+}
+
+func mayBeOverReasoning(req chatRequest, status int, body []byte) bool {
+	if !provider.RefusesTheRequest(status) {
+		return false
+	}
+	var said struct {
+		refusalNames
+		Error refusalNames `json:"error"`
+	}
+	_ = json.Unmarshal(body, &said)
+	if said.anotherCause() || said.Error.anotherCause() {
+		return false
+	}
+	if req.anyMessage(chatMessage.carriesSignedCall) {
+		return true
+	}
+	if containsAny(strings.ToLower(string(body)), "reasoning", "thinking") {
+		return false
+	}
+	return req.ReasoningEffort != "" || req.anyMessage(chatMessage.carriesState)
 }
 
 func (p *Provider) reasoningHabitOf(model string) reasoningHabit {
@@ -260,8 +332,8 @@ func (p *Provider) rememberHabit(model string, h reasoningHabit) {
 	p.habits[model] = h
 }
 
-func (p *Provider) logHeal(model, why string, refusal error) {
-	slog.Warn("openaichat "+why, "route", p.Route.Name, "model", model, "err", refusal)
+func (p *Provider) logHeal(model string, status int, why string) {
+	slog.Warn("openaichat "+why, "route", p.Route.Name, "model", model, "status", status)
 }
 
 func effortOf(snap form.Snapshot) string {

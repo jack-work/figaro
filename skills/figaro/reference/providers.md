@@ -354,6 +354,10 @@ keeps its own default. An effort that is part of the model's name is said by the
 name alone. Reasoning that comes back is shown and is returned to the provider
 with the later requests; it counts as input there.
 
+A gateway may refuse either without saying why. A 400 or 422 that names no
+other cause is asked once more with no effort and no earlier reasoning, and if
+that is answered the model is asked that way until the daemon restarts.
+
 ## What CTX counts
 
 `figaro status` and the `CTX` column in `figaro list` report **context used**:

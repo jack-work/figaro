@@ -67,7 +67,7 @@
 
   {"name": "a model that refuses the effort by name", "source": "a gateway that lists nothing", "model": "some-model-1", "effort": "high",
    "turns": [
-     {"refusals": ["{\"error\":{\"message\":\"Unsupported parameter: 'reasoning_effort'\"}}"], "deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."]},
+     {"refusals": ["{\"error\":{\"message\":\"Unsupported parameter: 'reasoning_effort' in QUOTED-INPUT\"}}"], "deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."]},
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
    ]},
 
@@ -101,5 +101,80 @@
    "turns": [
      {"deltas": [{"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}], "finish": "tool_calls", "efforts": ["medium"], "shown": ["tool_invoke: clock"]},
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["medium"], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}]}
+   ]},
+
+  {"name": "refused without a name, then answered", "source": "Copilot's words, lane gpt 12-24", "model": "gemini-4-neon", "catalog": {"capabilities": {"supports": {"reasoning_effort": ["low", "medium", "high", "xhigh"]}}}, "effort": "high",
+   "turns": [
+     {"deltas": [{"reasoning_text": "hm"}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}, {"reasoning_opaque": "OPAQUE1"}], "finish": "tool_calls", "efforts": ["high"], "shown": ["thinking: hm", "tool_invoke: clock"]},
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}, {"content": "Thursday."}]}
+   ]},
+
+  {"name": "a list inside content refused without a name", "source": "figaro's own rule", "model": "mistral-large-4-0", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["low", "medium", "high"]}, "effort": "high",
+   "turns": [
+     {"deltas": [{"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "Looking."}]}]}, {"content": "Thursday."}], "finish": "stop", "efforts": ["high"], "shown": ["thinking: Looking.", "prose: Thursday."]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}], "refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"]}
+   ]},
+
+  {"name": "a signed call refused without a name, no effort set", "source": "figaro's own rule", "model": "gemini-4-carbon",
+   "turns": [
+     {"deltas": [{"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["tool_invoke: clock"]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["", ""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"]}
+   ]},
+
+  {"name": "refused twice, the first refusal is shown and nothing is remembered", "source": "figaro's own rule", "model": "some-model-3", "effort": "high",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}", "{\"error\":{\"message\":\"Another refusal.\"}}"], "efforts": ["high", ""], "fails": "The model provider rejected the request."},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."]}
+   ]},
+
+  {"name": "refused without a name, then overloaded: the overload is the error", "source": "figaro's own rule", "model": "some-model-7", "effort": "high",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}", "{\"error\":{\"message\":\"Overloaded.\"}}"], "statuses": [400, 503], "efforts": ["high", ""], "fails": "HTTP 503"},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."]}
+   ]},
+
+  {"name": "a refusal that names another cause is not asked again", "source": "figaro's own rule", "model": "some-model-4", "effort": "high",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"Too many tokens.\",\"type\":\"invalid_request_error\",\"param\":\"messages\",\"code\":\"context_length_exceeded\"}}"], "efforts": ["high"], "fails": "Too many tokens."},
+     {"refusals": ["{\"error\":{\"message\":\"Out of range.\",\"type\":\"invalid_request_error\",\"param\":\"temperature\",\"code\":null}}"], "efforts": ["high"], "fails": "Out of range."},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."]}
+   ]},
+
+  {"name": "nothing new in the request, nothing to leave out", "source": "figaro's own rule", "model": "some-model-5",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"], "efforts": [""], "fails": "The model provider rejected the request."}
+   ]},
+
+  {"name": "refused without a name on a pinned route", "source": "figaro's own rule", "model": "some-model-6", "effort": "high", "pinned": true,
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"], "efforts": ["high"], "fails": "The model provider rejected the request."},
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"], "efforts": ["high"], "fails": "The model provider rejected the request."}
+   ]},
+
+  {"name": "deepseek answers in two fields and wants one of them back", "source": "the live try of 12-24, two lanes of explabs", "model": "explabs/deepseek-v4-pro", "effort": "high", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]}, "earlier": "It is Thursday.",
+   "turns": [
+     {"deltas": [{"reasoning": "I need the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": ["high"], "shown": ["thinking: I need the clock.", "tool_invoke: clock"], "back": [{"content": "It is Thursday."}]},
+     {"refusals": ["{\"error\":{\"message\":\"The `reasoning_content` in the thinking mode must be passed back to the API.\"}}"], "deltas": [{"reasoning_details": [{"type": "reasoning.text", "text": "It says so.", "index": 0}]}, {"content": "Thursday."}], "finish": "stop", "efforts": ["high", "high"], "shown": ["thinking: It says so.", "prose: Thursday."], "back": [{"content": "It is Thursday.", "reasoning_content": ""}, {"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."], "back": [{"content": "It is Thursday.", "reasoning_content": ""}, {"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says so."}]}
+   ]},
+
+  {"name": "a signed call, and a refusal that quotes a model named thinking", "source": "the review of 12-24, M6", "model": "some-model-8", "effort": "high",
+   "turns": [
+     {"deltas": [{"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}], "finish": "tool_calls", "efforts": ["high"], "shown": ["tool_invoke: clock"]},
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", "", ""], "shown": ["prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "refusals": ["{\"error\":{\"message\":\"some-thinking cannot take this request.\"}}", "{\"error\":{\"message\":\"some-thinking cannot take this request.\"}}"]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}, {"content": "Thursday."}]}
+   ]},
+
+  {"name": "a schema refuses the effort by name with 422", "source": "FastAPI's shape of a refusal", "model": "some-model-9", "effort": "high",
+   "turns": [
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."], "refusals": ["{\"detail\":[{\"loc\":[\"body\",\"reasoning_effort\"],\"msg\":\"Extra inputs are not permitted\"}]}"], "statuses": [422]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
+   ]},
+
+  {"name": "a schema refuses with 422 and names nothing", "source": "figaro's own rule", "model": "some-model-10", "effort": "high",
+   "turns": [
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."], "refusals": ["{\"detail\":\"Unprocessable.\"}"], "statuses": [422]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
    ]}
 ]
