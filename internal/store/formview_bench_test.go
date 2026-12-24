@@ -225,3 +225,63 @@ func coldDeltaBelowWindow(b *testing.B, history, at int) {
 
 func BenchmarkFormColdDeltaAt500(b *testing.B)  { coldDeltaBelowWindow(b, 2000, 500) }
 func BenchmarkFormColdDeltaAt1500(b *testing.B) { coldDeltaBelowWindow(b, 2000, 1500) }
+
+// coldTurnOpenings is the turn opening on a busy studied form: each turn
+// re-reads its window's deltas from the window's start (the same version for
+// every turn of the window) up to the head, which has moved by perTurn, and
+// all of it lies below the resident window. A window holds turnsPerWindow
+// turns, then the next one starts where it ended. Reads only move forward, as
+// a live form's do: when the history runs out, the store is reopened (outside
+// the timer) and the walk starts again.
+func coldTurnOpenings(b *testing.B, history, perTurn, turnsPerWindow int) {
+	SetPatchWindow(64)
+	b.Cleanup(func() { SetPatchWindow(2048) })
+	dir := b.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	outfit, err := be.CreateOutfit("perf", patchSet(map[string]string{"system.model": "m"}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	id, err := be.CreateConversation(outfit)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := 0; i < history; i++ {
+		if _, err := be.ApplyForm(id, patchSet(map[string]string{
+			fmt.Sprintf("key%d", i%100): fmt.Sprintf("value%d", i),
+		})); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Cleanup(func() { be.Close() })
+	span := perTurn * turnsPerWindow
+	windows := (history - 600) / span
+	pass := windows * turnsPerWindow
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if i > 0 && i%pass == 0 {
+			b.StopTimer()
+			be.Close()
+			if be, err = NewXwalBackend(dir, 0); err != nil {
+				b.Fatal(err)
+			}
+			b.StartTimer()
+		}
+		w, k := (i%pass)/turnsPerWindow, i%turnsPerWindow+1
+		start := uint64(1 + w*span)
+		ps, err := be.FormPatchesBetween(id, start, start+uint64(k*perTurn))
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(ps) != k*perTurn {
+			b.Fatalf("turn %d of window %d: want %d patches, got %d", k, w, k*perTurn, len(ps))
+		}
+	}
+}
+
+func BenchmarkFormColdTurnOpenings10x20(b *testing.B) { coldTurnOpenings(b, 2000, 10, 20) }
+func BenchmarkFormColdTurnOpenings50x8(b *testing.B)  { coldTurnOpenings(b, 2000, 50, 8) }

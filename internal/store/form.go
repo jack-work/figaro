@@ -47,8 +47,29 @@ type Form struct {
 	ckptLastAt atomic.Int64
 	touched    sync.Map
 
+	// cold holds the last range read below the resident window. History below
+	// the window never changes, so a read inside the range is served from
+	// memory, and a read that starts inside it and ends past it decodes only
+	// the part past it: each turn's opening and its seal re-read the turn's
+	// window from the same start with a later end.
+	cold atomic.Pointer[coldRange]
+
 	presentOnly bool
 }
+
+// coldRange is immutable once published: an extension builds a new one.
+type coldRange struct {
+	after, upTo uint64
+	ps          []VersionedPatch
+	bytes       int64
+}
+
+// A form keeps at most this much of its last cold read, by count and by
+// bytes, like the resident window it sits under.
+const (
+	coldMemoMax   = 4096
+	coldMemoBytes = 512 << 10
+)
 
 type formFailure struct{ err error }
 
@@ -302,7 +323,7 @@ func (f *Form) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
 		if st.trimmed < coldEnd {
 			coldEnd = st.trimmed
 		}
-		fromLog, err := f.patchesFromLog(after, coldEnd)
+		fromLog, err := f.coldPatches(after, coldEnd)
 		if err != nil {
 			return nil, err
 		}
@@ -403,6 +424,60 @@ func (f *Form) StateAt(version uint64) (form.Snapshot, error) {
 		snap = snap.Apply(vp.Patch)
 	}
 	return snap, nil
+}
+
+// coldPatches returns (after, upTo], which lies below the resident window.
+// It reuses the last cold read: a read inside it is served from memory, and a
+// read from inside it to past its end decodes only (memo end, upTo]. The
+// result is always a fresh slice, since callers append to it.
+func (f *Form) coldPatches(after, upTo uint64) ([]VersionedPatch, error) {
+	c := f.cold.Load()
+	if c == nil || after < c.after || after > c.upTo {
+		ps, err := f.patchesFromLog(after, upTo)
+		if err != nil {
+			return nil, err
+		}
+		f.keepCold(newColdRange(after, upTo, ps))
+		return append([]VersionedPatch(nil), ps...), nil
+	}
+	if upTo <= c.upTo {
+		return append([]VersionedPatch(nil), patchRange(c.ps, after, upTo)...), nil
+	}
+	more, err := f.patchesFromLog(c.upTo, upTo)
+	if err != nil {
+		return nil, err
+	}
+	out := append(append([]VersionedPatch(nil), patchRange(c.ps, after, c.upTo)...), more...)
+	f.keepCold(c.extend(upTo, more))
+	return out, nil
+}
+
+func newColdRange(after, upTo uint64, ps []VersionedPatch) *coldRange {
+	c := &coldRange{after: after, upTo: upTo, ps: ps[:len(ps):len(ps)]}
+	for _, vp := range ps {
+		c.bytes += int64(vp.Patch.ApproxBytes())
+	}
+	return c
+}
+
+func (c *coldRange) extend(upTo uint64, more []VersionedPatch) *coldRange {
+	ps := make([]VersionedPatch, 0, len(c.ps)+len(more))
+	ps = append(append(ps, c.ps...), more...)
+	next := &coldRange{after: c.after, upTo: upTo, ps: ps, bytes: c.bytes}
+	for _, vp := range more {
+		next.bytes += int64(vp.Patch.ApproxBytes())
+	}
+	return next
+}
+
+// keepCold publishes c when it fits the memo's bounds and otherwise drops the
+// memo, so a form never holds more than coldMemoMax patches or coldMemoBytes.
+func (f *Form) keepCold(c *coldRange) {
+	if len(c.ps) <= coldMemoMax && c.bytes <= coldMemoBytes {
+		f.cold.Store(c)
+		return
+	}
+	f.cold.Store(nil)
 }
 
 func (f *Form) patchesFromLog(after, upTo uint64) ([]VersionedPatch, error) {
