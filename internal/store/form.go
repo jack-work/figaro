@@ -626,6 +626,14 @@ func (f *Form) Close() {
 	f.q.Close()
 }
 
+func (f *Form) CloseAtRest() bool {
+	if !f.q.CloseAtRest(func() bool { return f.head.Load() == f.state.Load() }) {
+		return false
+	}
+	f.closed.Store(true)
+	return true
+}
+
 func (f *Form) CloseAndSettle() {
 	f.closed.Store(true)
 	if f.presentStore != nil {

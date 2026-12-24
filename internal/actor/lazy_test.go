@@ -292,3 +292,35 @@ func TestLazyStaleWakeDoesNotSpin(t *testing.T) {
 		t.Fatal("queue did not come back after going idle")
 	}
 }
+
+func TestLazyClosesAtRestOnlyWithNothingLeft(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	q := NewLazy(1, time.Millisecond, func([]int) { entered <- struct{}{}; <-release })
+	yes := func() bool { return true }
+	if q.CloseAtRest(func() bool { return false }) {
+		t.Fatal("closed though the caller has work left")
+	}
+	for range 2 {
+		if err := q.Submit(1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-entered
+	if q.CloseAtRest(yes) {
+		t.Fatal("closed with an item queued")
+	}
+	release <- struct{}{}
+	<-entered
+	if q.CloseAtRest(yes) {
+		t.Fatal("closed while a batch is drained")
+	}
+	release <- struct{}{}
+	for deadline := time.Now().Add(10 * time.Second); !q.CloseAtRest(yes); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an idle queue never closed")
+		}
+	}
+	if err := q.Submit(1); err != ErrLazyClosed {
+		t.Fatalf("a submit after the close: %v", err)
+	}
+}

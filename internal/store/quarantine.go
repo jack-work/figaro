@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/jack-work/figaro/figwal/xwal"
@@ -21,24 +23,35 @@ func (b *XwalBackend) ScanQuarantine() ([]Quarantined, error) {
 }
 
 func (b *XwalBackend) ReleaseQuarantine(id, channel string, offset int64, apply bool) (QuarantineRelease, error) {
-	if apply {
-		b.forget(id)
+	if apply && !b.forgetAtRest(id) {
+		return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrFormBusy, id)
 	}
 	rel, err := b.store.trunks.ReleaseQuarantine(id, channel, offset, b.QuarantineDir(), apply)
 	if apply {
-		b.forget(id)
+		b.forgetAfterTheCut(id)
 	}
 	return rel, err
 }
 
-func (b *XwalBackend) forget(id string) {
+var ErrFormBusy = errors.New("quarantine: nothing was cut, a write to the figaro's form is still landing; release it again")
+
+func (b *XwalBackend) forgetAtRest(id string) bool {
+	return b.forget(id, (*Form).CloseAtRest)
+}
+
+func (b *XwalBackend) forgetAfterTheCut(id string) {
+	b.forget(id, func(f *Form) bool { f.Close(); return true })
+}
+
+func (b *XwalBackend) forget(id string, closed func(*Form) bool) bool {
 	b.forgetReadable(id)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	delete(b.open, id)
-	if f := b.forms[id]; f != nil {
-		f.Close()
+	if f := b.forms[id]; f != nil && !closed(f) {
+		return false
 	}
+	delete(b.open, id)
 	delete(b.forms, id)
 	delete(b.metas, id)
+	return true
 }

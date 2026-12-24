@@ -157,6 +157,16 @@ func (q *Lazy[T]) Close() {
 	q.ensure()
 }
 
+func (q *Lazy[T]) CloseAtRest(rest func() bool) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.draining || len(q.items) > 0 || !rest() {
+		return false
+	}
+	q.closed = true
+	return true
+}
+
 func (q *Lazy[T]) CloseAndSettle() {
 	q.Close()
 	q.mu.Lock()

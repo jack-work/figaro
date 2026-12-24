@@ -1291,6 +1291,14 @@ func (b *XwalBackend) dropForm(id string) {
 	}
 }
 
+func (b *XwalBackend) dropFormAtRest(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if f := b.forms[id]; f != nil && f.CloseAtRest() {
+		delete(b.forms, id)
+	}
+}
+
 // Touch is use, not sight: a listing reads a form per row, and refreshing the
 // idle clock there kept every aria resident as long as anyone ran `fig ls`.
 // Opening a form only records the aria; reading its history, writing its form
@@ -1464,10 +1472,10 @@ func (b *XwalBackend) EvictIdle(live map[string]bool, idle time.Duration) int {
 				}
 			}
 		}
-		delete(b.open, id)
-		if f := b.forms[id]; f != nil {
-			f.Close()
+		if f := b.forms[id]; f != nil && !f.CloseAtRest() {
+			continue
 		}
+		delete(b.open, id)
 		delete(b.forms, id)
 		delete(b.metas, id)
 		delete(b.touched, id)
@@ -1668,7 +1676,11 @@ func (b *XwalBackend) buryAs(reason string, doomed []string, husk bool) {
 		}
 		b.dropHandle(id)
 		b.forgetReadable(id)
-		b.dropForm(id)
+		if husk {
+			b.dropFormAtRest(id)
+		} else {
+			b.dropForm(id)
+		}
 		b.mu.Lock()
 		delete(b.metas, id)
 		delete(b.lastTS, id)
