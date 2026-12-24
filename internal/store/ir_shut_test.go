@@ -109,6 +109,25 @@ func TestAResultIsNotWrittenBesideACallThatCouldNotBeRead(t *testing.T) {
 	})
 }
 
+// The upgrade that takes the librettos out asks every conversation what its
+// figaro was shown. One that cannot be read must not count as one that was
+// shown nothing: the step is recorded as done and never asks again.
+func TestAConversationThatCannotBeReadWasNotShownNothing(t *testing.T) {
+	b, id, _, _, open := shutChannel(t, chanIR, func(b *XwalBackend) string {
+		id := newWatchers(t, b, 1)[0]
+		stampLegacy(t, b, id, map[string]uint64{legacyCursorPrefix + "gone": 1})
+		return id
+	})
+	_, err := b.materializeLegacyAria(id)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.True(t, b.holdsLegacyStamps(), "nobody was shown anything, says a store that could not read it")
+	open()
+	rep, err := b.materializeLegacyAria(id)
+	require.NoError(t, err)
+	require.Equal(t, 1, rep.StampsDropped, "control: it was shown something")
+	require.True(t, b.holdsLegacyStamps())
+}
+
 // Each record says which version of the form it was written under, and a fork
 // at the record is born with that one. A form that cannot be asked must not
 // leave a record that says nothing.

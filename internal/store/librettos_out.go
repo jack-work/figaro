@@ -365,7 +365,7 @@ func (b *XwalBackend) holdsLegacyStamps() bool {
 			continue
 		}
 		found := false
-		_ = b.rawIR(t.ID, func(_ uint64, _ message.Role, cursors map[string]uint64) bool {
+		err := b.rawIR(t.ID, func(_ uint64, _ message.Role, cursors map[string]uint64) bool {
 			for k := range cursors {
 				if strings.HasPrefix(k, legacyCursorPrefix) {
 					found = true
@@ -374,7 +374,7 @@ func (b *XwalBackend) holdsLegacyStamps() bool {
 			}
 			return true
 		})
-		if found {
+		if found || err != nil {
 			return true
 		}
 	}
@@ -387,6 +387,9 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 		return err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanIR); err != nil {
+		return err
+	}
 	first, last, _ := x.ChannelBounds(chanIR)
 	first = max(first, 1)
 	for lt := first; lt <= last; lt++ {
