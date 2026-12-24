@@ -399,7 +399,9 @@ func TestAHuskThatArrivesByAMoveTakesNoForkEither(t *testing.T) {
 }
 
 // A move seals the old home only after the new one has its copy, so nobody
-// arrives with a tombstone, and a figaro that comes home still takes forks.
+// arrives with a tombstone, and a figaro that comes home still takes writes and
+// forks. Its old home may have opened the sealed form once more just before it
+// was unlinked: what returns must not meet that one.
 func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 	here, there := drawnBackend(t, t.TempDir()), drawnBackend(t, t.TempDir())
 	id := newWatchers(t, here, 1)[0]
@@ -424,8 +426,19 @@ func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 		if err := to.CommitImport(g, digest, out.Metas); err != nil {
 			t.Fatal(err)
 		}
+		opened := false
+		from.removeStage = func(moved, stage string) {
+			if moved == id && stage == "buried" {
+				_, err := from.FormState(id)
+				opened = err == nil
+			}
+		}
 		if err := from.RemoveMoved(out.Component, token, nil); err != nil {
 			t.Fatal(err)
+		}
+		from.removeStage = nil
+		if !opened {
+			t.Fatal("nobody opened the old form between its burial and its removal")
 		}
 		snap, err := to.FormState(id)
 		if err != nil {
@@ -434,6 +447,7 @@ func TestAFigaroThatMovedAndCameBackTakesForks(t *testing.T) {
 		if form.RuntimeHas(snap, TombstoneKey) {
 			t.Fatalf("leg %d: it arrived with a tombstone", i+1)
 		}
+		requireTakesWrites(t, to, id)
 		fork, _, err := to.ForkWith(id, 0, birth("a fork"))
 		if err != nil {
 			t.Fatalf("leg %d: a fork after the arrival: %v", i+1, err)

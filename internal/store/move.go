@@ -93,6 +93,9 @@ func (b *XwalBackend) CommitImport(g *xwal.Graft, digest string, metas map[strin
 	}
 	b.doubtStudiersOf(arriving...)
 	for id := range members {
+		b.dropHandle(id)
+		b.forgetReadable(id)
+		b.dropForm(id)
 		b.unbury(id)
 	}
 	for id, m := range decoded {
@@ -178,6 +181,9 @@ func (b *XwalBackend) RemoveMoved(c xwal.Component, token string, told map[strin
 		b.atRemoveStage(id, "moving")
 	}
 	b.buryAs(movedAway, ids, false)
+	for _, id := range ids {
+		b.atRemoveStage(id, "buried")
+	}
 	b.store.mu.Lock()
 	_, err := b.store.trunks.RemoveComponent(c, token)
 	b.store.mu.Unlock()
