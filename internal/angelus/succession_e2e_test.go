@@ -1228,6 +1228,7 @@ func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
 
 	fault.Break(old)
 	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next})
+	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next, Failed: true, Reason: "the provider is down"})
 	r.hs.SweepSuccessionsAt(time.Now().Add(31 * time.Minute))
 	fault.Heal()
 	require.False(t, r.retired(old))
@@ -1241,5 +1242,29 @@ func TestAPredecessorIsNotRetiredWhileItsBoardCannotBeRead(t *testing.T) {
 	require.Equal(t, "SUCCEEDED: tend the vines", r.key(old, "mantra"))
 	require.Equal(t, next, r.holder(role))
 	require.Equal(t, "0", r.key(next, "system.ttl"))
+	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
+}
+
+// The predecessor has to be awake to retire. One that cannot be woken in that
+// moment is asked again, and the successor keeps the roles.
+func TestAPredecessorThatCannotBeWokenIsRetiredLater(t *testing.T) {
+	r := successionDaemon(t)
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	role := r.role(old, map[string]any{"name": "warden"})
+	next := r.heldAtItsRamp(old)
+	waitIdle(t, r.a, old)
+	letGo := r.hs.KeepAsleepForTest(old)
+	r.hs.EndTurnForTest(figaro.TurnEnd{ID: next})
+	r.hs.SweepSuccessionsAt(time.Now().Add(31 * time.Minute))
+	require.False(t, r.retired(old))
+	require.Empty(t, r.failed(old))
+	require.Equal(t, next, r.holder(role))
+	r.eventually(func() bool { return strings.Contains(r.heard(king), "is not retired yet") }, "nobody was told")
+
+	letGo()
+	r.hs.SweepSuccessionsAt(time.Now().Add(32 * time.Minute))
+	require.True(t, r.retired(old))
+	require.Equal(t, next, r.holder(role))
 	r.p.set(func() { close(r.p.release); r.p.release = make(chan struct{}); r.p.holdOthers = false })
 }

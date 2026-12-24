@@ -114,6 +114,20 @@ func (hs *Handlers) EndTurnAtForTest(now time.Time, e figaro.TurnEnd) {
 	hs.h.succ.now = time.Now
 }
 
+func (hs *Handlers) KeepAsleepForTest(id string) (letGo func()) {
+	_ = hs.h.angelus.Registry.Kill(id)
+	set := func(on bool) {
+		hs.h.restoreMu.Lock()
+		defer hs.h.restoreMu.Unlock()
+		if hs.h.releasing == nil {
+			hs.h.releasing = map[string]bool{}
+		}
+		hs.h.releasing[id] = on
+	}
+	set(true)
+	return func() { set(false) }
+}
+
 func (hs *Handlers) WaitSuccessionsForTest() {
 	hs.h.succ.run.Lock()
 	defer hs.h.succ.run.Unlock()

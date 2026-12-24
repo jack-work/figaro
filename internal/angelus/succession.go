@@ -240,7 +240,7 @@ func (h *handlers) advanceSuccession(e figaro.TurnEnd) {
 	defer h.succ.run.Unlock()
 	ctx := h.ownerContext()
 	if rec := h.succ.succeededBy(e.ID); rec != nil {
-		if e.Failed {
+		if e.Failed && rec.DeadlineMS != 0 {
 			h.failSuccession(ctx, *rec, fmt.Sprintf("the first turn of successor %s failed: %s", e.ID, e.Reason))
 			return
 		}
@@ -771,12 +771,12 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 	}
 	r, snap, err := h.retirementOf(rec.Old)
 	if err != nil {
-		h.retireLater(rec, err)
+		h.retireLater(ctx, rec, err)
 		return
 	}
 	old, err := h.successionParty(ctx, rec.Old)
 	if err != nil {
-		h.failSuccession(ctx, rec, "retire the predecessor: "+err.Error())
+		h.retireLater(ctx, rec, err)
 		return
 	}
 	for _, role := range rec.Roles {
@@ -792,7 +792,7 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 		mantra = succeededPrefix + mantra
 	}
 	if err := old.RetireSucceeded(r.TTL, mantra); err != nil {
-		h.failSuccession(ctx, rec, "retire the predecessor: "+err.Error())
+		h.retireLater(ctx, rec, err)
 		return
 	}
 	if seat := h.seatInPlaceOf(ctx, rec.Successor, rec.Old, false); seat.FailedAt != "" || seat.Demote.Unsupported || !seat.Demote.Preferred {
@@ -809,15 +809,18 @@ func (h *handlers) completeSuccession(ctx context.Context, rec successionRecord)
 	}
 }
 
-func (h *handlers) retireLater(rec successionRecord, why error) {
+func (h *handlers) retireLater(ctx context.Context, rec successionRecord, why error) {
 	if rec.DeadlineMS == 0 {
 		return
 	}
-	slog.Error("succession: the predecessor is retired once its board reads", "aria", rec.Old, "successor", rec.Successor, "err", why)
+	slog.Error("succession: the predecessor is not retired yet and is asked again", "aria", rec.Old, "successor", rec.Successor, "err", why)
 	rec.DeadlineMS = 0
 	if err := h.succ.put(rec); err != nil {
 		slog.Error("succession: record that only the predecessor's retirement is left", "aria", rec.Old, "err", err)
 	}
+	r, _, _ := h.retirementOf(rec.Old)
+	h.pageSuccession(ctx, rec.Old, r, fmt.Sprintf(
+		"figaro %s handed over to %s, which holds its roles, but is not retired yet. Reason: %s. It is asked again until it is; this is said once.", rec.Old, rec.Successor, why))
 }
 
 func (h *handlers) purgePredecessor(ctx context.Context, rec successionRecord) error {
