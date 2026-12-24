@@ -73,7 +73,7 @@ func TestADeviceSignInPollsSlowlyAndStopsByItself(t *testing.T) {
 	for name, tc := range map[string]struct {
 		interval, expiresIn int
 		answers             []tokenAnswer
-		cancelAt            int
+		cancelAt, lastTakes int
 		polls               []int
 		ends                int
 		want                string
@@ -139,9 +139,13 @@ func TestADeviceSignInPollsSlowlyAndStopsByItself(t *testing.T) {
 			interval: 5, expiresIn: 600, answers: []tokenAnswer{hangs, approved},
 			polls: []int{10, 40}, ends: 40, want: "token", left: []int{10},
 		},
-		"a request that hangs ends with the sign-in": {
+		"a request that hangs at the end is given up after its 15 s": {
 			interval: 5, expiresIn: 50, answers: []tokenAnswer{hangs},
-			polls: []int{10, 40}, ends: 50, want: "stopped", left: []int{1},
+			polls: []int{10, 40}, ends: 55, want: "stopped", left: []int{1},
+		},
+		"an approval that is on its way when the time is up counts": {
+			interval: 5, expiresIn: 42, answers: []tokenAnswer{pending, pending, approved}, lastTakes: 5,
+			polls: []int{10, 20, 40}, ends: 45, want: "token", left: []int{1},
 		},
 		"cancelled between requests": {
 			interval: 5, expiresIn: 600, answers: []tokenAnswer{pending}, cancelAt: 15,
@@ -167,6 +171,13 @@ func TestADeviceSignInPollsSlowlyAndStopsByItself(t *testing.T) {
 					if a.drop {
 						<-r.Context().Done()
 						return nil, r.Context().Err()
+					}
+					if tc.lastTakes > 0 && len(polls) == len(tc.answers) {
+						select {
+						case <-r.Context().Done():
+							return nil, r.Context().Err()
+						case <-time.After(time.Duration(tc.lastTakes) * time.Second):
+						}
 					}
 					return inMemory(r, a), nil
 				})
@@ -194,7 +205,7 @@ func TestADeviceSignInPollsSlowlyAndStopsByItself(t *testing.T) {
 				if tc.expiresIn > 0 {
 					life = min(life, time.Duration(tc.expiresIn)*time.Second)
 				}
-				want := []string{fmt.Sprintf("Waiting for approval: %d min left, stops by itself at %s", tc.left[0], start.Add(life).Format("15:04"))}
+				want := []string{fmt.Sprintf("Waiting for approval: %d min left, stops by itself at %s at the latest", tc.left[0], start.Add(life).Format("15:04"))}
 				for _, left := range tc.left[1:] {
 					want = append(want, fmt.Sprintf("Still waiting for approval: %d min left", left))
 				}

@@ -130,7 +130,7 @@ func awaitDeviceApproval(ctx context.Context, cfg DeviceCodeConfig, c Console, d
 			return DeviceTokens{}, ended()
 		case <-time.After(wait):
 		}
-		asking, answered := context.WithTimeout(polling, devicePollTimeout)
+		asking, answered := context.WithTimeout(ctx, devicePollTimeout)
 		token, next, err := pollDeviceToken(asking, cfg, deviceCode, interval)
 		answered()
 		cooling = nil
