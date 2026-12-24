@@ -142,9 +142,6 @@ func (b *XwalBackend) letGoLeavesFirst(dead []string) []string {
 }
 
 func (b *XwalBackend) letGo(id string) bool {
-	if b.seenStudied(id) {
-		return false
-	}
 	gone, err := b.sealing(id, func(f *Form) (bool, error) {
 		if _, err := f.seal(deletedReason, 0, func(_, present form.Snapshot) (bool, error) { return b.mayBeStudied(id)(present), nil }); err != nil {
 			return false, err
@@ -152,7 +149,7 @@ func (b *XwalBackend) letGo(id string) bool {
 		return f.letHuskGo(b.mayBeStudied(id))
 	})
 	if errors.Is(err, errUnreadableForm) {
-		gone, err = true, nil
+		gone, err = !b.seenStudied(id), nil
 	}
 	if err != nil || !gone {
 		return false
