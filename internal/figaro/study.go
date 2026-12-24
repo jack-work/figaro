@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
@@ -303,15 +304,16 @@ func (a *Agent) StudyMany(studies []store.StudySpec) ([]string, error) {
 		return nil, fmt.Errorf("study: this backend cannot study")
 	}
 	decl, err := sb.StudyForms(a.id, studies)
+	if decl.Changed {
+		a.publishStudies(decl)
+		for _, s := range studies {
+			if slices.Contains(decl.Studies, s.Form) {
+				a.appendStudyMark(s.Form, true)
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
-	}
-	if !decl.Changed {
-		return decl.Studies, nil
-	}
-	a.publishStudies(decl)
-	for _, s := range studies {
-		a.appendStudyMark(s.Form, true)
 	}
 	return decl.Studies, nil
 }

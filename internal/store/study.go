@@ -55,17 +55,11 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	decl, err := b.declareStudyPaths(observerID, form.Build(form.Snapshot{}, set, nil))
 	if err != nil {
 		if added {
-			if _, rerr := b.removeStrayEntry(sourceFormID, observerID); rerr != nil {
-				slog.Warn("study: a registration nobody declares left for the sweep", "aria", observerID, "form", sourceFormID, "err", rerr)
-			}
+			b.unregisterUndeclared(sourceFormID, observerID)
 		}
 		return StudyDecl{}, err
 	}
-	if e, held, err := b.studyEntry(sourceFormID, observerID); err == nil && (!held || e.Dropped) {
-		if _, err := b.retainStudy(sourceFormID, observerID, src.Version); err != nil && !errors.Is(err, ErrFormSealed) {
-			slog.Warn("study: a drop between the register and the declare left the study for the sweep", "aria", observerID, "form", sourceFormID, "err", err)
-		}
-	}
+	b.registerAgainIfDropped(sourceFormID, observerID, src.Version)
 	if hook := b.studyLanded; hook != nil {
 		hook(observerID, sourceFormID)
 	}
@@ -77,6 +71,22 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 		return StudyDecl{}, fmt.Errorf("%s: no such form", sourceFormID)
 	}
 	return decl, nil
+}
+
+func (b *XwalBackend) unregisterUndeclared(source, studier string) {
+	if _, err := b.removeStrayEntry(source, studier); err != nil {
+		slog.Warn("study: a registration nobody declares left for the sweep", "aria", studier, "form", source, "err", err)
+	}
+}
+
+func (b *XwalBackend) registerAgainIfDropped(source, studier string, from uint64) {
+	e, held, err := b.studyEntry(source, studier)
+	if err != nil || (held && !e.Dropped) {
+		return
+	}
+	if _, err := b.retainStudy(source, studier, from); err != nil && !errors.Is(err, ErrFormSealed) {
+		slog.Warn("study: a drop between the register and the declare left the study for the sweep", "aria", studier, "form", source, "err", err)
+	}
 }
 
 func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, error) {
@@ -156,6 +166,12 @@ func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (St
 		return StudyDecl{}, err
 	}
 	betweenStudyWriteAndRead(observerID)
+	decl, err := b.declaredNow(observerID)
+	decl.Changed = err == nil && !applied.IsIdentity()
+	return decl, err
+}
+
+func (b *XwalBackend) declaredNow(observerID string) (StudyDecl, error) {
 	at, err := b.FormAt(observerID)
 	if err != nil {
 		return StudyDecl{}, err
@@ -165,7 +181,7 @@ func (b *XwalBackend) declareStudyPaths(observerID string, patch form.Patch) (St
 		raw, _ := at.Snapshot.Get(k)
 		declared[k] = raw
 	}
-	return StudyDecl{Studies: form.Studies(at.Snapshot), Version: at.Version, Changed: !applied.IsIdentity(), Declared: declared}, nil
+	return StudyDecl{Studies: form.Studies(at.Snapshot), Version: at.Version, Declared: declared}, nil
 }
 
 // KindWord: both halves of study, the agent's and the hub's, must agree about

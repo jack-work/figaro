@@ -96,12 +96,14 @@ func (h *handlers) applyRoleStudiesOnce(ctx context.Context, role, holder string
 		if errors.As(err, &sg) {
 			going = sg.Forms
 		}
-		names := make([]string, len(take))
-		for i, s := range take {
-			names[i] = s.Form
-		}
-		warnings = append(warnings, fmt.Sprintf("%s declares studies of %s that %s did not take: %v", role, strings.Join(names, ", "), holder, err))
 		after, rerr := h.angelus.Backend.FormState(holder)
+		var left []string
+		for _, s := range take {
+			if rerr != nil || !covers(form.StudyGlobs(after, s.Form), form.StudyGlobsFor(s.Keys)) {
+				left = append(left, s.Form)
+			}
+		}
+		warnings = append(warnings, fmt.Sprintf("%s declares studies of %s that %s did not take: %v", role, strings.Join(left, ", "), holder, err))
 		if rerr != nil {
 			return nil, warnings, going
 		}
@@ -131,16 +133,15 @@ func (h *handlers) studyManyAsHolder(holder string, take []store.StudySpec) erro
 		return fmt.Errorf("study: this backend cannot study")
 	}
 	decl, err := sb.StudyForms(holder, take)
-	if err != nil {
-		return err
-	}
 	if decl.Changed {
 		h.angelus.Backend.SetObservedForms(holder, decl.Studies)
 		for _, s := range take {
-			h.markStudyForHub(holder, s.Form, true)
+			if slices.Contains(decl.Studies, s.Form) {
+				h.markStudyForHub(holder, s.Form, true)
+			}
 		}
 	}
-	return nil
+	return err
 }
 
 func covers(have, want []string) bool {

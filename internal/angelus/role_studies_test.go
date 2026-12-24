@@ -453,3 +453,19 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 		})
 	}
 }
+
+func TestACastThatTookPartOfItsStudiesNamesOnlyWhatItDidNotTake(t *testing.T) {
+	r := newStudyRig(t)
+	holder, taken, held := r.figaro(t), r.queue(t), r.queue(t)
+	role := r.role(t, map[string]string{taken: `null`, held: `null`})
+	release := r.b.HoldGoing([]string{held})
+	res := r.cast(t, holder, role)
+	release()
+	if !slices.Contains(res.RoleStudies, taken) || slices.Contains(res.RoleStudies, held) {
+		t.Fatalf("the cast says it took %v, want only %s", res.RoleStudies, taken)
+	}
+	said := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(said, held) || strings.Contains(said, taken) {
+		t.Fatalf("the warning names more or less than %s:\n%s", held, said)
+	}
+}
