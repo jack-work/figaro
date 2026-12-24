@@ -204,7 +204,7 @@ func TestARegisterThatFailsWhileAPassRunsKeepsOnlyItsSourceInDoubt(t *testing.T)
 		be.dropForm(src)
 		be.wrapPresent = func(p *presentFile) PresentStore {
 			if p.path == be.presentPath(src) {
-				return brokenDisk{p}
+				return diskWithoutSync{p}
 			}
 			return p
 		}

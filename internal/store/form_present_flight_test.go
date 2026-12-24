@@ -744,6 +744,11 @@ func TestALineLeftInFlightIsNotShownAfterAReopenBeforeItIsDurable(t *testing.T) 
 	}
 }
 
+// diskWithoutSync fails its fsync alone, so what it refused can be taken back.
+type diskWithoutSync struct{ *presentFile }
+
+func (diskWithoutSync) Sync() func() error { return func() error { return errors.New("EIO") } }
+
 type brokenDisk struct{ *presentFile }
 
 func (brokenDisk) Sync() func() error { return func() error { return errors.New("EIO") } }
