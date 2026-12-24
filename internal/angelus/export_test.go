@@ -108,6 +108,12 @@ func (hs *Handlers) EndTurnForTest(e figaro.TurnEnd) {
 	hs.h.advanceSuccession(e)
 }
 
+func (hs *Handlers) EndTurnAtForTest(now time.Time, e figaro.TurnEnd) {
+	hs.h.succ.now = func() time.Time { return now }
+	hs.EndTurnForTest(e)
+	hs.h.succ.now = time.Now
+}
+
 func (hs *Handlers) WaitSuccessionsForTest() {
 	hs.h.succ.run.Lock()
 	defer hs.h.succ.run.Unlock()

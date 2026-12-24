@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ const (
 	successionDefaultHandoff = "handoff"
 	successionQuoteCap       = 16 << 10
 	successionFailedTTL      = 24 * time.Hour
+	successionUnreadHold     = time.Hour
 	succeededPrefix          = "SUCCEEDED: "
 )
 
@@ -51,13 +53,13 @@ type successions struct {
 	once sync.Once
 	path string
 	recs map[string]*successionRecord
-	told map[string]string
+	told map[string]map[string]time.Time
 	form *store.Form
 	now  func() time.Time
 }
 
 func newSuccessions(path string) *successions {
-	return &successions{path: path, recs: map[string]*successionRecord{}, told: map[string]string{}, form: store.NewMemForm(), now: time.Now}
+	return &successions{path: path, recs: map[string]*successionRecord{}, told: map[string]map[string]time.Time{}, form: store.NewMemForm(), now: time.Now}
 }
 
 func (s *successions) load() {
@@ -283,17 +285,20 @@ func nested(snap form.Snapshot, table, field string) string {
 	return s
 }
 
-func (h *handlers) rolesHeldBy(id string, notOfIt func(formID string) bool) ([]heldRole, error) {
+type unreadForm struct {
+	id  string
+	err error
+}
+
+func (h *handlers) rolesHeldBy(id string) (out []heldRole, unread []unreadForm) {
 	b := h.angelus.Backend
-	var out []heldRole
 	for _, f := range b.Forms() {
 		snap, err := b.FormState(f.ID)
-		if err != nil && notOfIt(f.ID) {
-			slog.Warn("succession: passed over a form that cannot be read and is no role of this figaro", "aria", id, "form", f.ID, "err", err)
-			continue
-		}
 		if err != nil {
-			return nil, fmt.Errorf("role scan: form %s: %w", f.ID, err)
+			if target := h.indexedRoleTarget(f.ID); target == "" || target == id {
+				unread = append(unread, unreadForm{f.ID, err})
+			}
+			continue
 		}
 		if v := snap.Lookup("target-aria"); v == nil || *v != id {
 			continue
@@ -314,7 +319,7 @@ func (h *handlers) rolesHeldBy(id string, notOfIt func(formID string) bool) ([]h
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
-	return out, nil
+	return out, unread
 }
 
 func (h *handlers) indexedRoleTarget(formID string) string {
@@ -375,22 +380,24 @@ func (h *handlers) retirementOf(id string) (store.Retirement, form.Snapshot, err
 func (h *handlers) beginSuccession(ctx context.Context, e figaro.TurnEnd) {
 	r, snap, err := h.retirementOf(e.ID)
 	if err != nil {
-		h.putOffSuccession(ctx, e.ID, e.Retirement, err)
+		h.putOffSuccession(ctx, e.ID, e.Retirement, []unreadForm{{e.ID, err}})
 		return
 	}
 	if snap.Has(store.SystemSuccessionFailedKey) || store.RetiredIn(snap) {
 		return
 	}
 	rec := successionRecord{Old: e.ID, Phase: successionHandoff}
-	roles, err := h.rolesHeldBy(e.ID, func(formID string) bool {
-		target := h.indexedRoleTarget(formID)
-		return target != "" && target != e.ID
-	})
-	if err != nil {
-		h.putOffSuccession(ctx, e.ID, r, err)
+	roles, unread := h.rolesHeldBy(e.ID)
+	maps.DeleteFunc(h.succ.told[e.ID], func(id string, _ time.Time) bool { return !slices.Contains(unreadIDs(unread), id) })
+	if waits := slices.DeleteFunc(slices.Clone(unread), func(u unreadForm) bool { return h.heldLongEnough(e.ID, u.id) }); len(waits) > 0 {
+		h.putOffSuccession(ctx, e.ID, r, waits)
 		return
 	}
 	delete(h.succ.told, e.ID)
+	if len(unread) > 0 {
+		slog.Warn("succession: goes on without forms that cannot be read", "aria", e.ID, "forms", unreadIDs(unread))
+		h.pageSuccession(ctx, e.ID, r, fmt.Sprintf("figaro %s hands over now, though these forms still cannot be read:%s\n%s", e.ID, describeUnread(unread), passedOverNote))
+	}
 	rec.Roles = roleIDs(roles)
 	if _, err := successorOutfit(roles); err != nil {
 		h.failSuccession(ctx, rec, err.Error())
@@ -480,12 +487,12 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 		h.failSuccession(ctx, rec, err.Error())
 		return
 	}
-	roles, err := h.rolesHeldBy(rec.Old, func(formID string) bool {
-		return h.indexedRoleTarget(formID) != rec.Old && !slices.Contains(rec.Roles, formID)
-	})
-	if err != nil {
-		h.failSuccession(ctx, rec, err.Error())
-		return
+	roles, unread := h.rolesHeldBy(rec.Old)
+	for _, u := range unread {
+		if h.indexedRoleTarget(u.id) == rec.Old || slices.Contains(rec.Roles, u.id) {
+			h.failSuccession(ctx, rec, fmt.Sprintf("role %s cannot be read: %s", u.id, u.err))
+			return
+		}
 	}
 	rec.Roles = roleIDs(roles)
 	outfit, err := successorOutfit(roles)
@@ -595,7 +602,7 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 	}
 	next, err := h.successionParty(ctx, rec.Successor)
 	if err == nil {
-		err = next.SubmitSuccessionPrompt(rec.Old, h.rampBrief(rec, r, roles, mantra), false)
+		err = next.SubmitSuccessionPrompt(rec.Old, h.rampBrief(rec, r, roles, unread, mantra), false)
 	}
 	if err != nil {
 		h.failSuccession(ctx, rec, "the ramp prompt could not be queued: "+err.Error())
@@ -699,7 +706,7 @@ func (h *handlers) repoint(ctx context.Context, roles []string, to string) strin
 	return "could not point back at the predecessor: " + strings.Join(stuck, ", ")
 }
 
-func (h *handlers) rampBrief(rec successionRecord, r store.Retirement, roles []heldRole, mantra string) string {
+func (h *handlers) rampBrief(rec successionRecord, r store.Retirement, roles []heldRole, unread []unreadForm, mantra string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You succeed figaro %s (%q). It reached its context threshold and retires when this turn of yours ends; until then it still answers. "+
 		"This turn is ramp-on only: read in, take over, start no new work.\n", rec.Old, mantra)
@@ -707,6 +714,9 @@ func (h *handlers) rampBrief(rec successionRecord, r store.Retirement, roles []h
 		b.WriteString("You are already cast into its roles. " + describeRoles(roles) + "\n")
 	} else {
 		b.WriteString("It held no role.\n")
+	}
+	if len(unread) > 0 {
+		fmt.Fprintf(&b, "These forms could not be read:%s\n%s\n", describeUnread(unread), passedOverNote)
 	}
 	if r.Ramp != "" {
 		fmt.Fprintf(&b, "Read %s first and follow it.\n", r.Ramp)
@@ -853,14 +863,48 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 		rec.Old, orNone(rec.Roles), why, store.SystemSuccessionFailedKey))
 }
 
-func (h *handlers) putOffSuccession(ctx context.Context, old string, r store.Retirement, why error) {
-	slog.Error("succession put off to the end of the next turn", "aria", old, "err", why)
-	if h.succ.told[old] == why.Error() {
+func (h *handlers) putOffSuccession(ctx context.Context, old string, r store.Retirement, waits []unreadForm) {
+	slog.Error("succession put off to the end of the next turn", "aria", old, "unread", unreadIDs(waits), "err", waits[0].err)
+	news := slices.DeleteFunc(slices.Clone(waits), func(u unreadForm) bool { _, told := h.succ.told[old][u.id]; return told })
+	if len(news) == 0 {
 		return
 	}
-	h.succ.told[old] = why.Error()
+	if h.succ.told[old] == nil {
+		h.succ.told[old] = map[string]time.Time{}
+	}
+	for _, u := range news {
+		h.succ.told[old][u.id] = h.succ.now()
+	}
 	h.pageSuccession(ctx, old, r, fmt.Sprintf(
-		"figaro %s reached its context threshold and could not start to hand over. Reason: %s. It asks again at the end of each turn; this is said once for this reason.", old, why))
+		"figaro %s reached its context threshold and could not start to hand over, for these forms cannot be read:%s\n"+
+			"It asks again at the end of each turn. Its own board and a form known as its role hold it until they read again; any other form holds it for an hour and is passed over then. "+
+			"The way out: restore the form (figaro doctor quarantine ls), or kill it if it is not needed. This is said once for each form.", old, describeUnread(news)))
+}
+
+func (h *handlers) heldLongEnough(old, formID string) bool {
+	since, told := h.succ.told[old][formID]
+	return told && h.indexedRoleTarget(formID) != old && h.succ.now().Sub(since) >= successionUnreadHold
+}
+
+const passedOverNote = "If one of them was a role of the predecessor, it still points there and wants a cast to the successor. The way out: restore the form (figaro doctor quarantine ls), or kill it if it is not needed."
+
+func describeUnread(unread []unreadForm) string {
+	var b strings.Builder
+	for _, u := range unread {
+		fmt.Fprintf(&b, "\n- %s: %s", u.id, u.err)
+		if strings.HasPrefix(u.id, "@") {
+			fmt.Fprintf(&b, " (figaro kill %s)", u.id)
+		}
+	}
+	return b.String()
+}
+
+func unreadIDs(unread []unreadForm) []string {
+	ids := make([]string, len(unread))
+	for i, u := range unread {
+		ids[i] = u.id
+	}
+	return ids
 }
 
 func (h *handlers) pageSuccession(ctx context.Context, old string, r store.Retirement, text string) {

@@ -1086,16 +1086,17 @@ func TestASuccessionIsPutOffWhileItsRoleCannotBeRead(t *testing.T) {
 	pages := func() int { return strings.Count(r.heard(king), "could not start to hand over") }
 	r.eventually(func() bool { return pages() == 1 }, "nobody was told")
 	require.Contains(t, r.heard(king), role)
-	fault.Break(role)
-	r.hs.EndTurnForTest(atThreshold)
+	fault.BreakWith(role, errors.New("open /somewhere/else: too many open files"))
+	r.hs.EndTurnAtForTest(time.Now().Add(25*time.Hour), atThreshold)
 	fault.Heal()
 	require.Empty(t, r.failed(old))
+	require.Empty(t, r.hs.SuccessionPhase(old), "it went on without its own role")
 
 	r.cross(old)
 	r.eventually(func() bool { return r.retired(old) }, "the succession never went through")
 	require.NotEqual(t, old, r.holder(role))
 	require.Empty(t, r.failed(old))
-	require.Equal(t, 1, pages(), "the same reason was told again")
+	require.Equal(t, 1, pages(), "the same form was told again")
 }
 
 // Any other form is judged by what is known of it. The start reads every form
@@ -1143,8 +1144,42 @@ func TestASuccessionStopsOnlyForAnUnreadRoleOfItsOwn(t *testing.T) {
 			require.Empty(t, r.failed(old), "it failed for a form that is no role of its")
 			require.Equal(t, "ramping", r.hs.SuccessionPhase(old))
 			require.NotEqual(t, old, r.holder(forms["own"]))
+			if tc.atTheMint == "plain" {
+				next := r.hs.SuccessorOf(old)
+				r.eventually(func() bool { return strings.Contains(r.heard(next), "figaro kill "+plain) }, "the successor does not hear what was passed over")
+			}
 		})
 	}
+}
+
+// A form that nobody knows as a role may be one. It holds the start up for an
+// hour from the first telling. Then the seat is handed over without it, and
+// whoever is to be told hears its name and the way out both times.
+func TestAFormNobodyKnowsAsARoleHoldsASuccessionForAnHour(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	r.role(old, map[string]any{"name": "warden"})
+	plain, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+	require.NoError(t, err)
+	r.a.SeedRolesNow()
+	r.p.set(func() { r.p.holdFrom[old] = 1 })
+	atThreshold, told := r.turnEnd(old, false), time.Now()
+	named := func() int { return strings.Count(r.heard(king), "figaro kill "+plain) }
+
+	fault.Break(plain)
+	r.hs.EndTurnAtForTest(told, atThreshold)
+	require.Empty(t, r.hs.SuccessionPhase(old))
+	r.eventually(func() bool { return named() == 1 }, "nobody was told")
+	r.hs.EndTurnAtForTest(told.Add(59*time.Minute), atThreshold)
+	require.Empty(t, r.hs.SuccessionPhase(old), "it did not wait for the hour")
+	r.hs.EndTurnAtForTest(told.Add(61*time.Minute), atThreshold)
+	require.Equal(t, "handoff", r.hs.SuccessionPhase(old), "one form that cannot be read holds the seat for good")
+	r.eventually(func() bool { return named() == 2 }, "nobody was told what was passed over")
+	require.Contains(t, r.heard(king), "it still points there and wants a cast")
+	fault.Heal()
+	require.Empty(t, r.failed(old))
 }
 
 // The board of the predecessor says what its successor is born with. While it

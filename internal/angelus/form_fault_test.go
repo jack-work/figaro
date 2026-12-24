@@ -12,19 +12,21 @@ import (
 type FormFault struct {
 	*store.XwalBackend
 	mu  sync.Mutex
-	ids map[string]bool
+	ids map[string]error
 }
 
 var errFormFault = errors.New("form unreadable (test fault)")
 
 func NewFormFault(b *store.XwalBackend) *FormFault {
-	return &FormFault{XwalBackend: b, ids: map[string]bool{}}
+	return &FormFault{XwalBackend: b, ids: map[string]error{}}
 }
 
-func (f *FormFault) Break(id string) {
+func (f *FormFault) Break(id string) { f.BreakWith(id, errFormFault) }
+
+func (f *FormFault) BreakWith(id string, why error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.ids[id] = true
+	f.ids[id] = why
 }
 
 func (f *FormFault) Heal() {
@@ -37,8 +39,8 @@ func (f *FormFault) FormState(id string) (form.Snapshot, error) {
 	f.mu.Lock()
 	broken := f.ids[id]
 	f.mu.Unlock()
-	if broken {
-		return form.Snapshot{}, errFormFault
+	if broken != nil {
+		return form.Snapshot{}, broken
 	}
 	return f.XwalBackend.FormState(id)
 }
@@ -70,8 +72,8 @@ func (f *FormFault) FormAt(id string) (store.FormAt, error) {
 	f.mu.Lock()
 	broken := f.ids[id]
 	f.mu.Unlock()
-	if broken {
-		return store.FormAt{}, errFormFault
+	if broken != nil {
+		return store.FormAt{}, broken
 	}
 	return f.XwalBackend.FormAt(id)
 }
