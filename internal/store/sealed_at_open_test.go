@@ -2,6 +2,7 @@ package store
 
 import (
 	"testing"
+	"time"
 )
 
 // The open's finisher unlinks one node at a time and cannot take a component:
@@ -38,6 +39,44 @@ func TestAMoveCutAfterItsBurialIsFinishedByItsSettleNotByTheOpen(t *testing.T) {
 	for _, id := range []string{a, child} {
 		if _, here := b.store.trunks.Kind(id); here {
 			t.Fatalf("%s stayed at the old home", id)
+		}
+	}
+}
+
+func TestAHuskWhoseSealWasLostIsSealedAgainAndCollected(t *testing.T) {
+	for _, studied := range []bool{false, true} {
+		dir := t.TempDir()
+		b, err := NewXwalBackend(dir, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, _, err := b.CreateForm("", setPatch(map[string]string{"brief": "doomed"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if studied {
+			if _, err := b.StudyForm(newWatchers(t, b, 1)[0], src, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.Close()
+		if err := writeJSON(b.metaPath(src), &AriaMeta{TombstonedAtMS: time.Now().UnixMilli(), Husk: true, MetaVersion: CurrentMetaVersion}); err != nil {
+			t.Fatal(err)
+		}
+		if b, err = NewXwalBackend(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer b.Close()
+		b.CollectHusks()
+		_, here := b.store.trunks.Kind(src)
+		if here != studied {
+			t.Fatalf("studied %v: the husk is here %v", studied, here)
+		}
+		if !here {
+			continue
+		}
+		if f, err := b.form(src); err != nil || !f.Tombstoned() {
+			t.Fatalf("a studied husk whose seal was lost still takes writes (%v)", err)
 		}
 	}
 }

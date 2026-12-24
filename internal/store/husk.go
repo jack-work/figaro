@@ -91,6 +91,9 @@ func (b *XwalBackend) collectUnused(id string) bool {
 	if err != nil {
 		return false
 	}
+	if _, err := f.seal("deleted", 0, func(_, present form.Snapshot) (bool, error) { return studiedIn(present), nil }); err != nil {
+		return false
+	}
 	if gone, err := f.letHuskGo(studiedIn); err != nil || !gone {
 		return false
 	}
