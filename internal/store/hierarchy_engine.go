@@ -193,6 +193,11 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if formAt != 0 && len(set) > 1 {
 		return fmt.Errorf("delete %s at version %d: a conditional delete takes one form, and this one has %d below it", id, formAt, len(set)-1)
 	}
+	if formAt != 0 {
+		if err := e.b.standsAt(id, formAt); err != nil {
+			return err
+		}
+	}
 	if err := e.s().carryFor(decided); err != nil {
 		return err
 	}
@@ -239,6 +244,16 @@ func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]boo
 		}
 	}
 	return keep, nil
+}
+
+func (b *XwalBackend) standsAt(id string, version uint64) error {
+	switch v, err := b.FormVersion(id); {
+	case err != nil:
+		return fmt.Errorf("delete %s at version %d: %w", id, version, err)
+	case v != version:
+		return fmt.Errorf("delete %s: %w: at version %d, not %d: re-read and retry", id, ErrFormMoved, v, version)
+	}
+	return nil
 }
 
 var errUnreadableForm = errors.New("the form cannot be opened")
