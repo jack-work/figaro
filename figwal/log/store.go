@@ -17,6 +17,8 @@ type Store struct {
 	closed  bool
 }
 
+var errOpenPanicked = errors.New("log store: opening the log panicked")
+
 type storeOpen struct {
 	ready chan struct{}
 	log   *Log
@@ -58,21 +60,27 @@ func (s *Store) Open(dir string, opts Options) (*Log, error) {
 	s.opening[abs] = pending
 	s.mu.Unlock()
 
-	l, openErr := s.open(abs, opts)
+	s.openPending(abs, opts, pending)
+	return pending.log, pending.err
+}
 
-	s.mu.Lock()
-	if s.closed && openErr == nil {
-		openErr = errors.New("log store is closed")
-		l = nil
-	}
-	if openErr == nil {
-		s.logs[abs] = l
-	}
-	pending.log, pending.err = l, openErr
-	delete(s.opening, abs)
-	close(pending.ready)
-	s.mu.Unlock()
-	return l, openErr
+func (s *Store) openPending(abs string, opts Options, pending *storeOpen) {
+	var l *Log
+	err := errOpenPanicked
+	defer func() {
+		s.mu.Lock()
+		if s.closed && err == nil {
+			l, err = nil, errors.New("log store is closed")
+		}
+		if err == nil {
+			s.logs[abs] = l
+		}
+		pending.log, pending.err = l, err
+		delete(s.opening, abs)
+		close(pending.ready)
+		s.mu.Unlock()
+	}()
+	l, err = s.open(abs, opts)
 }
 
 func (s *Store) open(abs string, opts Options) (*Log, error) {
