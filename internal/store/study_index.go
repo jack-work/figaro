@@ -558,12 +558,12 @@ func (b *XwalBackend) studyStartFrom(first map[string]uint64, source string) uin
 }
 
 func (b *XwalBackend) inheritStudies(parent, child string) {
-	snap, err := b.FormState(child)
+	declared, err := b.studiesOfBoundForm(child)
 	if err != nil {
 		return
 	}
 	var asked []*pendingRetain
-	for _, source := range studiesOf(snap) {
+	for _, source := range declared {
 		e, ok, err := b.studyEntry(source, parent)
 		from := e.From
 		if err != nil || !ok {
@@ -579,11 +579,11 @@ func (b *XwalBackend) inheritStudies(parent, child string) {
 }
 
 func (b *XwalBackend) releaseStudies(ariaID string) {
-	snap, err := b.FormState(ariaID)
+	declared, err := b.studiesOfBoundForm(ariaID)
 	if err != nil {
 		return
 	}
-	for _, source := range studiesOf(snap) {
+	for _, source := range declared {
 		if err := b.releasePin(source, ariaID, whateverItSays); err != nil {
 			slog.Warn("purge: study index not written", "aria", ariaID, "form", source, "err", err)
 		}
@@ -744,8 +744,12 @@ func (b *XwalBackend) studierDeclares(studier, source string) bool {
 	if err != nil {
 		return true
 	}
+	declared, err := form.ReadStudies(snap)
+	if err != nil {
+		return true
+	}
 	want := strings.TrimPrefix(source, "@")
-	return slices.ContainsFunc(studiesOf(snap), func(s string) bool { return strings.TrimPrefix(s, "@") == want })
+	return slices.ContainsFunc(declared, func(s string) bool { return strings.TrimPrefix(s, "@") == want })
 }
 
 func sourceID(b *XwalBackend, bare string) string {

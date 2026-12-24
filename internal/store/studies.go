@@ -9,8 +9,6 @@ import (
 
 const StudiesKey = form.StudiesKey
 
-func studiesOf(snap form.KeyGetter) []string { return form.Studies(snap) }
-
 const legacyLibrettoPrefix = "@libretto::"
 
 func legacyLibrettoSource(id string) (string, bool) {
@@ -43,7 +41,12 @@ func (b *XwalBackend) studiersBySource() (want map[string][]string, unreadable [
 			}
 			continue
 		}
-		for _, formID := range studiesOf(snap) {
+		declared, err := form.ReadStudies(snap)
+		if err != nil {
+			unreadable = append(unreadable, n.ID)
+			continue
+		}
+		for _, formID := range declared {
 			src := strings.TrimPrefix(formID, "@")
 			want[src] = append(want[src], n.ID)
 		}

@@ -26,9 +26,14 @@ func (b *XwalBackend) ReleaseQuarantine(id, channel string, offset int64, apply 
 	if apply && !b.forgetAtRest(id) {
 		return QuarantineRelease{}, fmt.Errorf("%w: %s", ErrFormBusy, id)
 	}
-	rel, err := b.store.trunks.ReleaseQuarantine(id, channel, offset, b.QuarantineDir(), apply)
-	if apply {
-		b.forgetAfterTheCut(id)
+	plan, err := b.store.trunks.ReleaseQuarantine(id, channel, offset, b.QuarantineDir(), false)
+	if err != nil || !apply {
+		return plan, err
+	}
+	rel, err := b.store.trunks.ReleaseQuarantine(id, plan.Channel, offset, b.QuarantineDir(), true)
+	b.forgetAfterTheCut(id)
+	if err == nil {
+		b.finishPassedOver(id, plan.Channel)
 	}
 	return rel, err
 }

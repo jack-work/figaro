@@ -164,5 +164,5 @@ func (b *XwalBackend) openFormBriefly(id string) (*Form, func(), error) {
 	if resident {
 		return f, func() {}, nil
 	}
-	return f, func() { b.dropForm(id) }, nil
+	return f, func() { b.dropOpenedBriefly(id) }, nil
 }

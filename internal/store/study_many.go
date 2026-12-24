@@ -16,6 +16,9 @@ type StudySpec struct {
 }
 
 func (b *XwalBackend) StudyForms(observerID string, studies []StudySpec) (StudyDecl, error) {
+	if _, err := b.studiesOfBoundForm(observerID); err != nil {
+		return StudyDecl{}, fmt.Errorf("study: %s: %w", observerID, err)
+	}
 	from := make([]uint64, len(studies))
 	globs := make([][]string, len(studies))
 	for i, s := range studies {

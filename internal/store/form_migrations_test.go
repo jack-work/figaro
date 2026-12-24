@@ -158,6 +158,90 @@ func TestListShapedStudiesAreKeyedBeforeTheLibrettosFold(t *testing.T) {
 	}
 }
 
+// A released form runs every transform again, whatever the store wrote down
+// as done.
+func TestAFormMigrationDoesNothingOnAFormItAlreadyChanged(t *testing.T) {
+	old := form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		form.StudiesKey: json.RawMessage(`["@0123abcd"]`),
+		form.GrantsKey:  json.RawMessage(`["read:*"]`),
+	}, nil)
+	once := form.Snapshot{}.Apply(old)
+	transforms := []form.FormTransform{func(s form.Snapshot) (form.Patch, string) { return form.MigrateRuntimeNames(s), "" }}
+	for _, m := range formMigrations {
+		transforms = append(transforms, m.Transform)
+	}
+	for _, change := range transforms {
+		p, _ := change(once)
+		once = once.Apply(p)
+	}
+	for i, change := range transforms {
+		if p, note := change(once); !p.IsIdentity() || note != "" {
+			t.Fatalf("transform %d changes a form that has been changed: %+v %q", i, p, note)
+		}
+	}
+}
+
+// Read as none, the reconcile would take every entry of the figaro away, and
+// a study written into the old shape would be answered and never declared.
+func TestStudiesInAnOlderShapeCountAsUnreadNotAsNone(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		old    func(src string) map[string]json.RawMessage
+		remove []string
+	}{
+		{"a list of ids", func(src string) map[string]json.RawMessage {
+			return map[string]json.RawMessage{form.StudiesKey: json.RawMessage(`["` + src + `"]`)}
+		}, nil},
+		{"a list of ids at the old name", func(src string) map[string]json.RawMessage {
+			return map[string]json.RawMessage{"system.studies": json.RawMessage(`["` + src + `"]`)}
+		}, []string{form.StudiesKey}},
+		{"ids as an object, their keys as a list", func(src string) map[string]json.RawMessage {
+			return map[string]json.RawMessage{form.StudyKeysKey: json.RawMessage(`{"` + src + `":["brief"]}`)}
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be, src, w := racingStudyDelete(t)
+			other, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "another"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := be.StudyForm(w, src, nil); err != nil {
+				t.Fatal(err)
+			}
+			at, err := be.FormAt(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := be.ApplyFormPrivileged(w, form.Build(at.Snapshot, tc.old(src), tc.remove)); err != nil {
+				t.Fatal(err)
+			}
+			be.ReconcileStudyIndex()
+			before, err := be.FormAt(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := be.StudyForm(w, other, nil); !errors.Is(err, form.ErrStudiesUnread) {
+				t.Errorf("a study: %v, want it refused", err)
+			}
+			if _, err := be.StudyForms(w, []StudySpec{{Form: other}}); !errors.Is(err, form.ErrStudiesUnread) {
+				t.Errorf("a batch: %v, want it refused", err)
+			}
+			if _, err := be.DropForm(w, src); !errors.Is(err, form.ErrStudiesUnread) {
+				t.Errorf("a drop: %v, want it refused", err)
+			}
+			if after, err := be.FormAt(w); err != nil || after.Version != before.Version {
+				t.Errorf("a refused study or drop wrote the bound form (%v)", err)
+			}
+			if _, held := startOf(be, other, w); held {
+				t.Error("a refused study registered")
+			}
+			if e, held, err := be.studyEntry(src, w); err != nil || !held || e.Dropped {
+				t.Fatalf("a pass took the entry of a studier whose studies it cannot read: %+v held %v (%v)", e, held, err)
+			}
+		})
+	}
+}
+
 type refusingLog struct{ *xwalFormLog }
 
 func (refusingLog) AppendPatch([]byte) (uint64, error) { return 0, errors.New("EIO") }

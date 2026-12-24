@@ -213,6 +213,24 @@ func TestAnEvictionLeavesAFormWithWorkLeft(t *testing.T) {
 	}
 }
 
+func TestAFormOpenedBrieflyStaysWhileAWriteOfAnotherLands(t *testing.T) {
+	s := newBusySource(t, 0)
+	s.b.dropForm(s.src)
+	s.held.presentFile = nil
+	f, release, err := s.b.openFormBriefly(s.src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.form = f
+	s.register()
+	s.inFlight()
+	release()
+	s.stays("a form opened for a moment")
+	s.land()
+	s.evicted()
+	s.keepsEveryAnswer()
+}
+
 func TestABuriedHuskKeepsItsFormWhileADropLands(t *testing.T) {
 	s := newBusySource(t, 0)
 	w := newWatchers(t, s.b, 1)[0]

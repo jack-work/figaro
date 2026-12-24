@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/jack-work/figaro/api/form"
 )
 
 var errNotWritten = errors.New("the store takes no write")
@@ -25,6 +27,43 @@ func passOver(step, id string, err error) error {
 	slog.Error("opening the store: one figaro or form cannot be read and is passed over; the open goes on",
 		"step", step, "id", id, "err", err, "see", "figaro doctor quarantine ls")
 	return nil
+}
+
+func (b *XwalBackend) finishPassedOver(id, channel string) {
+	switch channel {
+	case chanForm:
+		b.finishFormPassedOver(id)
+	case chanIR:
+		if err := b.retainLegacyWindow(id, nil); err != nil {
+			slog.Warn("quarantine: what a released figaro was shown is not kept for it", "id", id, "err", err)
+		}
+	}
+}
+
+func (b *XwalBackend) finishFormPassedOver(id string) {
+	kind, here := b.store.trunks.Kind(id)
+	if !here || b.Buried(id) {
+		return
+	}
+	if _, err := b.renameOne(id, form.MigrateRuntimeNames); err != nil {
+		slog.Warn("a form the upgrade passed over keeps its old runtime names", "id", id, "err", err)
+		return
+	}
+	r, err := b.migrateOneForm(id, kind, formMigrations)
+	if err != nil {
+		r.notes = append(r.notes, err.Error())
+	}
+	for _, note := range r.notes {
+		slog.Warn("a form the upgrade passed over is not migrated", "id", id, "note", note)
+	}
+	if b.carriesUnmirroredQuota(id) {
+		b.settleQuotaAtOpen(id)
+	}
+	if _, err := b.studiesOfBoundForm(id); err != nil {
+		slog.Warn("the studies of a form the upgrade passed over still cannot be read; until they can it takes no study and no drop", "id", id, "err", err)
+		return
+	}
+	b.retainDeclared(id)
 }
 
 func (b *XwalBackend) keepUnreadableObservers(source, stump string, unreadable []string) error {

@@ -107,11 +107,12 @@ func (b *XwalBackend) unbury(id string) {
 }
 
 func (b *XwalBackend) retainDeclared(studier string) {
-	snap, err := b.FormState(studier)
+	declared, err := b.studiesOfBoundForm(studier)
 	if err != nil {
+		slog.Warn("a studier's studies cannot be read and are not indexed", "aria", studier, "err", err)
 		return
 	}
-	for _, source := range studiesOf(snap) {
+	for _, source := range declared {
 		if _, here := b.store.trunks.Kind(source); !here || b.Buried(source) {
 			continue
 		}

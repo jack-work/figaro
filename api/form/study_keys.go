@@ -2,6 +2,8 @@ package form
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -38,6 +40,23 @@ func Studies(snap KeyGetter) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+var ErrStudiesUnread = errors.New("the studies are kept in a shape this figaro does not read")
+
+func ReadStudies(snap Snapshot) ([]string, error) {
+	if old, ok := LegacyName(StudiesKey); ok && snap.Has(old) && !snap.Has(StudiesKey) {
+		return nil, fmt.Errorf("%w: %s", ErrStudiesUnread, old)
+	}
+	for _, key := range []string{StudiesKey, StudyKeysKey} {
+		if raw, ok := snap.Get(key); ok && ShapeObject().Check(raw) != nil {
+			return nil, fmt.Errorf("%w: %s", ErrStudiesUnread, key)
+		}
+	}
+	if p, _ := StudiesKeyed(snap); !p.IsIdentity() {
+		return nil, ErrStudiesUnread
+	}
+	return Studies(snap), nil
 }
 
 func OneSegmentID(id string) bool {

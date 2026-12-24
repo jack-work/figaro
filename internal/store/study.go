@@ -31,6 +31,9 @@ func (b *XwalBackend) StudyForm(observerID, sourceFormID string, keys []string) 
 	if err := checkIndexIDs(sourceFormID, observerID); err != nil {
 		return StudyDecl{}, err
 	}
+	if _, err := b.studiesOfBoundForm(observerID); err != nil {
+		return StudyDecl{}, fmt.Errorf("study: %s: %w", observerID, err)
+	}
 	src, err := b.FormAt(sourceFormID)
 	if err != nil {
 		return StudyDecl{}, fmt.Errorf("%s: no such form: %w", sourceFormID, err)
@@ -96,12 +99,12 @@ func (b *XwalBackend) DropForm(observerID, sourceFormID string) (StudyDecl, erro
 		}
 		return StudyDecl{}, err
 	}
-	at, err := b.FormAt(observerID)
+	declared, err := b.studiesOfBoundForm(observerID)
 	if err != nil {
 		return StudyDecl{}, err
 	}
-	if !slices.Contains(studiesOf(at.Snapshot), sourceFormID) {
-		return StudyDecl{Studies: studiesOf(at.Snapshot)}, nil
+	if !slices.Contains(declared, sourceFormID) {
+		return StudyDecl{Studies: declared}, nil
 	}
 	if err := b.dropStudy(sourceFormID, observerID); err != nil {
 		return StudyDecl{}, err
@@ -249,7 +252,7 @@ func (b *XwalBackend) studiesOfBoundForm(observerID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return form.Studies(snap), nil
+	return form.ReadStudies(snap)
 }
 
 func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {
@@ -270,11 +273,11 @@ func (b *XwalBackend) DropGoneStudy(observerID, sourceFormID string) error {
 }
 
 func (b *XwalBackend) endStudy(observerID, sourceFormID string) error {
-	at, err := b.FormAt(observerID)
+	declared, err := b.studiesOfBoundForm(observerID)
 	if err != nil {
 		return err
 	}
-	if slices.Contains(studiesOf(at.Snapshot), sourceFormID) {
+	if slices.Contains(declared, sourceFormID) {
 		if _, err := b.DropForm(observerID, sourceFormID); err != nil {
 			return err
 		}

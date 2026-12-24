@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -255,6 +257,26 @@ func TestAnUpgradeStillStopsOnAFullDisk(t *testing.T) {
 	}
 }
 
+func releaseOnly(t *testing.T, b *XwalBackend, id, channel string) {
+	t.Helper()
+	found, err := b.ScanQuarantine()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(found, func(q Quarantined) bool { return q.Trunk == id && q.Channel == channel })
+	if at < 0 {
+		t.Fatalf("the damaged channel is not in quarantine: %+v", found)
+	}
+	releaseAt(t, b, id, channel, found[at].Offset)
+}
+
+func releaseAt(t *testing.T, b *XwalBackend, id, asked string, offset int64) {
+	t.Helper()
+	if _, err := b.ReleaseQuarantine(id, asked, offset, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAnUpgradeStopsOnADiskThatRefusesARegister(t *testing.T) {
 	be, src, w := racingStudyDelete(t)
 	be.dropForm(src)
@@ -266,8 +288,144 @@ func TestAnUpgradeStopsOnADiskThatRefusesARegister(t *testing.T) {
 }
 
 // A caller may leave the channel out: the offset names the damage.
+func TestAReleaseThatNamesNoChannelIsFinishedLikeAnother(t *testing.T) {
+	dir := t.TempDir()
+	var w string
+	fx := buildLegacyStore(t, dir, func(b *XwalBackend, fx legacyFixture) {
+		w = newWatchers(t, b, 1)[0]
+		listed := map[string]json.RawMessage{form.StudiesKey: json.RawMessage(`["` + fx.live[0] + `"]`)}
+		if _, err := b.ApplyFormPrivileged(w, form.Build(form.Snapshot{}, listed, nil)); err != nil {
+			t.Fatal(err)
+		}
+		markForm(t, b, w)
+	})
+	asAnOlderStore(t, dir)
+	damageMarked(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.ReconcileStudyIndex()
+	found, err := b.ScanQuarantine()
+	if err != nil || len(found) != 1 {
+		t.Fatalf("in quarantine: %+v (%v), want the one form", found, err)
+	}
+	releaseAt(t, b, w, "", found[0].Offset)
+	if of, err := b.StudiedBy(w); err != nil || !slices.Contains(of, fx.live[0]) {
+		t.Fatalf("the released figaro studies %v (%v), want %s", of, err, fx.live[0])
+	}
+}
+
 // A damaged record that forks read through is their history too. The release
 // refuses it and names them, and leaves every one of them as it was.
+func TestAReleaseOfDamageAForkReadsThroughCutsNothing(t *testing.T) {
+	dir := t.TempDir()
+	var w, fork string
+	buildLegacyStore(t, dir, func(b *XwalBackend, fx legacyFixture) {
+		w = newWatchers(t, b, 1)[0]
+		markForm(t, b, w)
+		var err error
+		if _, fork, err = b.Fork(w); err != nil {
+			t.Fatal(err)
+		}
+	})
+	asAnOlderStore(t, dir)
+	damageMarked(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	found, err := b.ScanQuarantine()
+	if err != nil || len(found) != 1 {
+		t.Fatalf("in quarantine: %+v (%v), want the one form", found, err)
+	}
+	if _, err := b.ReleaseQuarantine(w, chanForm, found[0].Offset, true); err == nil || !strings.Contains(err.Error(), fork) {
+		t.Fatalf("the release said %v, want it refused and %s named", err, fork)
+	}
+	again, err := b.ScanQuarantine()
+	if err != nil || len(again) != 1 || again[0].Offset != found[0].Offset {
+		t.Fatalf("a refused release left the quarantine at %+v (%v), it was %+v", again, err, found)
+	}
+	for _, id := range []string{w, fork} {
+		if _, err := b.FormState(id); err == nil {
+			t.Fatalf("%s reads after a refused release", id)
+		}
+	}
+}
+
 // The steps of the open are written down as done for all: a figaro they
 // passed over gets them when it reads again, before the reconcile takes the
 // studies it cannot read for none.
+func TestAReleasedFormGetsTheStepsTheUpgradePassedOver(t *testing.T) {
+	const narrowed = `["read:aria:self"]`
+	for _, both := range []bool{false, true} {
+		t.Run(fmt.Sprintf("a list beside its scopes %v", both), func(t *testing.T) {
+			dir := t.TempDir()
+			var w string
+			fx := buildLegacyStore(t, dir, func(b *XwalBackend, fx legacyFixture) {
+				w = newWatchers(t, b, 1)[0]
+				listed := map[string]json.RawMessage{
+					form.StudiesKey: json.RawMessage(`["` + fx.live[0] + `"]`),
+					form.GrantsKey:  json.RawMessage(narrowed),
+				}
+				if both {
+					listed[form.ScopesKey] = json.RawMessage(`["*:*"]`)
+				}
+				if _, err := b.ApplyFormPrivileged(w, form.Build(form.Snapshot{}, listed, nil)); err != nil {
+					t.Fatal(err)
+				}
+				markForm(t, b, w)
+			})
+			asAnOlderStore(t, dir)
+			damageMarked(t, dir)
+			b, err := NewXwalBackend(dir, legacySegment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			releaseOnly(t, b, w, chanForm)
+			b.ReconcileStudyIndex()
+			snap, err := b.FormState(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			own, held, err := form.OwnScopes(snap)
+			if both && err == nil {
+				t.Fatalf("a list beside the scopes no longer closes them: %s", own)
+			}
+			if !both && (err != nil || !held || string(own) != narrowed) {
+				t.Fatalf("the released figaro holds the scopes %s (held %v, %v), want %s", own, held, err, narrowed)
+			}
+			if of, err := b.StudiedBy(w); err != nil || !slices.Contains(of, fx.live[0]) {
+				t.Fatalf("the released figaro studies %v (%v), want %s", of, err, fx.live[0])
+			}
+			if _, held := startOf(b, fx.live[0], w); !held {
+				t.Fatal("the released figaro's study is not in its source's set")
+			}
+		})
+	}
+}
+
+func TestAReleasedConversationIsStillOwedTheTailOfAStudyItDropped(t *testing.T) {
+	dir := t.TempDir()
+	var w string
+	fx := buildLegacyStore(t, dir, func(b *XwalBackend, fx legacyFixture) {
+		w = newWatchers(t, b, 1)[0]
+		v, _ := librettoState(t, b, fx.live[0])
+		stampLegacy(t, b, w, map[string]uint64{legacyCursorPrefix + fx.live[0]: v})
+		markConversation(t, b, w)
+	})
+	asAnOlderStore(t, dir)
+	damageMarked(t, dir)
+	b, err := NewXwalBackend(dir, legacySegment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	releaseOnly(t, b, w, chanIR)
+	if e, held, err := b.studyEntry(fx.live[0], w); err != nil || !held || !e.Dropped {
+		t.Fatalf("the released figaro's dropped study is held %v as %+v (%v)", held, e, err)
+	}
+}

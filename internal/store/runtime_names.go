@@ -119,7 +119,7 @@ func (b *XwalBackend) renameOne(id string, rename func(form.Snapshot) form.Patch
 		return false, passOver("runtime names", id, err)
 	}
 	if !resident {
-		defer b.dropForm(id)
+		defer b.dropOpenedBriefly(id)
 	}
 	snap, _ := f.Snapshot()
 	p := rename(snap)

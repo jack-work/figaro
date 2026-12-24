@@ -117,6 +117,7 @@ type XwalBackend struct {
 	going                atomic.Pointer[map[string]int]
 	studyLanded          func(observer, source string)
 	studyRegistered      func(observer, source string)
+	stepsRun             bool
 	preparedRemoves      sync.Map
 	declarationsScanned  func()
 	blindWarned          atomic.Pointer[blindWarning]
@@ -261,6 +262,7 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 		b.Close()
 		return nil, err
 	}
+	b.stepsRun = true
 	return b, nil
 }
 
@@ -1289,6 +1291,14 @@ func (b *XwalBackend) dropForm(id string) {
 	if f != nil {
 		f.Close()
 	}
+}
+
+func (b *XwalBackend) dropOpenedBriefly(id string) {
+	if b.stepsRun {
+		b.dropFormAtRest(id)
+		return
+	}
+	b.dropForm(id)
 }
 
 func (b *XwalBackend) dropFormAtRest(id string) {

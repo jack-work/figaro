@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/jack-work/figaro/api/form"
 )
 
 // The study index may run high after a crash (too much history kept, which
@@ -25,6 +27,8 @@ func studiers(be *XwalBackend, source string) []string {
 func (b *XwalBackend) releaseStudy(source, studier string) error {
 	return b.removeStudyEntry(source, studier, whateverItSays)
 }
+
+func studiesOf(snap form.KeyGetter) []string { return form.Studies(snap) }
 
 func startOf(be *XwalBackend, source, studier string) (uint64, bool) {
 	ix, _ := be.StudyIndexOf(source)
