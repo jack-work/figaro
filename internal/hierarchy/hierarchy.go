@@ -1164,7 +1164,7 @@ func (h *Hierarchy) topAbove(id string, doomed map[string]bool, tree *overlay) s
 	for up, _ := h.eng.Stored(id); up != "" && !seen[up]; up, _ = h.eng.Stored(up) {
 		seen[up] = true
 		_, ends := h.eng.Placement(up)
-		if !h.isAria(up) && !doomed[up] && outlasts(ends, stay) && !standsBelow(tree.parent, up, id) {
+		if !h.isAria(up) && !doomed[up] && !h.buried(up) && outlasts(ends, stay) && !standsBelow(tree.parent, up, id) {
 			return up
 		}
 	}
