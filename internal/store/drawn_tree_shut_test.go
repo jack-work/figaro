@@ -37,7 +37,7 @@ func TestADrawnTreeThatCannotBeReadDoesNotOpenEmpty(t *testing.T) {
 		}
 	}
 	require.ErrorIs(t, err, os.ErrPermission)
-	require.ErrorContains(t, err, dir, "the error does not say what cannot be read")
+	require.ErrorContains(t, err, "the drawn tree in "+dir, "the error does not say what cannot be read")
 
 	require.NoError(t, os.Chmod(dir, 0o755))
 	again, err := OpenTopologyTree(be.Store(), root)

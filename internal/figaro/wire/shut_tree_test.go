@@ -33,7 +33,7 @@ func TestAStartRefusedForItsDrawnTreeNamesTheWayOut(t *testing.T) {
 		err = Install(be.Store(), root, Capabilities{Trunks: true})
 	}
 	require.ErrorIs(t, err, os.ErrPermission)
-	require.ErrorContains(t, err, dir)
+	require.ErrorContains(t, err, "the drawn tree in "+dir)
 	require.ErrorContains(t, err, "trunks = false in config.toml")
 	require.ErrorContains(t, err, "kill -r, gc and lifetimes then follow the stored tree", "an owner who takes the way out is not told what it costs")
 	require.NoError(t, Install(be.Store(), root, Capabilities{}), "the way out does not open")
