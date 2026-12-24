@@ -682,6 +682,12 @@ func (t *Trunks) fenceNode(node string) (func(), error) {
 		t.hotMu.Unlock()
 		close(fence)
 	}
+	handedOver := false
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
 
 	deadline := time.Now().Add(topologyWaitTimeout)
 	for {
@@ -692,15 +698,14 @@ func (t *Trunks) fenceNode(node string) (func(), error) {
 			break
 		}
 		if time.Now().After(deadline) {
-			release()
 			return nil, fmt.Errorf("xwal: channel cut timed out waiting for %d open head(s) on node %s", refs, node)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
 	if err := t.unloadReadersOf(node); err != nil {
-		release()
 		return nil, err
 	}
+	handedOver = true
 	return release, nil
 }
 
