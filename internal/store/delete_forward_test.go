@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -409,6 +410,75 @@ func TestLiftedChildrenAreNotPutBackUnderAFigaroThatIsGone(t *testing.T) {
 				t.Fatalf("collected %d, want %d", n, want)
 			}
 		})
+	}
+}
+
+func sealAsDeleted(t *testing.T, b *XwalBackend, id string) {
+	t.Helper()
+	if _, err := b.ApplyFormPrivileged(id, form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		TombstoneKey: json.RawMessage(`"deleted"`), TombstoneHuskKey: json.RawMessage(`false`),
+	}, nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A kill lifts the children first, and puts them back when it fails. If their
+// old parent has been sealed meanwhile they stay where they were lifted to,
+// whoever stood there by its history and whoever was placed there.
+func TestLiftedChildrenAreNotPutBackUnderAFigaroSealedMeanwhile(t *testing.T) {
+	for _, sealed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "it lives", true: "it is sealed"}[sealed], func(t *testing.T) {
+			f := strandedFork(t)
+			if err := f.b.Arrange(map[string]string{f.studier: f.doomed}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			unread := errors.New("the scopes cannot be read")
+			f.b.SetDetachCarry(func([]string) error {
+				f.b.SetDetachCarry(f.narrow.carry)
+				if sealed {
+					sealAsDeleted(t, f.b, f.doomed)
+				}
+				return unread
+			})
+			h := hierarchy.New(f.b.HierarchyEngine(), hierarchytest.Open{})
+			_, err := h.Apply(context.Background(), hierarchy.Principal{Name: "test"}, hierarchy.Plan{Op: hierarchy.Kill, Node: f.doomed, Lift: true})
+			if !errors.Is(err, unread) || errors.Is(err, ErrBeingDeleted) {
+				t.Errorf("the kill: %v, want why it failed and nothing of the children", err)
+			}
+			for what, id := range map[string]string{"by its history": f.forkee, "by its place": f.studier} {
+				if up, _ := f.b.store.tree.Parent(id); (up == f.doomed) == sealed {
+					t.Errorf("the child %s is drawn under %s", what, up)
+				}
+			}
+			if n, want := pass(f.b), map[bool]int{false: 0, true: 1}[sealed]; n != want {
+				t.Errorf("collected %d, want %d", n, want)
+			}
+			for _, id := range []string{f.forkee, f.studier} {
+				requireTakesWrites(t, f.b, id)
+			}
+		})
+	}
+}
+
+// Without its edge a figaro is drawn where its history puts it. One that lives
+// does not get there while that place is being deleted; one that is deleted
+// itself can always lose its edge.
+func TestAnEdgeIsTakenAwayOnlyFromWhoDoesNotFallUnderASealedOne(t *testing.T) {
+	f := strandedFork(t)
+	eng := f.b.HierarchyEngine()
+	sealAsDeleted(t, f.b, f.doomed)
+	if err := eng.WriteDrawn(nil, []string{f.survive}); !errors.Is(err, ErrBeingDeleted) {
+		t.Errorf("a living figaro falls back under a sealed one: %v, want ErrBeingDeleted", err)
+	}
+	if up, _ := f.b.store.tree.Parent(f.survive); up != f.home {
+		t.Errorf("it is drawn under %s, want %s", up, f.home)
+	}
+	sealAsDeleted(t, f.b, f.survive)
+	if err := eng.WriteDrawn(nil, []string{f.survive}); err != nil {
+		t.Errorf("the edge of a deleted figaro stays: %v", err)
+	}
+	if _, drawn := eng.Overrides()[f.survive]; drawn {
+		t.Error("the edge of a deleted figaro is still there")
 	}
 }
 

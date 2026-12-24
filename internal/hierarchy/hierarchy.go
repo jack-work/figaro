@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -277,6 +278,11 @@ func (h *Hierarchy) DrawnByHand(id string) (string, bool) {
 func (h *Hierarchy) buried(id string) bool {
 	e, ok := h.eng.(interface{ Buried(id string) bool })
 	return ok && e.Buried(id)
+}
+
+func (h *Hierarchy) doomed(id string) bool {
+	e, ok := h.eng.(interface{ Doomed(id string) bool })
+	return ok && e.Doomed(id)
 }
 
 func (h *Hierarchy) living(ids []string) []string {
@@ -1082,6 +1088,14 @@ func (h *Hierarchy) lifting(p Plan, then func() error) error {
 	err := then()
 	var partly *PartlyGoneError
 	if err == nil || errors.As(err, &partly) && slices.Contains(partly.Gone, p.Node) {
+		return err
+	}
+	maps.DeleteFunc(undoSet, func(_, up string) bool { return h.doomed(up) })
+	undoRemove = slices.DeleteFunc(undoRemove, func(id string) bool {
+		up, _ := h.eng.Stored(id)
+		return h.doomed(up)
+	})
+	if len(undoSet) == 0 && len(undoRemove) == 0 {
 		return err
 	}
 	if uerr := h.eng.WriteDrawn(undoSet, undoRemove); uerr != nil {

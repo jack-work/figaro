@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"maps"
 	"slices"
@@ -94,6 +95,10 @@ func (e *hierarchyEngine) DeleteSet(id string) []string {
 
 func (e *hierarchyEngine) Buried(id string) bool { return e.b.Buried(id) }
 
+func (e *hierarchyEngine) Doomed(id string) bool {
+	return huskKind(e.b.store.trunks.Kind(id)) && e.b.doomed(id)
+}
+
 func (e *hierarchyEngine) StorageOrphans(id string) []string {
 	if e.s().tree == nil {
 		return nil
@@ -130,7 +135,24 @@ func (e *hierarchyEngine) WriteDrawn(set map[string]string, remove []string) err
 	if err := e.b.refuseChildrenOfTheDoomed(maps.Values(set)); err != nil {
 		return err
 	}
+	if err := e.b.refuseChildrenOfTheDoomed(e.fallsBackTo(remove)); err != nil {
+		return err
+	}
 	return w.Write(set, remove)
+}
+
+func (e *hierarchyEngine) fallsBackTo(remove []string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, id := range remove {
+			up, ok := e.Stored(id)
+			if at, _ := e.Drawn(id); !ok || up == "" || up == at || e.b.departing(id) || e.b.doomed(id) {
+				continue
+			}
+			if !yield(up) {
+				return
+			}
+		}
+	}
 }
 
 func (e *hierarchyEngine) MoveStorage(id, under string) error {
