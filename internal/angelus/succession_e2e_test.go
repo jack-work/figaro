@@ -19,6 +19,7 @@ import (
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/figaro/wire"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/store"
@@ -1053,4 +1054,95 @@ func TestACompletedSuccessionSeatsAPredecessorAtItsCap(t *testing.T) {
 	require.Equal(t, parent, under(next), "the successor takes its predecessor's place")
 	require.Equal(t, next, under(old), "the predecessor at its cap is seated under its successor")
 	require.Equal(t, next, under(lane), "the predecessor's child follows the successor")
+}
+
+func (r *successionRig) turnEnd(id string, handoff bool) figaro.TurnEnd {
+	r.t.Helper()
+	snap, err := r.a.Backend.FormState(id)
+	require.NoError(r.t, err)
+	ret, _ := store.RetirementOf(snap)
+	return figaro.TurnEnd{ID: id, Handoff: handoff, Used: 100_000, Threshold: succeedAt, Retirement: ret}
+}
+
+// A role that cannot be read for a moment is no failure of the succession,
+// which would end the matter until somebody clears it. The end of each turn
+// asks again, and whoever is to be told hears of it once.
+func TestASuccessionIsPutOffWhileItsRoleCannotBeRead(t *testing.T) {
+	fault := angelus.NewFormFault(nil)
+	r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+	king := r.aria(nil)
+	old := r.aria(succeeding(map[string]any{"page": king}))
+	role := r.role(old, map[string]any{"name": "warden"})
+	r.a.SeedRolesNow()
+	atThreshold := r.turnEnd(old, false)
+
+	fault.Break(role)
+	r.hs.EndTurnForTest(atThreshold)
+	fault.Heal()
+	require.Empty(t, r.failed(old))
+	require.Empty(t, r.hs.SuccessionPhase(old))
+	require.False(t, r.retired(old))
+	require.Equal(t, old, r.holder(role))
+	pages := func() int { return strings.Count(r.heard(king), "could not start to hand over") }
+	r.eventually(func() bool { return pages() == 1 }, "nobody was told")
+	require.Contains(t, r.heard(king), role)
+	fault.Break(role)
+	r.hs.EndTurnForTest(atThreshold)
+	fault.Heal()
+	require.Empty(t, r.failed(old))
+
+	r.cross(old)
+	r.eventually(func() bool { return r.retired(old) }, "the succession never went through")
+	require.NotEqual(t, old, r.holder(role))
+	require.Empty(t, r.failed(old))
+	require.Equal(t, 1, pages(), "the same reason was told again")
+}
+
+// Any other form is judged by what is known of it. The start reads every form
+// and passes over one the index knows as a role of somebody else. The mint,
+// after which nobody would ask again, passes over one that was no role at the
+// start too, and fails on a role of its own.
+func TestASuccessionStopsOnlyForAnUnreadRoleOfItsOwn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		atTheStart, atTheMint string
+		fails                 bool
+	}{
+		"a role of another, all the time": {atTheStart: "elsewhere", atTheMint: "elsewhere"},
+		"a plain form, at the mint":       {atTheMint: "plain"},
+		"its own role, at the mint":       {atTheMint: "own", fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fault := angelus.NewFormFault(nil)
+			r := successionDaemon(t, angelus.ReadsFormsThrough(fault))
+			other, old := r.aria(nil), r.aria(succeeding(nil))
+			plain, _, err := r.a.Backend.CreateForm("", *heldPatch(t, map[string]any{"name": "a note"}))
+			require.NoError(t, err)
+			forms := map[string]string{
+				"own":       r.role(old, map[string]any{"name": "warden"}),
+				"elsewhere": r.role(other, map[string]any{"name": "scribe"}),
+				"plain":     plain,
+			}
+			r.a.SeedRolesNow()
+			r.p.set(func() { r.p.holdFrom[old] = 1; r.p.holdOthers = true })
+			atThreshold, handedOver := r.turnEnd(old, false), r.turnEnd(old, true)
+
+			fault.Break(forms[tc.atTheStart])
+			r.hs.EndTurnForTest(atThreshold)
+			fault.Heal()
+			require.Equal(t, "handoff", r.hs.SuccessionPhase(old), "it did not start")
+
+			fault.Break(forms[tc.atTheMint])
+			r.hs.EndTurnForTest(handedOver)
+			fault.Heal()
+			require.Equal(t, other, r.holder(forms["elsewhere"]))
+			if tc.fails {
+				require.Contains(t, r.failed(old), forms["own"], "it went on without its role")
+				require.Equal(t, old, r.holder(forms["own"]))
+				return
+			}
+			require.Empty(t, r.failed(old), "it failed for a form that is no role of its")
+			require.Equal(t, "ramping", r.hs.SuccessionPhase(old))
+			require.NotEqual(t, old, r.holder(forms["own"]))
+		})
+	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/provider"
 	"github.com/jack-work/figaro/internal/tool"
 )
@@ -100,6 +101,11 @@ func (hs *Handlers) SuccessorOf(old string) string {
 func (hs *Handlers) HoldSuccessionsForTest() (letGo func()) {
 	hs.h.succ.run.Lock()
 	return hs.h.succ.run.Unlock
+}
+
+func (hs *Handlers) EndTurnForTest(e figaro.TurnEnd) {
+	hs.h.succ.load()
+	hs.h.advanceSuccession(e)
 }
 
 func (hs *Handlers) WaitSuccessionsForTest() {

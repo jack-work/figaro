@@ -51,12 +51,13 @@ type successions struct {
 	once sync.Once
 	path string
 	recs map[string]*successionRecord
+	told map[string]string
 	form *store.Form
 	now  func() time.Time
 }
 
 func newSuccessions(path string) *successions {
-	return &successions{path: path, recs: map[string]*successionRecord{}, form: store.NewMemForm(), now: time.Now}
+	return &successions{path: path, recs: map[string]*successionRecord{}, told: map[string]string{}, form: store.NewMemForm(), now: time.Now}
 }
 
 func (s *successions) load() {
@@ -282,11 +283,15 @@ func nested(snap form.Snapshot, table, field string) string {
 	return s
 }
 
-func (h *handlers) rolesHeldBy(id string) ([]heldRole, error) {
+func (h *handlers) rolesHeldBy(id string, notOfIt func(formID string) bool) ([]heldRole, error) {
 	b := h.angelus.Backend
 	var out []heldRole
 	for _, f := range b.Forms() {
 		snap, err := b.FormState(f.ID)
+		if err != nil && notOfIt(f.ID) {
+			slog.Warn("succession: passed over a form that cannot be read and is no role of this figaro", "aria", id, "form", f.ID, "err", err)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("role scan: form %s: %w", f.ID, err)
 		}
@@ -310,6 +315,11 @@ func (h *handlers) rolesHeldBy(id string) ([]heldRole, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].id < out[j].id })
 	return out, nil
+}
+
+func (h *handlers) indexedRoleTarget(formID string) string {
+	roles, _ := h.angelus.roles()
+	return roles.forms[formID]
 }
 
 func successorOutfit(roles []heldRole) (string, error) {
@@ -363,16 +373,20 @@ func (h *handlers) retirementOf(id string) (store.Retirement, form.Snapshot) {
 }
 
 func (h *handlers) beginSuccession(ctx context.Context, e figaro.TurnEnd) {
-	_, snap := h.retirementOf(e.ID)
+	r, snap := h.retirementOf(e.ID)
 	if snap.Has(store.SystemSuccessionFailedKey) || store.RetiredIn(snap) {
 		return
 	}
 	rec := successionRecord{Old: e.ID, Phase: successionHandoff}
-	roles, err := h.rolesHeldBy(e.ID)
+	roles, err := h.rolesHeldBy(e.ID, func(formID string) bool {
+		target := h.indexedRoleTarget(formID)
+		return target != "" && target != e.ID
+	})
 	if err != nil {
-		h.failSuccession(ctx, rec, err.Error())
+		h.putOffSuccession(ctx, e.ID, r, err)
 		return
 	}
+	delete(h.succ.told, e.ID)
 	rec.Roles = roleIDs(roles)
 	if _, err := successorOutfit(roles); err != nil {
 		h.failSuccession(ctx, rec, err.Error())
@@ -458,7 +472,9 @@ func (h *handlers) mintSuccessor(ctx context.Context, rec successionRecord) {
 		return
 	}
 	r, snap := h.retirementOf(rec.Old)
-	roles, err := h.rolesHeldBy(rec.Old)
+	roles, err := h.rolesHeldBy(rec.Old, func(formID string) bool {
+		return h.indexedRoleTarget(formID) != rec.Old && !slices.Contains(rec.Roles, formID)
+	})
 	if err != nil {
 		h.failSuccession(ctx, rec, err.Error())
 		return
@@ -812,6 +828,16 @@ func (h *handlers) failSuccession(ctx context.Context, rec successionRecord, why
 		"figaro %s could not hand over at its context threshold and stays unretired, holding %s. Reason: %s. "+
 			"It will not try again until %s is unset on its form.",
 		rec.Old, orNone(rec.Roles), why, store.SystemSuccessionFailedKey))
+}
+
+func (h *handlers) putOffSuccession(ctx context.Context, old string, r store.Retirement, why error) {
+	slog.Error("succession put off to the end of the next turn", "aria", old, "err", why)
+	if h.succ.told[old] == why.Error() {
+		return
+	}
+	h.succ.told[old] = why.Error()
+	h.pageSuccession(ctx, old, r, fmt.Sprintf(
+		"figaro %s reached its context threshold and could not start to hand over. Reason: %s. It asks again at the end of each turn; this is said once for this reason.", old, why))
 }
 
 func (h *handlers) pageSuccession(ctx context.Context, old string, r store.Retirement, text string) {
