@@ -278,9 +278,10 @@ func (f strandedForks) requireUntouched(t *testing.T, child string) {
 
 // A figaro can stand under a sealed one by its history alone, without an edge:
 // its form did not open when the delete sealed the others, or it is a fork of
-// an older record, born after the stop and before the pass. The pass looks for
-// it whatever the tree says. One that cannot be read may be alive or sealed
-// too: what it reads through stays until that is known.
+// an older record, born after the stop and before the pass, and the tree was
+// normalized meanwhile. The pass looks for it whatever the tree says. One that
+// cannot be read may be alive or sealed too: what it reads through stays until
+// that is known.
 func TestThePassFindsWhoStandsUnderASealedFigaroByHistoryAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -316,7 +317,7 @@ func TestThePassFindsWhoStandsUnderASealedFigaroByHistoryAlone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.b.Remove(f.survive, false); err != nil {
+			if _, err := f.b.Normalize(false); err != nil {
 				t.Fatal(err)
 			}
 			return f, child
