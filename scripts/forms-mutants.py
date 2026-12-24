@@ -732,7 +732,7 @@ MUTANTS = [
      "./internal/angelus", "ADeletedFormThatIsStillStudied"),
     ("DM140 a succession fails for a role that cannot be read at its start", "internal/angelus/succession.go",
      "\t\th.putOffSuccession(ctx, e.ID, r, err)\n",
-     "\t\th.failSuccession(ctx, rec, err.Error())\n",
+     "\t\t_ = r\n\t\th.failSuccession(ctx, rec, err.Error())\n",
      "./internal/angelus", "ASuccessionIsPutOffWhile"),
     ("DM141 whoever is to be told hears the same reason each turn", "internal/angelus/succession.go",
      "if h.succ.told[old] == why.Error() {",
