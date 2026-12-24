@@ -224,6 +224,10 @@ func AsLeasedBoxThrough(box string, endpoint authz.Endpoint) context.Context {
 	return authz.WithSubject(authz.WithEndpoint(context.Background(), endpoint), jkauthz.Subject{Principal: authz.BoxPrincipal(box)})
 }
 
+func (hs *Handlers) ImportStateForTest(ctx context.Context, node, token string) (rpc.ImportState, error) {
+	return hs.h.importState(ctx, node, token, true)
+}
+
 func (hs *Handlers) MovingForTest(id string) bool {
 	_, ok := hs.h.moving.of(id)
 	return ok

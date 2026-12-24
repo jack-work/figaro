@@ -25,7 +25,7 @@ func TestAskingWhetherAFormIsGoneKnowsEveryNode(t *testing.T) {
 		if err := os.MkdirAll(node, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(node, ".node"), []byte(fmt.Sprintf("kind=conversation\ntrunk=%032x\n", i)), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(node, ".node"), []byte(fmt.Sprintf("from=\nkind=conversation\ntrunk=%032x\n", i)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -366,6 +367,48 @@ func TestAPendingMoveTheNewHomeCommittedSettlesForward(t *testing.T) {
 	require.Equal(t, `"in flight"`, mantraOf(t, b, id))
 	require.NoError(t, setMantra(t, a, "probe", id, `"forwarded"`))
 	require.Equal(t, `"forwarded"`, mantraOf(t, b, id))
+}
+
+// The new home died between its commit and the note that the move has landed,
+// and the marker of what arrived cannot be read. The old home gets no answer
+// it could wake its own copy by.
+func TestTheNewHomeDoesNotDisownWhatItCannotRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-0 file")
+	}
+	a, b := newFedPair(t)
+	id := a.mint()
+	const token = "00000000000000000000000000000004"
+	pendingDeparture(t, a, id, b.id, token)
+	shipByHand(t, a, b, id, token, true)
+	arrival, ok := mover(t, b).Moves().Arrival(token)
+	require.True(t, ok)
+	arrival.Landed = false
+	body, err := json.Marshal(arrival)
+	require.NoError(t, err)
+	markers, err := filepath.Glob(b.dir + "/arias/ir/*/.node")
+	require.NoError(t, err)
+	marker := ""
+	for _, m := range markers {
+		if text, err := os.ReadFile(m); err == nil && strings.Contains(string(text), "trunk="+id+"\n") {
+			marker = m
+		}
+	}
+	require.NotEmpty(t, marker)
+	require.NoError(t, os.WriteFile(b.dir+"/arias/_moves/in/"+token+".json", body, 0o600))
+	require.NoError(t, os.Chmod(marker, 0))
+	t.Cleanup(func() { _ = os.Chmod(marker, 0o644) })
+	b = b.restart()
+	b.start()
+
+	state, err := a.hs.ImportStateForTest(callCtx(t), b.id, token)
+	require.ErrorContains(t, err, "cannot be read", "the new home says %q", state)
+	_, arriving := mover(t, b).Moves().Arrival(token)
+	require.True(t, arriving, "it forgot what arrived")
+	require.NoError(t, os.Chmod(marker, 0o644))
+	state, err = a.hs.ImportStateForTest(callCtx(t), b.id, token)
+	require.NoError(t, err)
+	require.Equal(t, rpc.ImportCommitted, state)
 }
 
 // An abort the new home never heard (it was down) is asked again later:

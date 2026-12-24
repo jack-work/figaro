@@ -500,7 +500,11 @@ func (s *XwalStore) CreateOutfit(name string, patch message.Patch) (string, erro
 		}
 		// Reuse it only if it minted: a stump whose birth record never landed
 		// hands every aria beneath an empty prefix. Existence is not completeness.
-		if s.stumpBorn(stump) {
+		born, err := s.stumpBorn(stump)
+		if err != nil {
+			return "", fmt.Errorf("xwal store: outfit version %s: %w", stump, err)
+		}
+		if born {
 			return stump, nil
 		}
 		if rerr := s.trunks.RemoveStump(stump); rerr != nil {
@@ -742,13 +746,16 @@ func (s *XwalStore) isStump(id string) bool {
 }
 
 // stumpBorn reports whether a stump has its birth record. Caller holds s.mu.
-func (s *XwalStore) stumpBorn(stump string) bool {
+func (s *XwalStore) stumpBorn(stump string) (bool, error) {
 	x, err := s.trunks.StumpHead(stump)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer x.Close()
-	return mainTailOf(x) > 0
+	if err := x.OpenChannel(chanIR); err != nil {
+		return false, err
+	}
+	return mainTailOf(x) > 0, nil
 }
 
 func (s *XwalStore) CreateConversation(outfitID string) (string, error) {
@@ -1270,13 +1277,24 @@ func (s *XwalStore) CleanTopology(dryRun bool) ([]topo.Stale, error) {
 	if s.tree == nil {
 		return nil, nil
 	}
+	unread := s.trunks.EveryMarkerRead()
 	trunks := s.trunks.Version()
-	stale, present, err := s.tree.Prune(s.redundantGiven(nil), dryRun)
-	if err != nil || dryRun {
+	judge := s.redundantGiven(nil)
+	if unread != nil {
+		judge = keepingUnknown(judge)
+	}
+	stale, present, err := s.tree.Prune(judge, dryRun)
+	if err != nil || dryRun || unread != nil {
 		return stale, err
 	}
 	s.cleaned.Store(&cleanMark{trunks: trunks, present: present})
 	return stale, nil
+}
+
+func keepingUnknown(judge func(map[string]string) []topo.Stale) func(map[string]string) []topo.Stale {
+	return func(edges map[string]string) []topo.Stale {
+		return slices.DeleteFunc(judge(edges), func(st topo.Stale) bool { return st.Reason == topo.StaleAriaGone })
+	}
 }
 
 func (s *XwalStore) redundantGiven(assume map[string]string) func(map[string]string) []topo.Stale {

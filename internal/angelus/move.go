@@ -428,10 +428,17 @@ type goingHolder interface {
 
 func (h *handlers) landReturns(mv mover) (unlanded map[string]error) {
 	for _, a := range mv.Moves().Arrivals() {
-		if a.Landed || !h.holdsAny(a.IDs) {
+		if a.Landed {
 			continue
 		}
-		if err := h.landed(mv, a); err != nil {
+		held, err := h.holds(a.IDs)
+		if err == nil && !held {
+			continue
+		}
+		if err == nil {
+			err = h.landed(mv, a)
+		}
+		if err != nil {
 			if unlanded == nil {
 				unlanded = map[string]error{}
 			}
@@ -473,6 +480,9 @@ func (h *handlers) letGo(mv mover, dep store.Departure) error {
 				"to", dep.To, "err", err)
 		}
 	}
+	if err := h.knows(ids); err != nil {
+		return fmt.Errorf("nobody knows whether the old home still holds the moved arias: %w", err)
+	}
 	if held := h.heldOf(ids); len(held) > 0 {
 		_, err := h.angelus.topology().Under(context.Background(), hierarchy.System,
 			hierarchy.Plan{Op: hierarchy.Depart, Node: held[0], Delete: held},
@@ -503,7 +513,24 @@ func meetsAny(ids []string, unlanded map[string]error) bool {
 	return false
 }
 
-func (h *handlers) holdsAny(ids []string) bool { return len(h.heldOf(ids)) > 0 }
+func (h *handlers) holds(ids []string) (bool, error) {
+	err := h.knows(ids)
+	return len(h.heldOf(ids)) > 0, err
+}
+
+func (h *handlers) knows(ids []string) error {
+	for _, id := range ids {
+		if _, err := h.angelus.vanished(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *handlers) mayHold(ids []string) bool {
+	held, err := h.holds(ids)
+	return held || err != nil
+}
 
 func (h *handlers) heldOf(ids []string) []string {
 	var out []string
@@ -604,7 +631,7 @@ func (h *handlers) holdDepartures() bool {
 		if dep.State == store.MoveFinal && meetsAny(ids, unlanded) {
 			continue
 		}
-		if dep.State == store.MoveAborted || dep.State == store.MoveFinal && !h.holdsAny(ids) {
+		if dep.State == store.MoveAborted || dep.State == store.MoveFinal && !h.mayHold(ids) {
 			held = held || dep.State == store.MoveAborted
 			continue
 		}
@@ -627,7 +654,7 @@ func (h *handlers) settleDepartures(ctx context.Context) {
 		switch {
 		case dep.State != store.MoveFinal:
 			h.settleDeparture(ctx, dep.Token)
-		case h.holdsAny(dep.Component.TrunkIDs()):
+		case h.mayHold(dep.Component.TrunkIDs()):
 			if err := h.letGo(mv, dep); err != nil {
 				slog.Warn("move: let go", "token", dep.Token, "err", err)
 			}
@@ -641,7 +668,7 @@ func (h *handlers) unsettled() bool {
 		return false
 	}
 	for _, dep := range mv.Moves().Departures() {
-		if dep.State != store.MoveFinal || h.holdsAny(dep.Component.TrunkIDs()) {
+		if dep.State != store.MoveFinal || h.mayHold(dep.Component.TrunkIDs()) {
 			return true
 		}
 	}

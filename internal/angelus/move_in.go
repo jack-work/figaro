@@ -239,7 +239,11 @@ func (h *handlers) importStatus(ctx context.Context, params json.RawMessage) (an
 	if !ok || a.From != node {
 		return rpc.ImportStatusResponse{State: rpc.ImportUnknown}, nil
 	}
-	if !a.Landed && h.holdsAny(a.IDs) {
+	held, err := h.holds(a.IDs)
+	if err != nil && !a.Landed {
+		return nil, fmt.Errorf("%s: nobody knows whether the arias of this move are here: %w", rpc.MethodImportStatus, err)
+	}
+	if !a.Landed && held {
 		_ = h.landed(mv, a)
 		return rpc.ImportStatusResponse{State: rpc.ImportCommitted}, nil
 	}

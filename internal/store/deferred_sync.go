@@ -223,8 +223,8 @@ func (s *XwalStore) syncChannel(aria, channel string, idx uint64) error {
 		if s.syncs.before != nil {
 			s.syncs.before(aria)
 		}
-		if _, ok := s.trunks.Kind(aria); !ok {
-			return nil
+		if gone, err := s.trunks.Vanished(aria); gone || err != nil {
+			return err
 		}
 		return s.trunks.SyncChannelThrough(aria, channel, through)
 	})

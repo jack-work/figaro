@@ -310,8 +310,8 @@ func (b *XwalBackend) goneOrGoing(id string) bool {
 	if going := b.going.Load(); going != nil && (*going)[id] > 0 {
 		return true
 	}
-	if _, ok := b.store.trunks.Kind(id); !ok {
-		return true
+	if gone, err := b.store.trunks.Vanished(id); gone || err != nil {
+		return gone
 	}
 	return b.Buried(id) && !b.IsHusk(id)
 }

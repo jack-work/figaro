@@ -108,3 +108,40 @@ func TestARoleWhoseMarkerIsReadLaterIsKnown(t *testing.T) {
 	forms, _ = b.RoleForms()
 	require.Equal(t, map[string]string{role: "holder"}, forms)
 }
+
+// Where a figaro is drawn stands only in the drawn tree. The cleaning of that
+// tree drops the places of those that are gone, not of one it cannot read.
+func TestTheCleaningOfTheTreeKeepsThePlaceOfAnUnreadFigaro(t *testing.T) {
+	treeOf := func(b *XwalBackend) *TopologyTree {
+		tree, err := OpenTopologyTree(b.Store(), b.root)
+		require.NoError(t, err)
+		b.Store().SetTree(tree)
+		return tree
+	}
+	var under string
+	b, id, _, mend := unreadMarkerBackend(t, func(b *XwalBackend) string {
+		tree := treeOf(b)
+		f, _, err := b.CreateForm("", setPatch(map[string]string{"name": "default"}))
+		require.NoError(t, err)
+		under, _, err = b.ForkWith(f, 0, setPatch(map[string]string{"name": "under"}))
+		require.NoError(t, err)
+		id, _, err := b.ForkWith(f, 0, setPatch(map[string]string{"name": "drawn"}))
+		require.NoError(t, err)
+		require.NoError(t, tree.Write(map[string]string{id: under}, nil))
+		return id
+	})
+	tree := treeOf(b)
+	require.NoError(t, tree.Write(map[string]string{"nobody": under}, nil))
+	stale, err := b.CleanTopology(false)
+	require.NoError(t, err)
+	require.Empty(t, stale)
+	require.Equal(t, under, tree.Edges()[id])
+	require.True(t, b.TopologyDirty(), "it is not tried again")
+
+	mend()
+	stale, err = b.CleanTopology(false)
+	require.NoError(t, err)
+	require.Len(t, stale, 1, "control: what is gone is dropped")
+	require.Equal(t, "nobody", stale[0].ID)
+	require.Equal(t, under, tree.Edges()[id])
+}

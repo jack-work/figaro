@@ -266,8 +266,8 @@ func (b *XwalBackend) withdrawStudy(observerID, sourceFormID string) {
 }
 
 func (b *XwalBackend) DropGoneStudy(observerID, sourceFormID string) error {
-	if _, here := b.store.trunks.Kind(sourceFormID); here {
-		return nil
+	if gone, err := b.store.trunks.Vanished(sourceFormID); err != nil || !gone {
+		return err
 	}
 	return b.endStudy(observerID, sourceFormID)
 }
