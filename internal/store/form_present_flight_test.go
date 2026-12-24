@@ -796,6 +796,119 @@ func TestAnUnsyncedMarkGoesWithItsForm(t *testing.T) {
 	}
 }
 
+// Another writer folds the log between a reader's two reads of the sidecar:
+// the reader still sees every studier.
+func TestALoadThatAFoldRunsAcrossMissesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "_studiers", "abc.json")
+	writer := &presentFile{path: path}
+	snap := form.Snapshot{}
+	commit := func(i int) {
+		t.Helper()
+		delta := form.Build(snap, rawValues(map[string]string{studierKey(fmt.Sprintf("%032x", i)): `{"from":1}`}), nil)
+		snap = snap.Apply(delta)
+		if _, err := writer.Stage(PresentChange{Snapshot: snap, Version: uint64(i), Delta: delta}); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Commit(uint64(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 1; i < presentCompactEvery; i++ {
+		commit(i)
+	}
+	folded := false
+	reader := &presentFile{path: path, testLoad: func(string) {
+		if !folded {
+			folded = true
+			commit(presentCompactEvery)
+		}
+	}}
+	present, _, err := loadPresent(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !folded || writer.lines != 0 {
+		t.Fatal("the log was not folded inside the load")
+	}
+	if ix, _ := studierEntries(present); len(ix.Studiers) != presentCompactEvery {
+		t.Fatalf("the load holds %d studiers, want %d", len(ix.Studiers), presentCompactEvery)
+	}
+}
+
+// lateReset takes the writer's line back while the reader fsyncs it.
+type lateReset struct {
+	*presentFile
+	during func()
+}
+
+func (l *lateReset) Sync() func() error {
+	sync := l.presentFile.Sync()
+	return func() error {
+		err := sync()
+		l.during()
+		return err
+	}
+}
+
+// A reader that finds a line in flight fsyncs it before it shows it. The
+// writer's own fsync may fail meanwhile and the line be taken back: then it is
+// not shown.
+func TestALineTakenBackWhileAReaderSyncsItIsNotShown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "_studiers", "abc.json")
+	var marks unsyncedMarks
+	writer := &presentFile{path: path, unsynced: &marks}
+	kept := form.Snapshot{}.Apply(presentPatch(map[string]string{"studier.a": `{"from":1}`}))
+	if err := writer.Reset(kept, 1); err != nil {
+		t.Fatal(err)
+	}
+	delta := form.Build(kept, rawValues(map[string]string{"studier.b": `{"from":1}`}), nil)
+	if _, err := writer.Stage(PresentChange{Snapshot: kept.Apply(delta), Version: 2, Delta: delta}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Write(2); err != nil {
+		t.Fatal(err)
+	}
+	resets := 0
+	reader := &lateReset{presentFile: &presentFile{path: path, unsynced: &marks}, during: func() {
+		if resets++; resets == 1 {
+			writer.Synced(errors.New("EIO"))
+			if err := writer.Reset(kept, 1); err != nil {
+				t.Error(err)
+			}
+		}
+	}}
+	present, version, err := loadPresent(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resets != 1 {
+		t.Fatalf("the line was taken back %d times inside the reader's fsync, want once", resets)
+	}
+	if holds(present, "studier.b") || !holds(present, "studier.a") || version != 1 {
+		t.Fatalf("the reader shows a line that was taken back (b %v, a %v, version %d)", holds(present, "studier.b"), holds(present, "studier.a"), version)
+	}
+}
+
+// The mark is one writer's: a writer that lands late does not clear the mark
+// the next writer of the same sidecar has set.
+func TestAMarkIsClearedOnlyByTheWriterThatSetIt(t *testing.T) {
+	var marks unsyncedMarks
+	old, next := &presentFile{}, &presentFile{}
+	for i, step := range []struct {
+		do   func()
+		want bool
+	}{
+		{func() { marks.set("s", old) }, true},
+		{func() { marks.set("s", next) }, true},
+		{func() { marks.clear("s", old) }, true},
+		{func() { marks.clear("s", next) }, false},
+	} {
+		if step.do(); marks.on("s") != step.want {
+			t.Fatalf("after step %d the mark is on %v, want %v", i, marks.on("s"), step.want)
+		}
+	}
+}
+
 // Many forms mark and clear at once, with no lock: no mark is lost and none is
 // left, and a writer clears only its own.
 func TestUnsyncedMarksOfManyWritersAtOnce(t *testing.T) {

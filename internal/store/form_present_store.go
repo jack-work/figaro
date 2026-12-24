@@ -21,6 +21,7 @@ import (
 type PresentStore interface {
 	Load() (form.Snapshot, uint64, error)
 	Unsynced() bool
+	Moved() bool
 	Stage(PresentChange) (folds bool, err error)
 	Commit(uint64) error
 	Write(uint64) error
@@ -36,16 +37,20 @@ type PresentChange struct {
 }
 
 func loadPresent(ps PresentStore) (form.Snapshot, uint64, error) {
-	present, version, err := ps.Load()
-	if err != nil || !ps.Unsynced() {
-		return present, version, err
+	for {
+		present, version, err := ps.Load()
+		if err != nil || !ps.Unsynced() {
+			return present, version, err
+		}
+		err = ps.Sync()()
+		ps.Synced(err)
+		if err != nil {
+			return form.Snapshot{}, 0, err
+		}
+		if !ps.Moved() {
+			return present, version, nil
+		}
 	}
-	err = ps.Sync()()
-	ps.Synced(err)
-	if err != nil {
-		return form.Snapshot{}, 0, err
-	}
-	return present, version, nil
 }
 
 type presentKeeper interface {
@@ -58,8 +63,10 @@ type presentFile struct {
 	path     string
 	unsynced *unsyncedMarks
 	inFlight bool
+	testLoad func(step string)
 
 	seq        uint64
+	snapSeq    uint64
 	lines      int
 	validLen   int64
 	durableLen int64
@@ -91,21 +98,21 @@ func (p *presentFile) tmp() string { return p.path + ".tmp" }
 func (p *presentFile) logPath() string { return strings.TrimSuffix(p.path, ".json") + ".log" }
 
 func (p *presentFile) Load() (form.Snapshot, uint64, error) {
-	snap, version, err := p.loadSnapshot()
-	if err != nil {
-		return form.Snapshot{}, 0, err
+	p.lines, p.tailBad = 0, false
+	raw, lerr := os.ReadFile(p.logPath())
+	if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
+		return form.Snapshot{}, 0, lerr
 	}
-	raw, err := os.ReadFile(p.logPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return snap, version, nil
-	}
-	if err != nil {
-		return form.Snapshot{}, 0, err
-	}
+	p.atLoad("log read")
 	if p.unsynced != nil {
 		p.inFlight = p.unsynced.on(p.path)
 		p.newLog = p.inFlight
 	}
+	snap, version, err := p.loadSnapshot()
+	if err != nil {
+		return form.Snapshot{}, 0, err
+	}
+	p.snapSeq = p.seq
 	r := bufio.NewReader(bytes.NewReader(raw))
 	var at int64
 	for {
@@ -192,6 +199,7 @@ func (p *presentFile) markSynced() {
 }
 
 func (p *presentFile) loadSnapshot() (form.Snapshot, uint64, error) {
+	p.seq = 0
 	raw, err := os.ReadFile(p.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return form.Snapshot{}, 0, nil
@@ -212,6 +220,18 @@ func (p *presentFile) loadSnapshot() (form.Snapshot, uint64, error) {
 	}
 	p.seq = rec.Seq
 	return snap, rec.Version, nil
+}
+
+func (p *presentFile) Moved() bool {
+	now := presentFile{path: p.path}
+	_, _, err := now.loadSnapshot()
+	return err != nil || now.seq != p.snapSeq
+}
+
+func (p *presentFile) atLoad(step string) {
+	if p.testLoad != nil {
+		p.testLoad(step)
+	}
 }
 
 func decodePresentLine(text []byte) (presentLine, bool) {

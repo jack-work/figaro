@@ -45,6 +45,8 @@ func (p *faultyPresent) Load() (form.Snapshot, uint64, error) { return p.inner.L
 
 func (p *faultyPresent) Unsynced() bool { return p.inner.Unsynced() }
 
+func (p *faultyPresent) Moved() bool { return p.inner.Moved() }
+
 func (p *faultyPresent) Stage(c PresentChange) (bool, error) {
 	p.stages++
 	if p.failStage {
