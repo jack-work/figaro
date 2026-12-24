@@ -346,7 +346,7 @@ func (t *Trunks) releaseHot(h *trunkStore) error {
 	if fn := t.takeDrainedLocked(); fn != nil {
 		go fn()
 	}
-	if h.retired && h.refs == 0 {
+	if h.retired {
 		t.flushStoreLocked(h)
 	}
 	closeStore := h.retired && h.refs == 0 && len(h.unflushed) == 0
