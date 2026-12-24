@@ -179,6 +179,23 @@ func TestAFormWhoseStateDoesNotDecodeIsNotTrimmed(t *testing.T) {
 	require.Equal(t, snapJSON(t, want), snapJSON(t, got))
 }
 
+// The scan is the last look before a delete: a role it does not name is taken
+// for a role that points at nobody.
+func TestARoleThatCannotBeScannedIsAnError(t *testing.T) {
+	b, role, _, _, open := shutForm(t, func(b *XwalBackend) string {
+		id, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{targetAriaKey: json.RawMessage(`"holder"`)}, nil))
+		require.NoError(t, err)
+		return id
+	})
+	_, err := b.ScanRoleForms()
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.ErrorContains(t, err, role)
+	open()
+	forms, err := b.ScanRoleForms()
+	require.NoError(t, err)
+	require.Equal(t, "holder", forms[role])
+}
+
 // What a child must not take over is read from its parent's board. One failed
 // reading must not count as an empty board, when the birth right after it goes
 // through. The option is looked at between the two.
