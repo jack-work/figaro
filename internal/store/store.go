@@ -95,7 +95,7 @@ type Lifetime struct {
 }
 
 func (m *AriaMeta) CountsAt(nowMS int64) bool {
-	return m.RetiredAtMS == 0 && m.ReapedAtMS == 0 && !(m.TTLMS > 0 && m.CreatedAtMS+m.TTLMS <= nowMS)
+	return m.TombstonedAtMS == 0 && m.RetiredAtMS == 0 && m.ReapedAtMS == 0 && !(m.TTLMS > 0 && m.CreatedAtMS+m.TTLMS <= nowMS)
 }
 
 func (m AriaMeta) AfterPatch(id string, patch form.Patch, nowMS int64) AriaMeta {

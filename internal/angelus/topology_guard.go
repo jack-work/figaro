@@ -269,7 +269,7 @@ func (a *Angelus) isLiveAria(id string) bool {
 		return true
 	}
 	meta, _ := a.Backend.Meta(id)
-	return meta == nil || (meta.RetiredAtMS == 0 && meta.ReapedAtMS == 0)
+	return meta == nil || (meta.TombstonedAtMS == 0 && meta.RetiredAtMS == 0 && meta.ReapedAtMS == 0)
 }
 
 func (a *Angelus) ownsNoMessages(id string) bool {

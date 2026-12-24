@@ -88,6 +88,40 @@ func TestAReconcileRebuildsASkewedCache(t *testing.T) {
 	}
 }
 
+// A child that is killed while somebody studies it stays as a husk. A start
+// counts everybody the store holds, husks too, and one that counted would hold
+// its parent's slot for as long as it is studied.
+func TestAHuskHoldsNoSlotOfItsParentAfterAStart(t *testing.T) {
+	hs, b, outfit := fanoutHandlers(t)
+	top, _ := b.CreateConversation(outfit)
+	studier, _ := b.CreateConversation(outfit)
+	setMaxChildren(t, b, top, 1)
+	kid, err := callFork(t, hs, rpc.ForkRequest{FigaroID: top})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.StudyForm(studier, kid.Alternative, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.h.RemoveAria(kid.Alternative, false); err != nil {
+		t.Fatal(err)
+	}
+	if !b.IsHusk(kid.Alternative) {
+		t.Fatal("the fixture has no husk")
+	}
+	a := hs.h.angelus
+	a.fanoutCounts().reset(a.fanoutNodes(), a.fanoutRoles())
+	if n := a.liveChildCount(top); n != 0 {
+		t.Fatalf("after a start top holds %d live children, want none beside its husk", n)
+	}
+	if a.isLiveAria(kid.Alternative) {
+		t.Fatal("the husk counts as a figaro that lives")
+	}
+	if _, err := callForkAsFigaro(t, hs, top, rpc.ForkRequest{FigaroID: top}); err != nil {
+		t.Fatalf("a fork beside a husk, with max_children 1: %v", err)
+	}
+}
+
 func callMethod(t *testing.T, hs *Handlers, method string, req any) error {
 	t.Helper()
 	raw, _ := json.Marshal(req)
