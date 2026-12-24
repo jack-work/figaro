@@ -7,7 +7,9 @@
   "raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
   "unsigned raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
   "thought, call": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC", "summary": [{"type": "summary_text", "text": "**Counting**"}]}, {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "bash", "arguments": "{}", "status": "completed"}]}},
-  "no summary": {"type": "error", "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}
+  "no summary": {"type": "error", "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}},
+  "no quota": {"type": "error", "error": {"message": "You have exceeded your monthly quota", "code": "quota_exceeded"}},
+  "no credits, by number": {"type": "error", "error": {"code": 402, "message": "Insufficient credits"}}
 },
 "rows": [
   {"name": "Grok writing its reasoning as the item's own text", "model": "grok-4.7", "turns": [
@@ -72,5 +74,27 @@
 
   {"name": "a gateway that refuses the summary with 422", "model": "gpt-5.3-codex-spark", "turns": [
     {"replies": [{"status": 422, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
-    {"replies": [{"stream": ["answer"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]}
+    {"replies": [{"stream": ["answer"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "Copilot's spent quota over HTTP", "model": "grok-4.7", "turns": [
+    {"replies": [{"status": 402, "error": {"message": "You have exceeded your monthly quota", "code": "quota_exceeded"}}], "fails": "responses: post: responses: the provider's quota is spent (quota_exceeded, status 402): You have exceeded your monthly quota"}]},
+
+  {"name": "Copilot's spent quota inside the stream", "model": "mai-code-2.1", "turns": [
+    {"replies": [{"stream": ["no quota"]}], "fails": "responses: the provider's quota is spent (quota_exceeded): You have exceeded your monthly quota"}]},
+
+  {"name": "ChatGPT's used up plan", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 429, "error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro"}}], "fails": "responses: post: responses: the provider's quota is spent (usage_limit_reached, status 429): The usage limit has been reached"}]},
+
+  {"name": "Meta takes a subscription key from its own client only", "model": "muse-spark-1.3", "turns": [
+    {"replies": [{"status": 403, "error": {"code": "client_attestation_denied", "message": "This API key is billed to a Muse Code subscription. Use a pay-as-you-go API key for other clients.", "param": null, "type": "permission_error"}}], "fails": "responses: post: responses: provider rejected request (client_attestation_denied, status 403): This API key is billed to a Muse Code subscription. Use a pay-as-you-go API key for other clients."}]},
+
+  {"name": "a key in the sentence is cut out", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 403, "error": {"message": "Key sk-proj-0123456789abcdefghijklmnopqrstuv\nmay not use this model", "code": "no_access"}}], "fails": "responses: post: responses: provider rejected request (permission_denied, status 403): Key [...] may not use this model"}]},
+
+  {"name": "an invalid key keeps its sentence to itself", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 401, "error": {"message": "Incorrect API key provided: abc", "code": "invalid_api_key"}}, {"status": 401, "error": {"message": "Incorrect API key provided: abc", "code": "invalid_api_key"}}], "fails": "responses: post: responses: provider rejected request (invalid_api_key, status 401)"}]},
+
+  {"name": "a gateway whose codes are numbers", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": {"code": 400, "message": "Unsupported parameter: 'reasoning.summary' is not supported with this model."}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["no credits, by number"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "fails": "responses: the provider's quota is spent (provider_error, status 402): Insufficient credits"}]}
 ]}

@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/provider"
@@ -544,21 +547,59 @@ type responseAPIError struct {
 	status    int
 	retryable bool
 	refused   reasoningAsk
+	said      string
 }
 
 func (e *responseAPIError) DiagnosticCode() string { return e.code }
 
 func (e *responseAPIError) Error() string {
-	if e.status != 0 {
-		return fmt.Sprintf("responses: provider rejected request (%s, status %d)", e.code, e.status)
+	what, why := "provider rejected request", e.code
+	if e.quotaSpent() {
+		what = "the provider's quota is spent"
 	}
-	return fmt.Sprintf("responses: provider rejected request (%s)", e.code)
+	if e.status != 0 {
+		why = fmt.Sprintf("%s, status %d", e.code, e.status)
+	}
+	text := fmt.Sprintf("responses: %s (%s)", what, why)
+	if e.said != "" && (e.quotaSpent() || e.accessDenied()) {
+		text += ": " + e.said
+	}
+	return text
+}
+
+func (e *responseAPIError) quotaSpent() bool {
+	switch e.code {
+	case "quota_exceeded", "insufficient_quota", "usage_limit_reached":
+		return true
+	}
+	return e.status == http.StatusPaymentRequired
+}
+
+func (e *responseAPIError) accessDenied() bool {
+	switch e.code {
+	case "permission_denied", "permission_error", "client_attestation_denied":
+		return true
+	}
+	return e.status == http.StatusForbidden
+}
+
+const longestSaid = 300
+
+var credentialShaped = regexp.MustCompile(`(?i)bearer\s+\S+|[A-Za-z0-9_\-+=.~]{32,}`)
+
+func safeToSay(text string) string {
+	words := strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) })
+	text = credentialShaped.ReplaceAllString(strings.Join(words, " "), "[...]")
+	if runes := []rune(text); len(runes) > longestSaid {
+		text = string(runes[:longestSaid]) + "..."
+	}
+	return text
 }
 
 func responseFailure(payloads ...json.RawMessage) error {
 	for _, raw := range payloads {
 		var e struct {
-			Code    string `json:"code"`
+			Code    any    `json:"code"`
 			Type    string `json:"type"`
 			Status  int    `json:"status"`
 			Param   string `json:"param"`
@@ -567,19 +608,23 @@ func responseFailure(payloads ...json.RawMessage) error {
 		if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &e) != nil {
 			continue
 		}
-		code := e.Code
+		code, _ := e.Code.(string)
+		if number, ok := e.Code.(float64); ok && e.Status == 0 {
+			e.Status = int(number)
+		}
 		if code == "" {
 			code = e.Type
 		}
 		switch code {
-		case "unauthorized", "invalid_api_key", "authentication_error", "rate_limit_exceeded", "rate_limit_error", "invalid_request_error", "invalid_request", "invalid_value", "unsupported_parameter", "model_not_found", "permission_denied", "server_error", "internal_error", "overloaded_error", "context_length_exceeded":
+		case "unauthorized", "invalid_api_key", "authentication_error", "rate_limit_exceeded", "rate_limit_error", "invalid_request_error", "invalid_request", "invalid_value", "unsupported_parameter", "model_not_found", "permission_denied", "server_error", "internal_error", "overloaded_error", "context_length_exceeded",
+			"quota_exceeded", "insufficient_quota", "usage_limit_reached", "permission_error", "client_attestation_denied":
 		default:
 			code = "provider_error"
 		}
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = 0
 		}
-		return &responseAPIError{code: code, status: e.Status, refused: refusedAsk(e.Param, e.Message)}
+		return &responseAPIError{code: code, status: e.Status, refused: refusedAsk(e.Param, e.Message), said: safeToSay(e.Message)}
 	}
 	return &responseAPIError{code: "provider_error"}
 }
