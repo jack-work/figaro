@@ -166,12 +166,129 @@ func TestAFormWithoutItsStartCanBeRemoved(t *testing.T) {
 	require.Equal(t, map[string]string{role: "holder"}, forms)
 }
 
+// A fork takes its first state from its parent by reference. When that cannot
+// be had, it is refused like one whose own start is lost, never opened as a
+// form that begins with its own records.
+func TestAForkWhoseParentDoesNotReadDoesNotOpen(t *testing.T) {
+	for name, trimmed := range map[string]bool{"the parent kept its records": false, "the parent dropped them": true} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			b, err := NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			parent := newBoardForm(t, b)
+			patchBoard(t, b, parent, 0, 160)
+			b.store.FlushSyncs()
+			child, _, err := b.CreateForm(parent, setPatch(map[string]string{"mine": "1"}))
+			require.NoError(t, err)
+			b.store.FlushSyncs()
+			if trimmed {
+				done, err := b.RetainForms(context.Background(), false, 0)
+				require.NoError(t, err)
+				require.Len(t, done, 1)
+			}
+			want, err := b.FormState(child)
+			require.NoError(t, err)
+			up, ok := b.store.trunks.HeadNode(parent)
+			require.True(t, ok)
+			down, ok := b.store.trunks.HeadNode(child)
+			require.True(t, ok)
+			require.NoError(t, b.Close())
+			require.FileExists(t, filepath.Join(root, chanForm, down, ".inherits"), "control: it inherits by reference")
+			for _, id := range []string{parent, child} {
+				require.NoError(t, os.RemoveAll(checkpointDirOf(root, id)))
+			}
+			spoilLastHeader(t, filepath.Join(root, chanForm, up))
+
+			b, err = NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			defer b.Close()
+			got, err := b.FormState(child)
+			if trimmed {
+				require.ErrorIs(t, err, errFormStartLost)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, snapJSON(t, want), snapJSON(t, got))
+		})
+	}
+}
+
+// How long a form keeps its records follows from what it says and from who
+// studies it. Whatever was dropped, the form opens from the state that stands
+// for it, and is refused only when that state is lost.
+func TestAFormTrimmedByItsHistoryOpensFromItsStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		history          string
+		studied, deleted bool
+	}{
+		"what is studied, by nobody":   {history: form.HistoryStudied},
+		"what is studied, by somebody": {history: form.HistoryStudied, studied: true},
+		"the last ten":                 {history: "last:10"},
+		"deleted and still studied":    {studied: true, deleted: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			b, err := NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			id := newBoardForm(t, b)
+			if tc.history != "" {
+				setHistory(t, b, id, tc.history)
+			}
+			patchBoard(t, b, id, 0, 160)
+			if tc.studied {
+				_, err := b.StudyForm(newWatchers(t, b, 1)[0], id, nil)
+				require.NoError(t, err)
+			}
+			want, err := b.FormState(id)
+			require.NoError(t, err)
+			if tc.deleted {
+				require.NoError(t, b.Remove(id, false))
+				require.True(t, b.IsHusk(id))
+			}
+			b.store.FlushSyncs()
+			done, err := b.RetainForms(context.Background(), false, 0)
+			require.NoError(t, err)
+			require.Len(t, done, 1)
+			require.NotZero(t, done[0].Dropped)
+			node, ok := b.store.trunks.HeadNode(id)
+			require.True(t, ok)
+			require.NoError(t, b.Close())
+			require.NoError(t, os.RemoveAll(checkpointDirOf(root, id)))
+
+			b, err = NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			f, err := b.form(id)
+			require.NoError(t, err)
+			for k := range want.All() {
+				if !form.HarnessKey(k) {
+					require.True(t, f.Read().Snapshot.Has(k), k)
+				}
+			}
+			require.NoError(t, b.Close())
+			spoilLastHeader(t, filepath.Join(root, chanForm, node))
+
+			b, err = NewXwalBackend(root, 64<<10)
+			require.NoError(t, err)
+			defer b.Close()
+			_, err = b.form(id)
+			require.ErrorIs(t, err, errFormStartLost)
+			require.ErrorIs(t, err, disk.ErrCompacted)
+		})
+	}
+}
+
+// spoilLastHeader leaves the last segment with a state that does not decode. A
+// fork that takes its first one from its parent by reference has it of its own
+// from then on.
 func spoilLastHeader(t *testing.T, dir string) {
 	t.Helper()
 	segs, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	require.NoError(t, err)
 	require.NotEmpty(t, segs)
 	last := slices.Max(segs)
+	if err := os.Remove(filepath.Join(dir, ".inherits")); err != nil {
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
 	raw, err := os.ReadFile(last)
 	require.NoError(t, err)
 	header, rest, ok := bytes.Cut(raw, []byte("\n"))
