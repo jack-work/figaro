@@ -133,7 +133,52 @@ high = 75
 	defer mu.Unlock()
 	require.Len(t, outbound, 2)
 	assert.Equal(t, "gemini-3-pro-high", outbound[0].Model)
+	assert.Empty(t, outbound[0].ReasoningEffort, "the model's name already says the effort")
 	assert.Equal(t, "gemini-2.5-flash", outbound[1].Model)
+}
+
+// The effort of a chat request comes from the name, from the key or from
+// default_rung, and it is said once.
+func TestTheEffortOfADeclaredGatewayIsSaidOnce(t *testing.T) {
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"thinker-low"},{"id":"thinker-high"},{"id":"plain"}]}`)
+			return
+		}
+		sent = nil
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	loaded := declaredDir(t, map[string]string{"saidonce": "api = \"chat\"\nbase_url = \"" + srv.URL + "/v1\"\n" +
+		"[effort]\ndefault_rung = \"high\"\nmap_model = \"^(?P<model>.+)-(?P<effort>low|high)$\"\n"})
+	RegisterDeclared(loaded)
+	be, aria := store.NewTestAria(t, "d", message.Patch{})
+	built, err := provider.Lookup("saidonce").Build(provider.BuildContext{OpenPresent: testPresent, Loaded: loaded, Resolver: staticToken(""), OpenTranslator: be.OpenTranslator})
+	require.NoError(t, err)
+	figLog, err := be.OpenFigIR(aria)
+	require.NoError(t, err)
+	_, err = figLog.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: message.RoleInput, Content: []message.Content{message.TextContent("hello")}}})
+	require.NoError(t, err)
+	for _, c := range []struct {
+		model, key string
+		effort     any
+	}{
+		{model: "thinker-low"},
+		{model: "thinker-low", key: "high"},
+		{model: "plain", effort: "high"},
+		{model: "plain", key: "low", effort: "low"},
+	} {
+		set := map[string]json.RawMessage{"system.model": mustJSONString(c.model)}
+		if c.key != "" {
+			set[provider.ThinkingEffortKey] = mustJSONString(c.key)
+		}
+		require.NoError(t, built.Send(context.Background(), provider.SendInput{AriaID: aria, FigLog: figLog, Snapshot: form.FromMap(set), MaxTokens: 64}, &nullBus{}))
+		assert.Equal(t, c.model, sent["model"])
+		assert.Equal(t, c.effort, sent["reasoning_effort"], "%s, key %q", c.model, c.key)
+	}
 }
 
 func TestPickRungRoundingModes(t *testing.T) {

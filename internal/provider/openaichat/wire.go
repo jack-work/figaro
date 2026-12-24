@@ -17,6 +17,8 @@ type chatRequest struct {
 	StreamOptions *streamOptions    `json:"stream_options,omitempty"`
 	MaxTokens     int               `json:"max_completion_tokens,omitempty"`
 
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+
 	CacheControl *cacheControl `json:"cache_control,omitempty"`
 
 	SessionID      string `json:"session_id,omitempty"`

@@ -294,6 +294,8 @@ func (p *Provider) assemble(src provider.RowSeq, snapshot form.Snapshot,
 		StreamOptions: &streamOptions{IncludeUsage: true},
 		MaxTokens:     maxTokens,
 		Tools:         projectTools(tools),
+
+		ReasoningEffort: effortOf(snapshot),
 	}
 	if sys, err := systemMessage(snapshot, plan.Blocks); err != nil {
 		return chatRequest{}, err

@@ -529,6 +529,7 @@ func (p *Provider) sendVia(ctx context.Context, t Transport, model string, in pr
 		if err != nil {
 			return err
 		}
+		in.Snapshot = in.Snapshot.SetPath(provider.ThinkingEffortKey, mustJSONString(p.chatEffort(model, in)))
 		return c.Send(ctx, in, bus)
 	case Gemini:
 		g, err := p.geminiBackend()

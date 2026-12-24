@@ -3,6 +3,10 @@ package openaichat
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
+
+	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/provider"
 )
 
 type proseOrChunks struct {
@@ -139,4 +143,11 @@ func (a assembled) returnReasoningWith(m *chatMessage) error {
 	}
 	m.Content = raw
 	return nil
+}
+
+func effortOf(snap form.Snapshot) string {
+	if v := snap.Lookup(provider.ThinkingEffortKey); v != nil {
+		return strings.TrimSpace(*v)
+	}
+	return ""
 }

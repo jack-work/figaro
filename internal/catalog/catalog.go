@@ -119,6 +119,13 @@ func Decode(data []byte) (File, error) {
 type Model struct {
 	ID string
 	models.Entry
+	AcceptedEfforts []string
+}
+
+var acceptedEffortPaths = []path{
+	{keys: []string{"supported_reasoning_efforts"}},
+	{keys: []string{"capabilities", "supports", "reasoning_effort"}},
+	{keys: []string{"reasoning", "supported_efforts"}},
 }
 
 type Reader struct {
@@ -327,7 +334,8 @@ func (r *Reader) envelope(body io.Reader, native bool) (listed []Model, cursor s
 			}
 		}
 		if !quarantined(id, sources) {
-			listed = append(listed, Model{ID: id, Entry: e})
+			accepted, _ := firstStrings(item, acceptedEffortPaths)
+			listed = append(listed, Model{ID: id, Entry: e, AcceptedEfforts: accepted})
 		}
 	}
 	if more, _ := at(root, r.more).(bool); more && r.Paged() {
