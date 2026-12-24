@@ -215,6 +215,9 @@ func (b *XwalBackend) sealForDelete(set []string, formAt uint64) (map[string]boo
 	keep := map[string]bool{}
 	for _, t := range b.leavesFirst(set) {
 		if !huskKind(b.store.trunks.Kind(t)) {
+			if formAt != 0 {
+				return nil, fmt.Errorf("delete %s at version %d: it is neither a form nor a figaro, so it has no version to judge", t, formAt)
+			}
 			continue
 		}
 		force := false

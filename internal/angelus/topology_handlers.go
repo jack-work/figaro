@@ -1250,7 +1250,11 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group, checked.Delete)
 	}
 	if req.IfVersion != 0 {
-		if v, err := h.angelus.Backend.FormVersion(req.FigaroID); err == nil && v != req.IfVersion {
+		v, err := h.angelus.Backend.FormVersion(req.FigaroID)
+		if err != nil {
+			return nil, fmt.Errorf("rm %s --if-version: its version cannot be read, so nothing was removed: %w", req.FigaroID, err)
+		}
+		if v != req.IfVersion {
 			return nil, fmt.Errorf("rm %s: %w: at version %d, not %d: re-read and retry", req.FigaroID, store.ErrFormMoved, v, req.IfVersion)
 		}
 	}
