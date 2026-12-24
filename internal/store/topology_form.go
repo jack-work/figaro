@@ -51,6 +51,9 @@ func (l *stumpFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) e
 		return err
 	}
 	defer x.Close()
+	if err := x.OpenChannel(chanForm); err != nil {
+		return err
+	}
 	first, last, _ := x.ChannelBounds(chanForm)
 	if first == 0 && last > 0 {
 		first = 1

@@ -3,8 +3,11 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -93,6 +96,77 @@ func TestAPassThatCouldNotReadSettlesNothing(t *testing.T) {
 	be.ReconcileStudyIndex()
 	if _, held := startOf(be, src, w); !held || be.StudiersInDoubt() {
 		t.Fatalf("the next pass left the studier held %v, a doubt %v", held, be.StudiersInDoubt())
+	}
+}
+
+// The store remembers that a channel read once and asks no second time. A
+// channel that will not open now, for want of a file handle or on a disk
+// error, may not pass for one that holds nothing: its figaro would study
+// nothing and lose every entry.
+func TestAStudierWhoseChannelWillNotOpenIsUnreadableAndNotEmpty(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := formsIn(t, be, 1)[0]
+	w := newWatchers(t, be, 1)[0]
+	if _, err := be.StudyForm(w, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := be.ApplyForm(w, setPatch(map[string]string{"zzmark": "zz-its-channel"})); err != nil {
+		t.Fatal(err)
+	}
+	be = reopened(t, be, dir)
+	be.settleDoubts(be.doubtsRaised(), nil)
+	be.checkMu.Lock()
+	be.readable[w] = map[string]bool{chanForm: true}
+	be.checkMu.Unlock()
+	var channel string
+	_ = filepath.Walk(filepath.Join(dir, chanForm), func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			if raw, _ := os.ReadFile(p); bytes.Contains(raw, []byte("zz-its-channel")) {
+				channel = filepath.Dir(p)
+			}
+		}
+		return nil
+	})
+	if channel == "" {
+		t.Fatal("no directory holds the studier's form")
+	}
+	if err := os.Chmod(channel, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(channel, 0o700) })
+	if snap, err := be.FormState(w); err == nil {
+		t.Fatalf("a form whose channel will not open reads as %v", snap)
+	}
+	be.ReconcileStudyIndex()
+	if err := os.Chmod(channel, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if e, held, err := be.studyEntry(src, w); err != nil || !held || e.Dropped {
+		t.Fatalf("the pass left the studier's entry as %+v, held %v (%v)", e, held, err)
+	}
+	requireDelete(t, be, src, true)
+}
+
+func TestAPassThatCouldNotReadTakesNoStray(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	if _, err := be.retainStudy(src, w, 1); err != nil {
+		t.Fatal(err)
+	}
+	be.dropForm(w)
+	be.scanningDeclarations = func() { be.closed.Store(true) }
+	be.declarationsScanned = func() { be.closed.Store(false) }
+	be.ReconcileStudyIndex()
+	be.scanningDeclarations, be.declarationsScanned = nil, nil
+	if e, held, err := be.studyEntry(src, w); err != nil || !held || e.Dropped {
+		t.Fatalf("a pass that read no bound form left the entry as %+v, held %v (%v)", e, held, err)
+	}
+	be.ReconcileStudyIndex()
+	if _, held := startOf(be, src, w); held {
+		t.Fatal("the next pass left the stray: the row says nothing")
 	}
 }
 

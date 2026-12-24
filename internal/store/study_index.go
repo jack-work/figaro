@@ -631,7 +631,7 @@ func (b *XwalBackend) reconcileStudyIndex(starts map[string]studyStampsRead) Stu
 		for _, id := range want[source] {
 			declared[strings.TrimPrefix(id, "@")] = id
 		}
-		restored, whole := b.reconcileSource(source, declared, starts, &audit)
+		restored, whole := b.reconcileSource(source, declared, starts, &audit, scan.stopped == nil)
 		if !whole {
 			failed = append(failed, source)
 		}
@@ -663,7 +663,7 @@ func (b *XwalBackend) clearUnreadable(source string) error {
 	}))
 }
 
-func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit) (restored, whole bool) {
+func (b *XwalBackend) reconcileSource(source string, declared map[string]string, starts map[string]studyStampsRead, audit *StudyIndexAudit, takesStrays bool) (restored, whole bool) {
 	if err := checkIndexIDs(source); err != nil {
 		slog.Warn("study index: a source with no node id is skipped", "form", source, "err", err)
 		return false, true
@@ -693,7 +693,7 @@ func (b *XwalBackend) reconcileSource(source string, declared map[string]string,
 		if checkIndexIDs(studier) != nil {
 			continue
 		}
-		if _, isDeclared := declared[studier]; !isDeclared && !e.Dropped {
+		if _, isDeclared := declared[studier]; !isDeclared && !e.Dropped && takesStrays {
 			removed, err := b.removeStrayEntry(source, studier)
 			if err != nil {
 				slog.Warn("study index: a stray entry not removed", "form", source, "aria", studier, "err", err)

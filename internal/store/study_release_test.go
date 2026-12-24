@@ -314,7 +314,7 @@ func TestAReconcileWhoseScanMissedAFreshStudyKeepsItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var audit StudyIndexAudit
-	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit)
+	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit, true)
 	if from, ok := startOf(b, s.f, s.p); !ok || from != pinned {
 		t.Fatalf("a sweep that scanned before the study landed lifted the declared studier's pin: from %d (present %v), want %d; audit %+v", from, ok, pinned, audit)
 	}
@@ -345,7 +345,7 @@ func TestAStudyDeclaredWhileTheSweepRemovesItsEntryIsPinnedAgain(t *testing.T) {
 		}
 	}
 	var audit StudyIndexAudit
-	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit)
+	b.reconcileSource(bare(s.f), map[string]string{}, map[string]studyStampsRead{}, &audit, true)
 	if !fired {
 		t.Fatal("the sweep never removed the stray entry")
 	}
@@ -441,7 +441,7 @@ func TestAnAnsweredStudyNeverLeavesTheSetUnderARemoval(t *testing.T) {
 			},
 			remove: func(b *XwalBackend, studier, source string) {
 				var audit StudyIndexAudit
-				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit)
+				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit, true)
 			}},
 		{name: "the sweep found it registered and not yet declared",
 			before: func(t *testing.T, b *XwalBackend, studier, source string) {
@@ -451,7 +451,7 @@ func TestAnAnsweredStudyNeverLeavesTheSetUnderARemoval(t *testing.T) {
 			},
 			remove: func(b *XwalBackend, studier, source string) {
 				var audit StudyIndexAudit
-				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit)
+				b.reconcileSource(bare(source), map[string]string{}, map[string]studyStampsRead{}, &audit, true)
 			}},
 		{name: "its drop was being settled",
 			before: func(t *testing.T, b *XwalBackend, studier, source string) {
