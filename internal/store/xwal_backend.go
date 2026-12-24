@@ -769,7 +769,10 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if pm, _ := b.Meta(parent); pm != nil && pm.RetiredAtMS > 0 {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(RetiredKey)))
 	}
-	inherited, _ := b.FormState(parent)
+	inherited, err := b.inheritedBoard(parent)
+	if err != nil {
+		return "", 0, err
+	}
 	if inherited.Has(SystemSuccessionFailedKey) {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, []string{SystemSuccessionFailedKey}))
 	}
@@ -820,6 +823,17 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	return child, version, nil
 }
 
+func (b *XwalBackend) inheritedBoard(parent string) (form.Snapshot, error) {
+	if _, held := b.NodeLink(parent); parent == "" || !held {
+		return form.Snapshot{}, nil
+	}
+	snap, err := b.FormState(parent)
+	if err != nil {
+		return form.Snapshot{}, fmt.Errorf("%w: %w", ErrParentUnreadable, err)
+	}
+	return snap, nil
+}
+
 // recordForkTurn records the turn a new fork's base falls in, read from the
 // parent now while its log is warm. Best effort: a fork without one is
 // answered the old way by whoever next needs it, and that reader records what
@@ -848,8 +862,11 @@ func (b *XwalBackend) RecordBaseTurn(trunk string, baseLT, turn uint64, exact bo
 // CreateForm: `fig form new` spawns under the null root, `fig form fork` duplicates
 // a form. Same form-cache hygiene as ForkWith.
 func (b *XwalBackend) CreateForm(parent string, patch message.Patch, opts ...BirthOption) (string, uint64, error) {
-	patch = b.withRoute(parent, patch)
-	inherited, _ := b.FormState(parent)
+	inherited, err := b.inheritedBoard(parent)
+	if err != nil {
+		return "", 0, err
+	}
+	patch = models.RecordRoute(inherited, patch)
 	if err := form.CheckKind(inherited, inherited.Apply(patch), true); err != nil {
 		return "", 0, err
 	}
@@ -1706,12 +1723,4 @@ func (b *XwalBackend) transCacheFor(providerName string) *fwtree.Cache[arialog.E
 	}, transEntrySize, transKey[[]json.RawMessage])
 	b.transCaches[providerName] = c
 	return c
-}
-
-func (b *XwalBackend) withRoute(parent string, patch message.Patch) message.Patch {
-	var base form.Snapshot
-	if parent != "" {
-		base, _ = b.FormState(parent)
-	}
-	return models.RecordRoute(base, patch)
 }

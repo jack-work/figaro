@@ -179,6 +179,51 @@ func TestAFormWhoseStateDoesNotDecodeIsNotTrimmed(t *testing.T) {
 	require.Equal(t, snapJSON(t, want), snapJSON(t, got))
 }
 
+// What a child must not take over is read from its parent's board. One failed
+// reading must not count as an empty board, when the birth right after it goes
+// through. The option is looked at between the two.
+func TestAChildIsNotBornOfABoardThatCouldNotBeRead(t *testing.T) {
+	conversation := func(b *XwalBackend) string {
+		outfit, err := b.CreateOutfit("o", message.Patch{})
+		require.NoError(t, err)
+		id, err := b.CreateConversation(outfit)
+		require.NoError(t, err)
+		return id
+	}
+	unbound := func(b *XwalBackend) string {
+		id, _, err := b.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{"seed": json.RawMessage(`0`)}, nil))
+		require.NoError(t, err)
+		return id
+	}
+	patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{"mine": json.RawMessage(`1`)}, nil)
+	for name, tc := range map[string]struct {
+		prepare func(b *XwalBackend) string
+		bear    func(b *XwalBackend, parent string, opts ...BirthOption) (string, uint64, error)
+	}{
+		"a fork": {conversation, func(b *XwalBackend, parent string, opts ...BirthOption) (string, uint64, error) {
+			return b.ForkWith(parent, 0, patch, opts...)
+		}},
+		"a form": {unbound, func(b *XwalBackend, parent string, opts ...BirthOption) (string, uint64, error) {
+			return b.CreateForm(parent, patch, opts...)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, parent, _, _, open := shutForm(t, tc.prepare)
+			before := len(b.store.Nodes())
+			_, _, err := tc.bear(b, parent, func(*birthSpec) { open() })
+			require.ErrorIs(t, err, ErrParentUnreadable)
+			require.ErrorIs(t, err, os.ErrPermission)
+			require.Len(t, b.store.Nodes(), before, "a refused child was born")
+
+			open()
+			_, _, err = tc.bear(b, parent)
+			require.NoError(t, err)
+			_, _, err = tc.bear(b, "")
+			require.NoError(t, err, "a birth under nobody reads no board")
+		})
+	}
+}
+
 // A birth is measured against what the child inherits. One failed opening must
 // not read as nothing inherited, when the write right after it goes through.
 func TestABirthThatCannotSeeWhatItInheritsIsRefused(t *testing.T) {
