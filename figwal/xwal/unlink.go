@@ -361,6 +361,13 @@ func (t *Trunks) unloadDead(p *pendingRemoval) (bool, error) {
 	for _, peer := range peers {
 		peer.hotMu.Unlock()
 	}
+	defer func() {
+		for _, h := range drained {
+			if err := t.closeStore(h); err != nil {
+				slog.Warn("xwal: closing a retired hot store", "err", err)
+			}
+		}
+	}()
 	if busy {
 		return false, nil
 	}
@@ -369,11 +376,6 @@ func (t *Trunks) unloadDead(p *pendingRemoval) (bool, error) {
 			if err := h.store.Forget(d); err != nil {
 				return false, err
 			}
-		}
-	}
-	for _, h := range drained {
-		if err := t.closeStore(h); err != nil {
-			slog.Warn("xwal: closing a retired hot store", "err", err)
 		}
 	}
 	return true, nil
