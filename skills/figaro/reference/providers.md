@@ -314,7 +314,6 @@ model = "gpt-5.6-terra"
 context_tier = "long_context"
 thinking_effort = "high"
 reasoning_context = "all_turns"
-reasoning_summary = "auto"
 verbosity = "low"
 max_tokens = 16000
 ```
@@ -325,7 +324,7 @@ Responses settings can change between turns on a live figaro:
 figaro set system.model '"gpt-5.6-luna"'
 figaro set system.context_tier '"default"'
 figaro set system.reasoning_context '"current_turn"'
-figaro set system.reasoning_summary '"auto"'
+figaro set system.reasoning_summary '"none"'
 figaro set system.max_context_tokens 120000
 figaro set system.parallel_tool_calls false
 figaro set system.temperature 0.4
@@ -335,9 +334,12 @@ figaro set system.temperature 0.4
 budget; `system.max_context_tokens` can impose a smaller cap. Figaro rejects
 a turn that would exceed that budget rather than dropping cached history.
 `system.reasoning_context` maps to the Responses API's `auto`,
-`current_turn`, or `all_turns` mode. `system.reasoning_summary` accepts
-`"auto"`, `"concise"`, or `"detailed"` and requests a readable reasoning
-summary; it does not expose raw private chain-of-thought.
+`current_turn`, or `all_turns` mode. Every Responses model that
+reasons is asked for a readable summary of its reasoning: `"auto"` unless
+`system.reasoning_summary` says `"concise"`, `"detailed"`, or `"none"`, which
+asks for none. It does not expose raw private chain-of-thought. A model that
+refuses the question is asked again without it, and the figaro leaves the
+question out for that model until the daemon restarts.
 `system.temperature` and `system.top_p` are mutually exclusive. A model
 switch starts a new Responses cache lineage so opaque reasoning is never
 replayed under a different model.
