@@ -125,6 +125,7 @@ func (b *XwalBackend) LastLibrettoFold() LibrettosOut { return b.lastFold }
 
 func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 	var rep LibrettosOut
+	_, unreadable := b.studiersBySource()
 	for _, st := range b.store.trunks.Stumps() {
 		source, ok := legacyLibrettoSource(st.Name)
 		if !ok {
@@ -132,7 +133,7 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 		}
 		progress.Bump(1)
 		if _, live := b.liveSource(source); !live {
-			if err := b.markLegacyDead(st.Name); err != nil {
+			if err := passOver("marking a deleted form's libretto", st.Name, b.markLegacyDead(st.Name)); err != nil {
 				return rep, err
 			}
 			b.foldReached("husk")
@@ -142,7 +143,7 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 		path := legacyCursorsPath(b.root, source)
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			pairs, err := b.librettoCursors(st.Name)
-			if err != nil {
+			if err := passOver("reading a libretto", st.Name, err); err != nil {
 				return rep, err
 			}
 			if err := writeJSONSynced(path, pairs); err != nil {
@@ -150,6 +151,9 @@ func (b *XwalBackend) foldLibrettos() (LibrettosOut, error) {
 			}
 			b.foldReached("cursors")
 		} else if err != nil {
+			return rep, err
+		}
+		if err := b.keepUnreadableObservers(source, st.Name, unreadable); err != nil {
 			return rep, err
 		}
 		if err := b.store.CollectStump(st.Name); err != nil {
@@ -172,7 +176,7 @@ func (b *XwalBackend) liveSource(bare string) (string, bool) {
 
 func (b *XwalBackend) librettoCursors(stump string) ([]legacyCursor, error) {
 	log := &stumpFormLog{store: b.store, stump: stump}
-	var pairs []legacyCursor
+	pairs := []legacyCursor{}
 	last := uint64(0)
 	err := log.RangePatches(1, 0, func(index uint64, payload []byte) error {
 		progress.Bump(1)
@@ -307,7 +311,7 @@ func (b *XwalBackend) retainLegacyWindows(stamps map[string]studyStampsRead) err
 		ids = append(ids, n.ID)
 	}
 	_, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
-		if err := b.retainLegacyWindow(id, stamps); err != nil {
+		if err := passOver("keeping what a figaro was shown", id, b.retainLegacyWindow(id, stamps)); err != nil {
 			return LibrettosOut{}, err
 		}
 		b.foldReached("retained")
@@ -320,10 +324,7 @@ func (b *XwalBackend) retainLegacyWindow(id string, stamps map[string]studyStamp
 	if err := b.refuseUnreadableChannel(id, chanIR); err != nil {
 		return err
 	}
-	declared, err := b.studiesOfBoundForm(id)
-	if err != nil {
-		return err
-	}
+	declared, unreadable := b.studiesOfBoundForm(id)
 	read, ok := stamps[id]
 	if !ok {
 		read = b.readStudyStamps(id)
@@ -332,15 +333,18 @@ func (b *XwalBackend) retainLegacyWindow(id string, stamps map[string]studyStamp
 		if _, err := b.retainStudy(s.source, id, s.at); errors.Is(err, ErrFormSealed) {
 			continue
 		} else if err != nil {
-			return err
+			if err := passOver("keeping what a figaro was shown", s.source, err); err != nil {
+				return err
+			}
+			continue
 		}
-		if !slices.Contains(declared, s.source) {
-			if err := b.dropStudy(s.source, id); err != nil {
+		if unreadable == nil && !slices.Contains(declared, s.source) {
+			if err := passOver("keeping what a figaro was shown", s.source, b.dropStudy(s.source, id)); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	return unreadable
 }
 
 func (b *XwalBackend) holdsLibrettos() bool {

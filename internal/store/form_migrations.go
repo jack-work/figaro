@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -149,9 +150,11 @@ func (b *XwalBackend) migrateOneForm(id, kind string, pending []FormMigration) (
 	if p.IsIdentity() {
 		return r, nil
 	}
-	if _, _, err := f.applyRename(p); err != nil {
+	if _, _, err := f.applyRename(p); errors.Is(err, ErrFormSealed) {
 		r.notes = append(r.notes, "not written: "+err.Error())
 		return r, nil
+	} else if err != nil {
+		return r, fmt.Errorf("%w: %w", errNotWritten, err)
 	}
 	r.changed = true
 	return r, nil

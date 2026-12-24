@@ -25,7 +25,7 @@ func (b *XwalBackend) foldStudierSetsAtOpen() error {
 		if !ent.IsDir() {
 			continue
 		}
-		if err := b.foldStudierDir(ent.Name()); err != nil {
+		if err := passOver("folding studier sets", ent.Name(), b.foldStudierDir(ent.Name())); err != nil {
 			return fmt.Errorf("fold studier sets: %s: %w", ent.Name(), err)
 		}
 	}
@@ -91,7 +91,7 @@ func (b *XwalBackend) foldStudierDir(source string) error {
 	}
 	if len(keep) > 0 {
 		if err := file.Reset(present.Apply(form.Build(present, keep, nil)), version+1); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", errNotWritten, err)
 		}
 	}
 	for _, path := range folded {

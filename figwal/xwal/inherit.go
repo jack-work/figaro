@@ -10,7 +10,7 @@ type InheritReport struct {
 	Saved     int64
 }
 
-func (t *Trunks) InheritForkWatermarks(channel string) (InheritReport, error) {
+func (t *Trunks) InheritForkWatermarks(channel string, damaged func(node string, err error) error) (InheritReport, error) {
 	var r InheritReport
 	keys, err := t.parentsFirstTracked()
 	if err != nil {
@@ -19,7 +19,10 @@ func (t *Trunks) InheritForkWatermarks(channel string) (InheritReport, error) {
 	for _, key := range keys {
 		saved, done, err := t.inheritForkWatermarkCut(key, channel)
 		if err != nil {
-			return r, fmt.Errorf("xwal: inherit %q channel %q: %w", key, channel, err)
+			if err := damaged(key, fmt.Errorf("xwal: inherit %q channel %q: %w", key, channel, err)); err != nil {
+				return r, err
+			}
+			continue
 		}
 		if done {
 			r.Converted++

@@ -15,7 +15,7 @@ func TestTheInheritPassTakesTheCutLockBeforeTheTopologyRead(t *testing.T) {
 		}
 		heldAtRead = append(heldAtRead, held)
 	}
-	if _, err := f.InheritForkWatermarks("noop"); err != nil {
+	if _, err := f.InheritForkWatermarks("noop", func(_ string, err error) error { return err }); err != nil {
 		t.Fatal(err)
 	}
 	f.testAfterReadLock = nil

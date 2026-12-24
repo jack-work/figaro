@@ -25,7 +25,8 @@ func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 	}
 	rep, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
 		b.foldReached("materialize:" + id)
-		return b.materializeLegacyAria(id)
+		rep, err := b.materializeLegacyAria(id)
+		return rep, passOver("legacy study rows", id, err)
 	})
 	b.closeLegacyReaders()
 	return rep, err
@@ -129,6 +130,7 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	}
 	var rows []arialog.Entry[[]json.RawMessage]
 	last := map[string]uint64{}
+	named := map[string]bool{}
 	for _, r := range records {
 		progress.Bump(1)
 		prev := last
@@ -163,7 +165,15 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 			f, _ := b.legacyHusk(source)
 			ps, err := legacyWindow(f, after, upTo)
 			if err != nil {
-				return rep, fmt.Errorf("legacy UI %s LT %d: libretto %s%s (%d,%d]: %w", id, r.lt, legacyLibrettoPrefix, strings.TrimPrefix(source, "@"), after, upTo, err)
+				err = fmt.Errorf("legacy UI %s LT %d: libretto %s%s (%d,%d]: %w", id, r.lt, legacyLibrettoPrefix, strings.TrimPrefix(source, "@"), after, upTo, err)
+				if named[source] {
+					continue
+				}
+				named[source] = true
+				if err := passOver("legacy study rows", source, err); err != nil {
+					return rep, err
+				}
+				continue
 			}
 			kind := livedoc.FormStudied
 			if f.Read().Snapshot.Has("target-aria") {
@@ -184,7 +194,7 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 		return rep, nil
 	}
 	if _, err := arialog.AppendBatch(ui, rows); err != nil {
-		return rep, fmt.Errorf("legacy UI %s: %d study rows: %w", id, len(rows), err)
+		return rep, fmt.Errorf("legacy UI %s: %d study rows: %w: %w", id, len(rows), errNotWritten, err)
 	}
 	b.foldReached("row")
 	return rep, nil

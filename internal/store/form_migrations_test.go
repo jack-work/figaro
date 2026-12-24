@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -154,5 +155,31 @@ func TestListShapedStudiesAreKeyedBeforeTheLibrettosFold(t *testing.T) {
 		if got := studiers(b, src); !slices.Contains(got, bare(fx.aria)) {
 			t.Fatalf("%s: the fold dropped a study the bound form still declares (studiers %v)", src, got)
 		}
+	}
+}
+
+type refusingLog struct{ *xwalFormLog }
+
+func (refusingLog) AppendPatch([]byte) (uint64, error) { return 0, errors.New("EIO") }
+
+// The step is written down as done for all: a form the disk would not take
+// may not be passed over like a damaged one.
+func TestAMigrationTheDiskRefusedStopsTheOpen(t *testing.T) {
+	be, src, w := racingStudyDelete(t)
+	listed := map[string]json.RawMessage{form.StudiesKey: json.RawMessage(`["` + src + `"]`)}
+	if _, err := be.ApplyFormPrivileged(w, form.Build(form.Snapshot{}, listed, nil)); err != nil {
+		t.Fatal(err)
+	}
+	be.dropForm(w)
+	f, err := OpenForm(refusingLog{&xwalFormLog{backend: be, ariaID: w}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	be.mu.Lock()
+	be.forms[w] = f
+	be.mu.Unlock()
+	_, err = be.migrateOneForm(w, string(kindConversation), formMigrations)
+	if !errors.Is(err, errNotWritten) || passOver("row", w, err) == nil {
+		t.Fatalf("a migration the disk refused: %v, want it to stop the open", err)
 	}
 }

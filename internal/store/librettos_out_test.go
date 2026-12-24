@@ -97,7 +97,7 @@ func stampLegacy(t *testing.T, b *XwalBackend, aria string, cursors map[string]u
 	}
 }
 
-func buildLegacyStore(t *testing.T, dir string) legacyFixture {
+func buildLegacyStore(t *testing.T, dir string, also ...func(*XwalBackend, legacyFixture)) legacyFixture {
 	t.Helper()
 	b, err := NewXwalBackend(dir, legacySegment)
 	if err != nil {
@@ -130,6 +130,9 @@ func buildLegacyStore(t *testing.T, dir string) legacyFixture {
 			fx.stamped[src] = append(fx.stamped[src], legacyStamp{v, state})
 		}
 		stampLegacy(t, b, fx.aria, cursors)
+	}
+	for _, more := range also {
+		more(b, fx)
 	}
 	if err := b.Remove(dead, false); err != nil {
 		t.Fatal(err)

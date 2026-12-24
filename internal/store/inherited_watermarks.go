@@ -15,7 +15,9 @@ func (b *XwalBackend) inheritForkWatermarksAtOpen() error {
 		return nil
 	}
 	start := time.Now()
-	r, err := b.store.trunks.InheritForkWatermarks(chanForm)
+	r, err := b.store.trunks.InheritForkWatermarks(chanForm, func(node string, err error) error {
+		return passOver("inherited watermarks", node, err)
+	})
 	if err != nil {
 		return fmt.Errorf("store %s: inherited watermarks: %w", b.root, err)
 	}

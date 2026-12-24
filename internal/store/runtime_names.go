@@ -116,7 +116,7 @@ func (b *XwalBackend) renameOne(id string, rename func(form.Snapshot) form.Patch
 	b.mu.Unlock()
 	f, err := b.form(id)
 	if err != nil {
-		return false, err
+		return false, passOver("runtime names", id, err)
 	}
 	if !resident {
 		defer b.dropForm(id)
