@@ -1,0 +1,75 @@
+[
+  {"name": "deepseek", "source": "https://api-docs.deepseek.com/guides/thinking_mode/", "model": "explabs/deepseek-v4-pro", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]},
+   "turns": [
+     {"deltas": [{"role": "assistant", "content": null, "reasoning_content": ""}, {"content": null, "reasoning_content": "I need "}, {"reasoning_content": "the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning_content": "It says Thursday."}, {"content": "Thurs"}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says Thursday.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
+   ]},
+
+  {"name": "glm takes three efforts", "source": "https://docs.z.ai/api-reference/llm/chat-completion", "model": "explabs/glm-5.4", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["low", "high", "max"]},
+   "turns": [
+     {"deltas": [{"role": "assistant", "content": null, "reasoning_content": ""}, {"content": null, "reasoning_content": "I need "}, {"reasoning_content": "the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning_content": "It says Thursday."}, {"content": "Thurs"}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says Thursday.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
+   ]},
+
+  {"name": "kimi, which its catalog row says does not reason", "source": "https://platform.kimi.ai/docs/guide/use-reasoning-effort", "model": "explabs/kimi-k3.1-pro", "catalog": {"supports_reasoning": false},
+   "turns": [
+     {"deltas": [{"role": "assistant", "content": null, "reasoning_content": ""}, {"content": null, "reasoning_content": "I need "}, {"reasoning_content": "the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning_content": "It says Thursday."}, {"content": "Thurs"}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says Thursday.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
+   ]},
+
+  {"name": "qwen", "source": "https://docs.qwencloud.com/developer-guides/text-generation/thinking", "model": "explabs/qwen4-max", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]},
+   "turns": [
+     {"deltas": [{"role": "assistant", "content": null, "reasoning_content": ""}, {"content": null, "reasoning_content": "I need "}, {"reasoning_content": "the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning_content": "It says Thursday."}, {"content": "Thurs"}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says Thursday.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
+   ]},
+
+  {"name": "mimo, no effort set", "source": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking", "model": "explabs/mimo-v2.6-pro", "catalog": {"supports_reasoning": true},
+   "turns": [
+     {"deltas": [{"role": "assistant", "content": null, "reasoning_content": ""}, {"content": null, "reasoning_content": "I need "}, {"reasoning_content": "the clock."}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning_content": "It says Thursday."}, {"content": "Thurs"}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says Thursday.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_content": "I need the clock."}, {"content": "Thursday.", "reasoning_content": "It says Thursday."}]}
+   ]},
+
+  {"name": "mistral reasons in a list inside content", "source": "https://docs.mistral.ai/studio/conversations/reasoning", "model": "mistral-large-4-0", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["low", "medium", "high"]},
+   "turns": [
+     {"deltas": [{"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "I need "}]}]}, {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "the clock."}]}]}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "It says so."}]}, {"type": "text", "text": "Thurs"}]}, {"content": "day."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says so.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "content": [{"type": "thinking", "thinking": [{"type": "text", "text": "I need the clock."}]}]}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "content": [{"type": "thinking", "thinking": [{"type": "text", "text": "I need the clock."}]}]}, {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": "It says so."}]}, {"type": "text", "text": "Thursday."}]}]}
+   ]},
+
+  {"name": "llama does not reason", "source": "the catalog row of explabs/llama-4-scout", "model": "explabs/llama-4-scout", "catalog": {"supports_reasoning": false},
+   "turns": [
+     {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Thursday."]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
+   ]},
+
+  {"name": "reasoning and no answer is not an answer", "source": "figaro's own rule", "model": "explabs/deepseek-v4-pro", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]},
+   "turns": [
+     {"deltas": [{"reasoning_content": "Hm."}], "finish": "stop", "efforts": [""]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."]}
+   ]},
+
+  {"name": "openrouter details", "source": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens", "model": "vendor/some-model", "catalog": {"supported_parameters": ["tools", "reasoning"]},
+   "turns": [
+     {"deltas": [{"reasoning": "I need ", "reasoning_details": [{"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "I need "}]}, {"reasoning": "the clock.", "reasoning_details": [{"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "the clock."}]}, {"reasoning_details": [{"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "signature": "SIGNED"}]}, {"reasoning_details": [{"type": "reasoning.encrypted", "data": "SEALED", "index": 1}]}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: I need the clock.", "tool_invoke: clock"]},
+     {"deltas": [{"reasoning": "It says so."}, {"content": "Thursday."}], "finish": "stop", "efforts": [""], "shown": ["thinking: It says so.", "prose: Thursday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_details": [{"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "I need the clock.", "signature": "SIGNED"}, {"type": "reasoning.encrypted", "data": "SEALED", "index": 1}]}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_details": [{"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "I need the clock.", "signature": "SIGNED"}, {"type": "reasoning.encrypted", "data": "SEALED", "index": 1}]}, {"content": "Thursday.", "reasoning": "It says so."}]}
+   ]},
+
+  {"name": "gemini on copilot", "source": "24/model-families-gemini.md", "model": "gemini-4-neon", "catalog": {"capabilities": {"supports": {"reasoning_effort": ["low", "medium", "high", "xhigh"]}}},
+   "turns": [
+     {"deltas": [{"reasoning_text": "hm"}, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}, {"reasoning_opaque": "OPAQUE1"}], "finish": "tool_calls", "efforts": [""], "shown": ["thinking: hm", "tool_invoke: clock"]},
+     {"deltas": [{"tool_calls": [{"index": 0, "id": "call_2", "type": "function", "function": {"name": "clock", "arguments": "{}"}}]}, {"reasoning_opaque": "OPAQUE2"}], "finish": "tool_calls", "efforts": [""], "shown": ["tool_invoke: clock"], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_text": "hm", "reasoning_opaque": "OPAQUE1"}]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_text": "hm", "reasoning_opaque": "OPAQUE1"}, {"tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "clock", "arguments": "{}"}}], "reasoning_opaque": "OPAQUE2"}]}
+   ]},
+
+  {"name": "gemini at google, signed on the call", "source": "24/model-families-gemini.md", "model": "gemini-4-carbon",
+   "turns": [
+     {"deltas": [{"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}], "finish": "tool_calls", "efforts": [""], "shown": ["tool_invoke: clock"]},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "clock", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "SIGNED"}}}]}]}
+   ]}
+]

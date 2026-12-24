@@ -14,8 +14,9 @@ import (
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string     `json:"content"`
-			ToolCalls []toolCall `json:"tool_calls"`
+			Content   proseOrChunks `json:"content"`
+			ToolCalls []toolCall    `json:"tool_calls"`
+			reasoningDelta
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -24,6 +25,7 @@ type streamChunk struct {
 
 type assembled struct {
 	Text       string
+	Reasoning  reasoning
 	ToolCalls  []toolCall
 	StopReason string
 	Usage      *message.Usage
@@ -71,7 +73,10 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 			if choice.FinishReason != "" {
 				out.StopReason = choice.FinishReason
 			}
-			if text := choice.Delta.Content; text != "" {
+			if text := out.Reasoning.take(choice.Delta.reasoningDelta, choice.Delta.Content.Thinking); text != "" {
+				bus.PushDelta(message.Content{Type: message.ContentThinking, Text: text})
+			}
+			if text := choice.Delta.Content.Text; text != "" {
 				out.Text += text
 				bus.PushDelta(message.TextContent(text))
 			}
@@ -103,6 +108,9 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 				}
 				if tc.ID != "" {
 					cur.ID = tc.ID
+				}
+				if len(tc.ExtraContent) > 0 {
+					cur.ExtraContent = tc.ExtraContent
 				}
 				if tc.Function.Name != "" {
 					cur.Function.Name = tc.Function.Name
@@ -165,6 +173,10 @@ func toolInvokeContent(call toolCall) message.Content {
 
 func (a assembled) toIRMessage() message.Message {
 	msg := message.Message{Role: message.RoleOutput, Usage: a.Usage}
+	answered := a.Text != "" || len(a.ToolCalls) > 0
+	if a.Reasoning.Shown != "" && answered {
+		msg.Content = append(msg.Content, message.Content{Type: message.ContentThinking, Text: a.Reasoning.Shown})
+	}
 	if a.Text != "" {
 		msg.Content = append(msg.Content, message.TextContent(a.Text))
 	}
