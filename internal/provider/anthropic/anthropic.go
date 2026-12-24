@@ -1505,7 +1505,7 @@ func applyThinking(req *nativeRequest, snap form.Snapshot, model string, inBand 
 		return
 	}
 
-	if provider.IsAdaptiveThinkingModel(model) {
+	if !provider.WantsThinkingBudget(model) {
 		if effort == "" {
 			effort, inBand = defaultEffort, false
 		}
