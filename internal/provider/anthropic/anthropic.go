@@ -63,6 +63,8 @@ type Anthropic struct {
 	cache          arialog.Log[[]json.RawMessage]
 
 	Catalog *catalog.Reader
+
+	learnedShapes map[string]string
 }
 
 func New(knobs provider.Knobs, resolver auth.TokenResolver, cacheOpen func(aria string) (arialog.Log[[]json.RawMessage], error)) (*Anthropic, error) {
@@ -820,7 +822,7 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 		}
 	}
 	rows = markRowsSeq(rows, tailMark, messageTags(snapshot, a.route().Caps))
-	applyThinking(&req, snapshot, model, inBand)
+	applyThinking(&req, snapshot, a.thinkingShape(model), inBand)
 	return req, rows, nil
 }
 
@@ -941,8 +943,10 @@ func countCacheMarkers(req nativeRequest) int {
 }
 
 func (a *Anthropic) Send(ctx context.Context, in provider.SendInput, bus provider.Bus) error {
-	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
-		return a.send(ctx, in, bus)
+	return a.sendInTheShapeTheModelTakes(ctx, func() error {
+		return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
+			return a.send(ctx, in, bus)
+		})
 	})
 }
 
@@ -1013,7 +1017,8 @@ func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provide
 		if resp.StatusCode != http.StatusOK {
 			errBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			return nil, a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
+			err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
+			return nil, thinkingShapeRefusal(req, resp.StatusCode, errBody, err)
 		}
 		return resp, nil
 	}
@@ -1084,8 +1089,10 @@ func (a *Anthropic) handOver(nm nativeMessage, bus provider.Bus) error {
 type TransportFn func(ctx context.Context, body *provider.RequestBody, header http.Header) (*http.Response, error)
 
 func (a *Anthropic) SendWithTransport(ctx context.Context, in provider.SendInput, bus provider.Bus, oauth bool, fn TransportFn) error {
-	return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
-		return a.sendWithTransport(ctx, in, bus, oauth, fn)
+	return a.sendInTheShapeTheModelTakes(ctx, func() error {
+		return provider.SendWhole(ctx, in.AriaID, in.RowsMemory, bus, func(ctx context.Context, bus provider.Bus) error {
+			return a.sendWithTransport(ctx, in, bus, oauth, fn)
+		})
 	})
 }
 
@@ -1141,7 +1148,8 @@ func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput
 		if resp.StatusCode == http.StatusConflict {
 			return fmt.Errorf("%s: HTTP 409 rejection", label)
 		}
-		return a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
+		err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
+		return thinkingShapeRefusal(req, resp.StatusCode, errBody, err)
 	}
 
 	return a.land(a.drainSSE(ctx, resp.Body, model, bus))(label, bus)
@@ -1482,7 +1490,7 @@ func (a *Anthropic) foldSSEEvent(ctx context.Context, eventType string, data []b
 	}
 }
 
-func applyThinking(req *nativeRequest, snap form.Snapshot, model string, inBand bool) {
+func applyThinking(req *nativeRequest, snap form.Snapshot, shape string, inBand bool) {
 	budgetRaw, _ := snap.Get("system.thinking_budget")
 	effortRaw, _ := snap.Get("system.thinking_effort")
 
@@ -1505,11 +1513,11 @@ func applyThinking(req *nativeRequest, snap form.Snapshot, model string, inBand 
 		return
 	}
 
-	if !provider.WantsThinkingBudget(model) {
+	if shape == thinkingAdaptive {
 		if effort == "" {
 			effort, inBand = defaultEffort, false
 		}
-		req.Thinking = &thinkingParam{Type: "adaptive", Display: "summarized"}
+		req.Thinking = &thinkingParam{Type: thinkingAdaptive, Display: "summarized"}
 		if !inBand {
 			req.OutputConfig = &outputConfig{Effort: effort}
 		}
@@ -1522,7 +1530,7 @@ func applyThinking(req *nativeRequest, snap form.Snapshot, model string, inBand 
 	if budget < 1024 {
 		budget = 1024
 	}
-	req.Thinking = &thinkingParam{Type: "enabled", BudgetTokens: budget, Display: "summarized"}
+	req.Thinking = &thinkingParam{Type: thinkingBudgeted, BudgetTokens: budget, Display: "summarized"}
 	if req.MaxTokens <= budget {
 		req.MaxTokens = budget + 4096
 	}

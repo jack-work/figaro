@@ -78,6 +78,7 @@ type prefixVendor struct {
 	answers int
 	sent    [][]byte
 	refused int
+	reply   func(raw []byte) (status int, body string)
 }
 
 type prefixSignature struct {
@@ -169,6 +170,10 @@ func (v *prefixVendor) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	v.sent = append(v.sent, raw)
+	if v.reply != nil {
+		status, body := v.reply(raw)
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	}
 	var r prefixRequest
 	if err := json.Unmarshal(raw, &r); err != nil {
 		v.t.Fatalf("the request is no JSON: %v", err)
