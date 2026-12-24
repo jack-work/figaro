@@ -35,7 +35,7 @@ func (*rotatingNativeCredential) Invalidate(string) error { return nil }
 
 func TestNativeFallback(t *testing.T) {
 	for _, from := range []Transport{Responses, Messages} {
-		for _, scenario := range []string{"success", "unknown-context", "stale", "wrong-model", "wrong-api", "second", "ordinary", "unsafe", "malformed", "cancelled", "stream-text", "stream-tool", "lease", "reasoning", "context", "tools", "tools-supported", "image", "images-supported", "redirect", "unauthorized"} {
+		for _, scenario := range []string{"success", "unknown-context", "stale", "wrong-model", "wrong-api", "second", "ordinary", "unsafe", "malformed", "cancelled", "stream-text", "stream-tool", "lease", "reasoning", "thought", "context", "tools", "tools-supported", "image", "images-supported", "redirect", "unauthorized"} {
 			t.Run(string(from)+"/"+scenario, func(t *testing.T) {
 				to := Messages
 				if from == Messages {
@@ -53,7 +53,11 @@ func TestNativeFallback(t *testing.T) {
 					var body struct {
 						Model string `json:"model"`
 					}
-					_ = json.NewDecoder(r.Body).Decode(&body)
+					sent, _ := io.ReadAll(r.Body)
+					_ = json.Unmarshal(sent, &body)
+					if len(hits) == 1 && scenario == "thought" && (strings.Contains(string(sent), "a private thought") || !strings.Contains(string(sent), "spoken aloud")) {
+						t.Errorf("the other API is sent the thought or not the answer: %s", sent)
+					}
 					hits = append(hits, hit{path: r.URL.Path, model: body.Model, headers: r.Header.Clone()})
 					if len(hits) == 1 {
 						if scenario == "cancelled" {
@@ -134,6 +138,16 @@ func TestNativeFallback(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if scenario == "thought" {
+					for _, said := range []message.Message{
+						{Role: message.RoleOutput, Content: []message.Content{{Type: message.ContentThinking, Text: "a private thought"}, message.TextContent("spoken aloud")}},
+						{Role: message.RoleInput, Content: []message.Content{message.TextContent("and then?")}},
+					} {
+						if _, err = log.Append(arialog.Entry[message.Message]{Payload: said}); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
 				lease := ""
 				if scenario == "lease" {
 					lease = "box"
@@ -172,7 +186,7 @@ func TestNativeFallback(t *testing.T) {
 				_, deadline = ctx.Deadline()
 				err = p.Send(ctx, in, &captureBus{})
 				wantHits := 1
-				wantOK := scenario == "success" || scenario == "unknown-context" || scenario == "tools-supported" || scenario == "images-supported"
+				wantOK := scenario == "success" || scenario == "thought" || scenario == "unknown-context" || scenario == "tools-supported" || scenario == "images-supported"
 				if wantOK || scenario == "second" {
 					wantHits = 2
 				}

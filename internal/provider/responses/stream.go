@@ -543,6 +543,7 @@ type responseAPIError struct {
 	code      string
 	status    int
 	retryable bool
+	refused   reasoningAsk
 }
 
 func (e *responseAPIError) DiagnosticCode() string { return e.code }
@@ -557,9 +558,11 @@ func (e *responseAPIError) Error() string {
 func responseFailure(payloads ...json.RawMessage) error {
 	for _, raw := range payloads {
 		var e struct {
-			Code   string `json:"code"`
-			Type   string `json:"type"`
-			Status int    `json:"status"`
+			Code    string `json:"code"`
+			Type    string `json:"type"`
+			Status  int    `json:"status"`
+			Param   string `json:"param"`
+			Message string `json:"message"`
 		}
 		if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &e) != nil {
 			continue
@@ -576,7 +579,7 @@ func responseFailure(payloads ...json.RawMessage) error {
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = 0
 		}
-		return &responseAPIError{code: code, status: e.Status}
+		return &responseAPIError{code: code, status: e.Status, refused: refusedAsk(e.Param, e.Message)}
 	}
 	return &responseAPIError{code: "provider_error"}
 }
