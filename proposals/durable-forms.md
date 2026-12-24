@@ -74,3 +74,24 @@ link instead of by the client.
 cd examples/form-move-proto
 FIGARO_BIN=$(command -v figaro) ./run.sh
 ```
+
+## Step 1: the store enforces the fence
+
+The form's one writer now judges every data write against the placement keys,
+in the same critical section as `--if-version`, so a client that ignores the
+protocol can no longer write through a move:
+
+| state of the form | a data write | a write that touches only `place.*` |
+|---|---|---|
+| `place.lock` with `until` ahead | refused, retryable: `form moving: to <D> (epoch <e>): retry` | accepted (the mover's cut or rollback) |
+| `place.lock` with `until` passed, or unparseable | accepted: the move rolled back by expiry | accepted |
+| `place.moved` present | refused for good: `form moved away: to <D> (form <id>) at epoch <e>: write there` | accepted |
+
+The moved-away error reads "form moved", so a client that re-reads on that text
+finds the tombstone and forwards; it is a distinct error from the version race,
+so the store's own re-read loops do not retry it. Privileged daemon writes and
+renames are not fenced. A boxed aria may not write `place.*`: a placement key
+blocks every other writer's data writes.
+
+Still client-side after this step: the epoch stamp on forwarded writes, a push
+subscription for the pre-copy, and forwarding over the troupe link.
