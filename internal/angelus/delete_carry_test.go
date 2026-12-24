@@ -171,6 +171,34 @@ func TestEveryDeleteCarriesTheNarrowingOfAForkDrawnElsewhere(t *testing.T) {
 	}
 }
 
+// A studied X stays as a husk, and nothing of a husk can be read. F, whose
+// history ran through X, and a child that the kill lifted are cut free of it
+// first: they still act, with X's narrowing as their own.
+func TestAKillThatLeavesAHuskTakesNoRightsFromTheForksOfIt(t *testing.T) {
+	r, p, x, f := strandedFork(t, "")
+	lifted := ariasFork(t, r, x)
+	if _, err := r.backend.StudyForm(p, x, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := killAs(r, rpc.KillRequest{FigaroID: x, KeepChildren: true, Now: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !r.backend.IsHusk(x) {
+		t.Fatal("X is studied and is not kept as a husk")
+	}
+	for _, id := range []string{f, lifted} {
+		if _, held, err := r.a.Policies.Effective(id); !held || err != nil {
+			t.Fatalf("%s, forked from the husk: held %v, %v; it can do nothing", id, held, err)
+		}
+		if eff := effectiveOf(r, id); eff != "read:*" {
+			t.Fatalf("%s holds %q, want X's narrowing", id, eff)
+		}
+		if n, _ := r.backend.Node(id); n.Parent == x {
+			t.Fatalf("the history of %s still runs through the husk", id)
+		}
+	}
+}
+
 // A departure ships X's whole fork tree, so F leaves with X and keeps its
 // lineage on the receiving node: nothing is detached here.
 func TestADepartureTakesTheForkDrawnElsewhereWithIt(t *testing.T) {

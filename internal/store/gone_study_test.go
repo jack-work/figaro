@@ -42,7 +42,7 @@ func TestADeclaredFormThatIsGoneIsToldOnceAndTheStudyEnds(t *testing.T) {
 	if e := appendIR(t, be, w); e.StudyVersions[src] == 0 || len(e.StudyGone) > 0 {
 		t.Fatalf("a live studied form is stamped %v, gone %v", e.StudyVersions, e.StudyGone)
 	}
-	if err := be.store.removeLeaf(src, false, nil, nil, be.bury, be.unlinked); err != nil {
+	if err := be.store.removeLeaf(src, be.bury, be.unlinked); err != nil {
 		t.Fatal(err)
 	}
 	e := appendIR(t, be, w)

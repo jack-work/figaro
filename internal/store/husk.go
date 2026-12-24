@@ -94,7 +94,7 @@ func (b *XwalBackend) collectUnused(id string) bool {
 	}
 	bar := &birthBar{store: b.store}
 	defer bar.lift()
-	decided, err := bar.decide(id, false, nil, nil)
+	decided, err := bar.decide(id, false, nil, b.store.homeAsDrawn)
 	if err != nil {
 		return false
 	}
@@ -178,6 +178,14 @@ func (b *XwalBackend) goneOrGoing(id string) bool {
 	return b.Buried(id) && !b.IsHusk(id)
 }
 
+func (b *XwalBackend) doomed(id string) bool {
+	if b.Buried(id) {
+		return true
+	}
+	snap, err := b.peekFormState(id)
+	return err == nil && sealedToDelete(snap)
+}
+
 func (b *XwalBackend) atRemoveStage(id, stage string) {
 	if hook := b.removeStage; hook != nil {
 		hook(id, stage)
@@ -192,7 +200,7 @@ func (b *XwalBackend) collectUnstudiedAt(id string, version uint64) bool {
 	}
 	bar := &birthBar{store: b.store}
 	defer bar.lift()
-	decided, err := bar.decide(id, false, nil, nil)
+	decided, err := bar.decide(id, false, nil, b.store.homeAsDrawn)
 	if err != nil {
 		return false
 	}

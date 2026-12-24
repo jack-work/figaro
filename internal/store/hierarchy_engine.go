@@ -182,7 +182,7 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 		expect = taken
 	}
 	e.b.atRemoveStage(id, "marked")
-	decided, err := bar.decide(id, recursive, expect, pins)
+	decided, err := bar.decide(id, recursive, expect, homesPlanned(pins))
 	if err != nil {
 		return err
 	}
@@ -201,15 +201,13 @@ func (e *hierarchyEngine) Remove(id string, recursive bool, expect []string, pin
 	if err := e.s().carryFor(decided); err != nil {
 		return err
 	}
+	e.b.atRemoveStage(id, "carried")
 	keep, err := e.b.sealForDelete(set, formAt)
 	if err != nil {
 		return err
 	}
 	e.b.atRemoveStage(id, "decided")
-	if len(keep) == 0 {
-		return e.s().carryOutRemoval(decided, e.b.bury, e.b.unlinked)
-	}
-	return e.b.huskSealed(decided, keep)
+	return e.b.carryOutSealed(decided, keep)
 }
 
 func (b *XwalBackend) leavesFirst(set []string) []string {
@@ -288,13 +286,21 @@ func (b *XwalBackend) sealDeleted(id string, force bool, formAt uint64) (bool, e
 	return husk, err
 }
 
-func (b *XwalBackend) huskSealed(decided removal, keep map[string]bool) error {
-	order := b.leavesFirst(decided.taken)
+func (b *XwalBackend) carryOutSealed(r removal, keep map[string]bool) error {
+	b.store.deleting.Lock()
+	defer b.store.deleting.Unlock()
+	if err := b.store.cutFree(r); err != nil {
+		return fmt.Errorf("delete %s: %w", r.id, err)
+	}
+	if len(keep) == 0 {
+		return b.store.unlink(r, b.bury, b.unlinked)
+	}
+	order := b.leavesFirst(r.taken)
 	for _, t := range order {
 		if keep[t] {
 			continue
 		}
-		if err := b.store.carryOutRemoval(b.store.memberOf(decided, t), b.bury, b.unlinked); err != nil {
+		if err := b.store.unlink(b.store.memberOf(r, t), b.bury, b.unlinked); err != nil {
 			return fmt.Errorf("delete %s beside a studied husk: %w", t, err)
 		}
 	}
@@ -338,7 +344,14 @@ func (s *XwalStore) move(id, under string) error {
 }
 
 func (b *XwalBackend) SetDetachCarry(carry func(ids []string) error) {
-	b.store.detachCarry.Store(&carry)
+	ofTheLiving := func(ids []string) error {
+		living := slices.DeleteFunc(slices.Clone(ids), b.doomed)
+		if len(living) == 0 {
+			return nil
+		}
+		return carry(living)
+	}
+	b.store.detachCarry.Store(&ofTheLiving)
 }
 
 func (s *XwalStore) carryOut(ids []string) error {
@@ -369,10 +382,10 @@ func (b *birthBar) lift() {
 	}
 }
 
-func (b *birthBar) decide(id string, recursive bool, expect []string, pins map[string]string) (removal, error) {
+func (b *birthBar) decide(id string, recursive bool, expect []string, home homing) (removal, error) {
 	b.over([]string{id})
 	for {
-		r, err := b.store.decideRemoval(id, recursive, expect, pins)
+		r, err := b.store.decideRemoval(id, recursive, expect, home)
 		if err != nil {
 			return removal{}, err
 		}
@@ -392,10 +405,31 @@ type removal struct {
 	id      string
 	taken   []string
 	orphans []string
+	beside  []string
 	homes   map[string]string
 }
 
-func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, pins map[string]string) (removal, error) {
+type homing func(child string, doomed map[string]bool) (home string, planned bool)
+
+func homesPlanned(pins map[string]string) homing {
+	return func(child string, _ map[string]bool) (string, bool) {
+		home, ok := pins[child]
+		return home, ok
+	}
+}
+
+func (s *XwalStore) homeAsDrawn(child string, doomed map[string]bool) (string, bool) {
+	up, _ := s.tree.Parent(child)
+	for range doomed {
+		if !doomed[up] {
+			break
+		}
+		up, _ = s.tree.Parent(up)
+	}
+	return up, true
+}
+
+func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, home homing) (removal, error) {
 	taken := orSelf(s.tree.DeleteSet(id), id)
 	if !recursive && len(taken) > 1 {
 		return removal{}, hierarchy.HasChildren(id, len(taken)-1)
@@ -423,78 +457,113 @@ func (s *XwalStore) decideRemoval(id string, recursive bool, expect []string, pi
 		}
 	}
 	for _, child := range stranded {
-		home, ok := pins[child]
+		to, ok := home(child, doomed)
 		if !ok {
 			return removal{}, fmt.Errorf("%w: %q strands %s, which the plan does not re-home", ErrDeleteSetChanged, id, child)
 		}
-		r.homes[child] = home
+		r.homes[child] = to
 	}
 	return r, nil
 }
 
 func (s *XwalStore) memberOf(r removal, member string) removal {
-	m := removal{id: member, taken: []string{member}, homes: map[string]string{}}
-	for _, id := range s.boundaryOf(m.taken) {
-		home, survives := r.homes[id]
-		if survives {
-			m.homes[id] = home
-		}
-		if survives || slices.Contains(r.taken, id) {
-			m.orphans = append(m.orphans, id)
-		}
-	}
-	for child, up := range s.tree.Edges() {
-		if home, ok := r.homes[child]; ok && up == member {
-			m.homes[child] = home
-		}
-	}
-	return m
+	taken := []string{member}
+	return removal{id: member, taken: taken, beside: s.boundaryOf(taken), homes: r.homes}
 }
 
-func (s *XwalStore) removeLeaf(id string, recursive bool, expect []string, pins map[string]string, bury, unlinked func([]string)) error {
+func (s *XwalStore) removeLeaf(id string, bury, unlinked func([]string)) error {
 	bar := &birthBar{store: s}
 	defer bar.lift()
-	r, err := bar.decide(id, recursive, expect, pins)
+	r, err := bar.decide(id, false, nil, s.homeAsDrawn)
 	if err != nil {
-		return err
-	}
-	if err := s.carryFor(r); err != nil {
 		return err
 	}
 	return s.carryOutRemoval(r, bury, unlinked)
 }
 
 func (s *XwalStore) carryFor(r removal) error {
-	if err := s.carryOut(r.orphans); err != nil {
+	if err := s.carryOut(s.stillHere(r.orphans)); err != nil {
 		return fmt.Errorf("delete %s: %w", r.id, err)
 	}
 	return nil
 }
 
+func (s *XwalStore) stillHere(ids []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		_, here := s.trunks.Kind(id)
+		return !here
+	})
+}
+
 func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) error {
 	s.deleting.Lock()
 	defer s.deleting.Unlock()
-	id, taken, homes := r.id, r.taken, r.homes
-	stumps := map[string]bool{}
+	if err := s.cutFree(r); err != nil {
+		return fmt.Errorf("delete %s: %w", r.id, err)
+	}
+	return s.unlink(r, bury, unlinked)
+}
+
+func (s *XwalStore) cutFree(r removal) error {
+	for _, orphan := range s.stillHere(r.orphans) {
+		if err := s.carryOut([]string{orphan}); err != nil {
+			return err
+		}
+		if err := s.detach(orphan); err != nil {
+			return err
+		}
+	}
+	s.rehome(r.homes)
+	return nil
+}
+
+func (s *XwalStore) detach(id string) error {
+	node, ok := s.trunks.HeadNode(id)
+	if !ok {
+		return fmt.Errorf("%w: no node for %s", ErrWouldOrphan, id)
+	}
+	if err := s.trunks.Detach(node); err != nil {
+		return fmt.Errorf("%w: detaching %s: %v", ErrWouldOrphan, id, err)
+	}
+	return nil
+}
+
+func (s *XwalStore) rehome(homes map[string]string) {
+	set := map[string]string{}
+	var unpin []string
+	for child, home := range homes {
+		if _, here := s.trunks.Kind(child); home == "" || !here {
+			continue
+		}
+		if up, _ := s.TopologyAdjacency().From(child); up == home {
+			unpin = append(unpin, child)
+			continue
+		}
+		set[child] = home
+	}
+	if w, ok := s.tree.(edgeWriter); ok && (len(set) > 0 || len(unpin) > 0) {
+		if err := w.Write(set, unpin); err != nil {
+			slog.Warn("rehome detached aria", "pins", set, "err", err)
+		}
+	}
+}
+
+func (s *XwalStore) unlink(r removal, bury, unlinked func([]string)) error {
+	id, taken := r.id, s.stillHere(r.taken)
+	if len(taken) == 0 {
+		return nil
+	}
 	if bury != nil {
 		bury(taken)
 	}
-	// Repair the boundary first: every survivor reading its history through
-	// the delete set absorbs that prefix. Only then unlink, so a crash between
-	// the two leaves survivors reading through directories still present.
-	for _, orphan := range r.orphans {
-		// Boundary speaks in aria ids; Detach addresses the node directory.
-		node, ok := s.trunks.HeadNode(orphan)
-		if !ok {
-			return fmt.Errorf("%w: no node for %s", ErrWouldOrphan, orphan)
-		}
-		if err := s.trunks.Detach(node); err != nil {
-			return fmt.Errorf("%w: detaching %s: %v", ErrWouldOrphan, orphan, err)
+	for _, member := range s.stillHere(r.beside) {
+		if err := s.detach(member); err != nil {
+			return err
 		}
 	}
-	// The hosting stumps are read before the removal.
 	snap := s.topologySnapshot()
 	stump := snap.byID[id].Stump
+	stumps := map[string]bool{}
 	for _, t := range taken {
 		if st := snap.byID[t].Stump; st != "" && st != stump {
 			stumps[st] = true
@@ -511,33 +580,14 @@ func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) er
 	if unlinked != nil {
 		unlinked(taken)
 	}
-	// Presentation is repaired with s.mu released: an edge resolves through
-	// the topology snapshot, which takes that lock itself.
 	if err := s.tree.Forget(taken...); err != nil {
 		slog.Warn("forget presentation edges", "aria", id, "err", err)
 	}
 	keep := false
-	set := map[string]string{}
-	var unpin []string
-	for orphan, home := range homes {
-		if home == "" {
-			continue
-		}
-		if home == stump {
-			keep = true
-		}
-		if up, _ := s.TopologyAdjacency().From(orphan); up == home {
-			unpin = append(unpin, orphan)
-			continue
-		}
-		set[orphan] = home
+	for child, home := range r.homes {
+		_, here := s.trunks.Kind(child)
+		keep = keep || here && home == stump
 	}
-	if w, ok := s.tree.(edgeWriter); ok && (len(set) > 0 || len(unpin) > 0) {
-		if err := w.Write(set, unpin); err != nil {
-			slog.Warn("rehome detached aria", "pins", set, "err", err)
-		}
-	}
-	// The stump goes only if nothing is left drawn beneath it.
 	if !keep {
 		s.collectStumpAfterDelete(stump)
 	}

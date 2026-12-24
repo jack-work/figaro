@@ -6,31 +6,34 @@ import (
 	"testing"
 )
 
-// A narrowing that the test keeps under one plain key: whoever has no value of
-// its own holds the one of the nearest stored ancestor that has. Nothing of an
-// ancestor that is hidden can be read, as in the policy.
+// A narrowing that the test keeps under one plain key. A figaro holds the
+// narrowest of what its whole stored line says, and nothing at all if one of
+// them cannot be read, as in the policy.
 type narrowings struct {
 	b       *XwalBackend
 	carried []string
 }
 
-const narrowedKey = "narrowed-to"
+const (
+	narrowedKey  = "narrowed-to"
+	wide, narrow = "wide", "narrow"
+)
 
 func (n *narrowings) of(id string) (string, error) {
-	for id != "" {
-		if _, ok := n.b.store.trunks.Kind(id); !ok {
-			return "", nil
+	held := ""
+	for up := id; up != ""; up, _ = n.b.store.TopologyAdjacency().From(up) {
+		if _, ok := n.b.store.trunks.Kind(up); !ok {
+			break
 		}
-		snap, err := n.b.FormState(id)
+		snap, err := n.b.FormState(up)
 		if err != nil {
 			return "", err
 		}
-		if v := snap.Lookup(narrowedKey); v != nil {
-			return *v, nil
+		if v := snap.Lookup(narrowedKey); v != nil && held != narrow {
+			held = *v
 		}
-		id, _ = n.b.store.TopologyAdjacency().From(id)
 	}
-	return "", nil
+	return held, nil
 }
 
 func (n *narrowings) carry(ids []string) error {
@@ -93,7 +96,7 @@ func strandedFork(t *testing.T) strandedForks {
 	if err := b.Arrange(map[string]string{f.survive: f.home}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.narrowTo(t, "wide")
+	f.narrowTo(t, wide)
 	return f
 }
 
@@ -137,5 +140,118 @@ func TestADeleteRefusedOnItsVersionCarriesNothing(t *testing.T) {
 	}
 	if !slices.Contains(f.narrow.carried, f.survive) {
 		t.Fatalf("carried %v, want %s", f.narrow.carried, f.survive)
+	}
+}
+
+func (f strandedForks) requireFree(t *testing.T, id, want string) {
+	t.Helper()
+	for up, _ := f.b.store.TopologyAdjacency().From(id); up != ""; up, _ = f.b.store.TopologyAdjacency().From(up) {
+		if up == f.doomed || up == f.forkee {
+			t.Fatalf("the history of %s still runs through %s", id, up)
+		}
+	}
+	if up, _ := f.b.store.tree.Parent(id); up != f.home {
+		t.Fatalf("%s is drawn under %q, want it where it was, %s", id, up, f.home)
+	}
+	snap, err := f.b.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := snap.Lookup(narrowedKey); v == nil || *v != want {
+		t.Fatalf("%s holds %v of its own, want %q", id, v, want)
+	}
+	if _, err := f.b.ApplyForm(id, setPatch(map[string]string{"written": "after"})); err != nil {
+		t.Fatalf("%s lives and takes no write: %v", id, err)
+	}
+}
+
+// Whoever survives a delete is cut free of it between the seals and the first
+// burial. After the seals: a narrowing that a doomed ancestor took between the
+// first carry and its seal is carried too. Before a burial, whether the
+// ancestor goes or stays as a husk: what is hidden cannot be read, and a
+// figaro whose history runs through it would hold nothing.
+func TestASurvivorIsCutFreeWithWhatItsAncestorsHeldAtTheirSeal(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		studied func(f strandedForks) []string
+	}{
+		{"every member goes", func(strandedForks) []string { return nil }},
+		{"the root stays as a husk", func(f strandedForks) []string { return []string{f.doomed} }},
+		{"every member stays as a husk", func(f strandedForks) []string { return []string{f.doomed, f.forkee} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := strandedFork(t)
+			_, deep, err := f.b.Fork(f.forkee)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.b.Arrange(map[string]string{deep: f.home}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range tc.studied(f) {
+				f.study(t, id)
+			}
+			f.b.removeStage = func(_, stage string) {
+				if stage == "carried" {
+					f.narrowTo(t, narrow)
+				}
+			}
+			pins := map[string]string{f.survive: f.home, deep: f.home}
+			if err := f.b.HierarchyEngine().Remove(f.doomed, true, nil, pins, 0); err != nil {
+				t.Fatal(err)
+			}
+			f.b.removeStage = nil
+			for _, id := range []string{f.doomed, f.forkee} {
+				if kept := slices.Contains(tc.studied(f), id); f.b.IsHusk(id) != kept {
+					t.Fatalf("%s is a husk: %v, want %v", id, !kept, kept)
+				}
+			}
+			f.requireFree(t, f.survive, narrow)
+			f.requireFree(t, deep, narrow)
+		})
+	}
+}
+
+// A husk whose history runs through a figaro that is killed takes no scopes
+// along: it is dead, and nothing of it can be read. It is cut free, and it may
+// be collected while the delete that counted on it runs.
+func TestADeleteWithAHuskAmongItsSurvivorsGoesThrough(t *testing.T) {
+	for _, collectedAt := range []string{"", "marked", "carried", "decided"} {
+		t.Run("collected at "+collectedAt, func(t *testing.T) {
+			f := strandedFork(t)
+			f.study(t, f.survive)
+			if err := f.b.Remove(f.survive, false); err != nil {
+				t.Fatal(err)
+			}
+			if !f.b.IsHusk(f.survive) {
+				t.Fatal("the fixture has no husk")
+			}
+			f.b.removeStage = func(id, stage string) {
+				if id != f.doomed || stage != collectedAt {
+					return
+				}
+				f.b.removeStage = nil
+				if _, err := f.b.DropForm(f.studier, f.survive); err != nil {
+					t.Error(err)
+				}
+				if err := f.b.SettleDroppedStudy(f.studier, f.survive); err != nil {
+					t.Error(err)
+				}
+				if n := f.b.CollectHusks(); n != 1 {
+					t.Errorf("collected %d husks, want 1", n)
+				}
+			}
+			if err := f.remove(true, 0); err != nil {
+				t.Fatalf("the delete: %v", err)
+			}
+			for _, id := range []string{f.doomed, f.forkee} {
+				if _, here := f.b.store.trunks.Kind(id); here {
+					t.Fatalf("%s is still here", id)
+				}
+			}
+			if _, here := f.b.store.trunks.Kind(f.survive); here != (collectedAt == "") {
+				t.Fatalf("the husk is here: %v", here)
+			}
+		})
 	}
 }

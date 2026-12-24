@@ -90,7 +90,7 @@ func TestTheStudierSetIsPresentStateOfTheStudiedForm(t *testing.T) {
 					_, err = f.Tombstone("deleted")
 					sealed = 1
 				case "unlink":
-					err = be.store.removeLeaf(src, false, nil, nil, be.bury, be.unlinked)
+					err = be.store.removeLeaf(src, be.bury, be.unlinked)
 				case "reopen":
 					be.Close()
 					if be, err = NewXwalBackend(dir, 0); err != nil {

@@ -73,13 +73,20 @@ func sealedForUnlink(snap form.Snapshot) bool {
 	return form.RuntimeHas(snap, TombstoneKey) && ok && string(raw) == "false"
 }
 
-const movedAway = "moved"
+const (
+	movedAway     = "moved"
+	deletedReason = "deleted"
+)
 
 func sealedBecause(snap form.Snapshot) string {
 	raw, _ := snap.Get(TombstoneKey)
 	var reason string
 	_ = json.Unmarshal(raw, &reason)
 	return reason
+}
+
+func sealedToDelete(snap form.Snapshot) bool {
+	return snap.Has(TombstoneHuskKey) && sealedBecause(snap) == deletedReason
 }
 
 func (f *Form) seal(reason string, ifVersion uint64, keep func(patched, present form.Snapshot) (bool, error)) (bool, error) {
@@ -162,7 +169,7 @@ func (b *XwalBackend) finishSealedDeletesAtOpen() error {
 		b.dropHandle(id)
 		b.forgetReadable(id)
 		b.dropForm(id)
-		if err := b.store.removeLeaf(id, false, nil, nil, nil, b.unlinked); err != nil {
+		if err := b.store.removeLeaf(id, nil, b.unlinked); err != nil {
 			slog.Warn("delete: a form sealed for its unlink is not unlinked yet", "form", id, "err", err)
 		}
 	}
