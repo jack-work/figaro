@@ -239,6 +239,9 @@ func (b *XwalBackend) UnmatchedToolCalls(ariaID string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := b.store.channelOpens(ariaID, chanIR); err != nil {
+		return 0, err
+	}
 	return len(unansweredInvokes(h.ir.Read())), nil
 }
 
