@@ -405,6 +405,17 @@ func TestAHuskTakesNoForkUntilItIsUnlinked(t *testing.T) {
 		if _, err := b.store.trunks.ForkTail(husk); !errors.Is(err, xwal.ErrBeingDeleted) {
 			t.Fatalf("%s: a fork of a husk: %v, want ErrBeingDeleted", when, err)
 		}
+		for what, bear := range map[string]func() error{
+			"ForkWith":        func() error { _, _, err := b.ForkWith(husk, 0, birth("late")); return err },
+			"ForkWith before": func() error { _, _, err := b.ForkWith(husk, 1, birth("late")); return err },
+			"Fork":            func() error { _, _, err := b.Fork(husk); return err },
+			"ForkAt":          func() error { _, _, err := b.ForkAt(husk, 1); return err },
+			"CreateForm":      func() error { _, _, err := b.CreateForm(husk, birth("late")); return err },
+		} {
+			if err := bear(); !errors.Is(err, ErrBeingDeleted) || errors.Is(err, ErrParentUnreadable) {
+				t.Errorf("%s: %s of a husk: %v, want ErrBeingDeleted", when, what, err)
+			}
+		}
 	}
 	refused("after the delete")
 	b.Close()

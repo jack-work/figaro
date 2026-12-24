@@ -264,8 +264,8 @@ func (b *XwalBackend) BeingDeleted(id string) bool {
 	return b.doomed(id) || b.goingNow(id) && !b.departing(id)
 }
 
-func refuseBirthUnderASeal(parent string, inherited form.Snapshot) error {
-	if form.RuntimeHas(inherited, TombstoneKey) {
+func (b *XwalBackend) refuseBirthUnderASeal(parent string, inherited form.Snapshot) error {
+	if b.Buried(parent) || form.RuntimeHas(inherited, TombstoneKey) {
 		return fmt.Errorf("fork: %s %w", parent, ErrBeingDeleted)
 	}
 	return nil
