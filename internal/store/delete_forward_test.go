@@ -396,3 +396,77 @@ func TestLiftedChildrenAreNotPutBackUnderAFigaroThatIsGone(t *testing.T) {
 		})
 	}
 }
+
+// A form that is sealed and not yet buried belongs to whoever sealed it: the
+// going mark, set before the first seal, says so. A pass that runs meanwhile
+// takes nothing, and a study is told to come again. The engine is asked
+// directly, for the hierarchy above it sets a mark of its own.
+func TestAPassLeavesAFormToWhoeverSealedIt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(t *testing.T, b *XwalBackend, src string)
+	}{
+		{"a delete of two", func(t *testing.T, b *XwalBackend, src string) {
+			if err := b.HierarchyEngine().Remove(src, true, nil, nil, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a default form collected", func(t *testing.T, b *XwalBackend, src string) {
+			v, err := b.FormVersion(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !b.collectUnstudiedAt(src, v) {
+				t.Fatal("not collected")
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, src, w := racingStudyDelete(t)
+			ids := []string{src}
+			if tc.name == "a delete of two" {
+				child, _, err := b.CreateForm(src, setPatch(map[string]string{"brief": "child"}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, child)
+			}
+			passes := 0
+			between := func(when string) {
+				passes++
+				if n := pass(b); n != 0 {
+					t.Errorf("%s: the pass collected %d", when, n)
+				}
+				for _, id := range ids {
+					if b.Buried(id) {
+						t.Errorf("%s: the pass buried %s", when, id)
+					}
+				}
+			}
+			b.formSealing = func(id string) {
+				if id == src && len(ids) > 1 {
+					between("between the two seals")
+				}
+			}
+			b.removeStage = func(id, stage string) {
+				if id != src || stage != "decided" {
+					return
+				}
+				between("after the last seal")
+				if _, err := b.StudyForm(w, src, nil); !errors.Is(err, ErrSourceGoing) {
+					t.Errorf("a study of a form that is going: %v, want ErrSourceGoing", err)
+				}
+			}
+			tc.run(t, b, src)
+			b.formSealing, b.removeStage = nil, nil
+			if passes != len(ids) {
+				t.Fatalf("%d passes ran, want %d", passes, len(ids))
+			}
+			for _, id := range ids {
+				if _, here := b.store.trunks.Kind(id); here {
+					t.Fatalf("%s is still here", id)
+				}
+			}
+		})
+	}
+}
