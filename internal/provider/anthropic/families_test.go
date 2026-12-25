@@ -196,7 +196,7 @@ func TestEachModelFamilyOnTheMessagesFormat(t *testing.T) {
 // A vendor may quote in its refusal the message it refused, so the line about
 // the healing says what was done and never what the vendor said.
 func TestTheHealingIsLoggedWithoutTheVendorsWords(t *testing.T) {
-	var log bytes.Buffer
+	var log lockedBuffer
 	before := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	defer slog.SetDefault(before)

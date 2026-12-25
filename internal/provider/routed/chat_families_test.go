@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -85,11 +86,30 @@ func shownBlock(c message.Content) string {
 	return string(c.Type) + ": " + c.Text + c.ToolName
 }
 
+// A closing connection logs from a goroutine of its own, also after the test
+// that opened it, so a log that is read while the process runs needs a lock.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
 // A refusal may quote what it refused. This stands for a user's words in it.
 const quotedInput = "QUOTED-INPUT"
 
 func (row chatFamilyRow) run(t *testing.T) {
-	var logged bytes.Buffer
+	var logged lockedBuffer
 	before := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	defer func() {
