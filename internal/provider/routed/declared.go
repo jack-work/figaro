@@ -238,6 +238,7 @@ func (d *DeclaredProvider) Send(ctx context.Context, in provider.SendInput, bus 
 		model, inlineEffort, matched, suffixed = base, rung, true, true
 		rungs, _, _ = d.shared.lookup(model)
 	}
+	in.EffortInModel = inlineEffort != ""
 	rawEffort := snapshotEffort(in.Snapshot)
 	if rawEffort == "" {
 		rawEffort = inlineEffort
@@ -267,6 +268,7 @@ func (d *DeclaredProvider) Send(ctx context.Context, in provider.SendInput, bus 
 					}
 				}
 				in.Snapshot = in.Snapshot.SetPath("system.model", mustJSONString(outbound))
+				in.EffortInModel = true
 			}
 		}
 	}
@@ -288,23 +290,23 @@ type scoredRung struct {
 	score float64
 }
 
-func (d *DeclaredProvider) knownScore(rung string) (float64, bool) {
+func (p *Provider) knownScore(rung string) (float64, bool) {
 	r := strings.ToLower(strings.TrimSpace(rung))
-	if v, ok := d.spec.Effort.Ladder[r]; ok {
+	if v, ok := p.spec.Effort.Ladder[r]; ok {
 		return v, true
 	}
 	v, ok := builtinRungScores[r]
 	return v, ok
 }
 
-func (d *DeclaredProvider) rungScore(rung string) float64 {
-	if v, ok := d.knownScore(rung); ok {
+func (p *Provider) rungScore(rung string) float64 {
+	if v, ok := p.knownScore(rung); ok {
 		return v
 	}
 	return 50
 }
 
-func (d *DeclaredProvider) resolveEffort(raw string, observed []string, matched bool) (string, bool) {
+func (p *Provider) resolveEffort(raw string, observed []string, matched bool) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", false
@@ -315,16 +317,16 @@ func (d *DeclaredProvider) resolveEffort(raw string, observed []string, matched 
 		switch {
 		case matched && len(observed) > 0:
 			for _, r := range observed {
-				cands = append(cands, scoredRung{name: r, score: d.rungScore(r)})
+				cands = append(cands, scoredRung{name: r, score: p.rungScore(r)})
 			}
-		case len(d.spec.Effort.Ladder) > 0:
-			for r, sc := range d.spec.Effort.Ladder {
+		case len(p.spec.Effort.Ladder) > 0:
+			for r, sc := range p.spec.Effort.Ladder {
 				cands = append(cands, scoredRung{name: r, score: sc})
 			}
 		default:
 			return "", false
 		}
-		return pickRung(n, cands, d.spec.Effort.Round), true
+		return pickRung(n, cands, p.spec.Effort.Round), true
 	}
 	e := strings.ToLower(raw)
 	if matched && len(observed) > 0 {
@@ -333,24 +335,24 @@ func (d *DeclaredProvider) resolveEffort(raw string, observed []string, matched 
 		}
 		cands := make([]scoredRung, 0, len(observed))
 		for _, r := range observed {
-			cands = append(cands, scoredRung{name: r, score: d.rungScore(r)})
+			cands = append(cands, scoredRung{name: r, score: p.rungScore(r)})
 		}
-		if sc, ok := d.knownScore(e); ok {
-			return pickRung(sc, cands, d.spec.Effort.Round), true
+		if sc, ok := p.knownScore(e); ok {
+			return pickRung(sc, cands, p.spec.Effort.Round), true
 		}
 		sortRungs(cands)
 		return cands[len(cands)-1].name, true
 	}
-	if len(d.spec.Effort.Ladder) > 0 {
-		if _, ok := d.spec.Effort.Ladder[e]; ok {
+	if len(p.spec.Effort.Ladder) > 0 {
+		if _, ok := p.spec.Effort.Ladder[e]; ok {
 			return e, true
 		}
-		if sc, ok := d.knownScore(e); ok {
-			cands := make([]scoredRung, 0, len(d.spec.Effort.Ladder))
-			for r, v := range d.spec.Effort.Ladder {
+		if sc, ok := p.knownScore(e); ok {
+			cands := make([]scoredRung, 0, len(p.spec.Effort.Ladder))
+			for r, v := range p.spec.Effort.Ladder {
 				cands = append(cands, scoredRung{name: r, score: v})
 			}
-			return pickRung(sc, cands, d.spec.Effort.Round), true
+			return pickRung(sc, cands, p.spec.Effort.Round), true
 		}
 	}
 	return e, true

@@ -110,8 +110,6 @@ func fallbackCompatible(in provider.SendInput, entry apimodels.Entry, capacity i
 		used += tokens.EstimateMessage(row.Payload)
 		for _, c := range row.Payload.Content {
 			switch c.Type {
-			case message.ContentThinking:
-				return 0, fmt.Errorf("reasoning continuation cannot cross native APIs")
 			case message.ContentImage:
 				if entry.Images == nil || !*entry.Images {
 					return 0, fmt.Errorf("target image support is not established")

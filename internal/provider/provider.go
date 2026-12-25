@@ -76,6 +76,8 @@ type SendInput struct {
 	MaxTokens    int
 	RowsMemory   *RowsMemory
 
+	EffortInModel bool
+
 	TextOnly string
 	Images   ImageLimits
 }

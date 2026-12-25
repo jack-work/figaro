@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -45,6 +46,7 @@ type Config struct {
 	MaxRequestBytes               int
 	OmitFields                    []string
 	DisablePromptCacheBreakpoints bool
+	NeverReasons                  func(model string) bool
 }
 
 type TokenSource interface {
@@ -79,10 +81,12 @@ type Provider struct {
 	sessionID                     string
 	limits                        map[string]ContextLimits
 	transport                     map[string]Transport
+	refusedAsks                   map[modelAsk]bool
 	maxBytes                      int
 	name                          string
 	omitFields                    []string
 	disablePromptCacheBreakpoints bool
+	neverReasons                  func(string) bool
 
 	baseURL func(string) string
 	dial    responseDialer
@@ -98,6 +102,10 @@ func New(
 	if headers == nil {
 		headers = func(token string, _ IDs) http.Header { return BearerHeaders(token) }
 	}
+	neverReasons := cfg.NeverReasons
+	if neverReasons == nil {
+		neverReasons = func(string) bool { return false }
+	}
 	return &Provider{
 		tokenSrc:                      tokenSrc,
 		cacheOpen:                     cacheOpen,
@@ -109,12 +117,14 @@ func New(
 		machineID:                     uuid.NewString(),
 		limits:                        map[string]ContextLimits{},
 		transport:                     map[string]Transport{},
+		refusedAsks:                   map[modelAsk]bool{},
 		baseURL:                       cfg.BaseURL,
 		dial:                          dialResponses,
 		maxBytes:                      cfg.MaxRequestBytes,
 		name:                          cfg.Name,
 		omitFields:                    append([]string(nil), cfg.OmitFields...),
 		disablePromptCacheBreakpoints: cfg.DisablePromptCacheBreakpoints,
+		neverReasons:                  neverReasons,
 	}
 }
 
@@ -211,7 +221,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		return fmt.Errorf("responses: resolve token: %w", err)
 	}
 
-	err = p.sendWithToken(ctx, token, in, bus, options)
+	err = p.sendAsking(ctx, token, in, bus, options)
 	if err == nil || provider.SingleAttempt(ctx) || !isResponseUnauthorized(err) {
 		return err
 	}
@@ -228,7 +238,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		}
 		return fmt.Errorf("responses: resolve refreshed token: %w", err)
 	}
-	return p.sendWithToken(ctx, token, in, bus, options)
+	return p.sendAsking(ctx, token, in, bus, options)
 }
 
 func (p *Provider) sendWithToken(
@@ -241,6 +251,9 @@ func (p *Provider) sendWithToken(
 	input, err := p.inputFor(ctx, in)
 	if err != nil {
 		return err
+	}
+	if options.leaveOutEarlier {
+		input, _ = withoutEarlierReasoning(input)
 	}
 	if len(input) == 0 {
 		return fmt.Errorf("responses: empty context")
@@ -270,6 +283,7 @@ func (p *Provider) sendWithToken(
 		Model:             model,
 		ParallelToolCalls: options.parallelToolCalls,
 		Reasoning:         options.reasoning,
+		Include:           options.include,
 		Store:             false,
 		Temperature:       options.temperature,
 		Text:              options.text,
@@ -384,6 +398,7 @@ func (p *Provider) sendWithToken(
 
 func (p *Provider) handOver(assistant message.Message, output []json.RawMessage, bus provider.Bus) {
 	bus.PushMessageEnd(string(assistant.StopReason))
+	output = withoutBareReasoning(output)
 	var commit []provider.AssistantCache
 	if len(output) > 0 {
 		commit = append(commit, provider.AssistantCache{
@@ -393,6 +408,17 @@ func (p *Provider) handOver(assistant message.Message, output []json.RawMessage,
 		})
 	}
 	bus.PushFigaro(assistant, commit...)
+}
+
+func withoutBareReasoning(output []json.RawMessage) []json.RawMessage {
+	return slices.DeleteFunc(slices.Clone(output), func(raw json.RawMessage) bool {
+		var item struct {
+			Type      string            `json:"type"`
+			Encrypted string            `json:"encrypted_content"`
+			Content   []json.RawMessage `json:"content"`
+		}
+		return json.Unmarshal(raw, &item) == nil && item.Type == "reasoning" && item.Encrypted == "" && len(item.Content) == 0
+	})
 }
 
 func (p *Provider) settings() (string, int, string) {
@@ -671,7 +697,10 @@ func httpResponseRejection(status int, body []byte) error {
 		rejected.code = statusRejectionCode(status, "provider_error")
 	}
 	rejected.status = status
-	rejected.retryable = status == http.StatusUnauthorized
+	if !provider.RefusesTheRequest(status) {
+		rejected.refused = ""
+	}
+	rejected.retryable = status == http.StatusUnauthorized || rejected.refused != "" || rejected.namesNoCause()
 	return rejected
 }
 
@@ -797,6 +826,7 @@ type responseBody struct {
 	Model             string             `json:"model"`
 	ParallelToolCalls bool               `json:"parallel_tool_calls"`
 	Reasoning         *responseReasoning `json:"reasoning,omitempty"`
+	Include           []string           `json:"include,omitempty"`
 	Store             bool               `json:"store"`
 	Temperature       *float64           `json:"temperature,omitempty"`
 	Text              *responseText      `json:"text,omitempty"`
@@ -819,6 +849,8 @@ type responseRequestOptions struct {
 	contextTier       string
 	parallelToolCalls bool
 	reasoning         *responseReasoning
+	include           []string
+	leaveOutEarlier   bool
 	temperature       *float64
 	text              *responseText
 	topP              *float64
@@ -1087,7 +1119,7 @@ func (p *Provider) fingerprintFor(model string) string {
 }
 
 func responseOptionsFor(snap form.Snapshot) (responseRequestOptions, error) {
-	options := responseRequestOptions{parallelToolCalls: true}
+	options := responseRequestOptions{parallelToolCalls: true, include: []string{"reasoning.encrypted_content"}}
 
 	if parallel, ok, err := responseOptionalBool(snap, "system.parallel_tool_calls"); err != nil {
 		return responseRequestOptions{}, err
@@ -1119,8 +1151,14 @@ func responseOptionsFor(snap form.Snapshot) (responseRequestOptions, error) {
 	if err != nil {
 		return responseRequestOptions{}, err
 	}
-	if reasoningSummary != "" && reasoningSummary != "auto" && reasoningSummary != "concise" && reasoningSummary != "detailed" {
-		return responseRequestOptions{}, fmt.Errorf("responses: system.reasoning_summary must be \"auto\", \"concise\", or \"detailed\", got %q", reasoningSummary)
+	switch reasoningSummary {
+	case "":
+		reasoningSummary = "auto"
+	case "none":
+		reasoningSummary = ""
+	case "auto", "concise", "detailed":
+	default:
+		return responseRequestOptions{}, fmt.Errorf("responses: system.reasoning_summary must be \"auto\", \"concise\", \"detailed\", or \"none\", got %q", reasoningSummary)
 	}
 	if reasoningContext != "" || effort != "" || reasoningSummary != "" {
 		options.reasoning = &responseReasoning{
@@ -1252,9 +1290,13 @@ func decodeResponseAssistant(response responseObject) (message.Message, error) {
 				Arguments:  arguments,
 			})
 		case "reasoning":
-			for _, summary := range item.Summary {
-				if summary.Text != "" {
-					out.Content = append(out.Content, message.Content{Type: message.ContentThinking, Text: summary.Text})
+			thoughts := item.Summary
+			if len(thoughts) == 0 {
+				thoughts = item.Content
+			}
+			for _, thought := range thoughts {
+				if thought.Text != "" {
+					out.Content = append(out.Content, message.Content{Type: message.ContentThinking, Text: thought.Text})
 				}
 			}
 		}

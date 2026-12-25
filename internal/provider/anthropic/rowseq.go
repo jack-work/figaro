@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"iter"
+	"slices"
 
 	"github.com/jack-work/figaro/internal/provider"
 )
@@ -48,6 +49,43 @@ func dropDuplicateResultsSeq(in provider.RowSeq) provider.RowSeq {
 				return true
 			}
 			m.Content = keep
+			fixed, err := json.Marshal(m)
+			if err != nil {
+				return yield(row, lt)
+			}
+			return yield(fixed, lt)
+		})
+	}
+}
+
+var thinkingToken = []byte(`"thinking"`)
+
+func isUnsignedThinking(b nativeBlock) bool { return b.Type == "thinking" && b.Signature == "" }
+
+func isAnyThinking(b nativeBlock) bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
+
+func carriesUnsignedThinking(row json.RawMessage) bool {
+	if !bytes.Contains(row, thinkingToken) {
+		return false
+	}
+	if refs, ok := scanBlocks(row); ok {
+		return slices.ContainsFunc(refs, func(b blockRef) bool { return b.typ == "thinking" && !b.signed })
+	}
+	var m nativeMessage
+	return json.Unmarshal(row, &m) == nil && slices.ContainsFunc(m.Content, isUnsignedThinking)
+}
+
+func dropUnsignedAnswersThinkingSeq(in provider.RowSeq) provider.RowSeq {
+	return func(yield func(json.RawMessage, uint64) bool) {
+		in(func(row json.RawMessage, lt uint64) bool {
+			var m nativeMessage
+			if !carriesUnsignedThinking(row) || json.Unmarshal(row, &m) != nil {
+				return yield(row, lt)
+			}
+			m.Content = slices.DeleteFunc(m.Content, isAnyThinking)
+			if len(m.Content) == 0 {
+				return true
+			}
 			fixed, err := json.Marshal(m)
 			if err != nil {
 				return yield(row, lt)

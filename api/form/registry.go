@@ -58,7 +58,7 @@ var registry = withLegacyRuntimeRows([]Spec{
 	{Path: "system.max_context_tokens", Short: "Optional local cap for replayed prompt context tokens", Writer: WriterOwner, Shape: ShapeInt(1, math.MaxInt64)},
 	{Path: "system.thinking_effort", Short: "Reasoning effort for models that support it", Writer: WriterSelf, Shape: ShapeString()},
 	{Path: "system.reasoning_context", Short: `Copilot Responses reasoning retention: "auto", "current_turn", or "all_turns"`, Writer: WriterSelf, Shape: ShapeEnum("auto", "current_turn", "all_turns")},
-	{Path: "system.reasoning_summary", Short: `Copilot Responses readable reasoning summary: "auto", "concise", or "detailed"`, Writer: WriterSelf, Shape: ShapeEnum("auto", "concise", "detailed")},
+	{Path: "system.reasoning_summary", Short: `Readable reasoning summary asked of Responses models: "auto" (default), "concise", "detailed", or "none"`, Writer: WriterSelf, Shape: ShapeEnum("auto", "concise", "detailed", "none")},
 	{Path: "system.verbosity", Short: "Copilot Responses text verbosity", Writer: WriterSelf, Shape: ShapeString()},
 	{Path: "system.temperature", Short: "Copilot Responses sampling temperature (0 through 2; mutually exclusive with top_p)", Writer: WriterSelf, Shape: ShapeNumber(0, 2, false)},
 	{Path: "system.top_p", Short: "Copilot Responses nucleus sampling (greater than 0 through 1; mutually exclusive with temperature)", Writer: WriterSelf, Shape: ShapeNumber(0, 1, true)},

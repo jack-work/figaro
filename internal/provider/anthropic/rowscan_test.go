@@ -18,7 +18,7 @@ func refsByUnmarshal(row []byte) ([]blockRef, bool) {
 	}
 	out := make([]blockRef, 0, len(m.Content))
 	for _, b := range m.Content {
-		out = append(out, blockRef{typ: b.Type, id: b.ID, toolUseID: b.ToolUseID})
+		out = append(out, blockRef{typ: b.Type, id: b.ID, toolUseID: b.ToolUseID, signed: b.Signature != ""})
 	}
 	return out, true
 }
@@ -45,7 +45,7 @@ func randomRow(r *rand.Rand) []byte {
 			m.Content = append(m.Content, nativeBlock{Type: "tool_result", ToolUseID: fmt.Sprintf("toolu_%d", r.Intn(50)), IsError: r.Intn(2) == 0,
 				Content: []nativeBlock{{Type: "text", Text: randomText(r)}}})
 		case 3:
-			m.Content = append(m.Content, nativeBlock{Type: "thinking", Thinking: randomText(r), Signature: "sig"})
+			m.Content = append(m.Content, nativeBlock{Type: "thinking", Thinking: randomText(r), Signature: []string{"sig", ""}[r.Intn(2)]})
 		default:
 			m.Content = append(m.Content, nativeBlock{Type: "image", Source: map[string]any{"type": "base64", "data": "QUJD"}})
 		}

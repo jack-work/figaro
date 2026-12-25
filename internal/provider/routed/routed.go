@@ -299,6 +299,10 @@ func (p *Provider) responsesBackend() *responses.Provider {
 		MaxRequestBytes:               p.spec.MaxRequestBytes,
 		OmitFields:                    p.spec.ResponsesOmitFields,
 		DisablePromptCacheBreakpoints: (!p.spec.ResponsesPromptCacheBreakpoints && !p.spec.Caps.BlockMarkers) || p.spec.MarkMode == provider.MarkNone,
+		NeverReasons: func(model string) bool {
+			e, ok := p.entry(model)
+			return ok && e.Reasoning != nil && !*e.Reasoning
+		},
 	}
 	r := responses.New(p.knobsNow(), p.resolver, cfg, p.opener(Responses))
 	r.SetTemplates(p.templates)
@@ -525,6 +529,7 @@ func (p *Provider) sendVia(ctx context.Context, t Transport, model string, in pr
 		if err != nil {
 			return err
 		}
+		in.Snapshot = in.Snapshot.SetPath(provider.ThinkingEffortKey, mustJSONString(p.chatEffort(model, in)))
 		return c.Send(ctx, in, bus)
 	case Gemini:
 		g, err := p.geminiBackend()

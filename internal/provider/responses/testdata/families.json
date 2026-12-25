@@ -1,0 +1,175 @@
+{"events": {
+  "thought": {"type": "response.reasoning_summary_text.delta", "output_index": 0, "summary_index": 0, "delta": "**Counting**"},
+  "cut": {"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "content_filter"}}},
+  "answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "bare thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "**Counting**"}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "raw thought": {"type": "response.reasoning_text.delta", "output_index": 0, "content_index": 0, "delta": "Count."},
+  "raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "unsigned raw thought, answer": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "summary": [], "content": [{"type": "reasoning_text", "text": "Count."}]}, {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": "42"}]}]}},
+  "thought, call": {"type": "response.completed", "response": {"status": "completed", "output": [{"type": "reasoning", "id": "rs_1", "encrypted_content": "ENC", "summary": [{"type": "summary_text", "text": "**Counting**"}]}, {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "bash", "arguments": "{}", "status": "completed"}]}},
+  "no summary": {"type": "error", "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}},
+  "no quota": {"type": "error", "error": {"message": "You have exceeded your monthly quota", "code": "quota_exceeded"}},
+  "no credits, by number": {"type": "error", "error": {"code": 402, "message": "Insufficient credits"}},
+  "rejected upstream": {"type": "error", "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}},
+  "bad request": {"type": "error", "error": {"message": "Bad Request", "type": "invalid_request_error"}}
+},
+"rows": [
+  {"name": "Grok writing its reasoning as the item's own text", "model": "grok-4.7", "turns": [
+    {"replies": [{"stream": ["raw thought", "raw thought, answer"]}], "shown": ["thinking Count.", "prose 42"]}]},
+
+  {"name": "a thought cut short is shown and not sent back", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"stream": ["thought", "cut"]}], "shown": ["thinking **Counting**"], "fails": "responses: incomplete response (content_filter)"},
+    {"replies": [{"stream": ["answer"]}], "back": ["message user", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "Muse refuses a reasoning id without its encrypted content", "model": "muse-spark-1.3", "turns": [
+    {"replies": [{"stream": ["thought", "bare thought, answer"]}], "shown": ["thinking **Counting**", "prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "back": ["message user", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "reasoning that is only text goes back as it came", "model": "gpt-oss-120b", "turns": [
+    {"replies": [{"stream": ["raw thought", "unsigned raw thought, answer"]}], "shown": ["thinking Count.", "prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "back": ["message user", "reasoning", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "GPT", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "Grok", "model": "grok-4.7", "form": {"system.thinking_effort": "xhigh"}, "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"effort": "xhigh", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "xhigh", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "xhigh", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "Muse", "model": "muse-spark-1.3", "form": {"system.thinking_effort": "max"}, "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "MAI", "model": "mai-code-2.1", "form": {"system.thinking_effort": "max"}, "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "max", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "effort none is asked too", "model": "gpt-5.6-luna", "form": {"system.thinking_effort": "none"}, "turns": [
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "none", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "none asks for no summary", "model": "gpt-6-luna", "form": {"system.reasoning_summary": "none"}, "turns": [
+    {"replies": [{"stream": ["answer"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a model that refuses the summary is asked without it, and remembered", "model": "gpt-5.3-codex-spark", "form": {"system.thinking_effort": "high"}, "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "high", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"reasoning": {"effort": "high"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "high"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a refusal inside the stream is the same refusal", "model": "openai.gpt-5.6-terra", "turns": [
+    {"replies": [{"stream": ["no summary"]}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a model that does not reason refuses both", "model": "gpt-4.1", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Encrypted content is not supported with this model.", "type": "invalid_request_error", "param": "include", "code": null}}, {"status": 400, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"reasoning": {"summary": "auto"}}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a pinned route is not asked twice, the next turn has it right", "model": "gpt-5.3-codex-spark", "pinned": true, "form": {"system.reasoning_summary": "auto"}, "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}], "asked": [{"reasoning": {"summary": "auto"}}], "fails": "responses: post: responses: provider rejected request (unsupported_parameter, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "any other refusal is not asked again", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Unsupported parameter: 'max_output_tokens'", "type": "invalid_request_error", "param": "max_output_tokens", "code": "unsupported_parameter"}}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "fails": "responses: post: responses: provider rejected request (unsupported_parameter, status 400)"}]},
+
+  {"name": "a gateway that refuses the summary with 422", "model": "gpt-5.3-codex-spark", "turns": [
+    {"replies": [{"status": 422, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "Copilot's spent quota over HTTP", "model": "grok-4.7", "turns": [
+    {"replies": [{"status": 402, "error": {"message": "You have exceeded your monthly quota", "code": "quota_exceeded"}}], "fails": "responses: post: responses: the provider's quota is spent (quota_exceeded, status 402): You have exceeded your monthly quota"}]},
+
+  {"name": "Copilot's spent quota inside the stream", "model": "mai-code-2.1", "turns": [
+    {"replies": [{"stream": ["no quota"]}], "fails": "responses: the provider's quota is spent (quota_exceeded): You have exceeded your monthly quota"}]},
+
+  {"name": "ChatGPT's used up plan", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 429, "error": {"type": "usage_limit_reached", "message": "The usage limit has been reached", "plan_type": "pro"}}], "fails": "responses: post: responses: the provider's quota is spent (usage_limit_reached, status 429): The usage limit has been reached"}]},
+
+  {"name": "Meta takes a subscription key from its own client only", "model": "muse-spark-1.3", "turns": [
+    {"replies": [{"status": 403, "error": {"code": "client_attestation_denied", "message": "This API key is billed to a Muse Code subscription. Use a pay-as-you-go API key for other clients.", "param": null, "type": "permission_error"}}], "fails": "responses: post: responses: provider rejected request (client_attestation_denied, status 403): This API key is billed to a Muse Code subscription. Use a pay-as-you-go API key for other clients."}]},
+
+  {"name": "a key in the sentence is cut out", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 403, "error": {"message": "Key sk-proj-0123456789abcdefghijklmnopqrstuv\nmay not use this model", "code": "no_access"}}], "fails": "responses: post: responses: provider rejected request (permission_denied, status 403): Key [...] may not use this model"}]},
+
+  {"name": "an invalid key keeps its sentence to itself", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 401, "error": {"message": "Incorrect API key provided: abc", "code": "invalid_api_key"}}, {"status": 401, "error": {"message": "Incorrect API key provided: abc", "code": "invalid_api_key"}}], "fails": "responses: post: responses: provider rejected request (invalid_api_key, status 401)"}]},
+
+  {"name": "a gateway whose codes are numbers", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": {"code": 400, "message": "Unsupported parameter: 'reasoning.summary' is not supported with this model."}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["no credits, by number"]}], "asked": [{"include": ["reasoning.encrypted_content"]}], "fails": "responses: the provider's quota is spent (provider_error, status 402): Insufficient credits"}]},
+
+  {"name": "a refusal that names nothing is asked once more plain, and remembered", "model": "grok-4.7", "form": {"system.thinking_effort": "high"}, "turns": [
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "high", "summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"reasoning": {"effort": "high"}}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"effort": "high"}}], "shown": ["prose 42"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}], "asked": [{"reasoning": {"effort": "high"}}], "fails": "responses: post: responses: provider rejected request (upstream_request_rejected, status 400)"}]},
+
+  {"name": "refused plain too: the first refusal is shown and nothing is remembered", "model": "grok-4.7", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"status": 400, "error": {"message": "Bad Request", "type": "invalid_request_error"}}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "fails": "responses: post: responses: provider rejected request (upstream_request_rejected, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a gateway that knows no reasoning at all", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Unknown parameter: 'reasoning'", "type": "invalid_request_error", "param": "reasoning", "code": "unknown_parameter"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "an error that is a plain string", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": "include: Extra inputs are not permitted"}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a bad request inside the stream", "model": "mai-code-2.1", "turns": [
+    {"replies": [{"stream": ["bad request"]}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a refusal with a cause of its own is not asked again", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Your input exceeds the context window of this model.", "type": "invalid_request_error", "code": "context_length_exceeded"}}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "fails": "responses: post: responses: provider rejected request (context_length_exceeded, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a pinned route learns nothing from a refusal that names nothing", "model": "grok-4.7", "pinned": true, "form": {"system.reasoning_summary": "auto"}, "turns": [
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}], "asked": [{"reasoning": {"summary": "auto"}}], "fails": "responses: post: responses: provider rejected request (upstream_request_rejected, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}}], "shown": ["prose 42"]}]},
+
+  {"name": "Copilot rejects inside the stream and names nothing", "model": "gpt-6.3-astra", "turns": [
+    {"replies": [{"stream": ["rejected upstream"]}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "Copilot does not serve the model on this endpoint", "model": "grok-4.7", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "model is not accessible via this endpoint", "code": "unsupported_api_for_model"}}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "fails": "responses: post: responses: provider rejected request (unsupported_api_for_model, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["prose 42"]}]},
+
+  {"name": "a pinned route is asked as before", "model": "gpt-6-luna", "pinned": true, "turns": [
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a pinned route with the summary off is asked as before", "model": "gpt-6-luna", "pinned": true, "form": {"system.reasoning_summary": "none"}, "turns": [
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a refusal that names nothing, with 422", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"status": 422, "error": "include: Extra inputs are not permitted"}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "shown": ["prose 42"]}]},
+
+  {"name": "a gateway that stops taking the earlier reasoning in a tool loop", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"status": 400, "error": {"message": "The encrypted content for item rs_1 could not be verified.", "type": "invalid_request_error", "code": "invalid_encrypted_content"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "back": ["message user", "function_call", "function_call_output"], "ids": [], "shown": ["prose 42"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"stream": ["answer"]}], "asked": [{}, {}], "back": ["message user", "function_call", "function_call_output", "message assistant", "message user"], "ids": [], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "back": ["message user", "function_call", "function_call_output", "message assistant", "message user", "message assistant", "message user"], "ids": [], "shown": ["prose 42"]}]},
+
+  {"name": "a gateway that refuses only the summary, and names nothing", "model": "grok-4.7", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "after one hiccup in a tool loop the earlier reasoning goes back again", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "back": ["message user", "function_call", "function_call_output"], "shown": ["prose 42"]},
+    {"replies": [{"stream": ["answer"]}], "asked": [{}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message assistant", "message user"], "shown": ["prose 42"]}]},
+
+  {"name": "the earlier reasoning is the only thing left to leave out", "model": "gpt-4.1", "turns": [
+    {"replies": [{"status": 400, "error": {"message": "Encrypted content is not supported with this model.", "type": "invalid_request_error", "param": "include", "code": null}}, {"status": 400, "error": {"message": "Unsupported parameter: 'reasoning.summary' is not supported with the 'gpt-5.3-codex-spark' model.", "type": "invalid_request_error", "param": "reasoning.summary", "code": "unsupported_parameter"}}, {"stream": ["thought", "thought, call"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {"reasoning": {"summary": "auto"}}, {}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"stream": ["answer"]}], "asked": [{}, {}], "back": ["message user", "function_call", "function_call_output"], "ids": [], "shown": ["prose 42"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}], "asked": [{}], "fails": "responses: post: responses: provider rejected request (upstream_request_rejected, status 400)"}]},
+
+  {"name": "refused without the earlier reasoning too: it goes back again", "model": "gpt-6-luna", "turns": [
+    {"replies": [{"stream": ["thought", "thought, call"]}], "shown": ["thinking **Counting**", "call bash"]},
+    {"replies": [{"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}, {"status": 400, "error": {"message": "The model provider rejected the request.", "code": "upstream_request_rejected"}}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}, {}], "back": ["message user", "function_call", "function_call_output"], "fails": "responses: post: responses: provider rejected request (upstream_request_rejected, status 400)"},
+    {"replies": [{"stream": ["answer"]}], "asked": [{"reasoning": {"summary": "auto"}, "include": ["reasoning.encrypted_content"]}], "back": ["message user", "reasoning ENC", "function_call", "function_call_output", "message user"], "ids": ["rs_1", "fc_1"], "shown": ["prose 42"]}]}
+]}

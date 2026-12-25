@@ -1,0 +1,129 @@
+[
+  {"name": "gemini neon on a gateway", "model": "gemini-4-neon", "effort": "medium", "takes": "adaptive",
+   "refusal": "\"thinking.type.enabled\" is not supported for this model. Use \"thinking.type.adaptive\" and \"output_config.effort\" to control thinking behavior.",
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "gemini behind a vendor prefix, asked by a budget", "model": "explabs/gemini-4-neon", "effort": "", "budget": 4000, "takes": "adaptive",
+   "refusal": "\"thinking.type.enabled\" is not supported for this model.",
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "high"}},
+
+  {"name": "claude of today", "model": "claude-opus-4-8", "effort": "low", "takes": "adaptive",
+   "refusal": "\"thinking.type.enabled\" is not supported for this model.",
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "low"}},
+
+  {"name": "claude up to 4.5", "model": "claude-haiku-4-5", "effort": "medium", "takes": "enabled",
+   "refusal": "adaptive thinking is not supported on this model",
+   "turns": [{"answer": "tool", "sent": ["enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a model that takes only a budget is asked again and remembered", "model": "some-model-1", "effort": "medium", "takes": "enabled",
+   "refusal": "thinking: Input tag 'adaptive' found using 'type' does not match any of the expected tags: 'disabled', 'enabled'",
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a listed claude that a gateway moved to adaptive", "model": "claude-sonnet-4-5", "effort": "medium", "takes": "adaptive",
+   "refusal": "\"thinking.type.enabled\" is not supported for this model.",
+   "turns": [{"answer": "tool", "sent": ["enabled", "adaptive"]}, {"answer": "end", "sent": ["adaptive"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a model that refuses both says so with its first refusal", "model": "some-model-2", "effort": "medium", "takes": "neither",
+   "refusal": "no adaptive here", "refusal_enabled": "thinking.type.enabled neither",
+   "turns": [{"sent": ["adaptive", "enabled"], "fails": "no adaptive here"}, {"sent": ["adaptive", "enabled"], "fails": "no adaptive here"}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a pinned route is not asked twice, the next turn has it right", "model": "some-model-3", "effort": "medium", "takes": "enabled", "pinned": true,
+   "refusal": "adaptive thinking is not supported on this model",
+   "turns": [{"sent": ["adaptive"], "fails": "adaptive thinking is not supported"}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "another refusal is not asked again", "model": "gemini-4-neon", "effort": "medium", "takes": "neither",
+   "refusal": "max_tokens: too large",
+   "turns": [{"sent": ["adaptive"], "fails": "max_tokens: too large"}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a family that signs no thinking gets it back, claude after it does not", "model": "glm-5", "effort": "medium", "takes": "adaptive", "unsigned": true,
+   "turns": [{"answer": "tool", "sent": ["adaptive"]},
+             {"answer": "end", "sent": ["adaptive"], "back": ["thought 1"]},
+             {"answer": "tool", "sent": ["adaptive"], "model": "gemini/claude-opus-4-8"},
+             {"answer": "end", "sent": ["adaptive"], "model": "glm-5", "back": ["thought 1", "thought 2"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "an auto route gets a budget first, and no unsigned thinking back", "model": "best@auto", "effort": "medium", "takes": "any", "unsigned": true, "pinned": true,
+   "turns": [{"answer": "tool", "sent": ["enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "an auto route learns adaptive from a refusal by name", "model": "fable-sol@auto", "effort": "medium", "takes": "adaptive", "pinned": true,
+   "refusal": "\"thinking.type.enabled\" is not supported for this model.",
+   "turns": [{"sent": ["enabled"], "fails": "thinking.type.enabled"}, {"answer": "end", "sent": ["adaptive"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "an auto route that names a new claude is asked for adaptive", "model": "claude-opus-5-5@auto", "effort": "medium", "takes": "adaptive", "pinned": true,
+   "refusal": "\"thinking.type.enabled\" is not supported for this model.",
+   "turns": [{"answer": "end", "sent": ["adaptive"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}},
+
+  {"name": "explabs ends a tool turn with a redacted block, claude after it gets neither", "model": "explabs/glm-5", "effort": "medium", "takes": "adaptive", "unsigned": true, "redacted": true,
+   "turns": [{"answer": "tool", "sent": ["adaptive"]},
+             {"answer": "end", "sent": ["adaptive"], "back": ["thought 1", "redacted 1"]},
+             {"answer": "end", "sent": ["adaptive"], "model": "gemini/claude-opus-4-8"},
+             {"answer": "end", "sent": ["adaptive"], "model": "explabs/glm-5", "back": ["thought 1", "redacted 1", "thought 2"]}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a refusal without a name is asked again as before, and remembered", "model": "some-model-4", "effort": "medium", "takes": "enabled", "unsigned": true,
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "unsigned thinking that comes back is refused without a name", "model": "some-model-5", "effort": "medium", "takes": "any", "unsigned": true,
+   "refusal_back": "The model provider rejected the request.",
+   "turns": [{"answer": "tool", "sent": ["adaptive"]}, {"answer": "end", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a named refusal first, then one without a name", "model": "some-model-6", "effort": "medium", "takes": "enabled", "unsigned": true,
+   "refusal": "adaptive thinking is not supported on this model", "refusal_back": "The model provider rejected the request.",
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled", "enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "refused as before too: the first refusal is said, nothing is remembered", "model": "some-model-7", "effort": "medium", "takes": "neither",
+   "refusal": "The model provider rejected the request.", "refusal_enabled": "rejected as well",
+   "turns": [{"sent": ["adaptive", "enabled"], "fails": "The model provider rejected the request."}, {"sent": ["adaptive", "enabled"], "fails": "The model provider rejected the request."}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a code that names another cause is not asked again", "model": "some-model-8", "effort": "medium", "takes": "neither", "code": "context_length_exceeded",
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"sent": ["adaptive"], "fails": "The model provider rejected the request."}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a claude with its version is asked nothing new, so not asked again", "model": "claude-opus-4-8", "effort": "medium", "takes": "neither",
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"sent": ["adaptive"], "fails": "The model provider rejected the request."}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a pinned route learns nothing from a refusal without a name", "model": "some-model-9", "effort": "medium", "takes": "enabled", "pinned": true,
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"sent": ["adaptive"], "fails": "The model provider rejected the request."}, {"sent": ["adaptive"], "fails": "The model provider rejected the request."}],
+   "thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "medium"}},
+
+  {"name": "a gateway that checks by a schema refuses with 422 and names adaptive", "model": "some-model-10", "effort": "medium", "takes": "enabled", "status": 422,
+   "refusal_body": {"detail": [{"type": "literal_error", "loc": ["body", "thinking", "type"], "msg": "Input should be 'enabled' or 'disabled'", "input": "adaptive"}]},
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a 422 that names nothing is asked again as before", "model": "some-model-11", "effort": "medium", "takes": "enabled", "status": 422, "unsigned": true,
+   "refusal_body": {"detail": "Unprocessable Entity"},
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a claude without its version got a budget before: claude-opus-latest", "model": "claude-opus-latest", "effort": "medium", "takes": "enabled",
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}},
+
+  {"name": "a claude without its version got a budget before: claude-4.6-opus", "model": "claude-4.6-opus", "effort": "medium", "takes": "enabled",
+   "refusal": "The model provider rejected the request.",
+   "turns": [{"answer": "tool", "sent": ["adaptive", "enabled"]}, {"answer": "end", "sent": ["enabled"], "back": ["thought 1, signature 1"]}],
+   "thinking": {"type": "enabled", "budget_tokens": 10000, "display": "summarized"}}
+]

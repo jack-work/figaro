@@ -1,0 +1,44 @@
+skip = ["gemini", "rou2:gemini/"]
+
+[[family]]
+name = "claude"
+match = '^claude-(opus|sonnet)-[0-9]'
+[[family]]
+name = "gpt"
+match = '^gpt-[0-9.]+-(sol|astra|terra|luna)$'
+[[family]]
+name = "grok"
+match = '^grok-[0-9.]+$'
+[[family]]
+name = "gemini"
+match = '^gemini-[0-9.]+-(neon|flash|pro)$'
+[[family]]
+name = "deepseek"
+match = '^deepseek-v[0-9.]+-(pro|flash)$'
+[[family]]
+name = "glm"
+match = '^glm-[0-9.]+$'
+[[family]]
+name = "kimi"
+match = '^kimi-k[0-9.]+(-pro)?$'
+[[family]]
+name = "qwen"
+match = '^qwen-?[0-9.]+(-max|-plus|-coder)?$'
+[[family]]
+name = "minimax"
+match = '^minimax-m[0-9.]+$'
+[[family]]
+name = "mistral"
+match = '^mistral-large-[0-9.]+$'
+[[family]]
+name = "llama"
+match = '^llama-[0-9.]+-(maverick|scout)$'
+[[family]]
+name = "muse"
+match = '^muse-spark-[0-9.]+$'
+[[family]]
+name = "mai"
+match = '^mai-code-[0-9.]+(-flash)?$'
+[[family]]
+name = "mimo"
+match = '^mimo-v[0-9.]+-pro$'

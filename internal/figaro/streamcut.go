@@ -15,7 +15,7 @@ var streamCutBackoff = []time.Duration{time.Second, 3 * time.Second}
 func streamCutNotice(cut *provider.StreamCut) string {
 	return fmt.Sprintf("continue: %s, so figaro resent the request. "+
 		"Your reply above stops where the stream did, and a tool call that was still being written was dropped. "+
-		"Carry on from there.", cut.Error())
+		"Carry on from there.", cut.WithoutVendorsWords())
 }
 
 func (a *Agent) resumeAfterStreamCut(turnCtx context.Context, cut *provider.StreamCut, spec *specDispatcher, specDone <-chan struct{}, toolBuf []toolEvent) (resumed, done bool) {
@@ -28,7 +28,7 @@ func (a *Agent) resumeAfterStreamCut(turnCtx context.Context, cut *provider.Stre
 	}
 	wait := streamCutBackoff[a.streamCuts]
 	a.streamCuts++
-	slog.Warn("stream cut before message_stop, resuming the turn", "aria", a.id, "attempt", a.streamCuts, "err", cut)
+	slog.Warn("stream cut before message_stop, resuming the turn", "aria", a.id, "attempt", a.streamCuts, "err", cut.WithoutVendorsWords())
 	if _, err := a.repairTurnTail(); err != nil {
 		a.reconcileAriaServer()
 		a.finishTurn(fmt.Sprintf("error: %v; repair after the cut: %v", cut, err))

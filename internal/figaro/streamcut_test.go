@@ -2,10 +2,15 @@ package figaro_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,8 +19,10 @@ import (
 
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/provider/openaichat"
 	"github.com/jack-work/figaro/internal/tool"
 	"github.com/jack-work/figaro/internal/uiir"
 )
@@ -125,6 +132,57 @@ func TestStreamCutsPastTheBudgetFailTheTurnWithTheCause(t *testing.T) {
 	assert.Equal(t, 3, prov.calls)
 	assert.Contains(t, reason, "copilot: the upstream cut the stream after 12 events")
 	assert.Contains(t, reason, "CANCEL")
+}
+
+type anyToken struct{}
+
+func (anyToken) Resolve() (string, error) { return "k", nil }
+func (anyToken) Invalidate(string) error  { return nil }
+
+// An overload that comes as a chunk, with no [DONE] behind it, is a cut stream:
+// a figaro that works alone carries on. The vendor's words are for the owner
+// when the turn fails, not for the figaro's own transcript.
+func TestAnErrorInsideAChatStreamResumesTheTurn(t *testing.T) {
+	defer figaro.SetStreamCutBackoffForTest(time.Millisecond, time.Millisecond)()
+	for _, c := range []struct {
+		name          string
+		errors, asked int
+		reason        string
+	}{
+		{name: "one overload", errors: 1, asked: 2, reason: string(message.StopEnd)},
+		{name: "overloaded each time", errors: 3, asked: 3, reason: "The vendor is overloaded."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var asked atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				if int(asked.Add(1)) <= c.errors {
+					_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"partial prose\"}}]}\n\ndata: {\"error\":{\"message\":\"The vendor is overloaded.\",\"code\":529}}\n\n")
+					return
+				}
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"whole reply\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			rows := arialog.NewMemLog[[]json.RawMessage]()
+			prov, err := openaichat.New(provider.Knobs{Model: "m", MaxTokens: 64}, anyToken{}, provider.UncachedRoute(srv.URL),
+				func(string) (arialog.Log[[]json.RawMessage], error) { return rows, nil })
+			require.NoError(t, err)
+
+			a, reason := runCutTurnWith(t, prov, nil)
+			assert.Contains(t, reason, c.reason)
+			assert.Equal(t, c.asked, int(asked.Load()))
+			var said []string
+			for _, m := range a.Context() {
+				for _, b := range m.Content {
+					said = append(said, b.Text)
+				}
+			}
+			transcript := strings.Join(said, "\n")
+			assert.Contains(t, transcript, "continue: gateway: the upstream cut the stream after 2 events")
+			assert.NotContains(t, transcript, "overloaded")
+		})
+	}
 }
 
 type countingTool struct {

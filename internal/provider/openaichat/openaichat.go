@@ -41,6 +41,7 @@ type Provider struct {
 	cache          arialog.Log[[]json.RawMessage]
 
 	markMode provider.MarkMode
+	habits   map[string]reasoningHabit
 
 	Templates *template.Template
 
@@ -187,48 +188,60 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	if err != nil {
 		return err
 	}
-	fitted, err := provider.ShapeRequest(p.Route.Name, provider.SliceRows(req.Messages, nil), in, p.Route.MaxRequestBytes, provider.ChatImages, func(r provider.RowSeq) provider.BodyFunc {
-		q := req
-		q.Messages, _ = provider.CollectRows(r)
-		return bodyFunc(q)
-	})
+	blocks := p.plan().Blocks
+	habit := p.reasoningHabitOf(req.Model)
+	req = habit.shape(req, blocks)
+	body, err := p.requestBody(ctx, req, in)
 	if err != nil {
 		return err
 	}
-	req.Messages, _ = provider.CollectRows(fitted)
-	body, err := provider.NewRequestBody(bodyFunc(req), provider.StreamsRequestBody(in.Snapshot))
-	if err != nil {
-		return fmt.Errorf("encode request: %w", err)
-	}
-	figOtel.Event(ctx, "provider.request_built", attribute.Int("bytes", body.Len()))
 
 	ctx, settle := provider.WatchFirstByte(ctx, provider.FirstByteTimeout(in.Snapshot))
 	defer func() { err = provider.NameStreamCut(settle(err), p.Route.Name) }()
-	resp, err := auth.SendRenewing(p.credential(), func(token string) (*http.Response, error) {
-		httpReq, err := http.NewRequestWithContext(ctx, "POST", p.Route.MessagesURL(), nil)
-		if err != nil {
-			return nil, fmt.Errorf("create request: %w", err)
-		}
-		body.Attach(httpReq)
-		httpReq.Header.Set("Content-Type", "application/json")
-		if req.SessionID != "" {
-			httpReq.Header.Set("x-session-id", req.SessionID)
-		}
-		p.authorize(httpReq, token)
-		provider.StampCaller(ctx, httpReq.Header)
-		return p.HTTPClient.Do(httpReq)
-	})
+	resp, err := p.post(ctx, req, body)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	provider.RecordRou2Upstream(ctx, resp.Header)
-	if resp.StatusCode != http.StatusOK {
+	defer func() { resp.Body.Close() }()
+	var unnamed error
+	for resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(resp.Body)
-		return imagesRefusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody))
+		resp.Body.Close()
+		if unnamed != nil && provider.RefusesTheRequest(resp.StatusCode) {
+			return unnamed
+		}
+		refusal := fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody)
+		healed, why := habit.afterRefusal(req, resp.StatusCode, errBody)
+		if why == "" {
+			refusal = imagesRefusalOf(resp.StatusCode, errBody, refusal)
+			if provider.SingleAttempt(ctx) || !mayBeOverReasoning(req, resp.StatusCode, errBody) {
+				return refusal
+			}
+			unnamed, healed = refusal, reasoningHabit{history: historyNeverSent}
+			why = "the refusal names no cause: asking once with no effort and no earlier reasoning"
+		}
+		p.logHeal(req.Model, resp.StatusCode, why)
+		if provider.SingleAttempt(ctx) {
+			p.rememberHabit(req.Model, healed)
+			return refusal
+		}
+		habit, req = healed, healed.shape(req, blocks)
+		if body, err = p.requestBody(ctx, req, in); err != nil {
+			return err
+		}
+		again, err := p.post(ctx, req, body)
+		if err != nil {
+			return err
+		}
+		resp = again
 	}
 
 	out, err := drainSSE(ctx, resp.Body, bus)
+	var inside *errorInStream
+	if errors.As(err, &inside) {
+		return err
+	}
+	p.rememberHabit(req.Model, habit)
 	if err != nil {
 		partial := out.toIRMessage()
 		if !errors.Is(err, context.Canceled) || len(partial.Content) == 0 {
@@ -236,7 +249,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		}
 		partial.StopReason = message.StopAborted
 		partial.Timestamp = time.Now().UnixMilli()
-		if perr := p.handOver(partial, bus); perr != nil {
+		if perr := p.handOver(partial, out, bus); perr != nil {
 			return perr
 		}
 		return err
@@ -252,12 +265,52 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	}
 	msg.Timestamp = time.Now().UnixMilli()
 
-	return p.handOver(msg, bus)
+	return p.handOver(msg, out, bus)
 }
 
-func (p *Provider) handOver(msg message.Message, bus provider.Bus) error {
+func (p *Provider) requestBody(ctx context.Context, req chatRequest, in provider.SendInput) (*provider.RequestBody, error) {
+	fitted, err := provider.ShapeRequest(p.Route.Name, provider.SliceRows(req.Messages, nil), in, p.Route.MaxRequestBytes, provider.ChatImages, func(r provider.RowSeq) provider.BodyFunc {
+		q := req
+		q.Messages, _ = provider.CollectRows(r)
+		return bodyFunc(q)
+	})
+	if err != nil {
+		return nil, err
+	}
+	req.Messages, _ = provider.CollectRows(fitted)
+	body, err := provider.NewRequestBody(bodyFunc(req), provider.StreamsRequestBody(in.Snapshot))
+	if err != nil {
+		return nil, fmt.Errorf("encode request: %w", err)
+	}
+	figOtel.Event(ctx, "provider.request_built", attribute.Int("bytes", body.Len()))
+	return body, nil
+}
+
+func (p *Provider) post(ctx context.Context, req chatRequest, body *provider.RequestBody) (*http.Response, error) {
+	resp, err := auth.SendRenewing(p.credential(), func(token string) (*http.Response, error) {
+		httpReq, err := http.NewRequestWithContext(ctx, "POST", p.Route.MessagesURL(), nil)
+		if err != nil {
+			return nil, fmt.Errorf("create request: %w", err)
+		}
+		body.Attach(httpReq)
+		httpReq.Header.Set("Content-Type", "application/json")
+		if req.SessionID != "" {
+			httpReq.Header.Set("x-session-id", req.SessionID)
+		}
+		p.authorize(httpReq, token)
+		provider.StampCaller(ctx, httpReq.Header)
+		return p.HTTPClient.Do(httpReq)
+	})
+	if err != nil {
+		return nil, err
+	}
+	provider.RecordRou2Upstream(ctx, resp.Header)
+	return resp, nil
+}
+
+func (p *Provider) handOver(msg message.Message, out assembled, bus provider.Bus) error {
 	bus.PushMessageEnd(string(msg.StopReason))
-	native, err := p.assistantCache(msg)
+	native, err := p.assistantCache(msg, out)
 	if err != nil {
 		return fmt.Errorf("%s cache assistant: %w", p.Route.Name, err)
 	}
@@ -278,6 +331,8 @@ func (p *Provider) assemble(src provider.RowSeq, snapshot form.Snapshot,
 		StreamOptions: &streamOptions{IncludeUsage: true},
 		MaxTokens:     maxTokens,
 		Tools:         projectTools(tools),
+
+		ReasoningEffort: effortOf(snapshot),
 	}
 	if sys, err := systemMessage(snapshot, plan.Blocks); err != nil {
 		return chatRequest{}, err
@@ -313,6 +368,10 @@ func (p *Provider) encode(msg message.Message, prevSnapshot form.Snapshot) ([]js
 	if err != nil {
 		return nil, err
 	}
+	return marshalRows(msgs)
+}
+
+func marshalRows(msgs []chatMessage) ([]json.RawMessage, error) {
 	out := make([]json.RawMessage, 0, len(msgs))
 	for _, m := range msgs {
 		raw, err := json.Marshal(m)
@@ -334,8 +393,17 @@ func (p *Provider) renderPatches(patches []message.Patch, snap form.Snapshot) []
 	return out
 }
 
-func (p *Provider) assistantCache(msg message.Message) (provider.AssistantCache, error) {
-	encoded, err := p.encode(msg, form.Snapshot{})
+func (p *Provider) assistantCache(msg message.Message, out assembled) (provider.AssistantCache, error) {
+	msgs, err := encodeMessage(msg, p.plan().Blocks, nil)
+	if err != nil {
+		return provider.AssistantCache{}, err
+	}
+	for i := range msgs {
+		if err := out.returnReasoningWith(&msgs[i]); err != nil {
+			return provider.AssistantCache{}, err
+		}
+	}
+	encoded, err := marshalRows(msgs)
 	if err != nil {
 		return provider.AssistantCache{}, err
 	}

@@ -167,6 +167,28 @@ parts with a note saying so, newest images last. It never touches text. If the t
 "request too large" and names the knob. Only the request changes: the
 aria's history keeps its images.
 
+## Thinking on the messages format
+
+With `system.thinking_effort` or `system.thinking_budget` set, a model is asked
+for adaptive thinking and an effort. Claude up to 4.5 gets a budget instead, and
+so does an `@auto` route whose name has no Claude version in it.
+Unsigned thinking goes back to models that are not Claude, as input.
+
+A model that refuses this before it answers is asked again, and what it took is
+kept for that model until the daemon restarts. If the refusal names the kind of
+thinking, only that changes. If it names no cause, the request goes out with a
+budget and without unsigned thinking. If that is refused too, the first refusal
+is shown and nothing is kept.
+
+A route that allows one attempt only (`@auto`) is never asked twice. It learns
+from a refusal that names the kind of thinking, and nothing from one without a
+name. The way out there is to ask for no thinking, or to choose the model by
+name instead of `@auto`:
+
+```bash
+figaro unset system.thinking_effort system.thinking_budget
+```
+
 ## Route order
 
 1. The first `[[routing.rule]]` whose `model` glob matches.
@@ -292,7 +314,6 @@ model = "gpt-5.6-terra"
 context_tier = "long_context"
 thinking_effort = "high"
 reasoning_context = "all_turns"
-reasoning_summary = "auto"
 verbosity = "low"
 max_tokens = 16000
 ```
@@ -303,7 +324,7 @@ Responses settings can change between turns on a live figaro:
 figaro set system.model '"gpt-5.6-luna"'
 figaro set system.context_tier '"default"'
 figaro set system.reasoning_context '"current_turn"'
-figaro set system.reasoning_summary '"auto"'
+figaro set system.reasoning_summary '"none"'
 figaro set system.max_context_tokens 120000
 figaro set system.parallel_tool_calls false
 figaro set system.temperature 0.4
@@ -313,12 +334,29 @@ figaro set system.temperature 0.4
 budget; `system.max_context_tokens` can impose a smaller cap. Figaro rejects
 a turn that would exceed that budget rather than dropping cached history.
 `system.reasoning_context` maps to the Responses API's `auto`,
-`current_turn`, or `all_turns` mode. `system.reasoning_summary` accepts
-`"auto"`, `"concise"`, or `"detailed"` and requests a readable reasoning
-summary; it does not expose raw private chain-of-thought.
+`current_turn`, or `all_turns` mode. Every Responses model that
+reasons is asked for a readable summary of its reasoning: `"auto"` unless
+`system.reasoning_summary` says `"concise"`, `"detailed"`, or `"none"`, which
+asks for none. It does not expose raw private chain-of-thought. A model that
+refuses the question is asked again without it, and the figaro leaves the
+question out for that model until the daemon restarts.
 `system.temperature` and `system.top_p` are mutually exclusive. A model
 switch starts a new Responses cache lineage so opaque reasoning is never
 replayed under a different model.
+
+### Reasoning on the chat format
+
+A gateway routed to `chat` gets `system.thinking_effort` as `reasoning_effort`,
+moved to the nearest level its catalog lists for the model. With the key unset,
+a `default_rung` in the provider file is asked in its place. With neither, or
+for a model the catalog says does not reason, nothing is asked and the model
+keeps its own default. An effort that is part of the model's name is said by the
+name alone. Reasoning that comes back is shown and is returned to the provider
+with the later requests; it counts as input there.
+
+A gateway may refuse either without saying why. A 400 or 422 that names no
+other cause is asked once more with no effort and no earlier reasoning, and if
+that is answered the model is asked that way until the daemon restarts.
 
 ## What CTX counts
 
@@ -441,6 +479,15 @@ Only named top-level fields are removed: nested tool arguments are unchanged.
 The transport fields `model`, `input`, `stream`, `store`, `type`, `headers`,
 `agent_task_id` and `initiator` cannot be omitted. Unconfigured providers keep
 the existing request shape. `store = false` and HTTP streaming remain intact.
+
+A Responses model that answers 400 or 422 and names no cause is asked once more
+without the summary, `include` and its earlier reasoning. When that is answered,
+the figaro leaves the summary and `include` out for that model until the daemon
+restarts, and the earlier reasoning too once it was the only thing left out.
+
+A route pinned to one attempt (`@auto`) cannot be asked twice. It is never sent
+`include`, and is asked for a summary only when `system.reasoning_summary` is
+set; if it refuses then, unset that key. Earlier reasoning goes back to it.
 
 Set `[responses] no_replay = true` when a backend must not resume incomplete
 output. Its failures carry a no-replay marker through the Agent boundary, so

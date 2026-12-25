@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/internal/provider"
@@ -14,16 +15,52 @@ import (
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string     `json:"content"`
-			ToolCalls []toolCall `json:"tool_calls"`
+			Content   proseOrChunks `json:"content"`
+			ToolCalls []toolCall    `json:"tool_calls"`
+			reasoningDelta
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
-	Usage *chatUsage `json:"usage"`
+	Usage  *chatUsage      `json:"usage"`
+	Object string          `json:"object"`
+	Error  json.RawMessage `json:"error"`
+}
+
+type errorInStream struct{ said string }
+
+func (e *errorInStream) Error() string {
+	return e.WithoutWords() + ": " + e.said
+}
+
+func (*errorInStream) WithoutWords() string { return "the provider answered 200 and then an error" }
+
+func saysAnError(raw json.RawMessage) bool {
+	var words string
+	if json.Unmarshal(raw, &words) == nil {
+		return strings.ContainsFunc(words, unicode.IsLetter)
+	}
+	var members map[string]json.RawMessage
+	return json.Unmarshal(raw, &members) == nil && len(members) > 0
+}
+
+func (c streamChunk) errorSaid(event, payload string) *errorInStream {
+	if saysAnError(c.Error) {
+		return &errorInStream{said: string(c.Error)}
+	}
+	if event == "error" || c.Object == "error" {
+		return &errorInStream{said: payload}
+	}
+	for _, choice := range c.Choices {
+		if choice.FinishReason == "error" {
+			return &errorInStream{said: "it gave no words (finish_reason error)"}
+		}
+	}
+	return nil
 }
 
 type assembled struct {
 	Text       string
+	Reasoning  reasoning
 	ToolCalls  []toolCall
 	StopReason string
 	Usage      *message.Usage
@@ -38,7 +75,7 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 	lastIdx, haveLast := 0, false
 	nextSynthetic := -1
 
-	events, done := 0, false
+	events, done, event := 0, false, ""
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for scanner.Scan() {
@@ -49,7 +86,14 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 		}
 		provider.SawByte(ctx)
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || !strings.HasPrefix(line, "data:") {
+		if line == "" {
+			event = ""
+			continue
+		}
+		if name, ok := strings.CutPrefix(line, "event:"); ok {
+			event = strings.TrimSpace(name)
+		}
+		if !strings.HasPrefix(line, "data:") {
 			continue
 		}
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
@@ -59,7 +103,11 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 		}
 		events++
 		var chunk streamChunk
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+		unread := json.Unmarshal([]byte(payload), &chunk)
+		if said := chunk.errorSaid(event, payload); said != nil {
+			return out, &provider.StreamCut{Awaited: "a finish reason", Events: events, Err: said}
+		}
+		if unread != nil {
 			continue
 		}
 		if chunk.Usage != nil {
@@ -71,7 +119,10 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 			if choice.FinishReason != "" {
 				out.StopReason = choice.FinishReason
 			}
-			if text := choice.Delta.Content; text != "" {
+			if text := out.Reasoning.take(choice.Delta.reasoningDelta, choice.Delta.Content.Thinking); text != "" {
+				bus.PushDelta(message.Content{Type: message.ContentThinking, Text: text})
+			}
+			if text := choice.Delta.Content.Text; text != "" {
 				out.Text += text
 				bus.PushDelta(message.TextContent(text))
 			}
@@ -103,6 +154,9 @@ func drainSSE(ctx context.Context, body io.Reader, bus provider.Bus) (assembled,
 				}
 				if tc.ID != "" {
 					cur.ID = tc.ID
+				}
+				if len(tc.ExtraContent) > 0 {
+					cur.ExtraContent = tc.ExtraContent
 				}
 				if tc.Function.Name != "" {
 					cur.Function.Name = tc.Function.Name
@@ -165,6 +219,10 @@ func toolInvokeContent(call toolCall) message.Content {
 
 func (a assembled) toIRMessage() message.Message {
 	msg := message.Message{Role: message.RoleOutput, Usage: a.Usage}
+	answered := a.Text != "" || len(a.ToolCalls) > 0
+	if a.Reasoning.Shown != "" && answered {
+		msg.Content = append(msg.Content, message.Content{Type: message.ContentThinking, Text: a.Reasoning.Shown})
+	}
 	if a.Text != "" {
 		msg.Content = append(msg.Content, message.TextContent(a.Text))
 	}

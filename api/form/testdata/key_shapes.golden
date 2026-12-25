@@ -1475,7 +1475,7 @@ system.reasoning_summary	"1.5d"	no
 system.reasoning_summary	"-5m"	no
 system.reasoning_summary	"abc"	no
 system.reasoning_summary	"context"	no
-system.reasoning_summary	"none"	no
+system.reasoning_summary	"none"	ok
 system.reasoning_summary	"5m"	no
 system.reasoning_summary	"1h"	no
 system.reasoning_summary	"long"	no

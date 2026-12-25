@@ -17,6 +17,8 @@ type chatRequest struct {
 	StreamOptions *streamOptions    `json:"stream_options,omitempty"`
 	MaxTokens     int               `json:"max_completion_tokens,omitempty"`
 
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+
 	CacheControl *cacheControl `json:"cache_control,omitempty"`
 
 	SessionID      string `json:"session_id,omitempty"`
@@ -37,11 +39,18 @@ type chatMessage struct {
 	Content    json.RawMessage `json:"content,omitempty"`
 	ToolCalls  []toolCall      `json:"tool_calls,omitempty"`
 	ToolCallID string          `json:"tool_call_id,omitempty"`
+
+	ReasoningContent *string           `json:"reasoning_content,omitempty"`
+	Reasoning        string            `json:"reasoning,omitempty"`
+	ReasoningDetails []reasoningDetail `json:"reasoning_details,omitempty"`
+	ReasoningText    string            `json:"reasoning_text,omitempty"`
+	ReasoningOpaque  string            `json:"reasoning_opaque,omitempty"`
 }
 
 type contentPart struct {
 	Type         string        `json:"type"`
 	Text         string        `json:"text,omitempty"`
+	Thinking     []contentPart `json:"thinking,omitempty"`
 	ImageURL     *imageURL     `json:"image_url,omitempty"`
 	CacheControl *cacheControl `json:"cache_control,omitempty"`
 }
@@ -55,6 +64,8 @@ type toolCall struct {
 	Type     string       `json:"type"`
 	Index    *int         `json:"index,omitempty"`
 	Function functionCall `json:"function"`
+
+	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 
 type functionCall struct {

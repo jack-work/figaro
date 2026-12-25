@@ -22,6 +22,7 @@ lost. They are here so the next person has them.
 | `onappendlive.sh` | the fig IR write path translating an entry AS IT LANDS, discriminated by a `study` that appends an entry and sends nothing | a SECOND translation at one FigaroLT: the write path rendered the assistant message that the provider was about to commit natively, and a warm read serves the FIRST -- so the model would have been shown unsigned text with the signed original unreachable beneath it |
 | `fdcount.sh` | file descriptors held by a listing | that lazy segment opening does NOT save descriptors, killing a claim I had made in a commit message |
 | `senderlive.sh` | three turns per provider:model (owner, another figaro, owner) against real models, wire dumped | run it on every change to what a provider is sent: a unit test proves the bytes, only a model proves it reads them |
+| `modelprobe.py` | the newest model of every family at every provider: a sum, a tool, the replay, and whether its reasoning was asked for, sent and shown; no model judges | reasoning summaries never asked for on `/responses`, and dropped on `/chat/completions` |
 
 ## Rules
 
