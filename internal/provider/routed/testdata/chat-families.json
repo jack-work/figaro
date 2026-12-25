@@ -176,5 +176,19 @@
    "turns": [
      {"deltas": [{"content": "Thursday."}], "finish": "stop", "efforts": ["high", ""], "shown": ["prose: Thursday."], "refusals": ["{\"detail\":\"Unprocessable.\"}"], "statuses": [422]},
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": [""], "shown": ["prose: Friday."], "back": [{"content": "Thursday."}]}
+   ]},
+
+  {"name": "an error inside the stream is an error and teaches nothing", "source": "OpenRouter's error chunk, and the event a server-sent stream names error", "model": "some-model-11", "effort": "high",
+   "turns": [
+     {"refusals": ["{\"error\":{\"message\":\"The model provider rejected the request.\",\"code\":\"invalid_request_body\",\"type\":\"invalid_request_error\",\"param\":null}}"], "raw": "data: {\"error\":{\"message\":\"The upstream refused.\",\"code\":400}}\n\ndata: [DONE]\n\n", "efforts": ["high", ""], "fails": "The upstream refused.", "resumed": true},
+     {"raw": "event: error\ndata: {\"message\":\"Overloaded.\"}\n\n", "efforts": ["high"], "fails": "Overloaded.", "resumed": true},
+     {"raw": "data: {\"choices\":[{\"delta\":{\"content\":\"Thurs\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"error\"}]}\n\ndata: [DONE]\n\n", "efforts": ["high"], "fails": "finish_reason error", "resumed": true},
+     {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."]}
+   ]},
+
+  {"name": "an error is an object with members or a string with letters", "source": "the review of 12-24, N5", "model": "some-model-12", "effort": "high",
+   "turns": [
+     {"raw": "data: {\"error\":false,\"choices\":[{\"delta\":{\"content\":\"Thurs\"}}]}\n\ndata: {\"error\":0,\"choices\":[{\"delta\":{\"content\":\"d\"}}]}\n\ndata: {\"error\":[],\"choices\":[{\"delta\":{\"content\":\"ay.\"}}]}\n\ndata: {\"error\":\"\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "efforts": ["high"], "shown": ["prose: Thursday."]},
+     {"raw": "data: {\"error\":\"Overloaded.\"}\n\n", "efforts": ["high"], "fails": "Overloaded.", "resumed": true, "back": [{"content": "Thursday."}]}
    ]}
 ]

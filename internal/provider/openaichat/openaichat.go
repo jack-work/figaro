@@ -235,9 +235,13 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		}
 		resp = again
 	}
-	p.rememberHabit(req.Model, habit)
 
 	out, err := drainSSE(ctx, resp.Body, bus)
+	var inside *errorInStream
+	if errors.As(err, &inside) {
+		return err
+	}
+	p.rememberHabit(req.Model, habit)
 	if err != nil {
 		partial := out.toIRMessage()
 		if !errors.Is(err, context.Canceled) || len(partial.Content) == 0 {

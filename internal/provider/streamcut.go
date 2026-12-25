@@ -29,6 +29,16 @@ func (c *StreamCut) Error() string {
 
 func (c *StreamCut) Unwrap() error { return c.Err }
 
+func (c *StreamCut) WithoutVendorsWords() string {
+	var said interface{ WithoutWords() string }
+	if !errors.As(c.Err, &said) {
+		return c.Error()
+	}
+	bare := *c
+	bare.Err = errors.New(said.WithoutWords())
+	return bare.Error()
+}
+
 func AsStreamCut(err error) (*StreamCut, bool) {
 	var cut *StreamCut
 	if errors.As(err, &cut) {

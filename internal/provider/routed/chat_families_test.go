@@ -42,16 +42,19 @@ type chatFamilyRow struct {
 // Refusals are the bodies answered before the stream, with 400 or with the
 // status at the same place in Statuses. They come from the vendor, not from a
 // gateway that is down, which the transport would ask again by itself. Shown is
-// one "type: text" for each block of the message that lands.
-// Fails is what the error of the turn says. A pinned row may ask once a turn.
+// one "type: text" for each block of the message that lands. Raw, when set, is
+// the whole stream, in place of Deltas and Finish.
+// Fails is what the error of the turn says, Resumed that the agent asks again. A pinned row may ask once a turn.
 type chatFamilyTurn struct {
 	Refusals []string          `json:"refusals"`
 	Statuses []int             `json:"statuses"`
 	Deltas   []json.RawMessage `json:"deltas"`
 	Finish   string            `json:"finish"`
+	Raw      string            `json:"raw"`
 	Efforts  []string          `json:"efforts"`
 	Shown    []string          `json:"shown"`
 	Fails    string            `json:"fails"`
+	Resumed  bool              `json:"resumed"`
 	Back     json.RawMessage   `json:"back"`
 }
 
@@ -120,6 +123,10 @@ func (row chatFamilyRow) run(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if turn.Raw != "" {
+			_, _ = io.WriteString(w, turn.Raw)
+			return
+		}
 		for _, delta := range turn.Deltas {
 			fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":null}]}\n\n", delta)
 		}
@@ -183,6 +190,11 @@ func (row chatFamilyRow) run(t *testing.T) {
 			require.NoError(t, err, "turn %d", n+1)
 		} else {
 			require.ErrorContains(t, err, next.Fails, "turn %d", n+1)
+			cut, resumed := provider.AsStreamCut(err)
+			require.Equal(t, next.Resumed, resumed, "turn %d: the agent resumes a cut stream", n+1)
+			if resumed {
+				require.Equal(t, p.Name(), cut.Provider)
+			}
 		}
 
 		var efforts []string
