@@ -25,6 +25,18 @@ type Deriver struct {
 	heldStudy map[string]bool
 
 	studyAt map[string]studyState
+	walk    StudyWalk
+}
+
+type StudyWalk interface {
+	See(e arialog.Entry[message.Message])
+	Window(fid string, after uint64, upTo arialog.Entry[message.Message]) (ps []message.Patch, changes int, resync, ok bool)
+	Told(e arialog.Entry[message.Message], held func(fid string) bool)
+	End(fid string, e arialog.Entry[message.Message])
+}
+
+type studyWalker interface {
+	WalkStudies(after uint64) StudyWalk
 }
 
 type studyState struct {
@@ -161,6 +173,7 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 	}
 
 	d.heldAt, d.heldForm, d.heldStudy = entry.LT, false, nil
+	d.walkStudies(entry)
 	if d.form != nil && carriesBlocks(msg) {
 		ps, ok := resync(d.form, d.lastForm, entry.FormChannelVersion, d.snap, true)
 		msg.Patches = ps
@@ -170,27 +183,9 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 	// A window may only close on an entry that can carry the block.
 	if carriesBlocks(msg) {
 		for fid, upTo := range entry.StudyVersions {
-			if windows, ok := d.form.(interface {
-				StudyWindow(uint64, uint64, string) (ps []message.Patch, changes int, resync, ok bool)
-			}); ok {
-				if ps, changes, resync, cached := windows.StudyWindow(d.lastStudyLT[fid], entry.LT, fid); cached {
-					if msg.StudyPatches == nil {
-						msg.StudyPatches = map[string][]message.Patch{}
-						msg.StudyAt = map[string]uint64{}
-					}
-					msg.StudyPatches[fid], msg.StudyAt[fid] = ps, upTo
-					if len(ps) > 0 {
-						if msg.StudyChanges == nil {
-							msg.StudyChanges = map[string]int{}
-						}
-						msg.StudyChanges[fid] = changes
-					}
-					if resync {
-						if msg.StudyResync == nil {
-							msg.StudyResync = map[string]bool{}
-						}
-						msg.StudyResync[fid] = true
-					}
+			if d.walk != nil {
+				if ps, changes, resync, served := d.walk.Window(fid, d.lastStudyLT[fid], entry); served {
+					d.tell(&msg, fid, upTo, ps, changes, resync)
 					continue
 				}
 			}
@@ -226,6 +221,45 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 	return msg, d.snap, true
 }
 
+func (d *Deriver) tell(msg *message.Message, fid string, upTo uint64, ps []message.Patch, changes int, resync bool) {
+	if len(ps) == 0 && !resync {
+		return
+	}
+	if msg.StudyPatches == nil {
+		msg.StudyPatches = map[string][]message.Patch{}
+	}
+	if msg.StudyAt == nil {
+		msg.StudyAt = map[string]uint64{}
+	}
+	if msg.StudyChanges == nil {
+		msg.StudyChanges = map[string]int{}
+	}
+	msg.StudyPatches[fid], msg.StudyAt[fid], msg.StudyChanges[fid] = ps, upTo, changes
+	if resync {
+		if msg.StudyResync == nil {
+			msg.StudyResync = map[string]bool{}
+		}
+		msg.StudyResync[fid] = true
+	}
+}
+
+func (d *Deriver) walkStudies(entry arialog.Entry[message.Message]) {
+	if d.walk == nil {
+		walker, ok := d.form.(studyWalker)
+		if !ok || len(entry.StudyVersions) == 0 {
+			return
+		}
+		from := entry.LT
+		for fid := range entry.StudyVersions {
+			from = min(from, d.lastStudyLT[fid])
+		}
+		if d.walk = walker.WalkStudies(from); d.walk == nil {
+			return
+		}
+	}
+	d.walk.See(entry)
+}
+
 // Commit advances the cursors past an entry whose row was written; call it
 // exactly when the store accepted a row.
 func (d *Deriver) Commit(entry arialog.Entry[message.Message], msg message.Message) {
@@ -246,6 +280,9 @@ func (d *Deriver) Commit(entry arialog.Entry[message.Message], msg message.Messa
 			d.lastStudyLT = map[string]uint64{}
 		}
 		d.lastStudyLT[fid] = entry.LT
+	}
+	if d.walk != nil {
+		d.walk.Told(entry, func(fid string) bool { return held && d.heldStudy[fid] })
 	}
 	d.forgetEnded(entry)
 	d.snap = form.Fold(d.snap, msg.Patches)
@@ -291,6 +328,9 @@ func (d *Deriver) Skip(entry arialog.Entry[message.Message]) {
 			d.lastStudyLT = map[string]uint64{}
 		}
 		d.lastStudyLT[fid] = entry.LT
+	}
+	if d.walk != nil {
+		d.walk.Told(entry, func(string) bool { return false })
 	}
 	d.forgetEnded(entry)
 }
@@ -343,20 +383,23 @@ func (d *Deriver) studyStateAt(fid string, f Form, at uint64, load bool) (form.S
 
 func (d *Deriver) forgetGone(entry arialog.Entry[message.Message]) {
 	for _, fid := range entry.StudyGone {
-		d.forgetStudy(fid, entry.LT)
+		d.forgetStudy(fid, entry)
 	}
 }
 
 func (d *Deriver) forgetEnded(entry arialog.Entry[message.Message]) {
 	if mark := entry.Payload.Study; mark != nil && !mark.Began {
-		d.forgetStudy(mark.FormID, entry.LT)
+		d.forgetStudy(mark.FormID, entry)
 	}
 }
 
-func (d *Deriver) forgetStudy(fid string, endedAt uint64) {
+func (d *Deriver) forgetStudy(fid string, endedAt arialog.Entry[message.Message]) {
 	delete(d.lastStudy, fid)
 	if d.lastStudyLT == nil {
 		d.lastStudyLT = map[string]uint64{}
 	}
-	d.lastStudyLT[fid] = endedAt
+	d.lastStudyLT[fid] = endedAt.LT
+	if d.walk != nil {
+		d.walk.End(fid, endedAt)
+	}
 }

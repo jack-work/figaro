@@ -54,8 +54,8 @@ func (v boundView) PatchesBetween(after, upTo uint64) ([]message.Patch, error) {
 	return out, nil
 }
 
-func (v boundView) StudyWindow(after, upTo uint64, fid string) ([]message.Patch, int, bool, bool) {
-	return v.b.StudyWindow(v.aria, after, upTo, fid)
+func (v boundView) WalkStudies(after uint64) provider.StudyWalk {
+	return v.b.WalkStudyRows(v.aria, after)
 }
 
 var studyVersion = regexp.MustCompile(`"version":\d+`)

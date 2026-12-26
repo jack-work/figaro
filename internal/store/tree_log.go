@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -395,6 +396,50 @@ func (l *treeLog[T]) TailAfter(lt uint64) ([]arialog.Entry[T], int) {
 	from := l.key(suffix[0]) - 1
 	to := l.key(suffix[len(suffix)-1])
 	return l.peek(from, to), total
+}
+
+type coordsLog[T any] interface {
+	coordsAt(lt uint64) (arialog.Entry[T], bool)
+	tailEnds(n int) (oldest, newest arialog.Entry[T], ok bool)
+}
+
+func (l *treeLog[T]) coordsAt(lt uint64) (arialog.Entry[T], bool) {
+	if c, ok := l.inner.(coordsLog[T]); ok {
+		return c.coordsAt(lt)
+	}
+	page, _ := l.inner.ReadPage(lt, 0, 1)
+	if len(page) == 0 || page[0].LT != lt {
+		return arialog.Entry[T]{}, false
+	}
+	return page[0], true
+}
+
+func (l *treeLog[T]) tailCoords() (arialog.Entry[T], bool) {
+	if c, ok := l.inner.(coordsLog[T]); ok {
+		_, newest, ok := c.tailEnds(1)
+		return newest, ok
+	}
+	return l.inner.PeekTail()
+}
+
+func rowTail(log arialog.Log[[]json.RawMessage]) (arialog.Entry[[]json.RawMessage], bool) {
+	if l, ok := log.(*treeLog[[]json.RawMessage]); ok {
+		return l.tailCoords()
+	}
+	return log.PeekTail()
+}
+
+func rowCoords(log arialog.Log[[]json.RawMessage], lt uint64) (arialog.Entry[[]json.RawMessage], bool) {
+	if l, ok := log.(*treeLog[[]json.RawMessage]); ok {
+		if at, ok := l.coordsAt(lt); ok {
+			return at, true
+		}
+	}
+	page, _ := log.ReadPage(lt, 0, 1)
+	if len(page) == 0 {
+		return arialog.Entry[[]json.RawMessage]{}, false
+	}
+	return page[0], true
 }
 
 func (l *treeLog[T]) TailSnapshot(n int) []arialog.Entry[T] {

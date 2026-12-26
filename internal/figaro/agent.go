@@ -1438,30 +1438,53 @@ func StudyAccessorsFor(backend store.Backend, ariaID string) map[string]provider
 	return studyAccessors(backend, StudiesFromSnapshot(snap))
 }
 
-func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) (ps []message.Patch, changes int, resync, ok bool) {
+func (v formView) WalkStudies(after uint64) provider.StudyWalk {
 	b, ok := v.backend.(interface {
-		StudyWindow(string, uint64, uint64, string) (ps []message.Patch, changes int, resync, ok bool)
+		WalkStudyRows(ariaID string, after uint64) *store.StudyWalk
 	})
 	if !ok {
-		return nil, 0, false, false
+		return nil
 	}
-	if ps, changes, resync, cached := b.StudyWindow(v.id, afterLT, upToLT, fid); cached {
+	return &healingWalk{StudyWalk: b.WalkStudyRows(v.id, after), view: v, unserved: map[string]uint64{}}
+}
+
+type healingWalk struct {
+	*store.StudyWalk
+	view     formView
+	healed   uint64
+	unserved map[string]uint64
+}
+
+func (w *healingWalk) Window(fid string, after uint64, upTo arialog.Entry[message.Message]) (ps []message.Patch, changes int, resync, ok bool) {
+	if ps, changes, resync, ok = w.StudyWalk.Window(fid, after, upTo); ok {
+		delete(w.unserved, fid)
 		return ps, changes, resync, true
 	}
+	stamp := upTo.StudyVersions[fid]
+	if tried, known := w.unserved[fid]; known && tried == stamp && w.healed != upTo.LT {
+		return nil, 0, false, false
+	}
+	if w.healed != upTo.LT {
+		w.healed = upTo.LT
+		w.view.healRow(upTo)
+		w.See(upTo)
+	}
+	if ps, changes, resync, ok = w.StudyWalk.Window(fid, after, upTo); !ok {
+		w.unserved[fid] = stamp
+	}
+	return ps, changes, resync, ok
+}
+
+func (v formView) healRow(e arialog.Entry[message.Message]) {
 	fb, ok := v.backend.(formdelta.Backend)
 	if !ok {
-		return nil, 0, false, false
+		return
 	}
 	log, err := v.backend.OpenFigIR(v.id)
 	if err != nil {
-		return nil, 0, false, false
-	}
-	e, ok := log.Lookup(upToLT)
-	if !ok {
-		return nil, 0, false, false
+		return
 	}
 	if err := formdelta.RecordDelivered(fb, v.id, log, e); err != nil {
-		return nil, 0, false, false
+		slog.Debug("study rows: a record's row is not written yet", "aria", v.id, "lt", e.LT, "err", err)
 	}
-	return b.StudyWindow(v.id, afterLT, upToLT, fid)
 }

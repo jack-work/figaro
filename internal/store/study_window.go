@@ -57,23 +57,13 @@ func (b *XwalBackend) studyStoodStill(ariaID string, from, to uint64, fid string
 const studyRowsPage = 256
 
 func StudyRowsBetween(log arialog.Log[[]json.RawMessage], after, upTo uint64) []arialog.Entry[[]json.RawMessage] {
-	tail, ok := log.PeekTail()
+	tail, ok := rowTail(log)
 	if !ok || tail.FigaroLT <= after {
 		return nil
 	}
-	lo, hi := uint64(1), tail.LT
-	for lo < hi {
-		mid := lo + (hi-lo)/2
-		page, _ := log.ReadPage(mid, 0, 1)
-		if len(page) == 0 || page[0].FigaroLT > after {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
 	var out []arialog.Entry[[]json.RawMessage]
 	reach := 1
-	for from := lo; from <= tail.LT; {
+	for from := firstStudyRowPast(log, tail, after); from <= tail.LT; {
 		page, _ := log.ReadPage(from, 0, reach)
 		if len(page) == 0 {
 			break

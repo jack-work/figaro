@@ -31,9 +31,7 @@ func (v returnView) PatchesBetween(after, upTo uint64) ([]message.Patch, error) 
 	return out, nil
 }
 
-func (v returnView) StudyWindow(after, upTo uint64, fid string) ([]message.Patch, int, bool, bool) {
-	return v.be.StudyWindow(v.id, after, upTo, fid)
-}
+func (v returnView) WalkStudies(after uint64) StudyWalk { return v.be.WalkStudyRows(v.id, after) }
 
 func returnBackend(t *testing.T) *store.XwalBackend {
 	t.Helper()

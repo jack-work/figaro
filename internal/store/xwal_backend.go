@@ -499,7 +499,7 @@ func (b *XwalBackend) StudySealedThrough(ariaID string) uint64 {
 	if err != nil {
 		return sealed
 	}
-	if tail, ok := log.PeekTail(); ok {
+	if tail, ok := rowTail(log); ok {
 		sealed = max(sealed, tail.FigaroLT)
 	}
 	return sealed

@@ -415,6 +415,18 @@ func (l *xwalLog[T]) tailEnds(n int) (oldest, newest arialog.Entry[T], ok bool) 
 	return oldest, newest, ok
 }
 
+func (l *xwalLog[T]) coordsAt(lt uint64) (at arialog.Entry[T], ok bool) {
+	_ = l.openOnce(func(xw *xwal.XWAL) error {
+		r, err := xw.ReadAt(l.channel, lt)
+		if err != nil {
+			return nil
+		}
+		at, ok = recordCoords[T](r), true
+		return nil
+	})
+	return at, ok
+}
+
 func recordCoords[T any](r xwal.Record) arialog.Entry[T] {
 	return arialog.Entry[T]{LT: r.ChannelLT, FigaroLT: r.MainLT}
 }
@@ -439,14 +451,22 @@ func (l *xwalLog[T]) Lookup(figaroLT uint64) (arialog.Entry[T], bool) {
 		if first == 0 || last < first {
 			return nil
 		}
-		for lt := first; lt <= last; lt++ {
-			rr, rerr := xw.ReadAt(l.channel, lt)
-			if rerr != nil {
-				continue
+		for lo, hi := first, last; lo <= hi; {
+			mid := lo + (hi-lo)/2
+			at := mid
+			rr, rerr := xw.ReadAt(l.channel, at)
+			for rerr != nil && at < hi {
+				at++
+				rr, rerr = xw.ReadAt(l.channel, at)
 			}
-			if rr.MainLT == figaroLT {
+			switch {
+			case rerr != nil || rr.MainLT > figaroLT:
+				hi = mid - 1
+			case rr.MainLT < figaroLT:
+				lo = at + 1
+			default:
 				rec, hit = rr, true
-				return nil
+				hi = mid - 1
 			}
 		}
 		return nil
