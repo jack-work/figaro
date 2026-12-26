@@ -1,9 +1,14 @@
 package angelus
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -27,8 +32,35 @@ func foldRig(t *testing.T, files map[string]string) (*handlers, string) {
 	return &handlers{angelus: &Angelus{Backend: backend}, config: loaded, outfitter: ofit}, dir
 }
 
+type unreadVersion struct{ *store.XwalBackend }
+
+func (unreadVersion) FormVersion(string) (uint64, error) {
+	return 0, errors.New("the version cannot be read")
+}
+
+type unreadToldCount struct {
+	slog.Handler
+	told *atomic.Int32
+}
+
+func (c unreadToldCount) Handle(_ context.Context, r slog.Record) error {
+	if strings.HasPrefix(r.Message, "the default form cannot be read") {
+		c.told.Add(1)
+	}
+	return nil
+}
+
+func countUnreadTold(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	old, told := slog.Default(), &atomic.Int32{}
+	slog.SetDefault(slog.New(unreadToldCount{slog.NewTextHandler(os.Stderr, nil), told}))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return told
+}
+
 // Defends a flag set while a birth is under way: the birth folded the files
-// before the reload, so what it saves must not read as up to date.
+// before the reload, so what it saves must not read as up to date. A flagged
+// form whose version cannot be read is told once and another is minted.
 func TestAFormSavedFromAFoldOlderThanAReloadStaysFlagged(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("testdata", "default_form_refresh.json"))
 	if err != nil {
@@ -40,7 +72,9 @@ func TestAFormSavedFromAFoldOlderThanAReloadStaysFlagged(t *testing.T) {
 			Name     string `json:"name"`
 			Record   string `json:"record"`
 			Fold     string `json:"fold"`
+			WantForm string `json:"want_form"`
 			WantFlag bool   `json:"want_flag"`
+			WantTold int32  `json:"want_told"`
 		} `json:"folds"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
@@ -49,13 +83,14 @@ func TestAFormSavedFromAFoldOlderThanAReloadStaysFlagged(t *testing.T) {
 	for _, c := range fx.Folds {
 		t.Run(c.Name, func(t *testing.T) {
 			h, dir := foldRig(t, fx.Before)
-			backend, ofit := h.angelus.Backend, h.outfitter
+			backend, ofit, first := h.angelus.Backend, h.outfitter, ""
+			told := countUnreadTold(t)
 			fold, err := h.dressDefault()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.Record == "flagged" {
-				if _, err := h.ensureDefaultForm(backend, fold, "house"); err != nil {
+			if strings.HasPrefix(c.Record, "flagged") {
+				if first, err = h.ensureDefaultForm(backend, fold, "house"); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := h.flagDefaultForm(); err != nil {
@@ -72,8 +107,18 @@ func TestAFormSavedFromAFoldOlderThanAReloadStaysFlagged(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := h.ensureDefaultForm(backend, fold, "house"); err != nil {
+			if c.Record == "flagged, version unread" {
+				backend = unreadVersion{backend.(*store.XwalBackend)}
+			}
+			id, err := h.ensureDefaultForm(backend, fold, "house")
+			if err != nil {
 				t.Fatal(err)
+			}
+			if got := map[bool]string{true: "same", false: "another"}[id == first]; first != "" && got != c.WantForm {
+				t.Fatalf("born under %s form, want %s", got, c.WantForm)
+			}
+			if got := told.Load(); got != c.WantTold {
+				t.Fatalf("the unread form was told %d times, want %d", got, c.WantTold)
 			}
 			rec, err := backend.LoadDefaultForm()
 			if err != nil {

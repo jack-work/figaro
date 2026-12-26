@@ -63,9 +63,6 @@ func (h *handlers) birthParent(backend store.Backend, closure form.Patch, outfit
 	return id, nil
 }
 
-// ensureDefaultForm reuses a clean record without comparison: reusing the
-// same node is what shares the rendered prompt prefix. A dirty record is
-// re-hashed and reminted only when the files changed.
 func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patch, outfitName string) (string, error) {
 	rec, err := backend.LoadDefaultForm()
 	if err != nil {
@@ -86,7 +83,10 @@ func (h *handlers) ensureDefaultForm(backend store.Backend, stumpPatch form.Patc
 		return "", fmt.Errorf("default form hash: %w", err)
 	}
 	if rec != nil && rec.Dirty && rec.BirthHash == hash {
-		if v, verr := backend.FormVersion(rec.FormID); verr == nil && v == rec.BirthVersion {
+		v, err := backend.FormVersion(rec.FormID)
+		if err != nil {
+			slog.Warn("the default form cannot be read; this birth mints another", "form", rec.FormID, "err", err)
+		} else if v == rec.BirthVersion {
 			rec.Dirty = false
 			if err := backend.SaveDefaultForm(rec); err != nil {
 				return "", err

@@ -92,7 +92,8 @@
   "folds": [
     {"name": "a first mint from the files as they are", "record": "none", "fold": "current", "want_flag": false},
     {"name": "a first mint from files reloaded since the fold", "record": "none", "fold": "before the reload", "want_flag": true},
-    {"name": "a flagged form compared with the files as they are", "record": "flagged", "fold": "current", "want_flag": false},
-    {"name": "a flagged form compared with files reloaded since the fold", "record": "flagged", "fold": "before the reload", "want_flag": true}
+    {"name": "a flagged form compared with the files as they are", "record": "flagged", "fold": "current", "want_form": "same", "want_flag": false},
+    {"name": "a flagged form compared with files reloaded since the fold", "record": "flagged", "fold": "before the reload", "want_form": "same", "want_flag": true},
+    {"name": "a flagged form whose version cannot be read", "record": "flagged, version unread", "fold": "current", "want_form": "another", "want_flag": false, "want_told": 1}
   ]
 }
