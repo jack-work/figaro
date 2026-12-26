@@ -150,6 +150,13 @@ func tailFrameTS(dir string, codec segment.SegmentCodec) int64 {
 
 func (x *XWAL) stampTS() int64 {
 	x.ensureHydrated()
+	if x.cfg.KeepNodeTimes {
+		ts := x.lastTS.Load()
+		if ts == 0 && x.cfg.probeTS != nil {
+			ts = x.cfg.probeTS(x.key)
+		}
+		return ts
+	}
 	ts := x.nowMS()
 	for {
 		cur := x.lastTS.Load()

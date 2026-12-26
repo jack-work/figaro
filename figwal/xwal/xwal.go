@@ -72,9 +72,10 @@ type Config struct {
 	SegmentSize       int64
 	MaxUnflushedBytes int64
 	// Genesis is the root trunk's first main entry; used only at creation.
-	Genesis     []byte
-	MintTrunkID func(kind string, taken func(prefix string) bool) string
-	Derived     func(channel string) bool
+	Genesis       []byte
+	MintTrunkID   func(kind string, taken func(prefix string) bool) string
+	Derived       func(channel string) bool
+	KeepNodeTimes bool
 	// ParentOf resolves a flat node's logical parent. Empty means none.
 	ParentOf func(node string) string
 	// probeTS reads a node's newest record timestamp from its segment files

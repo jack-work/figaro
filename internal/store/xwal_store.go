@@ -402,7 +402,9 @@ func openXwalStore(root string, segmentSize int, runnersCopy bool) (*XwalStore, 
 	if err := CheckStoreGeneration(root); err != nil {
 		return nil, err
 	}
-	st, err := xwal.OpenStore(root, storeOptions(segmentSize))
+	options := storeOptions(segmentSize)
+	options.KeepNodeTimes = runnersCopy
+	st, err := xwal.OpenStore(root, options)
 	if err != nil {
 		return nil, err
 	}

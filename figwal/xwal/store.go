@@ -30,6 +30,8 @@ type StoreOptions struct {
 	MintTrunkID func(kind string, taken func(prefix string) bool) string
 	Progress    func()
 	Derived     func(channel string) bool
+
+	KeepNodeTimes bool
 }
 
 type Store struct {
@@ -303,6 +305,7 @@ func (o StoreOptions) config() Config {
 		MintTrunkID:       o.MintTrunkID,
 		progress:          o.Progress,
 		Derived:           o.Derived,
+		KeepNodeTimes:     o.KeepNodeTimes,
 	}
 	opaque, unkeyed := nameSet(o.Opaque), nameSet(o.Unkeyed)
 	seen := map[string]bool{o.Main: true}
