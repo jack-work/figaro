@@ -125,3 +125,52 @@ func TestABigOlderValueHidesNoLaterKey(t *testing.T) {
 	s.set("a", `"`+big+`"`, "z", `3`)
 	s.requireTold(`{"changes":2,"set":{"a":` + string(mustJSON(`"`+big[:2047]+"…")) + `,"z":3},"version":N}`)
 }
+
+func TestAWindowTheModelsRecordClosedIsReadFromItsRow(t *testing.T) {
+	s := studyLive(t, map[string]string{"goal": `"a"`}, nil)
+	s.set("goal", `"b"`, "goal", `"c"`)
+	s.modelSpeaks()
+	e := returnRecord(t, s.be, s.w, nil)
+	log, err := s.be.OpenFigIR(s.w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := uint64(0)
+	for _, r := range log.Read() {
+		if r.Payload.Study != nil {
+			from = r.LT
+		}
+	}
+	ps, changes, _, ok := s.be.StudyWindow(s.w, from, e.LT, s.a)
+	if !ok || len(ps) != 1 || changes != 2 {
+		t.Fatalf("the row at the model's record is passed by: served %v, %d patches, %d changes", ok, len(ps), changes)
+	}
+	quiet := returnRecord(t, s.be, s.w, nil)
+	if ps, _, _, ok := s.be.StudyWindow(s.w, e.LT, quiet.LT, s.a); !ok || len(ps) != 0 {
+		t.Fatalf("a window in which nothing changed: served %v, %d patches", ok, len(ps))
+	}
+}
+
+func TestAForkReadsTheWindowItsParentsRowClosed(t *testing.T) {
+	s := studyLive(t, map[string]string{"goal": `"a"`}, nil)
+	began := newestLT(t, s.be, s.w)
+	s.set("goal", `"b"`, "goal", `"c"`)
+	s.modelSpeaks()
+	atTheParent := newestLT(t, s.be, s.w)
+	child, _, err := s.be.ForkWith(s.w, 0, returnPatch(map[string]string{"mantra": `"child"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.be.SetObservedForms(child, []string{s.a})
+	e := returnRecord(t, s.be, child, nil)
+	if e.LT <= atTheParent {
+		t.Fatalf("the child's record stands at %d, its parent's row at %d", e.LT, atTheParent)
+	}
+	ps, changes, _, ok := s.be.StudyWindow(child, began, e.LT, s.a)
+	if !ok || len(ps) != 1 || changes != 2 {
+		t.Fatalf("the parent's row is passed by: served %v, %d patches, %d changes", ok, len(ps), changes)
+	}
+	s.w = child
+	s.set("goal", `"d"`)
+	s.requireTold(`{"changes":1,"set":{"goal":"d"},"version":N}`)
+}

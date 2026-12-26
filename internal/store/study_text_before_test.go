@@ -872,6 +872,31 @@ func TestOldRemindersReadAsBeforeOverAnyHistory(t *testing.T) {
 	}
 }
 
+func TestRowsServeAWindowTheModelsRecordClosed(t *testing.T) {
+	got := textsOfConverted(t, map[string]json.RawMessage{"goal": text("a")}, nil, []studiedTurn{
+		{byTheModel: changesOf{setTo("goal", "b"), setTo("goal", "c")}},
+		{},
+	})
+	got.requireAsBefore(t)
+	got.requireText(t, 1, `{"changes":2,"set":{"goal":"c"},"version":N}`)
+	got.requireText(t, 2, "")
+	log, err := got.backend.OpenFigIR(got.aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inputs []uint64
+	for _, e := range log.Read() {
+		if e.Payload.Role == message.RoleInput && len(e.StudyVersions) > 0 {
+			inputs = append(inputs, e.LT)
+		}
+	}
+	for i := 1; i < len(inputs); i++ {
+		if _, _, _, ok := got.backend.StudyWindow(got.aria, inputs[i-1], inputs[i], got.source); !ok {
+			t.Errorf("the window up to record %d is not served from the rows", inputs[i])
+		}
+	}
+}
+
 func TestTheRowsOfAFigaroHoldNothingNewForItsReaders(t *testing.T) {
 	got := textsOfConverted(t, map[string]json.RawMessage{"goal": text("a")}, nil, []studiedTurn{
 		{changes: changesOf{setTo("goal", "b"), setTo("note", "n")}},

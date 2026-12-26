@@ -13,7 +13,11 @@ func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string)
 		return nil, 0, false, false
 	}
 	rows := StudyRowsBetween(log, after, upTo)
-	if len(rows) == 0 || rows[len(rows)-1].FigaroLT != upTo {
+	last := after
+	if len(rows) > 0 {
+		last = rows[len(rows)-1].FigaroLT
+	}
+	if last != upTo && !b.studyStoodStill(ariaID, last, upTo, fid) {
 		return nil, 0, false, false
 	}
 	var w studyFold
@@ -28,6 +32,26 @@ func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string)
 		w.row(row, fid)
 	}
 	return w.patches(), w.count.Changes, w.resync, true
+}
+
+func (b *XwalBackend) studyStoodStill(ariaID string, from, to uint64, fid string) bool {
+	if from == 0 {
+		return false
+	}
+	h, err := b.handle(ariaID)
+	if err != nil {
+		return false
+	}
+	then, ok := h.ir.Lookup(from)
+	if !ok {
+		return false
+	}
+	now, ok := h.ir.Lookup(to)
+	if !ok {
+		return false
+	}
+	at, stood := then.StudyVersions[fid]
+	return stood && at == now.StudyVersions[fid]
 }
 
 const studyRowsPage = 256
