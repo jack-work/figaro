@@ -94,6 +94,12 @@ func collectGlobLeaves(tree map[string]json.RawMessage, prefix []string, out *[]
 }
 
 func StudyKeys(snap KeyGetter, sourceFormID string) []string {
+	if raw, ok := snap.Get(StudyKeysKey + "." + sourceFormID); ok {
+		var listed []string
+		if json.Unmarshal(raw, &listed) == nil {
+			return NormalizeStudyKeys(listed)
+		}
+	}
 	globs := StudyGlobs(snap, sourceFormID)
 	if slices.Contains(globs, WholeFormGlob) {
 		return nil
