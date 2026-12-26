@@ -1,9 +1,14 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -69,6 +74,7 @@ func pendingFormMigrations(f schemaFile) []FormMigration {
 
 type formMigrated struct {
 	changed bool
+	version uint64
 	notes   []string
 }
 
@@ -111,6 +117,15 @@ func (b *XwalBackend) runFormMigrationsAtOpen() error {
 			slog.Warn("form migration left a form as it was", "node", ids[i], "note", n)
 		}
 	}
+	written := map[string]uint64{}
+	for i, r := range results {
+		if r.changed {
+			written[ids[i]] = r.version
+		}
+	}
+	if err := b.recordMigrated(written); err != nil {
+		return err
+	}
 	if f, err = readSchema(b.root); err != nil {
 		return err
 	}
@@ -125,6 +140,35 @@ func (b *XwalBackend) runFormMigrationsAtOpen() error {
 	slog.Info("form migrations applied", "root", b.root, "names", names, "forms", len(ids),
 		"changed", changed, "ms", time.Since(start).Milliseconds())
 	return nil
+}
+
+func migratedPath(root string) string { return filepath.Join(root, "form_migrated.json") }
+
+func (b *XwalBackend) recordMigrated(written map[string]uint64) error {
+	if len(written) == 0 {
+		return nil
+	}
+	held := readMigrated(b.root)
+	maps.Copy(held, written)
+	return writeJSONSynced(migratedPath(b.root), held)
+}
+
+func (b *XwalBackend) loadMigrated() error {
+	b.migratedAt = readMigrated(b.root)
+	return nil
+}
+
+func readMigrated(root string) map[string]uint64 {
+	held := map[string]uint64{}
+	raw, err := os.ReadFile(migratedPath(root))
+	if err == nil {
+		err = json.Unmarshal(raw, &held)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("what the form migrations wrote is not known; studiers may be told of it", "root", root, "err", err)
+		return map[string]uint64{}
+	}
+	return held
 }
 
 func (b *XwalBackend) migrateOneForm(id, kind string, pending []FormMigration) (formMigrated, error) {
@@ -153,12 +197,13 @@ func (b *XwalBackend) migrateOneForm(id, kind string, pending []FormMigration) (
 	if p.IsIdentity() {
 		return r, nil
 	}
-	if _, _, err := f.applyRename(p); errors.Is(err, ErrFormSealed) {
+	version, _, err := f.applyRename(p)
+	if errors.Is(err, ErrFormSealed) {
 		r.notes = append(r.notes, "not written: "+err.Error())
 		return r, nil
 	} else if err != nil {
 		return r, fmt.Errorf("%w: %w", errNotWritten, err)
 	}
-	r.changed = true
+	r.changed, r.version = true, version
 	return r, nil
 }

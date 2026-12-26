@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -294,4 +295,111 @@ func TestAMigrationOfAStoreThatCannotBeReadStopsTheOpen(t *testing.T) {
 	if passOver("row", w, err) == nil {
 		t.Fatalf("a form the store could not open is noted as one damaged form (%v), and the step is written down as done", err)
 	}
+}
+
+// Who studies a figaro's board is not told what a migration writes there, now
+// or after the next start, and is told a true change that follows at once.
+func TestNobodyIsToldWhatAFormMigrationWrites(t *testing.T) {
+	root := t.TempDir()
+	be := openStore(t, root)
+	src, _, err := be.CreateForm("", setPatch(map[string]string{"brief": "b"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	board := newWatchers(t, be, 1)[0]
+	list, _ := json.Marshal([]string{src})
+	at, err := be.ApplyFormPrivileged(board, form.Build(form.Snapshot{}, map[string]json.RawMessage{StudiesKey: list}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := be.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, err := readSchema(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Applied = slices.DeleteFunc(f.Applied, func(n string) bool { return n == "studies-keyed" })
+	if err := writeSchema(root, f); err != nil {
+		t.Fatal(err)
+	}
+	told := func(be *XwalBackend) []string {
+		t.Helper()
+		s, err := be.Studied(board)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Version() <= at {
+			t.Fatalf("the board stands at %d, no migration wrote behind %d", s.Version(), at)
+		}
+		ps, err := s.PatchesBetween(at, s.Version())
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys := []string{}
+		for _, p := range ps {
+			for _, e := range p.Patch.Entries() {
+				keys = append(keys, e.Key)
+			}
+		}
+		return keys
+	}
+
+	be = openStore(t, root)
+	if got := told(be); len(got) != 0 {
+		t.Errorf("behind the migration a studier is told %v", got)
+	}
+	if _, err := be.ApplyForm(board, setPatch(map[string]string{"mantra": "on"})); err != nil {
+		t.Fatal(err)
+	}
+	if got := told(be); !slices.Equal(got, []string{"mantra"}) {
+		t.Errorf("after a true change a studier is told %v", got)
+	}
+	if err := be.Close(); err != nil {
+		t.Fatal(err)
+	}
+	be = openStore(t, root)
+	defer be.Close()
+	if got := told(be); !slices.Equal(got, []string{"mantra"}) {
+		t.Errorf("after the next start a studier is told %v", got)
+	}
+}
+
+// What a migration wrote is known by the version this node wrote down, and even
+// there only the keys it reshapes are left out: no name a caller gives itself,
+// no patch and no record from another node can write unheard.
+func TestNoRecordFromOutsideIsUnheard(t *testing.T) {
+	root := t.TempDir()
+	be := openStore(t, root)
+	src, at, err := be.CreateForm("", setPatch(map[string]string{"brief": "b"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origins := []Origin{SystemPrincipal("form-migration"), SystemPrincipal("migrated"), {Principal: "migrated", Client: "migrated", Seq: 1, Aria: "migrated", Roles: []string{"migrated"}}}
+	for i, origin := range origins {
+		patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{"migrated": json.RawMessage(strconv.Itoa(i)), "rename": json.RawMessage("true")}, nil)
+		if _, err := be.ApplyFormWrite(src, FormWrite{Patch: patch, Origin: origin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	heard := func(be *XwalBackend, want int, when string) {
+		t.Helper()
+		s, err := be.Studied(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ps, err := s.PatchesBetween(at, s.Version()); err != nil || len(ps) != want {
+			t.Fatalf("%s a studier hears %d of %d writes: %v", when, len(ps), want, err)
+		}
+	}
+	heard(be, len(origins), "here")
+	if err := be.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONSynced(migratedPath(root), map[string]uint64{src: at + 1}); err != nil {
+		t.Fatal(err)
+	}
+	be = openStore(t, root)
+	defer be.Close()
+	heard(be, len(origins), "a true change at the very version of a migration:")
 }

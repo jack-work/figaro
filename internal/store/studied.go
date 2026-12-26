@@ -11,13 +11,14 @@ import (
 )
 
 type Studied struct {
-	id   string
-	form func() (*Form, error)
+	id       string
+	form     func() (*Form, error)
+	migrated uint64
 }
 
 func (b *XwalBackend) Studied(sourceFormID string) (*Studied, error) {
 	if _, err := b.form(sourceFormID); err == nil {
-		return &Studied{id: sourceFormID, form: func() (*Form, error) { return b.form(sourceFormID) }}, nil
+		return &Studied{id: sourceFormID, migrated: b.migratedAt[sourceFormID], form: func() (*Form, error) { return b.form(sourceFormID) }}, nil
 	} else if f, ok := b.legacyHusk(sourceFormID); ok {
 		return &Studied{id: sourceFormID, form: func() (*Form, error) { return f, nil }}, nil
 	} else {
@@ -55,7 +56,11 @@ func (s *Studied) PatchesBetween(after, upTo uint64) ([]VersionedPatch, error) {
 	}
 	out := make([]VersionedPatch, 0, len(ps))
 	for _, vp := range ps {
-		if p := studyPatch(vp.Patch); !p.IsIdentity() {
+		p := studyPatch(vp.Patch)
+		if s.migrated > 0 && vp.Version == s.migrated {
+			p = p.Without(reshapedByMigration)
+		}
+		if !p.IsIdentity() {
 			out = append(out, VersionedPatch{Version: vp.Version, Patch: p})
 		}
 	}
@@ -84,6 +89,10 @@ func (s *Studied) StateAt(version uint64) (form.Snapshot, error) {
 		return form.Snapshot{}, err
 	}
 	return studyState(snap), nil
+}
+
+func reshapedByMigration(k string) bool {
+	return form.HarnessKey(k) || k == StudiesKey || strings.HasPrefix(k, StudiesKey+".")
 }
 
 func studyBookkeeping(k string) bool {

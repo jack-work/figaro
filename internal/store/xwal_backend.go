@@ -48,13 +48,14 @@ type XwalBackend struct {
 	roles         roleIndex
 	roleScanFault map[string]error
 
-	root  string
-	store *XwalStore
-	moves *Moves
-	mu    sync.Mutex
-	open  map[string]*ariaHandle
-	forms map[string]*Form
-	metas map[string]*metaCache
+	root       string
+	store      *XwalStore
+	migratedAt map[string]uint64
+	moves      *Moves
+	mu         sync.Mutex
+	open       map[string]*ariaHandle
+	forms      map[string]*Form
+	metas      map[string]*metaCache
 
 	modelsMu sync.Mutex
 	reserved map[string]*Form
@@ -255,6 +256,7 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 		{"opening the store: runtime names", b.migrateRuntimeNamesAtOpen},
 		{"opening the store: quotas", b.mirrorQuotasAtOpen},
 		{"opening the store: form migrations", b.runFormMigrationsAtOpen},
+		{"opening the store: what the migrations wrote", b.loadMigrated},
 		{"opening the store: folding librettos", b.foldLibrettosAtOpen},
 		{"opening the store: finishing sealed deletes", b.finishSealedDeletesAtOpen},
 		{"opening the store: reconciling folded studier sets", b.reconcileFoldedStudierSetsAtOpen},
