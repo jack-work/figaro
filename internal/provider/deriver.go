@@ -171,19 +171,19 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 	if carriesBlocks(msg) {
 		for fid, upTo := range entry.StudyVersions {
 			if windows, ok := d.form.(interface {
-				StudyWindow(uint64, uint64, string) ([]message.Patch, int, bool, bool)
+				StudyWindow(uint64, uint64, string) (ps []message.Patch, changes int, resync, ok bool)
 			}); ok {
-				if ps, elided, resync, cached := windows.StudyWindow(d.lastStudyLT[fid], entry.LT, fid); cached {
+				if ps, changes, resync, cached := windows.StudyWindow(d.lastStudyLT[fid], entry.LT, fid); cached {
 					if msg.StudyPatches == nil {
 						msg.StudyPatches = map[string][]message.Patch{}
 						msg.StudyAt = map[string]uint64{}
 					}
 					msg.StudyPatches[fid], msg.StudyAt[fid] = ps, upTo
-					if elided > 0 {
-						if msg.StudyElisions == nil {
-							msg.StudyElisions = map[string]int{}
+					if len(ps) > 0 {
+						if msg.StudyChanges == nil {
+							msg.StudyChanges = map[string]int{}
 						}
-						msg.StudyElisions[fid] = elided
+						msg.StudyChanges[fid] = changes
 					}
 					if resync {
 						if msg.StudyResync == nil {

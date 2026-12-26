@@ -145,6 +145,18 @@ func StudyKeyShown(key string, keys []string) bool {
 	return false
 }
 
+func TouchesStudyKeys(p Patch, keys []string) bool {
+	if len(keys) == 0 {
+		return true
+	}
+	for _, ent := range p.Entries() {
+		if StudyKeyShown(ent.Key, keys) {
+			return true
+		}
+	}
+	return false
+}
+
 func globShows(pattern, key string) bool {
 	segs := strings.Split(key, ".")
 	for i := len(segs); i > 0; i-- {

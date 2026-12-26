@@ -9,6 +9,7 @@ import (
 )
 
 func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []string, p form.Patch) {
+	supersede(deltas, fid, keys, p)
 	for _, ent := range p.Entries() {
 		k, v := ent.Key, ent.New
 		if ent.IsRemoval() {
@@ -41,6 +42,45 @@ func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []st
 	}
 }
 
+func supersede(deltas map[string]FormDelta, fid string, keys []string, p form.Patch) {
+	if len(deltas) == 0 {
+		return
+	}
+	touched := map[string]bool{}
+	for _, ent := range p.Entries() {
+		if form.StudyKeyShown(ent.Key, keys) {
+			touched[ent.Key] = true
+		}
+	}
+	for path, d := range deltas {
+		key, ok := strings.CutPrefix(path, fid+".")
+		if ok && !d.Superseded && UnderAny(key, touched) {
+			d.Superseded = true
+			deltas[path] = d
+		}
+	}
+}
+
+func UnderAny(key string, paths map[string]bool) bool {
+	for i := strings.LastIndexByte(key, '.'); i > 0; i = strings.LastIndexByte(key[:i], '.') {
+		if paths[key[:i]] {
+			return true
+		}
+	}
+	return false
+}
+
+func ParentsFirst(deltas map[string]FormDelta, fid string) []string {
+	var paths []string
+	for path, d := range deltas {
+		if d.Form == fid {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	return paths
+}
+
 func putStudy(deltas map[string]FormDelta, key string, d FormDelta) {
 	if prior, ok := deltas[key]; ok {
 		d.Prev = prior.Prev
@@ -49,36 +89,41 @@ func putStudy(deltas map[string]FormDelta, key string, d FormDelta) {
 }
 
 func BoundStudyDeltas(deltas map[string]FormDelta, limits form.DeltaLimits) map[string]FormDelta {
-	if limits.TotalBytes <= 0 || len(deltas) == 0 {
-		return deltas
+	forms := map[string]bool{}
+	for _, d := range deltas {
+		forms[d.Form] = true
 	}
-	byForm := map[string][]string{}
-	for k, d := range deltas {
-		if d.Event != FormDeleted && d.Event != FormElided {
-			byForm[d.Form] = append(byForm[d.Form], k)
-		}
-	}
-	for fid, keys := range byForm {
-		slices.Sort(keys)
-		spent, cut := 0, 0
-		var kind FormKind
-		for _, k := range keys {
-			d := deltas[k]
-			kind = d.Kind
-			size := len(k) + len(d.Value) + len(d.Prev)
-			if spent > 0 && spent+size > limits.TotalBytes {
-				delete(deltas, k)
-				cut++
-				continue
-			}
-			spent += size
-		}
-		if cut > 0 {
-			hint, _ := json.Marshal(form.ElisionHint(fid, cut))
-			deltas[fid+studyElidedSuffix] = FormDelta{Value: hint, Kind: kind, Event: FormElided, Form: fid, Count: cut}
-		}
+	for fid := range forms {
+		BoundStudyForm(deltas, fid, limits.TotalBytes)
 	}
 	return deltas
 }
 
-const studyElidedSuffix = ".…"
+func BoundStudyForm(deltas map[string]FormDelta, fid string, limit int) {
+	if limit <= 0 {
+		return
+	}
+	spent := 0
+	cut := 0
+	var kind FormKind
+	for _, k := range ParentsFirst(deltas, fid) {
+		d := deltas[k]
+		if d.Event == FormDeleted || d.Event == FormElided || d.Event == FormResync {
+			continue
+		}
+		kind = d.Kind
+		size := len(k) + len(d.Value) + len(d.Prev)
+		if spent > 0 && spent+size > limit {
+			delete(deltas, k)
+			cut++
+			continue
+		}
+		spent += size
+	}
+	if cut > 0 {
+		hint, _ := json.Marshal(form.ElisionHint(fid, cut))
+		deltas[fid+ElidedSuffix] = FormDelta{Value: hint, Kind: kind, Event: FormElided, Form: fid, Count: cut}
+	}
+}
+
+const ElidedSuffix = ".…"

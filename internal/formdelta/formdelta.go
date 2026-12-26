@@ -298,6 +298,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		advanced, readable := advances(entry, lastStudy), true
 		var sd map[string]livedoc.FormDelta
 		var resynced, lost, rebased, died map[string]bool
+		windows := map[string]store.StudyWindowTold{}
 		giveUp := heals && run.giveUpAt == entry.LT
 		before := wasGone
 		nowGone := map[string]bool{}
@@ -389,13 +390,18 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			for _, vp := range ps {
 				foldStudied(sd, fid, sf, keys, vp.Patch)
 			}
+			if heals && len(ps) > 0 {
+				windows[fid] = store.CountStudyChanges(ps, keys, func() (form.Snapshot, error) {
+					if prev == 0 {
+						return form.Snapshot{}, nil
+					}
+					return sf.src.StateAt(prev)
+				})
+			}
 		}
 
 		if len(rebased) > 0 {
 			advanced = true
-		}
-		if advanced {
-			sd = elide(sd, observer.limitsAt(entry.FormChannelVersion))
 		}
 		for fid := range resynced {
 			if sd == nil {
@@ -421,7 +427,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 					foldErr = errors.Join(foldErr, err)
 				}
 			}
-			if err := rows.put(entry.LT, sd); err != nil {
+			if err := rows.put(entry.LT, sd, windows, observer.limitsAt(entry.FormChannelVersion)); err != nil {
 				foldErr = errors.Join(foldErr, err)
 				stopRows = true
 			} else {
@@ -446,7 +452,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			}
 		}
 		if len(sd) > 0 {
-			deltas = merge(deltas, sd)
+			deltas = merge(deltas, livedoc.BoundStudyDeltas(sd, observer.limitsAt(entry.FormChannelVersion)))
 		}
 		if fid, ok := StudyEnded(entry); ok {
 			delete(lastStudy, fid)
@@ -768,29 +774,27 @@ func (r studyRows) get(lt uint64) (map[string]livedoc.FormDelta, bool) {
 	if !ok || len(payload) != 1 {
 		return nil, false
 	}
-	var d map[string]livedoc.FormDelta
-	if json.Unmarshal(payload[0], &d) != nil {
+	row, err := store.DecodeStudyRow(payload[0])
+	if err != nil {
 		return nil, false
 	}
-	return d, true
+	return row.Shown(), true
 }
 
-func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta) error {
+func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta, windows map[string]store.StudyWindowTold, limits form.DeltaLimits) error {
 	if r.b == nil {
 		return nil
 	}
-	raw, err := json.Marshal(d)
+	for fid, w := range windows {
+		w.Limit = limits.TotalBytes
+		windows[fid] = w
+	}
+	raw, err := store.EncodeStudyRow(d, windows)
 	if err != nil {
 		return err
 	}
 	return r.b.PutStudyRow(r.aria, lt, raw)
 }
-
-func elide(deltas map[string]livedoc.FormDelta, limits form.DeltaLimits) map[string]livedoc.FormDelta {
-	return livedoc.BoundStudyDeltas(deltas, limits)
-}
-
-const elidedSuffix = ".…"
 
 const resyncSuffix = ".⟳"
 
@@ -838,12 +842,13 @@ func deliveredView(b Backend, ariaID, fid string, beforeLT uint64) (form.Snapsho
 		if len(row.Payload) != 1 {
 			continue
 		}
-		var ds map[string]livedoc.FormDelta
-		if json.Unmarshal(row.Payload[0], &ds) != nil {
+		told, err := store.DecodeStudyRow(row.Payload[0])
+		if err != nil {
 			return form.Snapshot{}, false
 		}
-		for path, d := range ds {
-			if d.Form != fid {
+		for _, path := range livedoc.ParentsFirst(told.Deltas, fid) {
+			d := told.Deltas[path]
+			if d.Superseded {
 				continue
 			}
 			key := strings.TrimPrefix(path, fid+".")

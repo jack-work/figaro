@@ -157,6 +157,8 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 			return rep, fmt.Errorf("legacy UI %s LT %d: bound form: %w", id, r.lt, err)
 		}
 		deltas := map[string]livedoc.FormDelta{}
+		windows := map[string]StudyWindowTold{}
+		limits := form.ReadDeltaLimits(bound)
 		for source, upTo := range r.stamped {
 			after := prev[source]
 			if swept[source] || upTo <= after {
@@ -179,12 +181,15 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 			if f.Read().Snapshot.Has("target-aria") {
 				kind = livedoc.FormRole
 			}
+			keys := form.StudyKeys(bound, source)
 			for _, vp := range ps {
-				livedoc.FoldStudy(deltas, source, kind, form.StudyKeys(bound, source), studyPatch(vp.Patch))
+				livedoc.FoldStudy(deltas, source, kind, keys, studyPatch(vp.Patch))
 			}
+			w := countLegacyWindow(f, after, upTo, keys, ps)
+			w.Limit = limits.TotalBytes
+			windows[source] = w
 		}
-		deltas = livedoc.BoundStudyDeltas(deltas, form.ReadDeltaLimits(bound))
-		raw, err := json.Marshal(deltas)
+		raw, err := EncodeStudyRow(deltas, windows)
 		if err != nil {
 			return rep, err
 		}
@@ -217,6 +222,25 @@ func legacyWindow(f *Form, after, upTo uint64) ([]VersionedPatch, error) {
 		return []VersionedPatch{{Version: upTo, Patch: snap.Diff(form.Snapshot{})}}, nil
 	}
 	return f.PatchesBetween(after, upTo)
+}
+
+func countLegacyWindow(f *Form, after, upTo uint64, keys []string, shown []VersionedPatch) StudyWindowTold {
+	ps := shown
+	if after == 0 {
+		if all, err := f.PatchesBetween(0, upTo); err == nil {
+			ps = all
+		}
+	}
+	told := make([]VersionedPatch, 0, len(ps))
+	for _, vp := range ps {
+		told = append(told, VersionedPatch{Version: vp.Version, Patch: studyPatch(vp.Patch)})
+	}
+	return CountStudyChanges(told, keys, func() (form.Snapshot, error) {
+		if after == 0 {
+			return form.Snapshot{}, nil
+		}
+		return f.StateAt(after)
+	})
 }
 
 func (b *XwalBackend) closeLegacyReaders() {

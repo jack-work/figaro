@@ -46,9 +46,6 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				if note, ok := fold["elided"]; ok {
 					body["elided"] = note
 				}
-				if n := msg.StudyElisions[msg.Study.FormID]; n > 0 {
-					body["elided"] = form.ElisionHint(msg.Study.FormID, n)
-				}
 				begun = msg.Study.FormID
 			}
 		}
@@ -65,11 +62,8 @@ func StudyReminderTexts(msg message.Message, bound form.Snapshot) []string {
 				continue // its state rode the mark
 			}
 			body := studyFold(fid, msg.StudyPatches[fid], form.StudyKeys(declared, fid), limits)
-			if n := msg.StudyElisions[fid]; n > 0 {
-				if body == nil {
-					body = map[string]any{}
-				}
-				body["elided"] = form.ElisionHint(fid, n)
+			if n, ok := msg.StudyChanges[fid]; ok && body != nil {
+				body["changes"] = n
 			}
 			if msg.StudyResync[fid] {
 				if body == nil {
@@ -109,7 +103,7 @@ func studyFold(fid string, patches []message.Patch, keys []string, limits form.D
 		if p.IsIdentity() {
 			continue
 		}
-		if len(keys) == 0 || touchesShown(p, keys) {
+		if form.TouchesStudyKeys(p, keys) {
 			changes++
 		}
 		for _, ent := range p.Entries() {
@@ -191,13 +185,4 @@ func studyFold(fid string, patches []message.Patch, keys []string, limits form.D
 		body["removed"] = keys
 	}
 	return body
-}
-
-func touchesShown(p message.Patch, keys []string) bool {
-	for _, ent := range p.Entries() {
-		if form.StudyKeyShown(ent.Key, keys) {
-			return true
-		}
-	}
-	return false
 }

@@ -271,7 +271,11 @@ func convertStudies(t *testing.T, studied ...studiedSource) (got, want []string,
 	}
 	got = make([]string, len(rows))
 	for i, row := range rows {
-		got[i] = string(row.Payload[0])
+		var shown map[string]livedoc.FormDelta
+		if err := json.Unmarshal(row.Payload[0], &shown); err != nil {
+			t.Fatal(err)
+		}
+		got[i] = asJSON(shown)
 	}
 	return got, want, olds
 }

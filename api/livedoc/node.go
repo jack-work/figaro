@@ -64,6 +64,8 @@ type FormDelta struct {
 	Event FormEvent       `json:"event,omitempty"`
 	Form  string          `json:"form"` // the id, unsplit
 	Count int             `json:"count,omitempty"`
+
+	Superseded bool `json:"-"`
 }
 
 // Node: only the fields for its Type are meaningful. Markdown and Output are

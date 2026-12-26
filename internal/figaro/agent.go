@@ -1438,15 +1438,15 @@ func StudyAccessorsFor(backend store.Backend, ariaID string) map[string]provider
 	return studyAccessors(backend, StudiesFromSnapshot(snap))
 }
 
-func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) ([]message.Patch, int, bool, bool) {
+func (v formView) StudyWindow(afterLT, upToLT uint64, fid string) (ps []message.Patch, changes int, resync, ok bool) {
 	b, ok := v.backend.(interface {
-		StudyWindow(string, uint64, uint64, string) ([]message.Patch, int, bool, bool)
+		StudyWindow(string, uint64, uint64, string) (ps []message.Patch, changes int, resync, ok bool)
 	})
 	if !ok {
 		return nil, 0, false, false
 	}
-	if ps, elided, resync, cached := b.StudyWindow(v.id, afterLT, upToLT, fid); cached {
-		return ps, elided, resync, true
+	if ps, changes, resync, cached := b.StudyWindow(v.id, afterLT, upToLT, fid); cached {
+		return ps, changes, resync, true
 	}
 	fb, ok := v.backend.(formdelta.Backend)
 	if !ok {
