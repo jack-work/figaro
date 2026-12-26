@@ -428,10 +428,14 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 					foldErr = errors.Join(foldErr, err)
 				}
 			}
-			if err := rows.put(entry.LT, sd, windows, observer.limitsAt(entry.FormChannelVersion)); err != nil {
+			err := rows.put(entry.LT, sd, windows, observer.limitsAt(entry.FormChannelVersion))
+			switch {
+			case errors.Is(err, store.ErrStudyRowBehind):
+				slog.Warn("study rows: a record stays without its row, a later one has its own", "aria", ariaID, "lt", entry.LT)
+			case err != nil:
 				foldErr = errors.Join(foldErr, err)
 				stopRows = true
-			} else {
+			default:
 				for fid := range rebased {
 					if err := markRebase(fid, false); err != nil {
 						foldErr = errors.Join(foldErr, err)
