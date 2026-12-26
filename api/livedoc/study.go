@@ -104,7 +104,7 @@ func BoundStudyForm(deltas map[string]FormDelta, fid string, limit int) {
 		return
 	}
 	spent := 0
-	cut := 0
+	var cut []string
 	var kind FormKind
 	for _, k := range ParentsFirst(deltas, fid) {
 		d := deltas[k]
@@ -115,15 +115,19 @@ func BoundStudyForm(deltas map[string]FormDelta, fid string, limit int) {
 		size := len(k) + len(d.Value) + len(d.Prev)
 		if spent > 0 && spent+size > limit {
 			delete(deltas, k)
-			cut++
+			cut = append(cut, strings.TrimPrefix(k, fid+"."))
 			continue
 		}
 		spent += size
 	}
-	if cut > 0 {
-		hint, _ := json.Marshal(form.ElisionHint(fid, cut))
-		deltas[fid+ElidedSuffix] = FormDelta{Value: hint, Kind: kind, Event: FormElided, Form: fid, Count: cut}
+	if len(cut) > 0 {
+		deltas[fid+ElidedSuffix] = Elided(fid, kind, cut)
 	}
+}
+
+func Elided(fid string, kind FormKind, cut []string) FormDelta {
+	hint, _ := json.Marshal(form.ElisionHint(fid, len(cut)))
+	return FormDelta{Value: hint, Kind: kind, Event: FormElided, Form: fid, Count: len(cut), Cut: cut}
 }
 
 const ElidedSuffix = ".…"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -680,10 +681,67 @@ func merge(into, from map[string]livedoc.FormDelta) map[string]livedoc.FormDelta
 	if into == nil {
 		into = make(map[string]livedoc.FormDelta, len(from))
 	}
+	hidden := hiddenAfter(into, from)
 	for k, v := range from {
 		put(into, k, v)
 	}
+	for fid, cut := range hidden {
+		line := fid + livedoc.ElidedSuffix
+		if len(cut) == 0 {
+			delete(into, line)
+			continue
+		}
+		into[line] = livedoc.Elided(fid, into[line].Kind, slices.Sorted(maps.Keys(cut)))
+	}
 	return into
+}
+
+func hiddenAfter(into, from map[string]livedoc.FormDelta) map[string]map[string]bool {
+	earlier, hidden := namesCut(into), namesCut(from)
+	if len(earlier) == 0 && len(hidden) == 0 {
+		return nil
+	}
+	for path, d := range into {
+		key, ok := strings.CutPrefix(path, d.Form+".")
+		if _, again := from[path]; !ok || again || d.Event == livedoc.FormElided || d.Event == livedoc.FormResync {
+			continue
+		}
+		if names := hidden[d.Form]; names[key] || livedoc.UnderAny(key, names) {
+			delete(into, path)
+		}
+	}
+	for fid, names := range earlier {
+		later := maps.Clone(hidden[fid])
+		if later == nil {
+			later = map[string]bool{}
+			hidden[fid] = map[string]bool{}
+		}
+		for path, d := range from {
+			if key, ok := strings.CutPrefix(path, fid+"."); ok && d.Form == fid && d.Event != livedoc.FormElided && d.Event != livedoc.FormResync {
+				later[key] = true
+			}
+		}
+		for key := range names {
+			if !later[key] && !livedoc.UnderAny(key, later) {
+				hidden[fid][key] = true
+			}
+		}
+	}
+	return hidden
+}
+
+func namesCut(deltas map[string]livedoc.FormDelta) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, d := range deltas {
+		if len(d.Cut) == 0 {
+			continue
+		}
+		out[d.Form] = map[string]bool{}
+		for _, key := range d.Cut {
+			out[d.Form][key] = true
+		}
+	}
+	return out
 }
 
 func put(deltas map[string]livedoc.FormDelta, key string, d livedoc.FormDelta) {

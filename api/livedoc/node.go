@@ -65,7 +65,8 @@ type FormDelta struct {
 	Form  string          `json:"form"` // the id, unsplit
 	Count int             `json:"count,omitempty"`
 
-	Superseded bool `json:"-"`
+	Superseded bool     `json:"-"`
+	Cut        []string `json:"-"`
 }
 
 // Node: only the fields for its Type are meaningful. Markdown and Output are
