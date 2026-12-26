@@ -294,6 +294,16 @@ func TestADroppedStudyIsToldAsItWasThen(t *testing.T) {
 	s.be.SetObservedForms(s.w, nil)
 	ended := returnRecord(t, s.be, s.w, &message.StudyMark{FormID: s.a}).LT
 	s.set("goal", `"c"`)
+	drop := func(key string) {
+		snap, err := s.be.FormState(s.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.be.ApplyForm(s.a, form.Build(snap, nil, []string{key})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drop("note")
 	quiet := returnRecord(t, s.be, s.w, nil).LT
 	then := anew()
 	want := map[uint64][]string{
@@ -319,7 +329,7 @@ func TestADroppedStudyIsToldAsItWasThen(t *testing.T) {
 			t.Errorf("record %d says %q since, it said %q", lt, now[lt], then[lt])
 		}
 	}
-	if whole := []string{Reminder("study", `{"form":"`+s.a+`","observing":true,"state":{"goal":"c","note":"n"},"version":N}`)}; !slices.Equal(now[again], whole) {
+	if whole := []string{Reminder("study", `{"form":"`+s.a+`","observing":true,"state":{"goal":"c"},"version":N}`)}; !slices.Equal(now[again], whole) {
 		t.Errorf("begun again it says %q\nwant %q", now[again], whole)
 	}
 }
@@ -364,4 +374,87 @@ func TestAMarkCountsTheKeysItLeavesOut(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A fork's birth record carries no stamp, so its first turn tells the form
+// from nothing again, over its parent's row and its own. What stood or came
+// and went before that is no removal to it: it hears the state, as in
+// 0.104.13, whose net difference against nothing has no removal.
+func TestAForksFirstTurnTellsNoRemovalOfWhatItWasNotTold(t *testing.T) {
+	s := studyLive(t, map[string]string{"goal": `"a"`, "queue.old.state": `"open"`}, nil)
+	child, _, err := s.be.ForkWith(s.w, 0, returnPatch(map[string]string{"mantra": `"child"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.be.SetObservedForms(child, nil)
+	returnRecord(t, s.be, child, nil)
+	drop := func(key string) {
+		t.Helper()
+		snap, err := s.be.FormState(s.a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.be.ApplyForm(s.a, form.Build(snap, nil, []string{key})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drop("queue.old")
+	for i := range 330 {
+		entry := fmt.Sprintf("queue.k%d", i%7)
+		s.set(entry+".state", `"open"`, "goal", fmt.Sprint(i))
+		drop(entry)
+	}
+	s.set("queue.stays.state", `"open"`)
+	s.be.SetObservedForms(child, []string{s.a})
+	e := returnRecord(t, s.be, child, nil)
+	s.w = child
+	_, texts := s.texts(deriverFor(s), e)
+	want := Reminder("study:"+s.a, `{"changes":1,"set":{"goal":329,"queue.stays.state":"open"},"version":N}`)
+	if len(texts) != 1 || s.version.ReplaceAllString(texts[0], `"version":N`) != want {
+		t.Errorf("the child is told %.1200q\nwant %q", texts, want)
+	}
+}
+
+// What lies before the walk, or was let go because a stamped record no longer
+// named its form, is asked the old way: the walk does not have it.
+func TestAWindowTheWalkDoesNotHaveIsAskedTheOldWay(t *testing.T) {
+	s := studyLive(t, map[string]string{"goal": `"a"`}, nil)
+	other, _, err := s.be.CreateForm("", returnPatch(map[string]string{"goal": `"o"`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := newestLT(t, s.be, s.w)
+	s.set("goal", `"b"`)
+	middle := returnRecord(t, s.be, s.w, nil)
+	s.set("goal", `"c"`)
+	last := returnRecord(t, s.be, s.w, nil)
+	none := func(string) bool { return false }
+	same := func(w *store.StudyWalk, after uint64, e arialog.Entry[message.Message], changes int, what string) {
+		t.Helper()
+		want := asked(s.be.StudyWindow(s.w, after, e.LT, s.a))
+		got := asked(w.Window(s.a, after, e))
+		_, n, _, ok := w.Window(s.a, after, e)
+		if got != want || !ok || n != changes {
+			t.Errorf("%s: the walk says %s\nthe window %s, %d changes wanted", what, got, want, changes)
+		}
+	}
+
+	w := s.be.WalkStudyRows(s.w, middle.LT)
+	w.See(last)
+	same(w, began, last, 2, "a window that begins before the walk")
+
+	s.set("goal", `"d"`)
+	s.modelSpeaks()
+	s.be.SetObservedForms(s.w, []string{other})
+	without := returnRecord(t, s.be, s.w, nil)
+	s.be.SetObservedForms(s.w, []string{s.a, other})
+	s.set("goal", `"e"`)
+	again := returnRecord(t, s.be, s.w, nil)
+	w = s.be.WalkStudyRows(s.w, last.LT)
+	w.See(without)
+	w.Told(without, none)
+	w.See(again)
+	// One change in the row let go, and the five since the form's birth in the
+	// last one: a record that did not name the form came before it.
+	same(w, last.LT, again, 6, "a window over a row that was let go")
 }

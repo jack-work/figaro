@@ -136,7 +136,7 @@ func (w *StudyWalk) Window(fid string, after uint64, upTo arialog.Entry[message.
 	if max(w.lastRow, after) != upTo.LT && !w.stoodStill(fid, after, upTo) {
 		return nil, 0, false, false
 	}
-	var f studyFold
+	f := studyFold{fresh: after == 0}
 	for _, r := range w.waits[fid] {
 		if r.lt > after && r.lt <= upTo.LT {
 			f.row(r.row, fid)

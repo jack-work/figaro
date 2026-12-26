@@ -200,6 +200,7 @@ type studyFold struct {
 	rows    int
 	dead    bool
 	resync  bool
+	fresh   bool
 }
 
 func (w *studyFold) row(r StudyRow, fid string) {
@@ -304,7 +305,7 @@ func (w *studyFold) ends() StudyEnds {
 		ends.Set[key] = v
 	}
 	for key := range w.removed {
-		if w.count.Net && w.older[key] == nil && alone(key) {
+		if w.count.Net && (w.fresh || w.older[key] == nil && alone(key)) {
 			continue
 		}
 		ends.Removed = append(ends.Removed, key)

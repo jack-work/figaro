@@ -20,7 +20,7 @@ func (b *XwalBackend) StudyWindow(ariaID string, after, upTo uint64, fid string)
 	if last != upTo && !b.studyStoodStill(ariaID, last, upTo, fid) {
 		return nil, 0, false, false
 	}
-	var w studyFold
+	w := studyFold{fresh: after == 0}
 	for _, e := range rows {
 		if len(e.Payload) != 1 {
 			continue
