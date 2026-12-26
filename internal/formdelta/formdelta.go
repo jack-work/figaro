@@ -388,9 +388,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			if len(ps) > 0 && sd == nil {
 				sd = map[string]livedoc.FormDelta{}
 			}
-			for _, vp := range ps {
-				foldStudied(sd, fid, sf, keys, vp.Patch)
-			}
+			foldStudied(sd, fid, sf, keys, ps)
 			if heals && len(ps) > 0 {
 				windows[fid] = store.CountStudyChanges(ps, keys, func() (form.Snapshot, error) {
 					if prev == 0 {
@@ -571,12 +569,16 @@ func foldPatch(deltas map[string]livedoc.FormDelta, formID string, kind livedoc.
 	}
 }
 
-func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedForm, keys []string, p message.Patch) {
+func foldStudied(deltas map[string]livedoc.FormDelta, fid string, sf *studiedForm, keys []string, ps []store.VersionedPatch) {
 	kind := livedoc.FormStudied
 	if sf.role {
 		kind = livedoc.FormRole
 	}
-	livedoc.FoldStudy(deltas, fid, kind, keys, p)
+	window := make([]message.Patch, len(ps))
+	for i, vp := range ps {
+		window[i] = vp.Patch
+	}
+	livedoc.FoldStudy(deltas, fid, kind, keys, window...)
 }
 
 func maxU64(a, b uint64) uint64 {

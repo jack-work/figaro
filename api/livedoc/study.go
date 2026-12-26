@@ -8,56 +8,90 @@ import (
 	"github.com/jack-work/figaro/api/form"
 )
 
-func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []string, p form.Patch) {
-	supersede(deltas, fid, keys, p)
-	for _, ent := range p.Entries() {
+func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []string, ps ...form.Patch) {
+	f := studyFold{deltas: deltas, fid: fid, kind: kind, keys: keys, below: map[string][]string{}}
+	for path, d := range deltas {
+		if key, ok := strings.CutPrefix(path, fid+"."); ok && !d.Superseded {
+			f.tellAncestors(key)
+		}
+	}
+	for _, p := range ps {
+		f.fold(p)
+	}
+}
+
+type studyFold struct {
+	deltas map[string]FormDelta
+	fid    string
+	kind   FormKind
+	keys   []string
+	below  map[string][]string
+}
+
+func (f *studyFold) fold(p form.Patch) {
+	entries := p.Entries()
+	for _, ent := range entries {
+		if form.StudyKeyShown(ent.Key, f.keys) {
+			f.supersedeBelow(ent.Key)
+		}
+	}
+	for _, ent := range entries {
 		k, v := ent.Key, ent.New
 		if ent.IsRemoval() {
 			continue
 		}
 		if k == form.KeyLibrettoAlive {
 			if strings.TrimSpace(string(v)) == "false" {
-				d := FormDelta{Kind: kind, Event: FormDeleted, Form: fid}
+				d := FormDelta{Kind: f.kind, Event: FormDeleted, Form: f.fid}
 				if to, ok := p.Entry(form.KeyMovedTo); ok && !to.IsRemoval() {
 					d.Value = to.New
 				}
-				deltas[fid] = d
+				f.deltas[f.fid] = d
 			}
 			continue
 		}
-		if k == form.KeyMovedTo || !form.StudyKeyShown(k, keys) {
+		if k == form.KeyMovedTo || !form.StudyKeyShown(k, f.keys) {
 			continue
 		}
-		putStudy(deltas, fid+"."+k, FormDelta{Value: v, Prev: ent.Old, Kind: kind, Event: FormSet, Form: fid})
+		f.put(k, FormDelta{Value: v, Prev: ent.Old, Kind: f.kind, Event: FormSet, Form: f.fid})
 	}
-	for _, ent := range p.Entries() {
+	for _, ent := range entries {
 		if !ent.IsRemoval() {
 			continue
 		}
 		k := ent.Key
-		if k == form.KeyLibrettoAlive || !form.StudyKeyShown(k, keys) {
+		if k == form.KeyLibrettoAlive || !form.StudyKeyShown(k, f.keys) {
 			continue
 		}
-		putStudy(deltas, fid+"."+k, FormDelta{Prev: ent.Old, Kind: kind, Event: FormRemoved, Form: fid})
+		f.put(k, FormDelta{Prev: ent.Old, Kind: f.kind, Event: FormRemoved, Form: f.fid})
 	}
 }
 
-func supersede(deltas map[string]FormDelta, fid string, keys []string, p form.Patch) {
-	if len(deltas) == 0 {
-		return
+func (f *studyFold) supersedeBelow(key string) {
+	for _, lower := range f.below[key] {
+		path := f.fid + "." + lower
+		d := f.deltas[path]
+		d.Superseded = true
+		f.deltas[path] = d
 	}
-	touched := map[string]bool{}
-	for _, ent := range p.Entries() {
-		if form.StudyKeyShown(ent.Key, keys) {
-			touched[ent.Key] = true
-		}
+	delete(f.below, key)
+}
+
+func (f *studyFold) tellAncestors(key string) {
+	for i := strings.LastIndexByte(key, '.'); i > 0; i = strings.LastIndexByte(key[:i], '.') {
+		f.below[key[:i]] = append(f.below[key[:i]], key)
 	}
-	for path, d := range deltas {
-		key, ok := strings.CutPrefix(path, fid+".")
-		if ok && !d.Superseded && UnderAny(key, touched) {
-			d.Superseded = true
-			deltas[path] = d
-		}
+}
+
+func (f *studyFold) put(key string, d FormDelta) {
+	path := f.fid + "." + key
+	prior, told := f.deltas[path]
+	if told {
+		d.Prev = prior.Prev
+	}
+	f.deltas[path] = d
+	if !told || prior.Superseded {
+		f.tellAncestors(key)
 	}
 }
 
@@ -79,13 +113,6 @@ func ParentsFirst(deltas map[string]FormDelta, fid string) []string {
 	}
 	slices.Sort(paths)
 	return paths
-}
-
-func putStudy(deltas map[string]FormDelta, key string, d FormDelta) {
-	if prior, ok := deltas[key]; ok {
-		d.Prev = prior.Prev
-	}
-	deltas[key] = d
 }
 
 func BoundStudyDeltas(deltas map[string]FormDelta, limits form.DeltaLimits) map[string]FormDelta {

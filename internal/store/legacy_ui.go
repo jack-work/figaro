@@ -186,9 +186,11 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 				kind = livedoc.FormRole
 			}
 			keys := form.StudyKeys(bound, source)
-			for _, vp := range ps {
-				livedoc.FoldStudy(deltas, source, kind, keys, studyPatch(vp.Patch))
+			window := make([]message.Patch, len(ps))
+			for i, vp := range ps {
+				window[i] = studyPatch(vp.Patch)
 			}
+			livedoc.FoldStudy(deltas, source, kind, keys, window...)
 			w := countLegacyWindow(f, after, upTo, keys, ps)
 			w.Limit = limits.TotalBytes
 			windows[source] = w

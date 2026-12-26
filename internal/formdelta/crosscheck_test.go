@@ -65,7 +65,7 @@ func perEntryReference(t *testing.T, be *store.XwalBackend, ariaID string, seed 
 				t.Fatal(err)
 			}
 			for _, vp := range ps {
-				foldStudied(deltas, fid, sf, keys, vp.Patch)
+				foldStudied(deltas, fid, sf, keys, []store.VersionedPatch{vp})
 			}
 		}
 		if len(deltas) > 0 {
