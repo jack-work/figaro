@@ -243,11 +243,14 @@ func (h *handlers) holdStudiesUntilSettled(role, holder string, forms []string) 
 }
 
 func (h *handlers) reapplyPending(source string) {
+	waiting := h.pendingOn(source)
+	if source != "" && len(waiting) == 0 {
+		return
+	}
 	p, ok := h.pendingBackend()
 	if !ok {
 		return
 	}
-	waiting := h.pendingOn(source)
 	if source == "" {
 		listed, err := p.RoleStudiesPending("")
 		if err != nil {
