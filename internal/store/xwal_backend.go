@@ -932,7 +932,7 @@ func (b *XwalBackend) ForkWith(parent string, atMainLT uint64, patch message.Pat
 	if pm, _ := b.Meta(parent); pm != nil && pm.ReapedAtMS > 0 {
 		patch = form.Merge(patch, form.Build(form.Snapshot{}, nil, form.RuntimeDrops(ReapedKey, ReapedUntilKey, ReapedByKey)))
 	}
-	patch = b.withForkRoute(parent, atMainLT, patch)
+	patch = b.withWhatTheCutHolds(parent, atMainLT, patch)
 	warm := b.residentForm(parent)
 	if parent != "" && !b.store.isStump(parent) {
 		lift, err := b.authorityAtFork(parent, atMainLT, warm)

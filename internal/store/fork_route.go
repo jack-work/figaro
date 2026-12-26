@@ -6,8 +6,10 @@ import (
 	"github.com/jack-work/figaro/api/models"
 )
 
-func (b *XwalBackend) withForkRoute(parent string, atMainLT uint64, patch message.Patch) message.Patch {
-	return models.StampRoute(b.formAtTheCut(parent, atMainLT), patch)
+func (b *XwalBackend) withWhatTheCutHolds(parent string, atMainLT uint64, patch message.Patch) message.Patch {
+	cut := b.formAtTheCut(parent, atMainLT)
+	studies, _ := form.StudiesKeyed(cut)
+	return models.StampRoute(cut, form.Merge(studies, patch))
 }
 
 func (b *XwalBackend) formAtTheCut(parent string, atMainLT uint64) form.Snapshot {
