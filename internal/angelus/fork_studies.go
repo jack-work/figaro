@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/jkauthz"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -48,10 +49,23 @@ func (h *handlers) alignForkStudies(child, parent string, mode rpc.ForkStudies) 
 			continue
 		}
 		if err := h.studyOnFork(child, id, form.StudyKeys(want, id), false); err != nil {
+			if h.vanished(id) {
+				slog.Warn("fork: the parent studies a form that is gone, the fork does not", "child", child, "parent", parent, "form", id)
+				continue
+			}
 			return fmt.Errorf("study %s: %w", id, err)
 		}
 	}
 	return nil
+}
+
+func (h *handlers) vanished(id string) bool {
+	b, ok := h.angelus.Backend.(interface{ Vanished(id string) (bool, error) })
+	if !ok {
+		return false
+	}
+	gone, err := b.Vanished(id)
+	return err == nil && gone
 }
 
 func (h *handlers) unreadableStudies(id string) ([]string, error) {
