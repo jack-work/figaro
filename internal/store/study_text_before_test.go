@@ -27,6 +27,8 @@ type changesOf []studiedChange
 type studiedTurn struct {
 	byTheModel changesOf
 	changes    changesOf
+	marks      int  // patches that move the form's checkpoint marks alone
+	ends       bool // the study was dropped before this turn, and begun again
 }
 
 type studyTexts struct {
@@ -155,6 +157,33 @@ func stampRole(t *testing.T, b *XwalBackend, aria string, role message.Role, cur
 	}
 }
 
+func stampMark(t *testing.T, b *XwalBackend, aria, form string, began bool) {
+	t.Helper()
+	payload, err := json.Marshal(message.Message{Role: message.RoleInput, Study: &message.StudyMark{FormID: form, Began: began}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := b.store.trunks.AppendCursors(aria, payload, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func moveACheckpointMark(t *testing.T, b *XwalBackend, source string, n int) uint64 {
+	t.Helper()
+	lib, err := OpenForm(&stumpFormLog{store: b.store, stump: legacyLibrettoPrefix + trimSigil(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lib.Close()
+	shown, at := lib.Snapshot()
+	key := fmt.Sprintf("%s.%d.pin", KeyCheckpointMarks, 64*(n+1))
+	if _, _, err := lib.ApplyEffectPrivileged(form.Build(shown, map[string]json.RawMessage{key: json.RawMessage(asJSON(at))}, nil), 0); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := librettoState(t, b, source)
+	return v
+}
+
 func textsOfConverted(t *testing.T, born map[string]json.RawMessage, listed []string, turns []studiedTurn) studyTexts {
 	t.Helper()
 	dir := t.TempDir()
@@ -187,15 +216,23 @@ func textsOfConverted(t *testing.T, born map[string]json.RawMessage, listed []st
 	cursor := func(v uint64) map[string]uint64 { return map[string]uint64{legacyCursorPrefix + src: v} }
 	at, _ := librettoState(t, b, src)
 	stampRole(t, b, aria, message.RoleInput, cursor(at))
-	told := []uint64{0, at}
+	told := [][2]uint64{{0, at}}
 	for _, turn := range turns {
+		from := at
+		if turn.ends {
+			stampMark(t, b, aria, src, false)
+			from = 0
+		}
+		for i := range turn.marks {
+			at = moveACheckpointMark(t, b, src, i)
+		}
 		if len(turn.byTheModel) > 0 {
 			at = apply(at, turn.byTheModel)
 			stampRole(t, b, aria, message.RoleOutput, cursor(at))
 		}
 		at = apply(at, turn.changes)
 		stampRole(t, b, aria, message.RoleInput, cursor(at))
-		told = append(told, at)
+		told = append(told, [2]uint64{from, at})
 	}
 
 	bound, err := b.FormState(aria)
@@ -207,11 +244,11 @@ func textsOfConverted(t *testing.T, born map[string]json.RawMessage, listed []st
 		t.Fatal("the fixture has no libretto")
 	}
 	out := studyTexts{aria: aria, source: src}
-	for i := 1; i < len(told); i++ {
+	for _, window := range told {
 		out.want = append(out.want, said(provider.StudyReminderTexts(message.Message{
 			Role:         message.RoleInput,
-			StudyPatches: map[string][]message.Patch{src: patchesBefore(t, lib, told[i-1], told[i])},
-			StudyAt:      map[string]uint64{src: told[i]},
+			StudyPatches: map[string][]message.Patch{src: patchesBefore(t, lib, window[0], window[1])},
+			StudyAt:      map[string]uint64{src: window[1]},
 		}, bound)))
 	}
 	b.closeLegacyReaders()
@@ -337,6 +374,39 @@ func TestAnOldReminderSaysHowManyChangesItsWindowHeld(t *testing.T) {
 	got.requireText(t, 3, `{"changes":3,"set":{"goal":"g","note":"o"},"version":N}`)
 	got.requireText(t, 4, `{"changes":31,"set":{"goal":"30"},"version":N}`)
 	got.requireText(t, 5, `{"changes":1,"set":{"goal":"39"},"version":N}`)
+}
+
+// 0.104.13 took the libretto's own keys out of a patch and nothing else: a
+// patch that moves the form's checkpoint marks counted, towards the 32 too.
+func TestPatchesThatMoveCheckpointMarksCount(t *testing.T) {
+	added := append(changesOf{setTo("draft", "d")}, steps("goal", 29)...)
+	added = append(added, dropping("draft"))
+	got := textsOfConverted(t, map[string]json.RawMessage{"goal": text("a")}, nil, []studiedTurn{
+		{marks: 2, changes: steps("goal", 12)},
+		{marks: 1, changes: added},
+	})
+	got.requireAsBefore(t)
+	got.requireText(t, 1, `{"changes":14,"set":{"goal":"11"},"version":N}`)
+	got.requireText(t, 2, `{"changes":1,"set":{"goal":"28"},"version":N}`)
+}
+
+// A study dropped and begun again starts whole, also where the form did not
+// move in between: then its first record had no row at all. A converted first
+// row is the state, so a key that went meanwhile is known to be gone only if
+// nothing of the first study is read under it.
+func TestAStudyBegunAgainStartsWhole(t *testing.T) {
+	got := textsOfConverted(t, map[string]json.RawMessage{"goal": text("a"), "note": text("n")}, nil, []studiedTurn{
+		{changes: changesOf{setTo("goal", "b")}},
+		{ends: true},
+		{ends: true, changes: changesOf{setTo("goal", "c"), dropping("note")}},
+		{changes: changesOf{setTo("goal", "d")}},
+	})
+	got.requireTold(t, 2, `{"changes":2,"set":{"goal":"b","note":"n"},"version":N}`)
+	got.requireTold(t, 3, `{"changes":4,"set":{"goal":"c"},"version":N}`)
+	got.requireTold(t, 4, `{"changes":1,"set":{"goal":"d"},"version":N}`)
+	if len(got.got) != 5 {
+		t.Errorf("%d turns told", len(got.got))
+	}
 }
 
 func TestManyChangesThatDoNotShrinkKeepTheirNumber(t *testing.T) {

@@ -366,7 +366,7 @@ func (b *XwalBackend) holdsLegacyStamps() bool {
 			continue
 		}
 		found := false
-		err := b.rawIR(t.ID, func(_ uint64, _ message.Role, cursors map[string]uint64) bool {
+		err := b.rawIR(t.ID, func(_ uint64, _ message.Role, _ string, cursors map[string]uint64) bool {
 			for k := range cursors {
 				if strings.HasPrefix(k, legacyCursorPrefix) {
 					found = true
@@ -382,7 +382,7 @@ func (b *XwalBackend) holdsLegacyStamps() bool {
 	return false
 }
 
-func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, cursors map[string]uint64) bool) error {
+func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, ended string, cursors map[string]uint64) bool) error {
 	x, err := b.store.openNode(id)
 	if err != nil {
 		return err
@@ -403,11 +403,24 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 		if err != nil {
 			continue
 		}
-		if !visit(lt, leadingRole(r.Payload), r.Cursors) {
+		if !visit(lt, leadingRole(r.Payload), endedStudy(r.Payload), r.Cursors) {
 			return nil
 		}
 	}
 	return nil
+}
+
+func endedStudy(payload []byte) string {
+	if !bytes.Contains(payload, []byte(`"study"`)) {
+		return ""
+	}
+	var m struct {
+		Study *message.StudyMark `json:"study"`
+	}
+	if json.Unmarshal(payload, &m) != nil || m.Study == nil || m.Study.Began {
+		return ""
+	}
+	return strings.TrimPrefix(m.Study.FormID, "@")
 }
 
 func leadingRole(payload []byte) message.Role {

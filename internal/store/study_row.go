@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -39,34 +40,64 @@ type studyRowEntry struct {
 }
 
 func CountStudyChanges(ps []VersionedPatch, keys []string, stateBefore func() (form.Snapshot, error)) StudyWindowTold {
+	return countChanges(func(yield func(message.Patch) bool) {
+		for _, vp := range ps {
+			if !yield(vp.Patch) {
+				return
+			}
+		}
+	}, keys, func() (message.Patch, error) {
+		before, err := stateBefore()
+		if err != nil {
+			return message.Patch{}, err
+		}
+		after := before
+		for _, vp := range ps {
+			after = after.Apply(vp.Patch)
+		}
+		return after.Diff(before), nil
+	})
+}
+
+func countChanges(ps iter.Seq[message.Patch], keys []string, netOf func() (message.Patch, error)) StudyWindowTold {
 	var w StudyWindowTold
-	together := 0
-	for _, vp := range ps {
-		if vp.Patch.IsIdentity() {
+	var net message.Patch
+	var first []message.Patch
+	together, weighs := 0, true
+	for p := range ps {
+		if p.IsIdentity() {
 			continue
 		}
-		told := withoutOlderValues(vp.Patch)
 		w.Patches++
-		together += told.ApproxBytes()
-		if form.TouchesStudyKeys(told, keys) {
+		if len(keys) == 0 || form.TouchesStudyKeys(withoutOlderValues(p), keys) {
 			w.Changes++
 		}
+		if !weighs {
+			continue
+		}
+		first = append(first, p)
+		if w.Patches < studyCollapseFrom {
+			continue
+		}
+		if w.Patches == studyCollapseFrom {
+			var err error
+			if net, err = netOf(); err != nil {
+				weighs = false
+				continue
+			}
+		}
+		for _, held := range first {
+			together += withoutOlderValues(held).ApproxBytes()
+		}
+		first = first[:0]
+		if net.IsIdentity() || net.ApproxBytes() < together {
+			return netTold(w, net, keys)
+		}
 	}
-	if w.Patches < studyCollapseFrom {
-		return w
-	}
-	before, err := stateBefore()
-	if err != nil {
-		return w
-	}
-	after := before
-	for _, vp := range ps {
-		after = after.Apply(vp.Patch)
-	}
-	net := after.Diff(before)
-	if !net.IsIdentity() && net.ApproxBytes() >= together {
-		return w
-	}
+	return w
+}
+
+func netTold(w StudyWindowTold, net message.Patch, keys []string) StudyWindowTold {
 	ends := netEnds(net, keys)
 	w.Net, w.net, w.Changes = true, &ends, 0
 	if form.TouchesStudyKeys(net, keys) {

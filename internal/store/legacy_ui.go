@@ -83,13 +83,14 @@ type legacyRecord struct {
 	role    message.Role
 	form    uint64
 	stamped map[string]uint64
+	ended   string
 }
 
 func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	var rep LibrettosOut
 	var records []legacyRecord
-	if err := b.rawIR(id, func(lt uint64, role message.Role, cursors map[string]uint64) bool {
-		r := legacyRecord{lt: lt, role: role, form: cursors[chanForm]}
+	if err := b.rawIR(id, func(lt uint64, role message.Role, ended string, cursors map[string]uint64) bool {
+		r := legacyRecord{lt: lt, role: role, form: cursors[chanForm], ended: ended}
 		for k, v := range cursors {
 			if source, ok := strings.CutPrefix(k, legacyCursorPrefix); ok {
 				if r.stamped == nil {
@@ -131,8 +132,11 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	var rows []arialog.Entry[[]json.RawMessage]
 	last := map[string]uint64{}
 	named := map[string]bool{}
-	for _, r := range records {
+	for i, r := range records {
 		progress.Bump(1)
+		if i > 0 {
+			forgetEndedStudy(last, records[i-1].ended)
+		}
 		prev := last
 		last = cloneVersions(last)
 		advanced := false
@@ -205,6 +209,13 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 	return rep, nil
 }
 
+func forgetEndedStudy(last map[string]uint64, ended string) {
+	if ended != "" {
+		delete(last, ended)
+		delete(last, "@"+ended)
+	}
+}
+
 func cloneVersions(cur map[string]uint64) map[string]uint64 {
 	next := make(map[string]uint64, len(cur))
 	for k, v := range cur {
@@ -224,24 +235,51 @@ func legacyWindow(f *Form, after, upTo uint64) ([]VersionedPatch, error) {
 	return f.PatchesBetween(after, upTo)
 }
 
+const legacyCountPage = 64
+
 func countLegacyWindow(f *Form, after, upTo uint64, keys []string, shown []VersionedPatch) StudyWindowTold {
-	ps := shown
-	if after == 0 {
-		if all, err := f.PatchesBetween(0, upTo); err == nil {
-			ps = all
+	seen := func(yield func(message.Patch) bool) {
+		for _, vp := range shown {
+			if !yield(vp.Patch.Without(legacyBookkeeping)) {
+				return
+			}
 		}
 	}
-	told := make([]VersionedPatch, 0, len(ps))
-	for _, vp := range ps {
-		told = append(told, VersionedPatch{Version: vp.Version, Patch: studyPatch(vp.Patch)})
+	if after > 0 {
+		return countChanges(seen, keys, func() (message.Patch, error) {
+			before, err := f.StateAt(after)
+			if err != nil {
+				return message.Patch{}, err
+			}
+			end := before
+			for _, vp := range shown {
+				end = end.Apply(vp.Patch)
+			}
+			return end.Diff(before).Without(legacyBookkeeping), nil
+		})
 	}
-	return CountStudyChanges(told, keys, func() (form.Snapshot, error) {
-		if after == 0 {
-			return form.Snapshot{}, nil
+	var unread error
+	w := countChanges(func(yield func(message.Patch) bool) {
+		for from := uint64(0); from < upTo; from += legacyCountPage {
+			page, err := f.PatchesBetween(from, min(from+legacyCountPage, upTo))
+			if err != nil {
+				unread = err
+				return
+			}
+			for _, vp := range page {
+				if !yield(vp.Patch.Without(legacyBookkeeping)) {
+					return
+				}
+			}
 		}
-		return f.StateAt(after)
-	})
+	}, keys, func() (message.Patch, error) { return shown[0].Patch.Without(legacyBookkeeping), nil })
+	if unread != nil {
+		return countChanges(seen, keys, nil)
+	}
+	return w
 }
+
+func legacyBookkeeping(k string) bool { return k == legacyLibrettoAtKey || k == legacyLibrettoRefsKey }
 
 func (b *XwalBackend) closeLegacyReaders() {
 	b.modelsMu.Lock()
