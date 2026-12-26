@@ -63,7 +63,7 @@ func countChanges(ps iter.Seq[message.Patch], keys []string, netOf func() (messa
 	var w StudyWindowTold
 	var net message.Patch
 	var first []message.Patch
-	together, weighs := 0, true
+	together, netBytes, weighs := 0, 0, true
 	for p := range ps {
 		if p.IsIdentity() {
 			continue
@@ -85,12 +85,13 @@ func countChanges(ps iter.Seq[message.Patch], keys []string, netOf func() (messa
 				weighs = false
 				continue
 			}
+			netBytes = net.ApproxBytes()
 		}
 		for _, held := range first {
 			together += withoutOlderValues(held).ApproxBytes()
 		}
 		first = first[:0]
-		if net.IsIdentity() || net.ApproxBytes() < together {
+		if net.IsIdentity() || netBytes < together {
 			return netTold(w, net, keys)
 		}
 	}
