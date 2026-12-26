@@ -17,6 +17,7 @@ func (t *Trunks) InheritForkWatermarks(channel string, damaged func(node string,
 		return r, err
 	}
 	for _, key := range keys {
+		t.cfg.stepped()
 		saved, done, err := t.inheritForkWatermarkCut(key, channel)
 		if err != nil {
 			if err := damaged(key, fmt.Errorf("xwal: inherit %q channel %q: %w", key, channel, err)); err != nil {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/jack-work/figaro/internal/progress"
 )
 
 func (b *XwalBackend) inheritForkWatermarksAtOpen() error {
@@ -14,6 +16,7 @@ func (b *XwalBackend) inheritForkWatermarksAtOpen() error {
 	if f.Inherited {
 		return nil
 	}
+	progress.Enter("opening the store: fork watermarks")
 	start := time.Now()
 	r, err := b.store.trunks.InheritForkWatermarks(chanForm, func(node string, err error) error {
 		return passOver("inherited watermarks", node, err)
