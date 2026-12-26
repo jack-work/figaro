@@ -294,7 +294,13 @@ func (h *handlers) reapplyStudiesWhenGoingClears() {
 	}
 	h.studyPendingIndex = store.NewMemForm()
 	b.SetGoingCleared(h.reapplyPending)
-	go h.reapplyPending("")
+}
+
+func (h *Handlers) ResumePendingStudies() {
+	if h.h.studyPendingIndex == nil {
+		return
+	}
+	go h.h.reapplyPending("")
 }
 
 func (h *handlers) dropSeenUnresolved(role, holder string) {

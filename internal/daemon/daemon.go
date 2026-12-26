@@ -604,6 +604,8 @@ func Run() {
 		go handlers.KeepReleasingWorkers(ctx)
 	}
 
+	handlers.ResumePendingStudies()
+
 	progress.Enter("opening the endpoints")
 	if !hushGate.Await() {
 		slog.Error("angelus exiting", "err", boot.ErrHushGateShut)

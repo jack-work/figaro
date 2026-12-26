@@ -410,6 +410,7 @@ func TestASuccessionCastRacingAGoingFormReappliesTheStudyWhenTheMarkClears(t *te
 				r.b.SetGoingCleared(nil)
 				release()
 				r.hs.h.reapplyStudiesWhenGoingClears()
+				r.hs.ResumePendingStudies()
 			} else {
 				release()
 			}
