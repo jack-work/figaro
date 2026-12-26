@@ -106,28 +106,10 @@ func studyState(snap form.Snapshot) form.Snapshot {
 }
 
 func studyPatch(p message.Patch) message.Patch {
-	hidden := false
-	for _, ent := range p.Entries() {
-		if studyBookkeeping(ent.Key) {
-			hidden = true
-			break
-		}
+	out := p.Without(studyBookkeeping)
+	if e, ok := p.Entry(TombstoneKey); ok && !e.IsRemoval() {
+		beside := form.Snapshot{}.SetPath(legacyLibrettoAtKey, json.RawMessage("0"))
+		out = form.Merge(out, form.Build(beside, map[string]json.RawMessage{form.KeyLibrettoAlive: json.RawMessage("false")}, nil))
 	}
-	if !hidden {
-		return p
-	}
-	set := map[string]json.RawMessage{}
-	var drops []string
-	for _, ent := range p.Entries() {
-		switch {
-		case ent.Key == TombstoneKey && !ent.IsRemoval():
-			set[form.KeyLibrettoAlive] = json.RawMessage("false")
-		case studyBookkeeping(ent.Key):
-		case ent.IsRemoval():
-			drops = append(drops, ent.Key)
-		default:
-			set[ent.Key] = ent.New
-		}
-	}
-	return form.Build(form.Snapshot{}, set, drops)
+	return out
 }

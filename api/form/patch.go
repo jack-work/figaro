@@ -1,6 +1,7 @@
 package form
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -484,6 +485,92 @@ func encodeList(items []KeyedValue) (Value, error) {
 		return Value{}, err
 	}
 	return NewValue(b), nil
+}
+
+func (p Patch) Without(hidden func(key string) bool) Patch {
+	return without(p, "", hidden)
+}
+
+func without(p Patch, prefix string, hidden func(string) bool) Patch {
+	if p.Object == nil {
+		return p
+	}
+	join := func(k string) string {
+		if prefix == "" {
+			return k
+		}
+		return prefix + "." + k
+	}
+	out := &ObjectPatch{Set: map[string]Value{}, Delete: map[string]Value{}, Update: map[string]Patch{}, New: map[string]bool{}}
+	for k, v := range p.Object.Set {
+		if kept, ok := withoutLeaves(v, join(k), hidden); ok {
+			out.Set[k] = kept
+		}
+	}
+	for k, v := range p.Object.Delete {
+		if !hidden(join(k)) {
+			out.Delete[k] = v
+		}
+	}
+	for k, c := range p.Object.Update {
+		path := join(k)
+		if c.Object == nil {
+			if hidden(path) {
+				continue
+			}
+		} else if c = without(c, path, hidden); c.Object.empty() {
+			continue
+		}
+		out.Update[k] = c
+		out.New[k] = p.Object.New[k]
+	}
+	return Patch{Object: compactKept(out)}
+}
+
+func (o *ObjectPatch) empty() bool { return len(o.Set)+len(o.Delete)+len(o.Update) == 0 }
+
+func compactKept(o *ObjectPatch) *ObjectPatch {
+	if len(o.Set) == 0 {
+		o.Set = nil
+	}
+	if len(o.Delete) == 0 {
+		o.Delete = nil
+	}
+	if len(o.Update) == 0 {
+		o.Update = nil
+	}
+	for k, isNew := range o.New {
+		if !isNew {
+			delete(o.New, k)
+		}
+	}
+	if len(o.New) == 0 {
+		o.New = nil
+	}
+	return o
+}
+
+func withoutLeaves(v Value, path string, hidden func(string) bool) (Value, bool) {
+	obj, isObj := asObject(v)
+	if !isObj || len(obj) == 0 {
+		return v, !hidden(path)
+	}
+	kept := make(map[string]Value, len(obj))
+	whole := true
+	for k, child := range obj {
+		left, ok := withoutLeaves(child, path+"."+k, hidden)
+		if ok {
+			kept[k] = left
+		}
+		whole = whole && ok && bytes.Equal(left.Raw(), child.Raw())
+	}
+	switch {
+	case whole:
+		return v, true
+	case len(kept) == 0:
+		return Value{}, false
+	}
+	return encodeObject(kept), true
 }
 
 func (p Patch) Entries() []Entry {
