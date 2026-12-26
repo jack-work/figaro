@@ -237,28 +237,54 @@ func TestAWindowOfAnEmptyRecordRidesTheNext(t *testing.T) {
 }
 
 // A mark says no version when nothing is told beside it, as in 0.104.13.
-func TestAMarkWithNothingToldNamesNoVersion(t *testing.T) {
-	s := studyLive(t, map[string]string{"goal": `"a"`}, []string{"absent"})
-	log, err := s.be.OpenFigIR(s.w)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := deriverFor(s)
-	marks := 0
-	for _, e := range log.Read() {
-		msg, texts := s.texts(d, e)
-		if e.Payload.Study != nil {
-			marks++
-			if want := []string{Reminder("study", `{"form":"`+s.a+`","observing":true}`)}; !slices.Equal(texts, want) {
-				t.Errorf("the mark says %q\nwant %q", texts, want)
+// A study of one key of which nothing is set yet has nothing to tell: its first
+// mark says the version it stands at, as in 0.104.13, whose window held the
+// patches of every key. A mark that ends a study, or begins one again that has
+// not moved, says none: 241 begin marks of the live store on 12-26 are such.
+func TestAMarkWithNothingToldNamesItsVersionTheFirstTimeAlone(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		listed        []string
+		first, change string
+	}{
+		{"one key, nothing of it set", []string{"absent"}, `,"version":N`, ""},
+		{"the whole form", nil, `,"state":{"goal":"a"},"version":N`, `{"changes":1,"set":{"goal":"b"},"version":N}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := studyLive(t, map[string]string{"goal": `"a"`}, c.listed)
+			began := newestLT(t, s.be, s.w)
+			s.set("goal", `"b"`)
+			changed := returnRecord(t, s.be, s.w, nil).LT
+			again := returnRecord(t, s.be, s.w, &message.StudyMark{FormID: s.a, Began: true}).LT
+			ended := returnRecord(t, s.be, s.w, &message.StudyMark{FormID: s.a}).LT
+			afresh := returnRecord(t, s.be, s.w, &message.StudyMark{FormID: s.a, Began: true}).LT
+
+			mark := func(rest string) []string {
+				return []string{Reminder("study", `{"form":"`+s.a+`","observing":`+rest+`}`)}
 			}
-		}
-		if msg.Role == message.RoleInput {
-			d.Commit(e, msg)
-		}
-	}
-	if marks != 1 {
-		t.Fatalf("%d marks", marks)
+			want := map[uint64][]string{began: mark(`true` + c.first), changed: nil, again: mark(`true`), ended: mark(`false`), afresh: mark(`true`)}
+			if c.change != "" {
+				want[changed] = []string{Reminder("study:"+s.a, c.change)}
+				want[afresh] = mark(`true,"state":{"goal":"b"},"version":N`)
+			}
+			log, err := s.be.OpenFigIR(s.w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := deriverFor(s)
+			for _, e := range log.Read() {
+				msg, texts := s.texts(d, e)
+				for i, text := range texts {
+					texts[i] = s.version.ReplaceAllString(text, `"version":N`)
+				}
+				if told, asked := want[e.LT]; asked && !slices.Equal(texts, told) {
+					t.Errorf("record %d says %q\nwant %q", e.LT, texts, told)
+				}
+				if msg.Role == message.RoleInput {
+					d.Commit(e, msg)
+				}
+			}
+		})
 	}
 }
 

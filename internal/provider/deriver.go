@@ -222,19 +222,24 @@ func (d *Deriver) Next(entry arialog.Entry[message.Message]) (msg message.Messag
 }
 
 func (d *Deriver) tell(msg *message.Message, fid string, upTo uint64, ps []message.Patch, changes int, resync bool) {
-	if len(ps) == 0 && !resync {
+	silent, firstTelling := len(ps) == 0 && !resync, d.lastStudyLT[fid] == 0
+	if silent && !firstTelling {
+		return
+	}
+	if msg.StudyAt == nil {
+		msg.StudyAt = map[string]uint64{}
+	}
+	msg.StudyAt[fid] = upTo
+	if silent {
 		return
 	}
 	if msg.StudyPatches == nil {
 		msg.StudyPatches = map[string][]message.Patch{}
 	}
-	if msg.StudyAt == nil {
-		msg.StudyAt = map[string]uint64{}
-	}
 	if msg.StudyChanges == nil {
 		msg.StudyChanges = map[string]int{}
 	}
-	msg.StudyPatches[fid], msg.StudyAt[fid], msg.StudyChanges[fid] = ps, upTo, changes
+	msg.StudyPatches[fid], msg.StudyChanges[fid] = ps, changes
 	if resync {
 		if msg.StudyResync == nil {
 			msg.StudyResync = map[string]bool{}
