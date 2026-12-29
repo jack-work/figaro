@@ -32,6 +32,7 @@ type StoreOptions struct {
 	Derived     func(channel string) bool
 
 	KeepNodeTimes bool
+	Unsynced      bool
 }
 
 type Store struct {
@@ -306,6 +307,7 @@ func (o StoreOptions) config() Config {
 		progress:          o.Progress,
 		Derived:           o.Derived,
 		KeepNodeTimes:     o.KeepNodeTimes,
+		Unsynced:          o.Unsynced,
 	}
 	opaque, unkeyed := nameSet(o.Opaque), nameSet(o.Unkeyed)
 	seen := map[string]bool{o.Main: true}

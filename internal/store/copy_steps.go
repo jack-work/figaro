@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -122,6 +123,8 @@ type CopyReport struct {
 	Unclean      bool
 	RuntimeNames RuntimeNamesReport
 }
+
+const CopyIsSyncedWhole = runtime.GOOS == "linux"
 
 func MigrateCopy(copy, live string, opt CopyOptions) (rep CopyReport, err error) {
 	b, err := runOpenSteps(copy, opt.SegmentSize, live)

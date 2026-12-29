@@ -404,6 +404,7 @@ func openXwalStore(root string, segmentSize int, runnersCopy bool) (*XwalStore, 
 	}
 	options := storeOptions(segmentSize)
 	options.KeepNodeTimes = runnersCopy
+	options.Unsynced = runnersCopy && CopyIsSyncedWhole
 	st, err := xwal.OpenStore(root, options)
 	if err != nil {
 		return nil, err

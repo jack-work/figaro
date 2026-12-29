@@ -52,6 +52,7 @@ type Options struct {
 	MayBeAbsent     bool
 	AfterNewSegment func(dir string)
 	DefersDirSync   func(dir string) bool
+	Unsynced        bool
 }
 
 type Log struct {
@@ -89,6 +90,24 @@ func observedSyncDir(dir string) error {
 		(*f)(dir)
 	}
 	return syncDir(dir)
+}
+
+func (l *Log) syncDir() error {
+	if l.opts.Unsynced {
+		return nil
+	}
+	return observedSyncDir(l.dir)
+}
+
+func (l *Log) syncFile(s *segment.Segment) error {
+	if l.opts.Unsynced {
+		return nil
+	}
+	return s.Sync()
+}
+
+func (l *Log) writeIndexFile(name string, idx uint64) error {
+	return writeIndexFileAs(l.dir, name, idx, !l.opts.Unsynced, !l.opts.Unsynced)
 }
 
 func Open(dir string, opts Options) (*Log, error) {
@@ -300,7 +319,7 @@ func (l *Log) Sync() error {
 	if l.beforeSync != nil {
 		l.beforeSync()
 	}
-	err := active.Sync()
+	err := l.syncFile(active)
 	if err != nil && errors.Is(err, os.ErrClosed) {
 		l.mu.RLock()
 		rotated := l.active != active
@@ -454,7 +473,7 @@ func (l *Log) TruncateFront(beforeIdx uint64) error {
 		"beforeIdx", beforeIdx,
 		"droppedSegments", dropped,
 		"remainingSealed", len(l.sealed))
-	return observedSyncDir(l.dir)
+	return l.syncDir()
 }
 
 func (l *Log) recordFrontLocked(beforeIdx uint64) error {
@@ -471,7 +490,7 @@ func (l *Log) recordFrontLocked(beforeIdx uint64) error {
 	if front <= l.forkBase {
 		return nil
 	}
-	return writeIndexFile(l.dir, frontName, front)
+	return l.writeIndexFile(frontName, front)
 }
 
 func (l *Log) Dir() string { return l.dir }
@@ -739,7 +758,7 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 		l.active = s
 		return nil
 	}
-	if err := observedSyncDir(l.dir); err != nil {
+	if err := l.syncDir(); err != nil {
 		s.Close()
 		return err
 	}
@@ -777,7 +796,7 @@ func payloadsThrough(s *segment.Segment, idx uint64) ([][]byte, error) {
 
 func (l *Log) rotateLocked(baseIndex uint64) error {
 	if l.active != nil {
-		if err := l.active.Sync(); err != nil {
+		if err := l.syncFile(l.active); err != nil {
 			return err
 		}
 		slog.Info("segment rotated",
@@ -992,7 +1011,7 @@ func (l *Log) reseedEmptyActiveHeader() error {
 	if err := l.active.WriteHeader(header); err != nil {
 		return err
 	}
-	if err := l.active.Sync(); err != nil {
+	if err := l.syncFile(l.active); err != nil {
 		return err
 	}
 	slog.Warn("log repaired headerless active segment",
@@ -1079,7 +1098,7 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 				if err := os.Remove(s.path); err != nil {
 					return err
 				}
-				if err := observedSyncDir(l.dir); err != nil {
+				if err := l.syncDir(); err != nil {
 					return err
 				}
 				dropped++
@@ -1098,7 +1117,7 @@ func (l *Log) truncateLocked(fromIdx uint64) error {
 	if err := os.Remove(filepath.Join(l.dir, truncatePendingName)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	return observedSyncDir(l.dir)
+	return l.syncDir()
 }
 
 func (l *Log) rewriteSegment(path string, base, keep uint64) error {
@@ -1139,7 +1158,7 @@ func (l *Log) rewriteSegmentWith(path string, base, keep uint64, header []byte) 
 		fresh.Close()
 		return err
 	}
-	if err := fresh.Sync(); err != nil {
+	if err := l.syncFile(fresh); err != nil {
 		fresh.Close()
 		return err
 	}
@@ -1149,7 +1168,7 @@ func (l *Log) rewriteSegmentWith(path string, base, keep uint64, header []byte) 
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return observedSyncDir(l.dir)
+	return l.syncDir()
 }
 
 func writeTruncatePending(dir string, fromIdx uint64) error {
@@ -1161,10 +1180,10 @@ func readTruncatePending(dir string) (uint64, bool, error) {
 }
 
 func writeIndexFile(dir, name string, idx uint64) error {
-	return writeIndexFileSync(dir, name, idx, true)
+	return writeIndexFileAs(dir, name, idx, true, true)
 }
 
-func writeIndexFileSync(dir, name string, idx uint64, sync bool) error {
+func writeIndexFileAs(dir, name string, idx uint64, syncFile, syncDir bool) error {
 	path := filepath.Join(dir, name)
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
@@ -1175,9 +1194,11 @@ func writeIndexFileSync(dir, name string, idx uint64, sync bool) error {
 		f.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
+	if syncFile {
+		if err := f.Sync(); err != nil {
+			f.Close()
+			return err
+		}
 	}
 	if err := f.Close(); err != nil {
 		return err
@@ -1185,7 +1206,7 @@ func writeIndexFileSync(dir, name string, idx uint64, sync bool) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	if !sync {
+	if !syncDir {
 		return nil
 	}
 	return observedSyncDir(dir)

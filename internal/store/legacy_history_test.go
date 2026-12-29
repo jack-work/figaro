@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestALegacyHistoryAnswersEveryVersionAsAReplayDoes(t *testing.T) {
 		snap = snap.Apply(p)
 		log.patches, replayed = append(log.patches, p), append(replayed, snap.DeletePath(legacyLibrettoRefsKey))
 	}
-	h, err := readLegacyHistory(log)
+	h, err := readLegacyHistory(log, math.MaxInt64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,22 +65,26 @@ func TestALegacyHistoryAnswersEveryVersionAsAReplayDoes(t *testing.T) {
 	}
 }
 
-func TestHistoriesOverTheLimitLetGoOfTheOldest(t *testing.T) {
+// A history that does not fit is read once and told without details: reading
+// it again for every figaro took hours on a store of large forms.
+func TestAHistoryOverTheLimitIsReadOnceAndToldWithoutDetails(t *testing.T) {
 	s := newLegacyStudier(t)
-	other, _, err := s.b.CreateForm("", setPatch(map[string]string{"brief": "c"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeLegacyLibretto(t, s.b, other)
 	l := newLegacyHistories(s.b.store)
 	l.max = 1
-	for _, source := range []string{s.source, other, s.source} {
-		if h, ok := l.of(source); !ok || h.head == 0 {
-			t.Fatalf("%s was not read", source)
-		}
-		if len(l.held) != 1 {
-			t.Errorf("%d histories are held over the limit, want the last alone", len(l.held))
-		}
+	first, ok := l.of(s.source)
+	if !ok || !first.letGo || len(first.patches) != 0 {
+		t.Fatalf("history over the limit: read %v, %+v", ok, first)
+	}
+	if again, _ := l.of(s.source); again != first || l.letGo != 1 {
+		t.Fatal("it was read again")
+	}
+	s.b.histories = l
+	s.stamp(t, 1)
+	if _, err := s.b.materializeLegacyAria(s.aria); err != nil {
+		t.Fatal(err)
+	}
+	if rows := s.rows(t); len(rows) != 1 || !s.resynced(rows[0]) {
+		t.Fatalf("rows %+v, want one that says it changed", rows)
 	}
 }
 

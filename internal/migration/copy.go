@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/store"
 	"io"
 	"io/fs"
 	"os"
@@ -247,6 +248,13 @@ func cutPath(rel string) (string, string, bool) {
 		}
 	}
 	return rel, "", false
+}
+
+func syncCopy(root string, since time.Time, progress func(int64)) error {
+	if store.CopyIsSyncedWhole {
+		return syncFileSystem(root)
+	}
+	return syncWritten(root, since, progress)
 }
 
 func syncWritten(root string, since time.Time, progress func(int64)) error {
