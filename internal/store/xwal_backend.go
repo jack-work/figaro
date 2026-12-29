@@ -264,9 +264,13 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 		{"opening the store: reconciling folded studier sets", b.reconcileFoldedStudierSetsAtOpen},
 	} {
 		progress.Enter(step.stage)
+		start := time.Now()
 		if err := step.run(); err != nil {
 			b.Close()
 			return nil, err
+		}
+		if took := time.Since(start); took >= time.Second {
+			slog.Info(step.stage, "took_ms", took.Milliseconds())
 		}
 	}
 	if err := b.inheritForkWatermarksAtOpen(); err != nil {

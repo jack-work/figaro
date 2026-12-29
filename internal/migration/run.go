@@ -253,7 +253,7 @@ func migrate(ctx context.Context, d dirs, opt Options, res Result) (Result, erro
 		return res, refuse(d, opt, &rec, err, need)
 	}
 	opt.Progress("syncing", 1)
-	if err := syncWritten(d.next(), stepsFrom, opt.bump("syncing")); err != nil {
+	if err := syncCopy(d.next(), stepsFrom, opt.bump("syncing")); err != nil {
 		return res, refuse(d, opt, &rec, err, need)
 	}
 	opt.Hooks.At("synced")

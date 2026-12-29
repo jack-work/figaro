@@ -106,7 +106,7 @@ func (l *Log) inheritByRefLocked(base uint64) (bool, error) {
 
 func (l *Log) writeInheritsLocked(base uint64) error {
 	deferred := l.opts.DefersDirSync != nil && l.opts.DefersDirSync(l.dir)
-	return writeIndexFileSync(l.dir, inheritsName, base, !deferred)
+	return writeIndexFileAs(l.dir, inheritsName, base, !l.opts.Unsynced, !deferred && !l.opts.Unsynced)
 }
 
 func (l *Log) forgetInheritsLocked() error {
@@ -115,7 +115,7 @@ func (l *Log) forgetInheritsLocked() error {
 	}
 	l.setInherits(0)
 	l.inherited.Store(nil)
-	return observedSyncDir(l.dir)
+	return l.syncDir()
 }
 
 func (l *Log) InheritDepth(idx uint64) (int, error) {
@@ -251,7 +251,7 @@ func (l *Log) ApplyInheritPlan(plan InheritPlan) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := writeIndexFile(l.dir, inheritsName, l.forkBase); err != nil {
+	if err := l.writeIndexFile(inheritsName, l.forkBase); err != nil {
 		return 0, err
 	}
 	l.setInherits(l.forkBase)

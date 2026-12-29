@@ -76,6 +76,7 @@ type Config struct {
 	MintTrunkID   func(kind string, taken func(prefix string) bool) string
 	Derived       func(channel string) bool
 	KeepNodeTimes bool
+	Unsynced      bool
 	// ParentOf resolves a flat node's logical parent. Empty means none.
 	ParentOf func(node string) string
 	// probeTS reads a node's newest record timestamp from its segment files
@@ -263,6 +264,7 @@ func (x *XWAL) channelOpts(ch *channel) disk.Options {
 		Codec: x.codec, SegmentSize: x.cfg.SegmentSize, MaxUnflushedBytes: x.cfg.MaxUnflushedBytes,
 		AfterNewSegment: x.cfg.newSegment,
 		DefersDirSync:   x.cfg.defersDir,
+		Unsynced:        x.cfg.Unsynced,
 	}
 	if ch.kind == ChannelReducible {
 		opts.OnSegmentOpen = reducibleFold(ch.fold, ch.initial)
