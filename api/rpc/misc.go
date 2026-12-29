@@ -17,6 +17,8 @@ const (
 	ErrCodeIntrinsicDormant = -32042
 
 	ErrCodePromptRefused = -32043
+
+	ErrCodeFormMoved = -32044
 )
 
 const (
