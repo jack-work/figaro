@@ -72,6 +72,7 @@ type CatchUpStats struct {
 	Encoded    int
 	Unwritten  int
 	RepairedAt uint64
+	FromAside  int
 }
 
 var ErrNoTranslator = errors.New("provider: no translator log")
@@ -100,6 +101,7 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 		return stats, err
 	}
 	watermark, entries, total := seen.watermark, seen.entries, seen.total
+	var aside map[asideKey][]json.RawMessage
 	if seen.wrong != rowsWhole {
 		cfg.phase("repairing")
 		if watermark, stats.RepairedAt, err = repairRows(cfg, seen.wrong, watermark); err != nil {
@@ -113,7 +115,9 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 				"provider", cfg.Provider, "rows", seen.have, "off", seen.off, "watermark", watermark)
 		} else {
 			level, what := slog.LevelWarn, "translator rows are not sent as they are; re-deriving from the fig IR"
-			if watermark != 0 && cfg.Translator.Len() == seen.have-1 {
+			if aside = asideRows(cfg); len(aside) > 0 {
+				level, what = slog.LevelDebug, "the rows of an idle figaro were dropped; making them again"
+			} else if watermark != 0 && cfg.Translator.Len() == seen.have-1 {
 				level, what = slog.LevelDebug, "the newest row stood over records that had none yet; deriving them"
 			}
 			slog.Log(context.Background(), level, what,
@@ -132,10 +136,13 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 		if left, ok := cfg.Translator.PeekTail(); ok {
 			return stats, fmt.Errorf("clear left rows up to figaro lt %d in place; refusing to re-derive below them", left.FigaroLT)
 		}
-		held, watermark = false, 0
+		held, watermark, aside = false, 0, nil
 		entries, total = arialog.TailAfter(cfg.Log, watermark)
 	}
-	if a := attemptOf(cfg.Context); a != nil && !held {
+	if aside == nil && len(entries) > 0 {
+		aside = asideRows(cfg)
+	}
+	if a := attemptOf(cfg.Context); a != nil && !held && len(aside) == 0 {
 		a.cleared = true
 	}
 	cfg.phase("verified")
@@ -190,13 +197,10 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			stoppedBefore = entry.LT
 			break
 		}
-		msg, snap, translatable := d.Next(entry)
+		encoded, translatable, err := d.Row(entry, cfg.Encode)
 		if !translatable {
 			continue
 		}
-
-		msg, _ = SendableImages(msg)
-		encoded, err := cfg.Encode(msg, snap)
 		if err != nil {
 			if cfg.ReportEncodeError != nil {
 				cfg.ReportEncodeError(entry.LT, err)
@@ -204,15 +208,17 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 			failed = fmt.Errorf("encode at %d: %w", entry.LT, err)
 			break
 		}
-		empty := len(encoded) == 0
-		if empty {
-			stats.Unwritten++
-			encoded = []json.RawMessage{}
-		}
 		hash, herr := arialog.FigaroHash(entry.Payload)
 		if herr != nil {
 			failed = fmt.Errorf("hash record at %d: %w", entry.LT, herr)
 			break
+		}
+		if kept, ok := aside[asideKey{entry.LT, hash}]; ok {
+			encoded = kept
+			stats.FromAside++
+		}
+		if len(encoded) == 0 {
+			stats.Unwritten++
 		}
 		batch = append(batch, arialog.Entry[[]json.RawMessage]{
 			FigaroLT:    entry.LT,
@@ -222,9 +228,6 @@ func CatchUp(cfg CatchUpConfig) (stats CatchUpStats, err error) {
 		})
 		for _, raw := range encoded {
 			queued += len(raw)
-		}
-		if !empty {
-			d.Commit(entry, msg)
 		}
 		if queued >= cfg.batchBytes() {
 			if failed = flush(); failed != nil {

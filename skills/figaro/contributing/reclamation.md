@@ -356,6 +356,19 @@ The same pass deletes `queue.<id>` entries in state `done` or `cancelled` whose 
 queue_grace_days = 7   # default 7; 0 keeps finished entries
 ```
 
+## Disk: request copies of idle figaros
+
+`translations-v2/<provider>` holds, for each record, the bytes a provider is sent. When a figaro has written no record for `request_copies_days`, the hourly pass drops its rows; the catch-up of its next message makes them again. It runs whatever `gc` says. Reading a figaro does not count as use.
+
+Not every row can be made again. The thinking of an answer carries a signature that exists only in the row, and an old reminder may have been worded differently. So the pass makes each row again first. It drops the row only if it comes out the same and its record alone was enough to make it. All others, the rows with reminders among them, go to `.aside` in the same directory, one JSON line for each record: a later release may word a reminder differently, and old form history may be gone. The catch-up takes it from there. `Clear` removes the directory and `.aside` with it, so thinking a provider has refused does not come back. Once the rows are back, a later pass removes `.aside`, unless the figaro has forks: a fork born while the rows were gone reads it too.
+
+Rows that a fork reads stay. Rows of an encoding this build no longer writes are dropped with nothing kept, because the next send would clear them. A channel is skipped as long as no figaro has loaded a provider that writes its encoding since the daemon started.
+
+```toml
+[store]
+request_copies_days = 7   # default 7; 0 keeps all rows
+```
+
 ## Seeing it
 
 `figaro doctor mem [-j]` reports live figaros, resident handles, resident IR rows

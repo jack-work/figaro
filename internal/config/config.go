@@ -154,6 +154,8 @@ type StoreConfig struct {
 
 	QueueGraceDays *int `toml:"queue_grace_days"`
 
+	RequestCopiesDays *int `toml:"request_copies_days"`
+
 	CheckpointEveryPatches *int `toml:"checkpoint_every_patches"`
 	CheckpointEverySeconds *int `toml:"checkpoint_every_seconds"`
 	CheckpointMaxMarks     *int `toml:"checkpoint_max_marks"`
@@ -739,6 +741,16 @@ const defaultQueueGraceDays = 7
 func (l *Loaded) QueueEntryGrace() time.Duration {
 	days := defaultQueueGraceDays
 	if p := l.cfg().Store.QueueGraceDays; p != nil {
+		days = max(*p, 0)
+	}
+	return time.Duration(days) * 24 * time.Hour
+}
+
+const defaultRequestCopiesDays = 7
+
+func (l *Loaded) RequestCopiesIdle() time.Duration {
+	days := defaultRequestCopiesDays
+	if p := l.cfg().Store.RequestCopiesDays; p != nil {
 		days = max(*p, 0)
 	}
 	return time.Duration(days) * 24 * time.Hour

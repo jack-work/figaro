@@ -23,6 +23,10 @@ type queueSweeper interface {
 	SweepQueueEntries(now time.Time, grace time.Duration) (int, error)
 }
 
+type copyDropper interface {
+	DropIdleCopies(ctx context.Context, idle, pace time.Duration) (store.CopiesDropped, error)
+}
+
 const (
 	retentionFirst = 5 * time.Minute
 	retentionEvery = time.Hour
@@ -68,6 +72,22 @@ func (a *Angelus) runRetentionPass(ctx context.Context) {
 	pass := a.retainForms(ctx, false)
 	entries := a.sweepQueueEntries()
 	logRetentionPass(pass, entries, time.Since(start))
+	a.dropIdleCopies(ctx)
+}
+
+func (a *Angelus) dropIdleCopies(ctx context.Context) {
+	d, ok := a.Backend.(copyDropper)
+	if !ok {
+		return
+	}
+	start := time.Now()
+	got, err := d.DropIdleCopies(ctx, a.Settings.RequestCopiesIdle(), retentionPace)
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("request copies of idle figaros", "err", err)
+	}
+	if got.Channels > 0 {
+		slog.Info("request copies of idle figaros dropped", "channels", got.Channels, "freed_bytes", got.Freed, "kept_bytes", got.Aside, "took", time.Since(start))
+	}
 }
 
 type retentionPass struct {

@@ -51,3 +51,14 @@ func ViewHidesOwnRows[T any](log Log[T]) bool {
 	h, ok := log.(ownRowsHider)
 	return ok && h.HidesOwnRows()
 }
+
+type asideLog[T any] interface {
+	Aside() ([]Entry[T], error)
+}
+
+func AsideOf[T any](log Log[T]) ([]Entry[T], error) {
+	if a, ok := log.(asideLog[T]); ok {
+		return a.Aside()
+	}
+	return nil, nil
+}
