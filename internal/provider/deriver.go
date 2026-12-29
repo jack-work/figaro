@@ -265,6 +265,23 @@ func (d *Deriver) walkStudies(entry arialog.Entry[message.Message]) {
 	d.walk.See(entry)
 }
 
+func (d *Deriver) Row(entry arialog.Entry[message.Message], encode func(message.Message, form.Snapshot) ([]json.RawMessage, error)) (row []json.RawMessage, translatable bool, err error) {
+	msg, snap, translatable := d.Next(entry)
+	if !translatable {
+		return nil, false, nil
+	}
+	msg, _ = SendableImages(msg)
+	row, err = encode(msg, snap)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(row) == 0 {
+		return []json.RawMessage{}, true, nil
+	}
+	d.Commit(entry, msg)
+	return row, true, nil
+}
+
 // Commit advances the cursors past an entry whose row was written; call it
 // exactly when the store accepted a row.
 func (d *Deriver) Commit(entry arialog.Entry[message.Message], msg message.Message) {
