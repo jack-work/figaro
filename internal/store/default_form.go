@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,8 +33,9 @@ func (b *XwalBackend) LoadDefaultForm() (*DefaultFormRecord, error) {
 		return nil, err
 	}
 	var rec DefaultFormRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return nil, err
+	if err := json.Unmarshal(data, &rec); err != nil || rec.FormID == "" {
+		slog.Warn("the default form's pointer cannot be read: a new default form takes its place", "path", b.defaultFormPath(), "err", err)
+		return nil, nil
 	}
 	return &rec, nil
 }
