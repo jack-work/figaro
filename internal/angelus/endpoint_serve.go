@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/jkrpc"
 )
 
@@ -57,6 +58,9 @@ func answerEndpoint(ctx context.Context, conn *jkrpc.Conn, handlers map[string]j
 		jerr, typed := err.(*jkrpc.Error)
 		if !typed {
 			jerr = &jkrpc.Error{Code: -32000, Message: err.Error()}
+			if errors.Is(err, store.ErrFormMoved) {
+				jerr.Code = rpc.ErrCodeFormMoved
+			}
 		}
 		if refused := (*promptRefused)(nil); errors.As(err, &refused) {
 			jerr = refused.onTheWire()

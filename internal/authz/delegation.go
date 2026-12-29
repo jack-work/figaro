@@ -397,40 +397,67 @@ func emptySegment(key string) bool {
 	return key == "" || strings.HasPrefix(key, ".") || strings.HasSuffix(key, ".") || strings.Contains(key, "..") || strings.Contains(key, ".[")
 }
 
-func namesIdentity(key string) string {
-	switch rootSegment(key) {
-	case "name", "role-name":
-		return "names the form for @name resolution"
-	case "aria_id":
-		return "is the figaro's own identity"
+var identityKeys = []struct{ key, why string }{
+	{"name", "names the form for @name resolution"},
+	{"role-name", "names the form for @name resolution"},
+	{"aria_id", "is the figaro's own identity"},
+}
+
+func namesIdentity(key string) bool {
+	root := rootSegment(key)
+	return slices.ContainsFunc(identityKeys, func(k struct{ key, why string }) bool { return k.key == root })
+}
+
+var delegatedDenies = func() []rpc.KeyDeny {
+	const neitherSetsNorUnsets = ": a delegated caller may not set or unset it"
+	var out []rpc.KeyDeny
+	deny := func(d rpc.KeyDeny) {
+		d.Kind = rpc.DenyDelegated
+		out = append(out, d)
 	}
-	return ""
+	for _, k := range identityKeys {
+		deny(rpc.KeyDeny{Key: k.key, Reason: k.why + neitherSetsNorUnsets})
+	}
+	for _, k := range form.ExactRows() {
+		deny(rpc.KeyDeny{Key: k + ".", Below: true,
+			Reason: "is under " + k + ", a runtime row that takes no children: a delegated caller may not write it"})
+	}
+	deny(rpc.KeyDeny{Key: "worker.pool", Reason: "places a pool node" + neitherSetsNorUnsets})
+	for _, k := range []string{"system", form.RuntimeRoot} {
+		deny(rpc.KeyDeny{Key: k, Reason: "is daemon/owner-held: a delegated caller writes no system.* or runtime.* key"})
+	}
+	for _, k := range form.OwnerHeldKeys() {
+		deny(rpc.KeyDeny{Key: k, Exact: form.ExactRoot(form.WriterOwner, k), Reason: "is owner-held"})
+	}
+	for _, k := range form.ProtectedKeys() {
+		deny(rpc.KeyDeny{Key: k, Exact: form.ExactRoot(form.WriterLineage, k), Reason: "is protected lineage state"})
+	}
+	for _, k := range form.RootsOf(form.WriterRuntime) {
+		deny(rpc.KeyDeny{Key: k, Exact: form.ExactRoot(form.WriterRuntime, k),
+			Reason: fmt.Sprintf("is written by its %s, not by a user", form.WriterRuntime)})
+	}
+	return out
+}()
+
+func DelegatedDenies(ctx context.Context) []rpc.KeyDeny {
+	sub, err := SubjectOf(ctx)
+	if err != nil {
+		return nil
+	}
+	if _, delegated := DelegatedVia(sub); !delegated {
+		return nil
+	}
+	return slices.Clone(delegatedDenies)
 }
 
 func userUnwritable(key string) string {
 	if emptySegment(key) {
 		return fmt.Sprintf("%q has an empty path segment", key)
 	}
-	if why := namesIdentity(key); why != "" {
-		return key + " " + why + ": a delegated caller may not set or unset it"
-	}
-	if row, under := form.UnderExactRow(key); under {
-		return fmt.Sprintf("%s is under %s, a runtime row that takes no children: a delegated caller may not write it", key, row)
-	}
-	if key == "worker.pool" || strings.HasPrefix(key, "worker.pool.") {
-		return key + " places a pool node: a delegated caller may not set or unset it"
-	}
-	if form.HarnessKey(key) {
-		return key + " is daemon/owner-held: a delegated caller writes no system.* or runtime.* key"
-	}
-	if _, held := form.OwnerHeld(key); held {
-		return key + " is owner-held"
-	}
-	if _, held := form.Protected(key); held {
-		return key + " is protected lineage state"
-	}
-	if w := form.WriterOf(key); w != form.WriterSelf {
-		return fmt.Sprintf("%s is written by its %s, not by a user", key, w)
+	for _, d := range delegatedDenies {
+		if d.Denies(key) {
+			return key + " " + d.Reason
+		}
 	}
 	return ""
 }

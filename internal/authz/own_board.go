@@ -49,7 +49,7 @@ func writesOwnBoard(r Request, self string) bool {
 }
 
 func OwnBoardKey(key string) bool {
-	if emptySegment(key) || namesIdentity(key) != "" || form.WriterOf(key) != form.WriterSelf {
+	if emptySegment(key) || namesIdentity(key) || form.WriterOf(key) != form.WriterSelf {
 		return false
 	}
 	if root := rootSegment(key); root == "system" || root == form.RuntimeRoot {

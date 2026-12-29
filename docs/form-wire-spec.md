@@ -124,11 +124,12 @@ which is the property that makes a form a good push channel.
 ← {"id":1,"jsonrpc":"2.0","error":{"code":-32000,"message":"remove \"nope\": no such key"}}
 
 → …"patch":{"object":{"Set":{"x":1}}},"if_version":2
-← {"id":1,"jsonrpc":"2.0","error":{"code":-32000,
+← {"id":1,"jsonrpc":"2.0","error":{"code":-32044,
      "message":"form moved: at version 5, not 2: re-read and retry"}}
 ```
 
-Refusals are JSON-RPC **errors** (`-32000`), not outcomes. Contrast the queue,
+Refusals are JSON-RPC **errors** (`-32000`, and `-32044` when the form moved on
+from `if_version`), not outcomes. Contrast the queue,
 where per-id refusals are results — because there a single request carries
 many ids and a notification cannot carry a per-request outcome.
 
