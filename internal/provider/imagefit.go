@@ -184,7 +184,7 @@ func FitImages(rows RowSeq, lim ImageLimits, dialect ImageDialect) RowSeq {
 	list, lts := CollectRows(rows)
 	drop := 0
 	if lim.MaxCount > 0 {
-		drop = countImages(list, dialect) - lim.MaxCount
+		drop = inSteps(max(countImages(list, dialect)-lim.MaxCount, 0), lim.MaxCount)
 	}
 	maxBase64 := 0
 	if lim.MaxBytes > 0 {

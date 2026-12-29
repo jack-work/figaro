@@ -124,6 +124,13 @@ func ElideImages(rows RowSeq, dialect ImageDialect, note string) RowSeq {
 	}
 }
 
+const fitSteps = 8
+
+func inSteps(over, limit int) int {
+	step := max(limit/fitSteps, 1)
+	return (over + step - 1) / step * step
+}
+
 func FitRequest(provider string, rows RowSeq, limit int, dialect ImageDialect, body func(RowSeq) BodyFunc) (RowSeq, error) {
 	if limit <= 0 {
 		return rows, nil
@@ -132,16 +139,17 @@ func FitRequest(provider string, rows RowSeq, limit int, dialect ImageDialect, b
 	if err != nil || total <= limit {
 		return rows, err
 	}
+	aim := total - inSteps(total-limit, limit)
 	list, lts := CollectRows(rows)
-	if total, err = downscaleOldest(provider, list, lts, total, limit, dialect, body); err != nil || total <= limit {
+	if total, err = downscaleOldest(provider, list, lts, total, aim, limit, dialect, body); err != nil || total <= limit {
 		return SliceRows(list, lts), err
 	}
 	note := fmt.Sprintf("[image elided: the request was over %s's %s request limit, so figaro dropped the oldest images first]", provider, humanBytes(limit))
 	elided, i := 0, 0
-	for total > limit {
+	for total > aim {
 		before := elided
-		for ; i < len(list) && total > limit; i++ {
-			for total > limit {
+		for ; i < len(list) && total > aim; i++ {
+			for total > aim {
 				smaller, ok := elideOneImage(list[i], dialect, note)
 				if !ok {
 					break
@@ -150,7 +158,7 @@ func FitRequest(provider string, rows RowSeq, limit int, dialect ImageDialect, b
 				list[i] = smaller
 				elided++
 			}
-			if total <= limit {
+			if total <= aim {
 				break
 			}
 		}
@@ -169,12 +177,12 @@ func FitRequest(provider string, rows RowSeq, limit int, dialect ImageDialect, b
 	return fitted, nil
 }
 
-func downscaleOldest(provider string, list []json.RawMessage, lts []uint64, total, limit int, dialect ImageDialect, body func(RowSeq) BodyFunc) (int, error) {
+func downscaleOldest(provider string, list []json.RawMessage, lts []uint64, total, aim, limit int, dialect ImageDialect, body func(RowSeq) BodyFunc) (int, error) {
 	if dialect.data == nil {
 		return total, nil
 	}
 	shrunk := 0
-	for i := 0; i < len(list) && total > limit; i++ {
+	for i := 0; i < len(list) && total > aim; i++ {
 		if !bytes.Contains(list[i], []byte("image")) {
 			continue
 		}
@@ -182,7 +190,7 @@ func downscaleOldest(provider string, list []json.RawMessage, lts []uint64, tota
 		if !ok {
 			continue
 		}
-		over := total - limit
+		over := total - aim
 		changed := rewriteImages(&v, dialect, func(part map[string]any) []any {
 			if over <= 0 {
 				return nil
