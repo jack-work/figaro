@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jack-work/figaro/api/handle"
 	"github.com/jack-work/figaro/api/rpc"
@@ -73,6 +75,12 @@ func (h *handlers) attach(ctx context.Context, params json.RawMessage) (interfac
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, err
 	}
+	start := time.Now()
+	defer func() {
+		if took := time.Since(start); took >= slowReadAfter {
+			slog.Info("slow attach", "aria", req.FigaroID, "ms", took.Milliseconds())
+		}
+	}()
 	if err := h.requireAria(req.FigaroID); err != nil {
 		return nil, fmt.Errorf("attach %s: %w", req.FigaroID, err)
 	}

@@ -220,7 +220,27 @@ func withPresentation(v any, a *rpc.FormAccess, view *rpc.FormView) any {
 	return v
 }
 
+const slowReadAfter = 200 * time.Millisecond
+
 func (hb *ariaHub) routeTo(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	if method != rpc.MethodRead && method != rpc.MethodForm {
+		return hb.routeAny(ctx, method, params)
+	}
+	start, source := time.Now(), "disk"
+	if agent := hb.boundAgent(); agent != nil {
+		source = "agent not yet loaded"
+		if agentHydrated(agent) {
+			source = "agent"
+		}
+	}
+	v, err := hb.routeAny(ctx, method, params)
+	if took := time.Since(start); took >= slowReadAfter {
+		slog.Info("slow read", "aria", hb.id, "method", method, "source", source, "ms", took.Milliseconds(), "err", err)
+	}
+	return v, err
+}
+
+func (hb *ariaHub) routeAny(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	if hb.dress != nil {
 		dressed, err := hb.dress(ctx, method, params)
 		if err != nil {
