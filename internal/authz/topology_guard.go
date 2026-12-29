@@ -410,7 +410,7 @@ func (g TopologyGuard) rehomes(p hierarchy.Plan) error {
 			return fmt.Errorf("a re-home rides only a delete, in the drawn tree: %s", m.Node)
 		}
 		if g.Placement != nil && !m.Fits(g.Placement) {
-			return fmt.Errorf("%s may not be re-homed under %s: another sandbox or a nearer deadline", m.Node, m.To)
+			return &HeldError{Node: m.Node, Why: fmt.Sprintf("it may not be re-homed under %s: another sandbox or a nearer deadline", m.To)}
 		}
 	}
 	return nil

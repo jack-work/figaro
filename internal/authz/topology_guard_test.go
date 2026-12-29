@@ -93,8 +93,9 @@ func TestARehomeIntoAnotherSandboxIsRefused(t *testing.T) {
 	g := topologyGuard(t, setOnlyPolicy)
 	p := hierarchy.Plan{Op: hierarchy.Purge, Node: "z", Delete: []string{"z"},
 		Moves: []hierarchy.Move{{Node: "o", From: "z", To: "box-1", ToFigaro: true, Tree: hierarchy.Drawn, Rehome: true}}}
-	if _, err := g.Check(context.Background(), hierarchy.System, p); err == nil {
-		t.Fatal("a re-home under a node in another sandbox passed the guard")
+	var held *HeldError
+	if _, err := g.Check(context.Background(), hierarchy.System, p); !errors.As(err, &held) || held.Node != "o" {
+		t.Fatalf("a re-home under a node in another sandbox: %v, want a hold by o, which the sweep shows and does not retry for ever", err)
 	}
 	p.Moves[0].ToFigaro = false
 	if err := g.rehomes(p); err != nil {
