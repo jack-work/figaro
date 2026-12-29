@@ -20,30 +20,35 @@ type effortRow struct {
 	OutputConfig outputConfig  `json:"output_config"`
 }
 
-const defaultEffort = "high"
-
 func effortRowFor(msg message.Message, before, after form.Snapshot) (json.RawMessage, bool) {
 	if msg.Role != message.RoleInput {
 		return nil, false
 	}
 	effort := effortOf(after)
 	if turns.Opens(msg) {
-		if effort == "" {
+		if effort == "" && effortOf(before) == "" {
 			return nil, false
 		}
 	} else {
 		if effort == effortOf(before) {
 			return nil, false
 		}
-		if effort == "" {
-			effort = defaultEffort
-		}
+	}
+	if effort == "" {
+		effort = provider.DefaultMessageEffort(modelOf(after))
 	}
 	raw, err := json.Marshal(effortRow{Role: "system", Content: []nativeBlock{}, OutputConfig: outputConfig{Effort: effort}})
 	if err != nil {
 		return nil, false
 	}
 	return raw, true
+}
+
+func modelOf(bound form.Snapshot) string {
+	if v := bound.Lookup("system.model"); v != nil {
+		return *v
+	}
+	return ""
 }
 
 func effortOf(bound form.Snapshot) string {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/provider"
 )
 
 func effortConversation(t *testing.T, a *Anthropic) ([][]json.RawMessage, form.Snapshot) {
@@ -208,7 +209,7 @@ func TestAnEffortClearedMidTurnFallsBackToTheDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(req.Messages[4]), `"effort":"`+defaultEffort+`"`) {
+	if !strings.Contains(string(req.Messages[4]), `"effort":"high"`) {
 		t.Fatalf("roles %s, row %s: a cleared effort must say the default in force", roles(t, req), req.Messages[4])
 	}
 }
@@ -297,5 +298,28 @@ func TestAnEffortSetBetweenTurnsReachesTheNextInquiry(t *testing.T) {
 	}
 	if req.OutputConfig != nil {
 		t.Fatalf("top-level effort %+v", req.OutputConfig)
+	}
+}
+
+// A cleared effort must say the default in force: a row that is not sent
+// leaves the last effort standing at the vendor.
+func TestAnEffortClearedBetweenTurnsSaysTheModelsDefault(t *testing.T) {
+	bound := func(effort, model string) form.Snapshot {
+		set := map[string]json.RawMessage{"system.model": json.RawMessage(`"` + model + `"`)}
+		if effort != "" {
+			set[provider.ThinkingEffortKey] = json.RawMessage(`"` + effort + `"`)
+		}
+		return form.Snapshot{}.Apply(form.Build(form.Snapshot{}, set, nil))
+	}
+	prompt := message.Message{Role: message.RoleInput, Content: []message.Content{message.TextContent("go")}}
+	for _, tc := range []struct{ before, model, want string }{
+		{"low", "claude-sonnet-5-6", `"effort":"medium"`},
+		{"low", "claude-opus-5-6", `"effort":"high"`},
+		{"", "claude-opus-5-6", ""},
+	} {
+		row, said := effortRowFor(prompt, bound(tc.before, tc.model), bound("", tc.model))
+		if said != (tc.want != "") || !strings.Contains(string(row), tc.want) {
+			t.Errorf("%s after %q: row %s, want %q", tc.model, tc.before, row, tc.want)
+		}
 	}
 }

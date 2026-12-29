@@ -48,6 +48,13 @@ func SupportsMessageEffort(model string) bool {
 	return false
 }
 
+func DefaultMessageEffort(model string) string {
+	if strings.Contains(model, "sonnet-5-6") {
+		return "medium"
+	}
+	return "high"
+}
+
 const ThinkingEffortKey = "system.thinking_effort"
 
 type CacheKeeper interface {

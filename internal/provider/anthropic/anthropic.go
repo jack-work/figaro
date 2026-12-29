@@ -1525,7 +1525,7 @@ func applyThinking(req *nativeRequest, snap form.Snapshot, shape string, inBand 
 
 	if shape == thinkingAdaptive {
 		if effort == "" {
-			effort, inBand = defaultEffort, false
+			effort, inBand = provider.DefaultMessageEffort(req.Model), false
 		}
 		req.Thinking = &thinkingParam{Type: thinkingAdaptive, Display: "summarized"}
 		if !inBand {
