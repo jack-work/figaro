@@ -296,9 +296,23 @@ func (a *Angelus) pidMonitor(ctx context.Context) {
 				sweep(ctx, "successions", a.successionSweep)
 			}
 			sweep(ctx, "evict_idle", a.evictIdleArias)
+			sweep(ctx, "close_endpoints", a.closeUnusedEndpoints)
 			sweep(ctx, "trim_resident", a.trimResident)
 			sweep(ctx, "release_memory", a.releaseIdleMemory)
 		}
+	}
+}
+
+const endpointIdle = 5 * time.Minute
+
+func (a *Angelus) closeUnusedEndpoints() { a.closeEndpointsUnusedSince(time.Now().Add(-endpointIdle)) }
+
+func (a *Angelus) closeEndpointsUnusedSince(when time.Time) {
+	if a.Hubs == nil {
+		return
+	}
+	if n := a.Hubs.closeUnusedSince(when); n > 0 {
+		slog.Debug("endpoints nobody used are closed", "endpoints", n)
 	}
 }
 

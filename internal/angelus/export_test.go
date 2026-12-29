@@ -149,6 +149,10 @@ func (a *Angelus) JoinedForTest(method string, next jkrpc.HandlerFunc) jkrpc.Han
 	return a.refusingWhenStopping(method, a.joined(method, next))
 }
 
+func (a *Angelus) CloseEndpointsUnusedSince(when time.Time) { a.closeEndpointsUnusedSince(when) }
+
+func (a *Angelus) EndpointsForTest() []string { return a.Hubs.ids() }
+
 func (a *Angelus) LeaveHubForTest(id string) { a.Hubs.putIfAbsent(id, newAriaHub(id)) }
 
 func (hs *Handlers) PoolOutfitHash(pool string) (string, error) {

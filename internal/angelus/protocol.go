@@ -202,13 +202,14 @@ func (h *handlers) ariaMethod(method string) jkrpc.HandlerFunc {
 		if isNavFormID(id) {
 			return h.navFormMethod(ctx, id, method, params)
 		}
-		hb := h.angelus.Hubs.get(id)
+		hb := h.angelus.Hubs.use(id)
 		if hb == nil {
 			if err := h.requireAria(id); err != nil {
 				return nil, fmt.Errorf("%s: %w", method, err)
 			}
 			hb = h.hubFor(id)
 		}
+		defer h.angelus.Hubs.enter(hb)()
 		if f := followerOf(ctx); f != nil && rpc.MethodFollows(method) && !(method == rpc.MethodForm && rpc.QuietOf(params)) && h.allowed(ctx, rpc.VerbListen, authz.Aria(id)) == nil {
 			follow := f.followUnlessFollowing
 			if method == rpc.MethodFollow {

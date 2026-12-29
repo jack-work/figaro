@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/figaro"
@@ -22,6 +23,9 @@ type ariaHub struct {
 	access func(ctx context.Context, id string, params json.RawMessage) *rpc.FormAccess
 	view   func(id string) *rpc.FormView
 	kind   string
+
+	used     time.Time
+	requests int
 
 	mu        sync.Mutex
 	followers map[*follower]channels
@@ -107,6 +111,16 @@ func (hb *ariaHub) Attached() int {
 	hb.mu.Lock()
 	defer hb.mu.Unlock()
 	return len(hb.followers)
+}
+
+func (hb *ariaHub) closeIfAlone() bool {
+	hb.mu.Lock()
+	defer hb.mu.Unlock()
+	if len(hb.followers) > 0 || hb.agent != nil {
+		return false
+	}
+	hb.closed = true
+	return true
 }
 
 func (hb *ariaHub) Close() {

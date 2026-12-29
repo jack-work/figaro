@@ -34,10 +34,47 @@ func (hs *hubs) putIfAbsent(id string, hb *ariaHub) *ariaHub {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	if prior := hs.m[id]; prior != nil {
+		prior.used = time.Now()
 		return prior
 	}
+	hb.used = time.Now()
 	hs.m[id] = hb
 	return nil
+}
+
+func (hs *hubs) use(id string) *ariaHub {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hb := hs.m[id]
+	if hb != nil {
+		hb.used = time.Now()
+	}
+	return hb
+}
+
+func (hs *hubs) enter(hb *ariaHub) (leave func()) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hb.requests++
+	return func() {
+		hs.mu.Lock()
+		defer hs.mu.Unlock()
+		hb.requests--
+		hb.used = time.Now()
+	}
+}
+
+func (hs *hubs) closeUnusedSince(when time.Time) int {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	closed := 0
+	for id, hb := range hs.m {
+		if hb.requests == 0 && hb.used.Before(when) && !isCatalogID(id) && hb.closeIfAlone() {
+			delete(hs.m, id)
+			closed++
+		}
+	}
+	return closed
 }
 
 func (hs *hubs) drop(id string) *ariaHub {
@@ -76,7 +113,7 @@ func (hs *hubs) closeAll() {
 }
 
 func (h *handlers) hubFor(id string) *ariaHub {
-	if hb := h.angelus.Hubs.get(id); hb != nil {
+	if hb := h.angelus.Hubs.use(id); hb != nil {
 		return hb
 	}
 	hb := newAriaHub(id)
