@@ -76,22 +76,18 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 	if b == nil || b.encoders.empty() {
 		return
 	}
-	// An assistant entry is translated by the provider that produced it, from
-	// its own wire bytes; one written here would be a second entry at one FigaroLT.
-	if e.Payload.Role == message.RoleOutput {
-		return
-	}
 	infos, err := b.store.trunks.Channels(ariaID)
 	if err != nil {
 		slog.Warn("translate on append: channels", "aria", ariaID, "err", err)
 		return
 	}
+	hash, err := arialog.FigaroHash(e.Payload)
+	if err != nil {
+		slog.Warn("translate on append: hash", "aria", ariaID, "flt", e.LT, "err", err)
+		return
+	}
 	for _, info := range infos {
 		provider, ok := strings.CutPrefix(info.Name, translationPrefix)
-		if !ok {
-			continue
-		}
-		enc, ok := b.encoders.get(provider)
 		if !ok {
 			continue
 		}
@@ -101,7 +97,19 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 			continue
 		}
 		if tail, ok := trans.PeekTail(); ok && tail.FigaroLT >= e.LT {
-			continue // a catch-up got here first
+			first := firstRowFrom(trans, tail, e.LT)
+			if first.FigaroLT == e.LT && first.FigaroHash == hash {
+				continue
+			}
+			slog.Warn("translate on append: rows of records that were lost are cut", "aria", ariaID, "provider", provider, "from", e.LT, "tail", tail.FigaroLT)
+			if err := trans.TruncateFrom(first.LT); err != nil {
+				slog.Warn("translate on append: cut", "aria", ariaID, "provider", provider, "from", e.LT, "err", err)
+				continue
+			}
+		}
+		enc, ok := b.encoders.get(provider)
+		if !ok || e.Payload.Role == message.RoleOutput {
+			continue
 		}
 		encoded, fingerprint, err := enc.EncodeEntry(ariaID, source, e)
 		if err != nil {
@@ -114,11 +122,6 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 		if encoded == nil {
 			encoded = []json.RawMessage{}
 		}
-		hash, err := arialog.FigaroHash(e.Payload)
-		if err != nil {
-			slog.Warn("translate on append: hash", "aria", ariaID, "flt", e.LT, "err", err)
-			continue
-		}
 		if _, err := trans.Append(arialog.Entry[[]json.RawMessage]{
 			FigaroLT:    e.LT,
 			Payload:     encoded,
@@ -128,6 +131,18 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 			slog.Warn("translate on append: write", "aria", ariaID, "provider", provider, "flt", e.LT, "err", err)
 		}
 	}
+}
+
+func firstRowFrom(rows arialog.Log[[]json.RawMessage], tail arialog.Entry[[]json.RawMessage], figaroLT uint64) arialog.Entry[[]json.RawMessage] {
+	first := tail
+	for first.LT > 1 {
+		before := rows.ReadFrom(first.LT-1, 1)
+		if len(before) == 0 || before[0].LT >= first.LT || before[0].FigaroLT < figaroLT {
+			break
+		}
+		first = before[0]
+	}
+	return first
 }
 
 type StudyFolder = func(string, arialog.Log[message.Message], arialog.Entry[message.Message]) error

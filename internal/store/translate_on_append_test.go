@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -344,5 +345,42 @@ func TestAnEmptyTranslationStillOwnsARow(t *testing.T) {
 				t.Fatalf("row=%+v, want an empty row stamped for %d", got[0], e.LT)
 			}
 		})
+	}
+}
+
+func TestRowsOfRecordsThatWereLostGoWhenTheirPlaceIsTaken(t *testing.T) {
+	for _, role := range []message.Role{message.RoleInput, message.RoleOutput} {
+		be, aria := NewTestAria(t, "d", message.Patch{})
+		be.AddTranslatorEncoders(&countingEncoder{provider: "anthropic"})
+		trans, err := be.OpenTranslator(aria, "anthropic")
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := be.OpenFigIR(aria)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := writeFigIR(t, log, "one")
+		for i := range uint64(2) {
+			if _, err := trans.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: first.LT + 1 + i, Payload: []json.RawMessage{json.RawMessage(`{"lost":true}`)}, Fingerprint: "anthropic/v1"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{Role: role, Content: []message.Content{message.TextContent("after the cut")}}}); err != nil {
+			t.Fatal(err)
+		}
+		want := 2
+		if role == message.RoleOutput {
+			want = 1
+		}
+		rows := trans.Read()
+		if len(rows) != want {
+			t.Fatalf("%s: %d rows, want %d: %+v", role, len(rows), want, rows)
+		}
+		for _, r := range rows {
+			if len(r.Payload) > 0 && strings.Contains(string(r.Payload[0]), "lost") {
+				t.Fatalf("%s: the row of a lost record stands at %d", role, r.FigaroLT)
+			}
+		}
 	}
 }
