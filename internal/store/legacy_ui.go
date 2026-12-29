@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
 	"github.com/jack-work/figaro/internal/progress"
@@ -24,13 +26,34 @@ func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 			ids = append(ids, t.ID)
 		}
 	}
+	said := sayProgress("legacy study rows", len(ids))
 	rep, err := foldEach(ids, foldWorkers(), func(id string) (LibrettosOut, error) {
 		b.foldReached("materialize:" + id)
+		b.mu.Lock()
+		resident := b.forms[id] != nil
+		b.mu.Unlock()
 		rep, err := b.materializeLegacyAria(id)
+		if !resident {
+			b.dropOpenedBriefly(id)
+		}
+		said()
 		return rep, passOver("legacy study rows", id, err)
 	})
 	b.closeLegacyReaders()
 	return rep, err
+}
+
+const progressEvery = 30 * time.Second
+
+func sayProgress(step string, of int) func() {
+	start := time.Now()
+	var done, last atomic.Int64
+	return func() {
+		n, now := done.Add(1), time.Since(start)
+		if at := last.Load(); now-time.Duration(at) >= progressEvery && last.CompareAndSwap(at, int64(now)) {
+			slog.Info("opening the store: "+step, "done", n, "of", of, "ms", now.Milliseconds())
+		}
+	}
 }
 
 func foldWorkers() int { return min(runtime.GOMAXPROCS(0), 8) }
@@ -123,7 +146,7 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 			if swept[source] || present[source] {
 				continue
 			}
-			if _, ok := b.legacyHusk(source); ok {
+			if _, ok := b.legacyHistory(source); ok {
 				present[source] = true
 			} else {
 				swept[source] = true
@@ -143,6 +166,7 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 	}
 	var rows []arialog.Entry[[]json.RawMessage]
 	last := map[string]uint64{}
+	own := &boundStates{b: b, id: id}
 	named := map[string]bool{}
 	for i, r := range records {
 		progress.Bump(1)
@@ -168,7 +192,7 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 		if _, exists := ui.Lookup(r.lt); exists {
 			continue
 		}
-		bound, unbound := b.FormStateAt(id, r.form)
+		bound, unbound := own.stateAt(r.form)
 		if unbound != nil {
 			unbound = fmt.Errorf("legacy UI %s LT %d: bound form: %w", id, r.lt, unbound)
 			if IsTheWholeStores(unbound) {
@@ -187,9 +211,9 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 			if swept[source] || upTo <= after {
 				continue
 			}
-			f, _ := b.legacyHusk(source)
+			h, _ := b.legacyHistory(source)
 			kind := livedoc.FormStudied
-			if f.Read().Snapshot.Has("target-aria") {
+			if h.now.Has("target-aria") {
 				kind = livedoc.FormRole
 			}
 			resync := livedoc.FormDelta{Kind: kind, Event: livedoc.FormResync, Form: source}
@@ -197,13 +221,13 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 				deltas[livedoc.ResyncPath(source)] = resync
 				continue
 			}
-			if head := f.Read().Version; upTo > head {
+			if head := h.head; upTo > head {
 				deltas[livedoc.ResyncPath(source)] = resync
 				if upTo = head; upTo <= after {
 					continue
 				}
 			}
-			ps, err := legacyWindow(f, after, upTo)
+			ps, err := legacyWindow(h, after, upTo)
 			if err != nil {
 				deltas[livedoc.ResyncPath(source)] = resync
 				err = fmt.Errorf("legacy UI %s LT %d: libretto %s%s (%d,%d]: %w", id, r.lt, legacyLibrettoPrefix, strings.TrimPrefix(source, "@"), after, upTo, err)
@@ -222,7 +246,7 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 				window[i] = studyPatch(vp.Patch)
 			}
 			livedoc.FoldStudy(deltas, source, kind, keys, window...)
-			w := countLegacyWindow(f, after, upTo, keys, ps)
+			w := countLegacyWindow(h, after, upTo, keys, ps)
 			w.Limit = limits.TotalBytes
 			windows[source] = w
 		}
@@ -257,59 +281,38 @@ func cloneVersions(cur map[string]uint64) map[string]uint64 {
 	return next
 }
 
-func legacyWindow(f *Form, after, upTo uint64) ([]VersionedPatch, error) {
+func legacyWindow(h *legacyHistory, after, upTo uint64) ([]VersionedPatch, error) {
 	if after == 0 {
-		snap, err := f.StateAt(upTo)
+		snap, err := h.stateAt(upTo)
 		if err != nil {
 			return nil, err
 		}
 		return []VersionedPatch{{Version: upTo, Patch: snap.Diff(form.Snapshot{})}}, nil
 	}
-	return f.PatchesBetween(after, upTo)
+	return h.between(after, upTo), nil
 }
 
-const legacyCountPage = 64
-
-func countLegacyWindow(f *Form, after, upTo uint64, keys []string, shown []VersionedPatch) StudyWindowTold {
-	seen := func(yield func(message.Patch) bool) {
+func countLegacyWindow(h *legacyHistory, after, upTo uint64, keys []string, shown []VersionedPatch) StudyWindowTold {
+	return countChanges(func(yield func(message.Patch) bool) {
+		for _, vp := range h.between(after, upTo) {
+			if !yield(vp.Patch) {
+				return
+			}
+		}
+	}, keys, func() (message.Patch, error) {
+		if after == 0 {
+			return shown[0].Patch, nil
+		}
+		before, err := h.stateAt(after)
+		if err != nil {
+			return message.Patch{}, err
+		}
+		end := before
 		for _, vp := range shown {
-			if !yield(vp.Patch.Without(legacyBookkeeping)) {
-				return
-			}
+			end = end.Apply(vp.Patch)
 		}
-	}
-	if after > 0 {
-		return countChanges(seen, keys, func() (message.Patch, error) {
-			before, err := f.StateAt(after)
-			if err != nil {
-				return message.Patch{}, err
-			}
-			end := before
-			for _, vp := range shown {
-				end = end.Apply(vp.Patch)
-			}
-			return end.Diff(before).Without(legacyBookkeeping), nil
-		})
-	}
-	var unread error
-	w := countChanges(func(yield func(message.Patch) bool) {
-		for from := uint64(0); from < upTo; from += legacyCountPage {
-			page, err := f.PatchesBetween(from, min(from+legacyCountPage, upTo))
-			if err != nil {
-				unread = err
-				return
-			}
-			for _, vp := range page {
-				if !yield(vp.Patch.Without(legacyBookkeeping)) {
-					return
-				}
-			}
-		}
-	}, keys, func() (message.Patch, error) { return shown[0].Patch.Without(legacyBookkeeping), nil })
-	if unread != nil {
-		return countChanges(seen, keys, nil)
-	}
-	return w
+		return end.Diff(before), nil
+	})
 }
 
 func legacyBookkeeping(k string) bool { return k == legacyLibrettoAtKey || k == legacyLibrettoRefsKey }
@@ -320,5 +323,5 @@ func (b *XwalBackend) closeLegacyReaders() {
 	for _, f := range b.legacy {
 		f.Close()
 	}
-	b.legacy = nil
+	b.legacy, b.histories = nil, nil
 }
