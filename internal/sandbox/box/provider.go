@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +65,7 @@ type Box struct {
 	seq  atomic.Uint64
 	mu   sync.Mutex
 	cur  *link
+	past []*link
 	ws   string
 	iso  sandbox.Isolation
 	shut bool
@@ -74,6 +76,16 @@ type link struct {
 	mu    sync.Mutex
 	procs map[string]*proc
 	lost  bool
+	spent atomic.Bool
+}
+
+func (l *link) gone() bool {
+	select {
+	case <-l.rpc.Done():
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *Box) dial(ctx context.Context) (*link, error) {
@@ -147,11 +159,29 @@ func (l *link) drop(p Provider) {
 	l.lost = true
 	procs := l.procs
 	l.procs = nil
-	l.mu.Unlock()
-	note := []byte(fmt.Sprintf("\nbox %s: lost the connection to %s\n", p.Name, p.Socket))
-	for _, pr := range procs {
-		pr.push(note, &lostResult)
+	for h, pr := range procs {
+		if !pr.accepted {
+			delete(procs, h)
+		}
 	}
+	l.mu.Unlock()
+	for _, pr := range procs {
+		pr.lose(p)
+	}
+}
+
+func (l *link) accept(p *proc) {
+	l.mu.Lock()
+	p.accepted = true
+	lost := l.lost
+	l.mu.Unlock()
+	if lost {
+		p.lose(p.box.prov)
+	}
+}
+
+func (p *proc) lose(by Provider) {
+	p.push([]byte(fmt.Sprintf("\nbox %s: lost the connection to %s\n", by.Name, by.Socket)), &lostResult)
 }
 
 func (b *Box) link(ctx context.Context) (*link, error) {
@@ -160,9 +190,7 @@ func (b *Box) link(ctx context.Context) (*link, error) {
 	if b.shut {
 		return nil, fmt.Errorf("box %s: closed", b.prov.Name)
 	}
-	select {
-	case <-b.cur.rpc.Done():
-	default:
+	if !b.cur.spent.Load() && !b.cur.gone() {
 		return b.cur, nil
 	}
 	b.mu.Unlock()
@@ -175,74 +203,71 @@ func (b *Box) link(ctx context.Context) (*link, error) {
 		l.rpc.Close()
 		return nil, fmt.Errorf("box %s: closed", b.prov.Name)
 	}
-	select {
-	case <-b.cur.rpc.Done():
-		b.cur = l
-	default:
+	if !b.cur.spent.Load() && !b.cur.gone() {
 		l.rpc.Close()
+		return b.cur, nil
 	}
+	b.past = slices.DeleteFunc(append(b.past, b.cur), (*link).gone)
+	b.cur = l
 	return b.cur, nil
 }
 
-func (b *Box) call(ctx context.Context, method string, params, result any) error {
-	l, err := b.link(ctx)
-	if err != nil {
-		return err
-	}
-	err = l.rpc.Call(ctx, method, params, result)
-	if undelivered(err) {
-		l.rpc.Close()
-		if l, err = b.link(ctx); err != nil {
+const sendTries = 4
+
+func (b *Box) send(ctx context.Context, try func(*link) error) error {
+	var refused error
+	for range sendTries {
+		l, err := b.link(ctx)
+		if err != nil {
 			return err
 		}
-		err = l.rpc.Call(ctx, method, params, result)
+		if err = try(l); !undelivered(err) {
+			return fromWire(err)
+		}
+		l.spent.Store(true)
+		refused = err
 	}
-	return fromWire(err)
+	return refused
 }
+
+func (b *Box) call(ctx context.Context, method string, params, result any) error {
+	return b.send(ctx, func(l *link) error { return l.rpc.Call(ctx, method, params, result) })
+}
+
+var errClosed = errors.New("connection closed")
 
 func undelivered(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := err.Error()
-	return strings.HasPrefix(msg, "send: ") || msg == "connection closed"
+	return strings.HasPrefix(msg, "send: ") || msg == errClosed.Error()
 }
 
 func (b *Box) handle() string { return "h" + strconv.FormatUint(b.seq.Add(1), 10) }
 
 func (b *Box) launch(ctx context.Context, method string, req sandbox.ExecRequest, sessionID string) (*proc, procResp, error) {
-	l, err := b.link(ctx)
-	if err != nil {
-		return nil, procResp{}, err
-	}
 	h := b.handle()
 	p := newProc(b, h, req.OnChunk)
-	if !l.track(h, p) {
-		return nil, procResp{}, fmt.Errorf("box %s: connection lost", b.prov.Name)
-	}
 	var resp procResp
 	var params any = wireExec(h, req)
 	if sessionID != "" {
 		params = procReq{Handle: h, Session: sessionID}
 	}
-	err = l.rpc.Call(ctx, method, params, &resp)
-	if undelivered(err) {
-		l.forget(h)
-		l.rpc.Close()
-		if l, err = b.link(ctx); err != nil {
-			p.push(nil, &lostResult)
-			return nil, procResp{}, err
-		}
+	err := b.send(ctx, func(l *link) error {
 		if !l.track(h, p) {
-			p.push(nil, &lostResult)
-			return nil, procResp{}, fmt.Errorf("box %s: connection lost", b.prov.Name)
+			return errClosed
 		}
-		err = l.rpc.Call(ctx, method, params, &resp)
-	}
+		if err := l.rpc.Call(ctx, method, params, &resp); err != nil {
+			l.forget(h)
+			return err
+		}
+		l.accept(p)
+		return nil
+	})
 	if err != nil {
-		l.forget(h)
 		p.push(nil, &lostResult)
-		return nil, procResp{}, fromWire(err)
+		return nil, procResp{}, err
 	}
 	p.pty, p.session = resp.PTY, resp.Session
 	return p, resp, nil
@@ -286,8 +311,11 @@ func (b *Box) Workspace() string {
 func (b *Box) Close() error {
 	b.mu.Lock()
 	b.shut = true
-	l := b.cur
+	l, past := b.cur, b.past
 	b.mu.Unlock()
+	for _, p := range past {
+		p.rpc.Close()
+	}
 	return l.rpc.Close()
 }
 
@@ -297,6 +325,8 @@ type proc struct {
 	session string
 	pty     bool
 	onChunk func([]byte)
+
+	accepted bool
 
 	mu     sync.Mutex
 	seen   []byte
