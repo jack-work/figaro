@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"unicode"
@@ -66,7 +67,7 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 			out = append(out, deltaRow{glyph: deadGlyph, key: sanitize(formID), banner: true})
 		}
 		if g.resync {
-			out = append(out, deltaRow{key: sanitize(resyncBanner(formID, len(g.keys) > 0)), banner: true})
+			out = append(out, deltaRow{key: sanitize(resyncBanner(formID, g.compacted, len(g.keys) > 0)), banner: true})
 		}
 		for _, k := range g.keys {
 			if forked && forkKey(g.kind, k) {
@@ -86,8 +87,13 @@ func deltaRows(deltas map[string]livedoc.FormDelta, forked bool) []deltaRow {
 	return out
 }
 
-func resyncBanner(formID string, shown bool) string {
-	if shown {
+func resyncBanner(formID string, compacted int, shown bool) string {
+	switch {
+	case compacted > 0 && shown:
+		return fmt.Sprintf("⟳ %s: the details of %d versions are gone; what differs from what was shown", formID, compacted)
+	case compacted > 0:
+		return fmt.Sprintf("⟳ %s: the details of %d versions are gone; nothing differs from what was shown", formID, compacted)
+	case shown:
 		return "⟳ " + formID + ": changes missed; what differs from what was shown"
 	}
 	return "⟳ " + formID + ": changes missed that cannot be shown"
@@ -228,8 +234,10 @@ type deltaGroup struct {
 	deleted bool
 	elided  string
 	resync  bool
-	keys    []string
-	byKey   map[string]livedoc.FormDelta
+
+	compacted int
+	keys      []string
+	byKey     map[string]livedoc.FormDelta
 }
 
 func groupDeltas(deltas map[string]livedoc.FormDelta) (map[string]*deltaGroup, []string) {
@@ -249,7 +257,7 @@ func groupDeltas(deltas map[string]livedoc.FormDelta) (map[string]*deltaGroup, [
 			continue
 		}
 		if d.Event == livedoc.FormResync {
-			g.resync = true
+			g.resync, g.compacted = true, max(g.compacted, d.Count)
 			continue
 		}
 		bare := strings.TrimPrefix(k, d.Form+".")

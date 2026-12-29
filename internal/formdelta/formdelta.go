@@ -299,6 +299,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 		advanced, readable := advances(entry, lastStudy), true
 		var sd map[string]livedoc.FormDelta
 		var resynced, lost, rebased, died map[string]bool
+		compacted := map[string]int{}
 		windows := map[string]store.StudyWindowTold{}
 		giveUp := heals && run.giveUpAt == entry.LT
 		before := wasGone
@@ -368,7 +369,16 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 				ps = store.SlicePatches(sf.patches, prev, upTo)
 			} else {
 				var ok bool
-				if ps, ok = studiedBetween(sf.src, prev, upTo); !ok {
+				var gone bool
+				ps, gone, ok = studiedBetween(sf.src, prev, upTo)
+				if gone {
+					compacted[fid] = int(upTo - prev)
+					slog.Info("study rows: a window lies in compacted history, the net difference is shown", "aria", ariaID, "form", fid, "after", prev, "up_to", upTo)
+				}
+				if ok && gone {
+					resynced = withForm(resynced, fid)
+				}
+				if !ok {
 					ps, ok = rebaselined(b, ariaID, fid, sf.src, entry.LT, upTo)
 					if ok || sf.src.Cut(upTo) {
 						resynced = withForm(resynced, fid)
@@ -406,7 +416,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			if sd == nil {
 				sd = map[string]livedoc.FormDelta{}
 			}
-			sd[livedoc.ResyncPath(fid)] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
+			sd[livedoc.ResyncPath(fid)] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid, Count: compacted[fid]}
 		}
 		for fid := range died {
 			sd[fid] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormDeleted, Form: fid}
@@ -493,12 +503,13 @@ func boundBetween(b Backend, ariaID string, after, upTo uint64) []store.Versione
 	return ps
 }
 
-func studiedBetween(src *store.Studied, after, upTo uint64) ([]store.VersionedPatch, bool) {
+func studiedBetween(src *store.Studied, after, upTo uint64) (ps []store.VersionedPatch, gone, ok bool) {
 	ps, err := src.PatchesBetween(after, upTo)
 	if err == nil {
-		return ps, true
+		return ps, false, true
 	}
-	return diffBetween(src.StateAt, after, upTo)
+	ps, ok = diffBetween(src.StateAt, after, upTo)
+	return ps, errors.Is(err, store.ErrBelowFloor), ok
 }
 
 func diffBetween(stateAt func(uint64) (form.Snapshot, error), after, upTo uint64) ([]store.VersionedPatch, bool) {
