@@ -6,6 +6,14 @@ import (
 	"net/http"
 )
 
+type RenewalError struct{ Err error }
+
+func (e *RenewalError) Error() string {
+	return fmt.Sprintf("HTTP 401, and no fresh token: %v", e.Err)
+}
+
+func (e *RenewalError) Unwrap() error { return e.Err }
+
 func SendRenewing(r TokenResolver, send func(token string) (*http.Response, error)) (*http.Response, error) {
 	token, err := r.Resolve()
 	if err != nil {
@@ -23,7 +31,8 @@ func SendRenewing(r TokenResolver, send func(token string) (*http.Response, erro
 			discard(resp)
 			return nil, lr
 		}
-		return resp, nil
+		discard(resp)
+		return nil, &RenewalError{Err: ierr}
 	}
 	fresh, err := r.Resolve()
 	if err != nil {
@@ -31,7 +40,7 @@ func SendRenewing(r TokenResolver, send func(token string) (*http.Response, erro
 		if lr, ok := SignInNeeded(err); ok {
 			return nil, lr
 		}
-		return nil, fmt.Errorf("HTTP 401, and no fresh token: %w", err)
+		return nil, &RenewalError{Err: err}
 	}
 	if fresh == token {
 		return resp, nil

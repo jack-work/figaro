@@ -67,8 +67,7 @@ func TestSendRenewingRetriesOnlyOnce(t *testing.T) {
 // The caller reports the 401 with its body when nothing better is available.
 func TestSendRenewingHandsBackThe401WhenTheTokenCannotChange(t *testing.T) {
 	for name, r := range map[string]*rotating{
-		"same token":        {tokens: []string{"k"}},
-		"invalidate failed": {tokens: []string{"k", "other"}, invErr: errors.New("static")},
+		"same token": {tokens: []string{"k"}},
 	} {
 		var sent []string
 		resp, err := SendRenewing(r, gate("never", &sent))
@@ -79,6 +78,16 @@ func TestSendRenewingHandsBackThe401WhenTheTokenCannotChange(t *testing.T) {
 		if string(body) != "rejected k" {
 			t.Fatalf("%s: body %q", name, body)
 		}
+	}
+}
+
+func TestSendRenewingKeepsTheReasonARenewalFailed(t *testing.T) {
+	r := &rotating{tokens: []string{"k", "other"}, invErr: errors.New("token endpoint down")}
+	var sent []string
+	_, err := SendRenewing(r, gate("never", &sent))
+	var failed *RenewalError
+	if !errors.As(err, &failed) || !strings.Contains(err.Error(), "token endpoint down") || len(sent) != 1 {
+		t.Fatalf("err = %v, sent %v", err, sent)
 	}
 }
 

@@ -378,7 +378,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		if fallback := provider.ParseRouteFallback(resp.StatusCode, resp.Header, errBody); fallback != nil {
 			return fallback
 		}
-		return refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", p.Route.Name, apiErrorMessage(resp.StatusCode, errBody)))
+		return refusalOf(resp.StatusCode, errBody, provider.RejectedStatus(resp.StatusCode, fmt.Errorf("%s: %s", p.Route.Name, apiErrorMessage(resp.StatusCode, errBody))))
 	}
 
 	out, err := drainSSE(ctx, resp.Body, bus)

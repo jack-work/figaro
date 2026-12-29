@@ -243,14 +243,14 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 
 var retryAfterBound = 60 * time.Second
 
-func finalRateLimit(resp *http.Response, retryAfter time.Duration, now time.Time) *provider.RateLimited {
+func finalRateLimit(label string, resp *http.Response, retryAfter time.Duration, now time.Time) *provider.RateLimited {
 	if resp.StatusCode != http.StatusTooManyRequests {
 		return nil
 	}
 	if resp.Header.Get("anthropic-ratelimit-unified-status") != "rejected" && retryAfter <= retryAfterBound {
 		return nil
 	}
-	limit := &provider.RateLimited{Provider: providerName, Window: rateLimitWindow(resp.Header.Get("anthropic-ratelimit-unified-representative-claim"))}
+	limit := &provider.RateLimited{Provider: label, Window: rateLimitWindow(resp.Header.Get("anthropic-ratelimit-unified-representative-claim"))}
 	if u, ok := provider.Rou2Upstream(resp.Header); ok {
 		limit.Upstream = u
 	}
@@ -337,7 +337,7 @@ func (a *Anthropic) doWithAuthRetry(ctx context.Context, build func(apiKey strin
 			ra := parseRetryAfter(resp.Header)
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
-			if limit := finalRateLimit(resp, ra, time.Now()); limit != nil {
+			if limit := finalRateLimit(providerName, resp, ra, time.Now()); limit != nil {
 				slog.WarnContext(ctx, "anthropic rate limit reached, not retrying", "window", limit.Window, "resets", limit.Resets)
 				return nil, apiKey, limit
 			}
@@ -1028,7 +1028,7 @@ func (a *Anthropic) send(ctx context.Context, in provider.SendInput, bus provide
 		if resp.StatusCode != http.StatusOK {
 			errBody, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody)))
+			err := a.refusalOf(resp.StatusCode, errBody, provider.RejectedStatus(resp.StatusCode, fmt.Errorf("anthropic: %s", apiErrorMessage(resp.StatusCode, errBody))))
 			return nil, a.shapeRefusal(req, projected, resp.StatusCode, errBody, err)
 		}
 		return resp, nil
@@ -1163,7 +1163,10 @@ func (a *Anthropic) sendWithTransport(ctx context.Context, in provider.SendInput
 		if resp.StatusCode == http.StatusConflict {
 			return fmt.Errorf("%s: HTTP 409 rejection", label)
 		}
-		err := a.refusalOf(resp.StatusCode, errBody, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody)))
+		if limit := finalRateLimit(label, resp, parseRetryAfter(resp.Header), time.Now()); limit != nil {
+			return limit
+		}
+		err := a.refusalOf(resp.StatusCode, errBody, provider.RejectedStatus(resp.StatusCode, fmt.Errorf("%s: %s", label, apiErrorMessage(resp.StatusCode, errBody))))
 		return a.shapeRefusal(req, rows, resp.StatusCode, errBody, err)
 	}
 

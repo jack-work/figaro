@@ -210,7 +210,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 		if unnamed != nil && provider.RefusesTheRequest(resp.StatusCode) {
 			return unnamed
 		}
-		refusal := fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody)
+		refusal := provider.RejectedStatus(resp.StatusCode, fmt.Errorf("%s: HTTP %d: %s", p.Route.Name, resp.StatusCode, errBody))
 		healed, why := habit.afterRefusal(req, resp.StatusCode, errBody)
 		if why == "" {
 			refusal = imagesRefusalOf(resp.StatusCode, errBody, refusal)

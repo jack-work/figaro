@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -33,13 +34,22 @@ func failureCategory(fault error) FailureCategory {
 	var limited *provider.RateLimited
 	var late *provider.FirstByteTimeoutError
 	var completion *provider.CompletionFault
+	var cooling *auth.CooldownError
+	var unrenewed *auth.RenewalError
+	var answered interface{ HTTPStatus() int }
+	status := 0
+	if errors.As(fault, &answered) {
+		status = answered.HTTPStatus()
+	}
 	switch {
-	case errors.As(fault, &limited):
+	case errors.As(fault, &limited), errors.As(fault, &cooling), status == http.StatusTooManyRequests:
 		return FailureRateLimited
 	case errors.As(fault, &late), errors.Is(fault, context.DeadlineExceeded):
 		return FailureTimeout
 	case errors.As(fault, &completion) && (completion.Wire == "refusal" || completion.Wire == "content_filter"):
 		return FailureRefused
+	case errors.As(fault, &unrenewed), status == http.StatusUnauthorized:
+		return FailureAuth
 	}
 	if _, ok := auth.SignInNeeded(fault); ok {
 		return FailureAuth
@@ -70,7 +80,7 @@ func (a *Agent) recordFailure(reason string) {
 		}
 		patch = form.RuntimeSet(snap, set)
 	} else {
-		patch = form.Build(snap, nil, presentOf(snap, form.RuntimeDrops(form.FailureReasonKey, form.FailureCategoryKey, form.FailureTurnKey, form.FailureAtKey)))
+		patch = form.Build(snap, nil, presentOf(snap, form.RuntimeDrops(form.FailureKeys...)))
 	}
 	if patch.IsIdentity() {
 		return

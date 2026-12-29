@@ -129,6 +129,8 @@ func RuntimeEntry(p Patch, key string) (Entry, bool) {
 	return e, ok
 }
 
+var FailureKeys = []string{FailureReasonKey, FailureCategoryKey, FailureTurnKey, FailureAtKey}
+
 func RuntimeDrops(keys ...string) []string {
 	out := make([]string, 0, 2*len(keys))
 	for _, k := range keys {

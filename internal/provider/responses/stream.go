@@ -553,6 +553,8 @@ type responseAPIError struct {
 
 func (e *responseAPIError) DiagnosticCode() string { return e.code }
 
+func (e *responseAPIError) HTTPStatus() int { return e.status }
+
 func (e *responseAPIError) Error() string {
 	what, why := "provider rejected request", e.code
 	if e.quotaSpent() {
