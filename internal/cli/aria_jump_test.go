@@ -11,14 +11,14 @@ import (
 )
 
 func TestAriaTurnRef_Shapes(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	for _, c := range []struct {
 		text, id string
 		turn     int
 		node     int
 	}{
 		{id + ":12", id, 12, 0},
-		{"a5647bfb:3", "a5647bfb", 3, 0},
+		{"c0ffee02:3", "c0ffee02", 3, 0},
 		{"@f062f8d7:7", "@f062f8d7", 7, 0},
 		{"spain2/" + id + ":4", "spain2/" + id, 4, 0},
 		{id + ":5.2", id, 5, 2},
@@ -31,7 +31,7 @@ func TestAriaTurnRef_Shapes(t *testing.T) {
 }
 
 func TestAriaTurnRef_LookalikesAreNotRefs(t *testing.T) {
-	for _, s := range []string{"10:30", "file.go:12", "internal/cli/command.go:329", "alpha:3", "a5647bfb", "a5647bfb:", "a5647bfb:head", ":12", "a5647bfb:x1"} {
+	for _, s := range []string{"10:30", "file.go:12", "internal/cli/command.go:329", "alpha:3", "c0ffee02", "c0ffee02:", "c0ffee02:head", ":12", "c0ffee02:x1"} {
 		if _, _, why, ok := ariaTurnRef(s); ok || why != "" {
 			t.Errorf("%q read as a turn ref (why=%q)", s, why)
 		}
@@ -39,7 +39,7 @@ func TestAriaTurnRef_LookalikesAreNotRefs(t *testing.T) {
 }
 
 func TestAriaTurnRef_TurnZeroOrNegativeIsSaidNotAttended(t *testing.T) {
-	for _, s := range []string{"a5647bfb:0", "a5647bfb:-3", "a5647bfb:0.1"} {
+	for _, s := range []string{"c0ffee02:0", "c0ffee02:-3", "c0ffee02:0.1"} {
 		_, _, why, ok := ariaTurnRef(s)
 		if ok || !strings.Contains(why, "turns start at 1") {
 			t.Errorf("%q: ok=%v why=%q", s, ok, why)
@@ -73,7 +73,7 @@ func pressAOn(t *testing.T, tr *transcript, word string) {
 }
 
 func TestVisual_AttendsAnAriaTurnRefAtItsTurn(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	tr := refFixture(t, id+":9")
 	var attended, opened []string
 	var at jumpTarget
@@ -101,18 +101,18 @@ func TestVisual_LookalikesStayPathOpens(t *testing.T) {
 }
 
 func TestVisual_TurnZeroRefIsRefused(t *testing.T) {
-	tr := refFixture(t, "a5647bfb:0")
+	tr := refFixture(t, "c0ffee02:0")
 	tr.visit = func(ariaVisit) { t.Fatal("turn 0 attended") }
 	tr.attendAria = func(string) { t.Fatal("turn 0 attended") }
 	tr.openPath = func(string) { t.Fatal("turn 0 opened as a path") }
-	pressAOn(t, tr, "a5647bfb:0")
+	pressAOn(t, tr, "c0ffee02:0")
 	if note := tr.status.noticeText(); !strings.Contains(note, "turns start at 1") {
 		t.Fatalf("note %q", note)
 	}
 }
 
 func TestFormLeaf_EnterOnARefAttendsAtItsTurn(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	var out countingWriter
 	in, lt := navInput(t, &out, true)
 	v := &formView{src: things("cite.x._.ref", `"`+id+`:4"`, "cite.x._.note", `"10:30"`), open: map[string]bool{}}
@@ -148,7 +148,7 @@ func TestFormLeaf_EnterOnARefAttendsAtItsTurn(t *testing.T) {
 }
 
 func TestFormLeaf_EnterOnAMountedRefAttendsAtItsTurn(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	f := newFakeMounts()
 	f.forms["far/@things"] = things("items.a.ref", `"`+id+`:6"`)
 	in, lt, v := mountedPit(t, f, "far")
@@ -201,19 +201,19 @@ func TestLandOn_ATurnNotYetHeldIsReadThenLanded(t *testing.T) {
 }
 
 func TestAriaTurnRef_ASentencePeriodIsNotPartOfTheRef(t *testing.T) {
-	for _, s := range []string{"a5647bfb:3.", "a5647bfb:3!", "a5647bfb:3?"} {
+	for _, s := range []string{"c0ffee02:3.", "c0ffee02:3!", "c0ffee02:3?"} {
 		id, tg, why, ok := ariaTurnRef(s)
-		if !ok || why != "" || id != "a5647bfb" || tg.turn != 3 || tg.hasNode {
+		if !ok || why != "" || id != "c0ffee02" || tg.turn != 3 || tg.hasNode {
 			t.Errorf("%q: %q %+v why=%q ok=%v", s, id, tg, why, ok)
 		}
 	}
-	if _, tg, _, ok := ariaTurnRef("a5647bfb:3.2."); !ok || tg.turn != 3 || tg.node != 2 {
-		t.Errorf("a5647bfb:3.2. read as %+v ok=%v", tg, ok)
+	if _, tg, _, ok := ariaTurnRef("c0ffee02:3.2."); !ok || tg.turn != 3 || tg.node != 2 {
+		t.Errorf("c0ffee02:3.2. read as %+v ok=%v", tg, ok)
 	}
 }
 
 func TestVisual_ABareIdGoesThroughTheVisitor(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	tr := refFixture(t, id)
 	var got []ariaVisit
 	tr.visit = func(a ariaVisit) { got = append(got, a) }
@@ -230,9 +230,9 @@ func TestVisual_ABareIdGoesThroughTheVisitor(t *testing.T) {
 }
 
 func TestFormLeaf_AValueIsTrimmed(t *testing.T) {
-	v := &formView{src: things("ref", `" a5647bfb:4 "`), open: map[string]bool{}}
+	v := &formView{src: things("ref", `" c0ffee02:4 "`), open: map[string]bool{}}
 	v.Items(100)
-	if s, ok := v.leafString("ref"); !ok || s != "a5647bfb:4" {
+	if s, ok := v.leafString("ref"); !ok || s != "c0ffee02:4" {
 		t.Fatalf("leaf read %q ok=%v", s, ok)
 	}
 }

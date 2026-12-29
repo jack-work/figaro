@@ -6,7 +6,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 )
 
-const ariaSender = "a5647bfbc216b8a09ffea9586393c289"
+const ariaSender = "c0ffee02c216b8a09ffea9586393c289"
 
 func namer(s string) string {
 	if s == ariaSender {

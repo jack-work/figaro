@@ -404,7 +404,7 @@ func TestVisual_RepeatSearchLandsTheCursor(t *testing.T) {
 // Deriving the cases from ShortIDs and ariaName means a change to either
 // fails here instead of silently opening the name as a path.
 func TestVisual_EveryPrintedIDShapeIsAnAriaID(t *testing.T) {
-	old, fresh := "a5647bfb", "a5647bfbc216b8a09ffea9586393c289"
+	old, fresh := "c0ffee02", "c0ffee02c216b8a09ffea9586393c289"
 	sibling := "3f9e01c2d4b5a6978877665544332211"
 	var cases []string
 	for _, short := range rpc.ShortIDs([]string{old, fresh, sibling}) {
@@ -417,7 +417,7 @@ func TestVisual_EveryPrintedIDShapeIsAnAriaID(t *testing.T) {
 			t.Errorf("%q is a printed aria id but the pager would not attend it", s)
 		}
 	}
-	for _, s := range []string{"alpha", "cafe", "a5647bfz", "path/to/file", "~/dev/figaro", "a5647bfb.go", "el-vigia", "well-known"} {
+	for _, s := range []string{"alpha", "cafe", "c0ffee0z", "path/to/file", "~/dev/figaro", "c0ffee02.go", "el-vigia", "well-known"} {
 		if looksLikeAriaID(s) {
 			t.Errorf("%q is not an aria id but the pager would attend it", s)
 		}
@@ -425,7 +425,7 @@ func TestVisual_EveryPrintedIDShapeIsAnAriaID(t *testing.T) {
 }
 
 func TestVisual_AttendsANewLongIDUnderTheCursor(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	ft := ldrender.NewFakeTerminal(60, 16)
 	client := aria.NewClient()
 	client.Apply(aria.Page{Parts: []aria.TurnPart{{Turn: aria.Turn{

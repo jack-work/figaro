@@ -30,9 +30,9 @@ func TestFormLogPrintsOneLinePerChangedLeaf(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := formLogLines(rpc.FormLogRecord{Version: 109, At: "2026-12-06T23:51:07.601Z", Patch: p, By: rpc.FormLogWriter{
-		Principal: "user:1000", Aria: "80aae87c80851b8d996a00add2107b54", Roles: []rpc.FormLogRole{{ID: "@ee92", Name: "Figaro Engineer"}},
+		Principal: "user:1000", Aria: "0badcafe80851b8d996a00add2107b54", Roles: []rpc.FormLogRole{{ID: "@ee92", Name: "Figaro Engineer"}},
 	}})
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "v109  ") || !strings.HasSuffix(lines[0], `80aae Figaro Engineer  queue.x.state  "posted" -> "claimed"`) {
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "v109  ") || !strings.HasSuffix(lines[0], `0badc Figaro Engineer  queue.x.state  "posted" -> "claimed"`) {
 		t.Fatalf("%q", lines)
 	}
 }

@@ -74,7 +74,7 @@ func TestIDCandidates_NeverPanics(t *testing.T) {
 // the ceremonial rows never appear.
 func TestNameCandidatesOfferHandles(t *testing.T) {
 	figs := []rpc.FigaroInfoResponse{
-		{ID: "a5647bfbc216b8a09ffea9586393c289", Handle: "nursery-lioness", Short: "a5647", Mantra: "ids work", State: "active", LastActive: 30, Kind: "conversation"},
+		{ID: "c0ffee02c216b8a09ffea9586393c289", Handle: "nursery-lioness", Short: "c0ffe", Mantra: "ids work", State: "active", LastActive: 30, Kind: "conversation"},
 		{ID: "d9a9cebf", Handle: "suds-obtain", Short: "d9a9c", Mantra: "the impresario", LastActive: 20, Kind: "conversation"},
 		{ID: "@f062f8d7", Handle: "@sycamore-tamper", Name: "impresario", LastActive: 10, Kind: "form"},
 		{ID: "null", Kind: "null"},
@@ -93,7 +93,7 @@ func TestNameCandidatesOfferHandles(t *testing.T) {
 	if got := nameCandidates(nil, figs, "sud", "conversation", "form"); len(got) != 1 || got[0] != "suds-obtain" {
 		t.Fatalf("typed words complete to the handle: %v", got)
 	}
-	if got := nameCandidates(nil, figs, "a56", "conversation", "form"); len(got) != 1 || got[0] != figs[0].ID {
+	if got := nameCandidates(nil, figs, "c0f", "conversation", "form"); len(got) != 1 || got[0] != figs[0].ID {
 		t.Fatalf("typed hex completes to the id: %v", got)
 	}
 	if got := nameCandidates(nil, figs, "@syc", "conversation", "form"); len(got) != 1 || got[0] != "@sycamore-tamper" {

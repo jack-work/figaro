@@ -11,7 +11,7 @@ import (
 // readers to the real renderer, through the session's own view, for every id
 // length a store can hold.
 func TestSmokeReadersFindTheAriaTheStatusBarPaints(t *testing.T) {
-	for _, full := range []string{"a5647bfb", "a5647bfbc216b8a09ffea9586393c289"} {
+	for _, full := range []string{"c0ffee02", "c0ffee02c216b8a09ffea9586393c289"} {
 		s := &sessionStatus{figaroID: full}
 		s.metrics.Mantra = "a mantra"
 		id := s.viewOf(pitNothing, false, time.Now()).Aria

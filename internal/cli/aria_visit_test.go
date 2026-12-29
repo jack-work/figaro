@@ -306,7 +306,7 @@ func TestVisit_AReapedCheckThatFailsRefuses(t *testing.T) {
 }
 
 func TestVisit_ANodeQualifiedRefIsResolvedCheckedAndAttendedWhole(t *testing.T) {
-	const ref = "spain2/a5647bfbc216b8a09ffea9586393c289:4"
+	const ref = "spain2/c0ffee02c216b8a09ffea9586393c289:4"
 	id, tg, why, ok := ariaTurnRef(ref)
 	if !ok || why != "" {
 		t.Fatalf("%q did not parse: %q", ref, why)
@@ -316,7 +316,7 @@ func TestVisit_ANodeQualifiedRefIsResolvedCheckedAndAttendedWhole(t *testing.T) 
 	var checked string
 	v.reaped = func(_ context.Context, ep sdk.Addr) (bool, error) { checked = ep.ID; return false, nil }
 	v.visit(context.Background(), v.ask(), ariaVisit{spec: id, at: &tg})
-	whole := "spain2/a5647bfbc216b8a09ffea9586393c289"
+	whole := "spain2/c0ffee02c216b8a09ffea9586393c289"
 	if checked != whole || p.did() != "resolve "+whole+"; attend "+whole+"; land "+whole+" turn 4" {
 		t.Fatalf("checked %q, did %q", checked, p.did())
 	}

@@ -12,7 +12,7 @@ import (
 	sdkaria "github.com/jack-work/figaro/sdk/aria"
 )
 
-const nametagSender = "a5647bfbc216b8a09ffea9586393c289"
+const nametagSender = "c0ffee02c216b8a09ffea9586393c289"
 const nametagSteerer = "3f9e01c2d4b5a6978877665544332211"
 
 func nametagFixture(t *testing.T) (*transcript, *[]string, *[]string) {

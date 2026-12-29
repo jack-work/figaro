@@ -90,7 +90,7 @@ func TestUnattributedInquiryIsUnchanged(t *testing.T) {
 // 32-hex id: the daemon's unique handle when the page carries one, else the
 // two-word handle of the id. A human label is shown as given.
 func TestAnAriaSenderIsNamedNotNumbered(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	segs := []aria.InquirySegment{
 		{Sender: id, Name: "named-by-daemon", Text: "first"},
 		{Sender: "aria " + id, Text: "second"},
@@ -144,7 +144,7 @@ func TestAnAriaSenderIsNamedNotNumbered(t *testing.T) {
 // The raw view is where a reader goes for the id itself: it names every
 // sender of an input message in full.
 func TestTheRawViewKeepsTheSendersFullID(t *testing.T) {
-	const id = "a5647bfbc216b8a09ffea9586393c289"
+	const id = "c0ffee02c216b8a09ffea9586393c289"
 	m := message.Message{Role: message.RoleInput, Content: []message.Content{
 		message.SenderText(id, "first"), message.SenderText("Jack", "second"),
 	}}

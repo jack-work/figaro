@@ -63,8 +63,8 @@ func setBoardKeys(t *testing.T, b *store.XwalBackend, id string, keys map[string
 // holder's own shell past its system.ttl is refused before anything moves.
 func TestSucceedLifetimeCheckRows(t *testing.T) {
 	now := time.Date(2026, 12, 18, 5, 0, 0, 0, time.UTC)
-	const pred = "a4ca6bf5e6b354aff3266b0798efb030"
-	callers := map[string]string{"": "", "self": pred, "other": "eff7b75172aaf051476c88041f7a375f"}
+	const pred = "c0ffee01e6b354aff3266b0798efb030"
+	callers := map[string]string{"": "", "self": pred, "other": "c0ffee0372aaf051476c88041f7a375f"}
 	for _, row := range loadSucceedLifetime(t).Check {
 		t.Run(row.Name, func(t *testing.T) {
 			plan, err := succeedArgs(t, append(append([]string{"@r"}, row.Argv...), "--", "go")...)
