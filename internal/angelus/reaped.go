@@ -186,7 +186,11 @@ func (a *Angelus) purge(keeper ttlKeeper, g reapedGroup) error {
 			return err
 		}
 	}
-	if err := a.removeDecided(g.root, orSelf(keeper.DeleteSet(g.root), g.root)); err != nil {
+	if err := a.purgeDecided(g.root, orSelf(keeper.DeleteSet(g.root), g.root)); err != nil {
+		if now, reaped := a.reapedGroupOf(g.root); !reaped || !a.pastGrace(now, time.Now()) {
+			slog.Info("not purged: it was restored meanwhile", "node", g.root, "refused", err)
+			return nil
+		}
 		return err
 	}
 	keeper.TTLForget(g.root)

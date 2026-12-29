@@ -62,3 +62,26 @@ func TestWhoFollowsTheReapedCatalogIsToldAndNobodyElseCostsADraw(t *testing.T) {
 		t.Fatal("a follower of @reaped was not told of what was reaped")
 	}
 }
+
+func TestWhatWasRestoredBetweenThePurgesDecisionAndItsDeleteStays(t *testing.T) {
+	a, acli, ctx := daemonFixture(t)
+	made, err := acli.Create(ctx, dress(t, "mock"), nil)
+	require.NoError(t, err)
+	id := made.FigaroID
+	age(t, a, id, 72*time.Hour, 48*time.Hour, map[string]string{"system.keepalive": "0"})
+	a.SweepLifetimesNow()
+	require.True(t, reaped(t, a, id))
+	backdateReaped(t, a, id, 60*24*time.Hour)
+
+	purge := a.PurgeAriaIf
+	asked := false
+	a.PurgeAriaIf = func(id string, expect []string) error {
+		asked = true
+		_, err := acli.ReapedRestore(ctx, rpc.ReapedRestoreRequest{FigaroID: id})
+		require.NoError(t, err)
+		return purge(id, expect)
+	}
+	a.SweepLifetimesNow()
+	require.True(t, asked)
+	require.True(t, ariaExists(a, id), "a restored figaro was deleted")
+}

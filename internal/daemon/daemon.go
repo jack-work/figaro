@@ -599,6 +599,7 @@ func Run() {
 	a.Handlers = handlers.Map
 	a.RemoveAria = handlers.RemoveAria
 	a.RemoveAriaIf = handlers.RemoveAriaIf
+	a.PurgeAriaIf = handlers.PurgeAriaIf
 	handlers.RecoverSuccessions()
 	if loaded.PoolDaemon() {
 		handlers.RecoverWorkerPools(ctx)

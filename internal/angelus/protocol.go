@@ -396,6 +396,10 @@ func (hs *Handlers) RemoveAria(id string, recursive bool) error {
 	return hs.h.RemoveAria(id, recursive)
 }
 
+func (hs *Handlers) PurgeAriaIf(id string, expect []string) error {
+	return hs.h.purgeAriaIf(id, expect)
+}
+
 func (hs *Handlers) RemoveAriaIf(id string, expect []string) error {
 	return hs.h.RemoveAriaIf(id, expect)
 }

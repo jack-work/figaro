@@ -61,6 +61,7 @@ type Angelus struct {
 	// nil disables the TTL sweep's deletions.
 	RemoveAria   func(id string, recursive bool) error
 	RemoveAriaIf func(id string, expect []string) error
+	PurgeAriaIf  func(id string, expect []string) error
 
 	Topology     *hierarchy.Hierarchy
 	topologyOnce sync.Once

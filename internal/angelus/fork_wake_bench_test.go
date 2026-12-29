@@ -114,6 +114,7 @@ func newForkWakeFixture(b *testing.B, trimmed bool) *forkWakeFixture {
 	a.Handlers = hs.Map
 	a.RemoveAria = hs.RemoveAria
 	a.RemoveAriaIf = hs.RemoveAriaIf
+	a.PurgeAriaIf = hs.PurgeAriaIf
 
 	createParams, _ := json.Marshal(rpc.CreateRequest{Outfits: []string{"mock"}})
 	createdAny, err := hs.h.create(ctx, createParams)

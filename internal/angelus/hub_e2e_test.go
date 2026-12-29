@@ -112,6 +112,7 @@ func daemonWithProvider(t testing.TB, dir string, setup func(*angelus.Angelus, *
 	a.Handlers = hs.Map
 	a.RemoveAria = hs.RemoveAria
 	a.RemoveAriaIf = hs.RemoveAriaIf
+	a.PurgeAriaIf = hs.PurgeAriaIf
 
 	runDaemon(t, ctx, a)
 	t.Cleanup(func() { a.Shutdown(0) })

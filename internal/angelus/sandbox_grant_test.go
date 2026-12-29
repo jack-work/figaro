@@ -163,6 +163,7 @@ func newRigStoring(t *testing.T, policyText, extraConfig string, factory func(st
 	a.Handlers = hs.Map
 	a.RemoveAria = hs.RemoveAria
 	a.RemoveAriaIf = hs.RemoveAriaIf
+	a.PurgeAriaIf = hs.PurgeAriaIf
 	return grantRig{h: h, backend: backend, cwd: t.TempDir(), policy: policy, a: a, hs: hs}
 }
 

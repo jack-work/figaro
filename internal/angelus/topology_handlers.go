@@ -1300,6 +1300,11 @@ func (h *handlers) RemoveAriaIf(id string, expect []string) error {
 	return err
 }
 
+func (h *handlers) purgeAriaIf(id string, expect []string) error {
+	_, err := h.removeAria(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Purge, Node: id, Recursive: true, Delete: expect})
+	return err
+}
+
 func (h *handlers) systemDelete(id string) hierarchy.Op {
 	if h.angelus.isReapedRoot(id) {
 		return hierarchy.Purge

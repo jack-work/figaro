@@ -451,6 +451,13 @@ func (h *handlers) refuseRetired(method, id string, params json.RawMessage) erro
 		ErrRetired, id, why, time.UnixMilli(meta.RetiredAtMS).Format(time.RFC3339), id)
 }
 
+func (a *Angelus) purgeDecided(id string, taken []string) error {
+	if a.PurgeAriaIf == nil {
+		return a.removeDecided(id, taken)
+	}
+	return a.notYetIfMoved(a.PurgeAriaIf(id, taken))
+}
+
 func (a *Angelus) removeDecided(id string, taken []string) error {
 	if a.RemoveAriaIf == nil {
 		return a.RemoveAria(id, true)
