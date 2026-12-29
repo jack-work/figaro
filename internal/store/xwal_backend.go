@@ -57,9 +57,10 @@ type XwalBackend struct {
 	forms      map[string]*Form
 	metas      map[string]*metaCache
 
-	modelsMu sync.Mutex
-	reserved map[string]*Form
-	legacy   map[string]*Form
+	modelsMu  sync.Mutex
+	reserved  map[string]*Form
+	legacy    map[string]*Form
+	histories *legacyHistories
 
 	studyFolder atomic.Pointer[StudyFolder]
 
