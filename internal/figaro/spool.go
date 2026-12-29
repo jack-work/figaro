@@ -58,6 +58,7 @@ type heldQua struct {
 	Principal string          `json:"principal,omitempty"`
 	Key       string          `json:"key"`
 	At        int64           `json:"at"`
+	Seat      int             `json:"seat,omitempty"`
 }
 
 type spooledPrompt struct {
@@ -69,6 +70,7 @@ type spooledPrompt struct {
 	Resume   bool              `json:"resume,omitempty"`
 	Keys     []string          `json:"keys,omitempty"`
 	Entry    bool              `json:"entry,omitempty"`
+	Seat     int               `json:"seat,omitempty"`
 }
 
 type spooledSegment struct {
@@ -241,6 +243,26 @@ func (f spoolFile) oldest() (int64, bool) {
 	return slices.Min(at), true
 }
 
+func (f spoolFile) nextSeat() int {
+	last := 0
+	for _, p := range f.Queued {
+		last = max(last, p.Seat)
+	}
+	for _, h := range f.Held {
+		last = max(last, h.Seat)
+	}
+	return last + 1
+}
+
+type seatedEvent struct {
+	event
+	seat int
+}
+
+func inTheOrderTaken(x, y seatedEvent) int {
+	return cmp.Or(cmp.Compare(x.at, y.at), cmp.Compare(x.seat, y.seat))
+}
+
 func (a *Agent) acceptedSince(f spoolFile) map[string]bool {
 	oldest, ok := f.oldest()
 	if !ok {
@@ -300,12 +322,12 @@ func (a *Agent) Redeliver() {
 		slog.Warn("a resumed turn was cut again by a crash; not resuming it twice", "aria", a.id, "turn", f.Cut.Turn)
 	}
 	landed := a.acceptedSince(f)
-	var waiting []event
+	var waiting []seatedEvent
 	for _, p := range f.Queued {
 		if len(p.Keys) > 0 && landed[p.Keys[0]] {
 			continue
 		}
-		waiting = append(waiting, p.event())
+		waiting = append(waiting, seatedEvent{p.event(), p.Seat})
 	}
 	for _, h := range f.Held {
 		if landed[h.Key] {
@@ -316,10 +338,12 @@ func (a *Agent) Redeliver() {
 			slog.Error("a prompt taken while the daemon drained cannot be delivered", "aria", a.id, "err", err)
 			continue
 		}
-		waiting = append(waiting, evt)
+		waiting = append(waiting, seatedEvent{evt, h.Seat})
 	}
-	slices.SortStableFunc(waiting, func(x, y event) int { return cmp.Compare(x.at, y.at) })
-	events = append(events, waiting...)
+	slices.SortStableFunc(waiting, inTheOrderTaken)
+	for _, w := range waiting {
+		events = append(events, w.event)
+	}
 	if len(events) > 0 {
 		slog.Info("redelivering after restart", "aria", a.id,
 			"queued", len(f.Queued), "held", len(f.Held), "resume", f.Cut.owesResume())
@@ -569,7 +593,7 @@ func (s HeldSeat) HoldQua(params json.RawMessage, principal string) error {
 		}
 	}
 	return s.add(func(f *spoolFile) {
-		f.Held = append(f.Held, heldQua{Params: params, Principal: principal, Key: acceptKey(), At: time.Now().UnixMilli()})
+		f.Held = append(f.Held, heldQua{Params: params, Principal: principal, Key: acceptKey(), At: time.Now().UnixMilli(), Seat: f.nextSeat()})
 	})
 }
 
@@ -607,7 +631,11 @@ func (s HeldSeat) UnansweredDeliveries() []string {
 func (s HeldSeat) queue(e event) error {
 	e.keys = []string{acceptKey()}
 	e.at = time.Now().UnixMilli()
-	return s.add(func(f *spoolFile) { f.Queued = append(f.Queued, spooled(e)) })
+	return s.add(func(f *spoolFile) {
+		p := spooled(e)
+		p.Seat = f.nextSeat()
+		f.Queued = append(f.Queued, p)
+	})
 }
 
 func (s HeldSeat) add(change func(*spoolFile)) error {

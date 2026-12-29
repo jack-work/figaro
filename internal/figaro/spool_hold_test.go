@@ -2,8 +2,10 @@ package figaro_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +91,40 @@ func TestAPromptHeldDuringTheDrainJoinsWhatTheSpoolHeld(t *testing.T) {
 	require.Less(t, at(figaro.ResumeNotice), at("queued"))
 	require.Less(t, at("queued"), at("held"), "a held prompt jumped the queue it joined")
 	require.Less(t, at("held"), at("a child failed"), "what the drain took is not in the order it came")
+}
+
+func TestWhatTheDrainTookInOneMillisecondKeepsItsOrder(t *testing.T) {
+	be, id := backedConv(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "spool")
+	spool := figaro.NewSpool(dir)
+	seat := spool.Seat(id)
+	var want []string
+	for i := range 6 {
+		text := fmt.Sprintf("taken %d", i)
+		want = append(want, text)
+		if i%2 == 0 {
+			require.NoError(t, seat.HoldQua(quaParams(t, rpc.QuaRequest{Text: text}, ""), ""))
+			continue
+		}
+		require.NoError(t, seat.SubmitFailureNotice(strings.Repeat("cd", 16), text))
+	}
+	path := filepath.Join(dir, id+".json")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	one := regexp.MustCompile(`"at":\d+`).ReplaceAll(raw, []byte(`"at":1766000000000`))
+	require.NoError(t, os.WriteFile(path, one, 0o600))
+
+	next := newSpoolProvider(false)
+	a := spoolAgent(t, be, id, spool, next)
+	defer a.Kill()
+	next.first(t)
+	var log strings.Builder
+	for _, m := range a.Context() {
+		for _, c := range m.Content {
+			log.WriteString(c.Text + "\n")
+		}
+	}
+	require.Equal(t, want, regexp.MustCompile(`taken \d`).FindAllString(log.String(), -1))
 }
 
 func TestAHeldPromptThatLandedIsNotAskedTwice(t *testing.T) {
