@@ -136,6 +136,7 @@
           export GOFLAGS="-mod=vendor" GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=${cgo}
           export SOURCE_DATE_EPOCH=${toString self.lastModified}
         '';
+        testsInMemory = "GOTMPDIR=$TMPDIR TMPDIR=$(mktemp -d /dev/shm/t.XXXX)";
         runCheck = name: attrs: script: pkgs.runCommand name attrs (''
           ulimit -S -c 0; ulimit -H -c 0
         '' + script);
@@ -164,14 +165,14 @@
           unit = goCheck {
             name = "unit";
             inputs = [ pkgs.git pkgs.util-linux pkgs.python3 ];
-            script = "go test -short -timeout 30m ./...";
+            script = "${testsInMemory} go test -short -timeout 30m ./...";
           };
 
           race = goCheck {
             name = "race";
             cgo = "1";
             inputs = [ pkgs.gcc pkgs.git pkgs.util-linux pkgs.python3 ];
-            script = "go test -race -short -timeout 60m ./...";
+            script = "${testsInMemory} go test -race -short -timeout 60m ./...";
           };
 
           endpoint-pager = goCheck {
