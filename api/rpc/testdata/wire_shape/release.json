@@ -1,5 +1,5 @@
 {
-  "version": "0.105.0",
+  "version": "0.104.11",
   "protocol": 2,
   "types": {
     "AdmissionResponse": {
@@ -46,10 +46,7 @@
     "CastResponse": {
       "patched": "bool|",
       "role_id": "string|",
-      "role_studies": "[]string|omitempty",
-      "studied": "bool|",
-      "study_withheld": "string|omitempty",
-      "warnings": "[]string|omitempty"
+      "studied": "bool|"
     },
     "Collection": {
       "after_bytes": "uint64|",
@@ -493,7 +490,6 @@
       "capabilities": "[]Capability|omitempty",
       "node": "string|",
       "principal": "Principal|",
-      "store_generation": "int|omitempty",
       "version": "int|"
     },
     "HopDropped": {
@@ -530,7 +526,6 @@
     "ImportBeginRequest": {
       "component": "json.RawMessage|",
       "sandboxes": "map[string]string|omitempty",
-      "store_generation": "int|omitempty",
       "token": "string|"
     },
     "ImportChunkRequest": {
@@ -593,7 +588,6 @@
     "KillRequest": {
       "figaro_id": "string|",
       "grace_ms": "int64|omitempty",
-      "if_version": "uint64|omitempty",
       "keep_children": "bool|omitempty",
       "now": "bool|omitempty",
       "recursive": "bool|omitempty"
@@ -941,7 +935,6 @@
     "QuarantineEntry": {
       "channel": "string|",
       "figaro": "string|",
-      "keeps": "[]string|omitempty",
       "node": "string|",
       "offset": "int64|",
       "segment": "string|",
@@ -962,7 +955,6 @@
       "bytes_cut": "int64|",
       "channel": "string|",
       "figaro": "string|",
-      "keeps": "[]string|omitempty",
       "later_segments": "[]string|omitempty",
       "node": "string|",
       "offset": "int64|",
@@ -1430,13 +1422,11 @@
     "CapFormApply": "Capability|\"form.apply\"",
     "CapFormSeq": "Capability|\"form.seq\"",
     "CapFormView": "Capability|\"form.view\"",
-    "CapKillIfVer": "Capability|\"kill.if_version\"",
     "CapLogExact": "Capability|\"log.exact\"",
     "CapNormalize": "Capability|\"normalize.report\"",
     "CapPlace": "Capability|\"place\"",
     "CapQuaImages": "Capability|\"qua.images\"",
     "CapReadUntil": "Capability|\"read.until\"",
-    "CapRoleStudies": "Capability|\"cast.role_studies\"",
     "CapSeat": "Capability|\"seat\"",
     "CapStudyKeys": "Capability|\"study.keys\"",
     "CapUnfollow": "Capability|\"unfollow\"",
