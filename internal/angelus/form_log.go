@@ -73,7 +73,7 @@ func (h *handlers) hideUnreadableWriters(ctx context.Context, resp *rpc.FormLogR
 func FormLogResponseOf(page store.FormLogPage) rpc.FormLogResponse {
 	out := rpc.FormLogResponse{Head: page.Head, Floor: page.Floor, More: page.More, Records: make([]rpc.FormLogRecord, len(page.Records))}
 	for i, r := range page.Records {
-		rec := rpc.FormLogRecord{Version: r.Version, Patch: r.Patch, By: rpc.FormLogWriter{
+		rec := rpc.FormLogRecord{Version: r.Version, Merged: r.Merged, Patch: r.Patch, By: rpc.FormLogWriter{
 			Principal: r.Origin.Principal, Aria: r.Origin.Aria, Client: r.Origin.Client, Seq: r.Origin.Seq,
 		}}
 		if !r.At.IsZero() {

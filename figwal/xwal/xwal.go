@@ -47,6 +47,13 @@ type FoldFunc func(state []byte, patches [][]byte) ([]byte, error)
 type Reducer struct {
 	Fold    FoldFunc
 	Initial []byte
+	Merge   func(state []byte) (PatchMerger, error)
+}
+
+type PatchMerger interface {
+	Pass(patch []byte) error
+	Add(patch []byte) error
+	Net() ([]byte, error)
 }
 
 type ChannelSpec struct {

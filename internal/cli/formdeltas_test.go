@@ -181,4 +181,12 @@ func TestAResyncBannerSaysWhatTheRowsUnderItAre(t *testing.T) {
 	if len(rows) == 0 || strings.Contains(rows[0].key, "whole state") || !strings.Contains(rows[0].key, "differs") {
 		t.Fatalf("a re-based resync shows what differs from what was shown, not the whole state: %+v", rows)
 	}
+	for name, ds := range map[string]map[string]livedoc.FormDelta{"nothing differs": lost, "what differs": rebased} {
+		mark := ds["@f.⟳"]
+		mark.Count = 120
+		ds["@f.⟳"] = mark
+		if rows = deltaRows(ds, false); !strings.Contains(rows[0].key, "details of 120 versions are gone") || !strings.Contains(rows[0].key, name) {
+			t.Fatalf("%s in compacted history: %+v", name, rows)
+		}
+	}
 }

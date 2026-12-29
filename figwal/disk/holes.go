@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jack-work/figaro/figwal/segment"
 )
 
-var ErrCompacted = errors.New("disk log: index lies in a dropped segment")
+var ErrCompacted = segment.ErrCompacted
 
 const holeSuffix = ".hole"
 
@@ -172,4 +174,22 @@ func StubHole(dir, segFile string) error {
 		return err
 	}
 	return observedSyncDir(dir)
+}
+
+func FirstSegmentBase(dir string) (uint64, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range entries {
+		for _, ext := range knownExts {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ext) {
+				return parseSegName(e.Name(), ext)
+			}
+		}
+	}
+	return 0, nil
 }

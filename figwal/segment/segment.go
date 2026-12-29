@@ -14,6 +14,7 @@ var (
 	ErrFull        = errors.New("segment full")
 	ErrOutOfRange  = errors.New("index out of range")
 	ErrReadOnly    = errors.New("segment is read-only")
+	ErrCompacted   = errors.New("this version was compacted into its neighbours")
 	ErrStaleHandle = errors.New("segment file changed under this handle")
 )
 
@@ -26,6 +27,7 @@ type Segment struct {
 	maxSize   int64
 	count     uint64
 	offsets   []int64
+	ends      []uint64
 	readOnly  bool
 	hasHeader bool
 	header    []byte
@@ -133,7 +135,7 @@ func (s *Segment) recover() error {
 	off := int64(0)
 	first := true
 	headerEnd := int64(0)
-	err := s.codec.ScanFrames(s.f, func(frameOff int64, frameLen int) error {
+	err := scanRuns(s.codec, s.f, func(frameOff int64, frameLen int, last, span uint64) error {
 		if s.hasHeader && first {
 			first = false
 			headerEnd = frameOff + int64(frameLen)
@@ -141,9 +143,11 @@ func (s *Segment) recover() error {
 			return nil
 		}
 		first = false
-		s.offsets = append(s.offsets, frameOff)
+		if want := s.baseIndex + s.Count() + span - 1; span > 1 && last != want {
+			return fmt.Errorf("%w: a run of %d ends at %d, want %d", ErrCorrupt, span, last, want)
+		}
+		s.addRecord(frameOff, span)
 		off = frameOff + int64(frameLen)
-		s.count++
 		return nil
 	})
 	if err != nil {
@@ -190,10 +194,14 @@ func (s *Segment) recover() error {
 }
 
 func (s *Segment) Append(payload []byte) (offset int64, err error) {
+	return s.AppendRun(1, payload)
+}
+
+func (s *Segment) AppendRun(span uint64, payload []byte) (offset int64, err error) {
 	if s.readOnly {
 		return 0, ErrReadOnly
 	}
-	frame, err := s.codec.Frame(s.baseIndex+s.count, payload)
+	frame, err := frameRun(s.codec, s.baseIndex+s.Count()+span-1, span, payload)
 	if err != nil {
 		return 0, err
 	}
@@ -213,8 +221,7 @@ func (s *Segment) Append(payload []byte) (offset int64, err error) {
 		return 0, err
 	}
 	s.size += int64(n)
-	s.offsets = append(s.offsets, offset)
-	s.count++
+	s.addRecord(offset, span)
 	s.extendTail(payload)
 	return offset, nil
 }
@@ -280,16 +287,28 @@ func (s *Segment) ReadAt(offset int64) ([]byte, error) {
 }
 
 func (s *Segment) ReadIndex(i uint64) ([]byte, error) {
-	if i >= s.count {
-		return nil, ErrOutOfRange
+	r, err := s.runOf(i)
+	if err != nil {
+		return nil, err
 	}
-	if p, ok := s.cachedPayload(i); ok {
+	if s.spanOf(r) > 1 {
+		return nil, ErrCompacted
+	}
+	return s.readRecord(r)
+}
+
+func (s *Segment) readRecord(r uint64) ([]byte, error) {
+	if p, ok := s.cachedPayload(r); ok {
 		return p, nil
 	}
-	off := s.offsets[i]
+	return s.readRecordFile(r)
+}
+
+func (s *Segment) readRecordFile(r uint64) ([]byte, error) {
+	off := s.offsets[r]
 	nextOff := s.size
-	if int(i)+1 < len(s.offsets) {
-		nextOff = s.offsets[i+1]
+	if int(r)+1 < len(s.offsets) {
+		nextOff = s.offsets[r+1]
 	}
 	payload, _, err := s.codec.ReadFrame(s.f, off, nextOff)
 	return payload, err
@@ -308,9 +327,8 @@ func (s *Segment) nextOffsetAfter(off int64) int64 {
 	return -1
 }
 
-func (s *Segment) Count() uint64 { return s.count }
-func (s *Segment) Sync() error   { return s.f.Sync() }
-func (s *Segment) Size() int64   { return s.size }
+func (s *Segment) Sync() error { return s.f.Sync() }
+func (s *Segment) Size() int64 { return s.size }
 
 func (s *Segment) Close() error {
 	if !s.readOnly && !s.closed.Load() {
@@ -334,4 +352,4 @@ func (s *Segment) ReadOnly() bool     { return s.readOnly }
 func (s *Segment) FirstIndex() uint64 { return s.baseIndex }
 func (s *Segment) BaseIndex() uint64  { return s.baseIndex }
 
-func (s *Segment) LastIndex() uint64 { return s.baseIndex + s.count - 1 }
+func (s *Segment) LastIndex() uint64 { return s.baseIndex + s.Count() - 1 }

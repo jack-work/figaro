@@ -59,6 +59,24 @@ func TestStreamEmitInterval(t *testing.T) {
 }
 
 // The node sweep ships dry: a store's first boot only reports.
+func TestFormMergeIsOffUnlessAsked(t *testing.T) {
+	for body, want := range map[string]Retention{
+		"":                               RetentionOff,
+		"[store]\nmerge = \"on\"\n":      RetentionOn,
+		"[store]\nmerge = \"dry-run\"\n": RetentionDryRun,
+		"[store]\nmerge = \"yes\"\n":     RetentionOff,
+	} {
+		l, err := loadWith(t, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := l.FormMerge()
+		if got != want || (err != nil) != strings.Contains(body, "yes") {
+			t.Errorf("%q: FormMerge = %q, %v; want %q", body, got, err, want)
+		}
+	}
+}
+
 func TestNodeSweepDefaultsToDryRun(t *testing.T) {
 	for body, want := range map[string]Retention{
 		"":                                RetentionDryRun,

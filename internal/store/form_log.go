@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 const FormLogCap = 1000
@@ -25,6 +26,7 @@ type FormLogQuery struct {
 
 type FormLogRecord struct {
 	Version uint64
+	Merged  uint64
 	At      time.Time
 	Origin  Origin
 	Roles   []RoleRef
@@ -47,7 +49,7 @@ var ErrNoFormLog = errors.New("form log: this form keeps no readable history")
 
 type formRecordLog interface {
 	RecordBounds() (first, last uint64, err error)
-	RangeRecords(from, upTo uint64, fn func(index uint64, at int64, payload []byte) error) error
+	RangeRecords(from, upTo uint64, fn func(r xwal.RecordRun) error) error
 }
 
 func (f *Form) Log(q FormLogQuery) (FormLogPage, error) {
@@ -73,12 +75,13 @@ func (f *Form) Log(q FormLogQuery) (FormLogPage, error) {
 		return page, nil
 	}
 	errEnough := errors.New("enough")
-	err = rl.RangeRecords(from, upTo, func(index uint64, at int64, payload []byte) error {
+	err = rl.RangeRecords(from, upTo, func(run xwal.RecordRun) error {
+		index, at := run.ChannelLT, run.TS
 		if !q.Since.IsZero() && (at == 0 || time.UnixMilli(at).Before(q.Since)) {
 			return nil
 		}
 		var r formRecord
-		if err := json.Unmarshal(payload, &r); err != nil {
+		if err := json.Unmarshal(run.Payload, &r); err != nil {
 			return fmt.Errorf("form log: record %d: %w", index, err)
 		}
 		patch, ok := r.Patch.Within(q.Keys)
@@ -90,6 +93,9 @@ func (f *Form) Log(q FormLogQuery) (FormLogPage, error) {
 			return errEnough
 		}
 		rec := FormLogRecord{Version: index, Origin: r.origin(), Patch: patch}
+		if n := run.Versions(); n > 1 {
+			rec.Merged = n
+		}
 		if at != 0 {
 			rec.At = time.UnixMilli(at).UTC()
 		}
@@ -127,22 +133,13 @@ func (l *xwalFormLog) RecordBounds() (uint64, uint64, error) {
 	return first, last, nil
 }
 
-func (l *xwalFormLog) RangeRecords(from, upTo uint64, fn func(uint64, int64, []byte) error) error {
+func (l *xwalFormLog) RangeRecords(from, upTo uint64, fn func(xwal.RecordRun) error) error {
 	xw, err := l.backend.store.openNode(l.ariaID)
 	if err != nil {
 		return err
 	}
 	defer xw.Close()
-	for lt := from; lt >= 1 && lt <= upTo; lt++ {
-		rec, err := xw.ReadAt(chanForm, lt)
-		if err != nil {
-			return err
-		}
-		if err := fn(lt, rec.TS, rec.Payload); err != nil {
-			return err
-		}
-	}
-	return nil
+	return xw.RangeRuns(chanForm, from, upTo, fn)
 }
 
 func (b *XwalBackend) FormLog(ariaID string, q FormLogQuery) (FormLogPage, error) {

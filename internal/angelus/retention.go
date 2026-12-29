@@ -19,6 +19,10 @@ type formRetainer interface {
 	RetainFormsCounted(ctx context.Context, dryRun bool, pace time.Duration) ([]store.FormRetention, int, error)
 }
 
+type formMerger interface {
+	MergeForms(ctx context.Context, dryRun bool, pace time.Duration) ([]store.FormMerge, error)
+}
+
 type queueSweeper interface {
 	SweepQueueEntries(now time.Time, grace time.Duration) (int, error)
 }
@@ -73,6 +77,7 @@ func (a *Angelus) runRetentionPass(ctx context.Context) {
 	entries := a.sweepQueueEntries()
 	logRetentionPass(pass, entries, time.Since(start))
 	a.dropIdleCopies(ctx)
+	a.mergeForms(ctx)
 }
 
 func (a *Angelus) dropIdleCopies(ctx context.Context) {
@@ -88,6 +93,31 @@ func (a *Angelus) dropIdleCopies(ctx context.Context) {
 	if got.Channels > 0 {
 		slog.Info("request copies of idle figaros dropped", "channels", got.Channels, "freed_bytes", got.Freed, "kept_bytes", got.Aside, "took", time.Since(start))
 	}
+}
+
+func (a *Angelus) mergeForms(ctx context.Context) {
+	mode, err := a.Settings.FormMerge()
+	if err != nil {
+		slog.Warn("form merge off", "err", err)
+	}
+	m, ok := a.Backend.(formMerger)
+	if !ok || mode == config.RetentionOff {
+		return
+	}
+	start := time.Now()
+	forms, err := m.MergeForms(ctx, mode != config.RetentionOn, retentionPace)
+	took := time.Since(start)
+	figOtel.RecordSweep(ctx, took, attribute.String("phase", "merge_forms"))
+	if err != nil {
+		slog.Warn("form merge", "err", err)
+	}
+	segments, versions, bytes := 0, uint64(0), int64(0)
+	for _, f := range forms {
+		segments += f.Segments
+		versions += f.Versions
+		bytes += f.Bytes
+	}
+	slog.Info("form merge pass", "mode", string(mode), "forms", len(forms), "segments", segments, "versions", versions, "bytes_saved", bytes, "took", took)
 }
 
 type retentionPass struct {

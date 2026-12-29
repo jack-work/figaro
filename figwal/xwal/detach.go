@@ -231,16 +231,9 @@ func buildAbsorbed(dir string, src *log.Log, base uint64, initial []byte, codec 
 			return "", 0, err
 		}
 	}
-	rerr := src.Range(from, func(idx uint64, payload []byte) error {
-		if idx >= base {
-			return errStopRange
-		}
-		_, aerr := seg.Append(payload)
-		return aerr
-	})
-	if rerr != nil && rerr != errStopRange {
+	if err := copyBelow(seg, src, from, base); err != nil {
 		seg.Close()
-		return "", 0, rerr
+		return "", 0, err
 	}
 	if err := seg.Sync(); err != nil {
 		seg.Close()
@@ -250,6 +243,23 @@ func buildAbsorbed(dir string, src *log.Log, base uint64, initial []byte, codec 
 		return "", 0, err
 	}
 	return path, from, nil
+}
+
+func copyBelow(seg *segment.Segment, src *log.Log, from, base uint64) error {
+	for idx := from; idx < base; {
+		first, last, payload, err := src.RunAt(idx)
+		if err != nil {
+			return err
+		}
+		if first != idx || last >= base {
+			return fmt.Errorf("%w: [%d, %d] is cut by a copy of [%d, %d]", disk.ErrCompacted, first, last, from, base-1)
+		}
+		if _, err := seg.AppendRun(last-first+1, payload); err != nil {
+			return err
+		}
+		idx = last + 1
+	}
+	return nil
 }
 
 func finishInterruptedAbsorb(dir string, l *log.Log, initial []byte, codec segment.SegmentCodec) error {

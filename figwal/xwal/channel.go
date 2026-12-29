@@ -20,6 +20,7 @@ type channel struct {
 	opener      func() (*log.Log, error)
 	lg          *log.Log
 	fold        FoldFunc
+	merge       func(state []byte) (PatchMerger, error)
 	initial     []byte
 	opaque      bool
 	verified    bool

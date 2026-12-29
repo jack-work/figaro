@@ -369,6 +369,17 @@ func (l *Log) Droppable(keep func(first, last uint64) bool) []disk.SealedSpan {
 
 func (l *Log) Floor() uint64 { return l.inner.Floor() }
 
+func (l *Log) RunAt(idx uint64) (first, last uint64, payload []byte, err error) {
+	if payload, ok := l.pend.Load().at(idx); ok {
+		return idx, idx, payload, nil
+	}
+	run, payload, err := l.inner.RunAt(idx)
+	if errors.Is(err, disk.ErrEmpty) {
+		err = ErrNotFound
+	}
+	return run.First, run.Last, payload, err
+}
+
 func (l *Log) TruncateFrom(fromIdx uint64) error {
 	if l.shared {
 		return ErrSharedMutation

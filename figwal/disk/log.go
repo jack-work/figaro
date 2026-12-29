@@ -634,14 +634,9 @@ func (l *Log) stateAtLocked(idx uint64) ([]byte, error) {
 	if s == nil {
 		return nil, ErrNotFound
 	}
-	base := s.BaseIndex()
-	sealed := make([][]byte, 0, idx-base+1)
-	for i := base; i <= idx; i++ {
-		p, err := s.ReadIndex(i - base)
-		if err != nil {
-			return nil, err
-		}
-		sealed = append(sealed, p)
+	sealed, err := payloadsThrough(s, idx)
+	if err != nil {
+		return nil, err
 	}
 	header, err := l.headerLocked(s)
 	if err != nil {
@@ -755,12 +750,23 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 	return nil
 }
 
-// segPayloads reads every entry payload of a segment in index order.
 func segPayloads(s *segment.Segment) ([][]byte, error) {
-	n := s.Count()
-	out := make([][]byte, 0, n)
-	for i := uint64(0); i < n; i++ {
-		p, err := s.ReadIndex(i)
+	if s.Count() == 0 {
+		return nil, nil
+	}
+	return payloadsThrough(s, s.LastIndex())
+}
+
+func payloadsThrough(s *segment.Segment, idx uint64) ([][]byte, error) {
+	var out [][]byte
+	for _, r := range s.Runs() {
+		if r.First > idx {
+			break
+		}
+		if r.Last > idx {
+			return nil, fmt.Errorf("%w: %d lies in [%d, %d]", ErrCompacted, idx, r.First, r.Last)
+		}
+		p, err := s.ReadRun(r)
 		if err != nil {
 			return nil, err
 		}
@@ -1037,6 +1043,9 @@ func (l *Log) TruncateFrom(fromIdx uint64) error {
 	if l.isEmptyLocked() || fromIdx > l.lastIndexLocked() {
 		return nil
 	}
+	if err := l.cutsNoRunLocked(fromIdx); err != nil {
+		return err
+	}
 	if err := writeTruncatePending(l.dir, fromIdx); err != nil {
 		return err
 	}
@@ -1126,19 +1135,9 @@ func (l *Log) rewriteSegmentWith(path string, base, keep uint64, header []byte) 
 			return err
 		}
 	}
-	if keep > old.Count() {
-		keep = old.Count()
-	}
-	for i := uint64(0); i < keep; i++ {
-		p, err := old.ReadIndex(i)
-		if err != nil {
-			fresh.Close()
-			return err
-		}
-		if _, err := fresh.Append(p); err != nil {
-			fresh.Close()
-			return err
-		}
+	if err := copyRuns(fresh, old, keep); err != nil {
+		fresh.Close()
+		return err
 	}
 	if err := fresh.Sync(); err != nil {
 		fresh.Close()

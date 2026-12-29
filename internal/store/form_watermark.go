@@ -112,12 +112,7 @@ func formFold(state []byte, records [][]byte) ([]byte, error) {
 		if err := json.Unmarshal(raw, &rec); err != nil {
 			return nil, err
 		}
-		if k := rec.origin().key(); rec.Seq > 0 && rec.Seq > seqs[k] {
-			if seqs == nil {
-				seqs = map[string]uint64{}
-			}
-			seqs[k] = rec.Seq
-		}
+		seqs = rec.raise(seqs)
 		snap = snap.Apply(rec.Patch)
 	}
 	return encodeFormWatermark(snap, seqs)

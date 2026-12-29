@@ -167,7 +167,7 @@ func storeOptions(segmentSize int) xwal.StoreOptions {
 		MintTrunkID: mintTrunkID,
 		Progress:    func() { progress.Bump(1) },
 		Reducers: map[string]xwal.Reducer{
-			chanForm: {Fold: formFold, Initial: []byte("{}")},
+			chanForm: {Fold: formFold, Initial: []byte("{}"), Merge: beginFormMerge},
 		},
 		Opaque: []string{
 			transChannel("anthropic"),
