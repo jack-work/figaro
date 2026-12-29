@@ -1,10 +1,12 @@
 package store
 
 import (
-	"container/list"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -17,15 +19,25 @@ const legacyStateEvery = 64
 
 const legacyHistoriesHeld = 512 << 20
 
+func legacyHistoriesBudget() int64 {
+	if limit := debug.SetMemoryLimit(-1); limit < math.MaxInt64 {
+		return max(legacyHistoriesHeld, limit/4)
+	}
+	return legacyHistoriesHeld
+}
+
+var errHistoryTooLarge = errors.New("the history is larger than the conversion holds")
+
 type legacyHistory struct {
 	head    uint64
 	now     form.Snapshot
 	patches []VersionedPatch
 	states  []form.Snapshot
 	bytes   int64
+	letGo   bool
 }
 
-func readLegacyHistory(log FormLog) (*legacyHistory, error) {
+func readLegacyHistory(log FormLog, room int64) (*legacyHistory, error) {
 	h := &legacyHistory{}
 	err := log.RangePatches(0, 0, func(index uint64, payload []byte) error {
 		progress.Bump(1)
@@ -47,9 +59,19 @@ func readLegacyHistory(log FormLog) (*legacyHistory, error) {
 		h.now = h.now.Apply(p)
 		h.patches = append(h.patches, VersionedPatch{Version: index, Patch: p})
 		h.bytes += int64(p.ApproxBytes())
+		if h.bytes > room {
+			return errHistoryTooLarge
+		}
 		return nil
 	})
+	if errors.Is(err, errHistoryTooLarge) {
+		return h.withoutDetails(), nil
+	}
 	return h, err
+}
+
+func (h *legacyHistory) withoutDetails() *legacyHistory {
+	return &legacyHistory{head: h.head, now: h.now, letGo: true}
 }
 
 func (h *legacyHistory) stateAt(version uint64) (form.Snapshot, error) {
@@ -73,23 +95,22 @@ func (h *legacyHistory) between(after, upTo uint64) []VersionedPatch {
 }
 
 type heldHistory struct {
-	source string
-	once   sync.Once
-	h      *legacyHistory
+	once sync.Once
+	h    *legacyHistory
 }
 
 type legacyHistories struct {
 	store *XwalStore
 	max   int64
 
-	mu     sync.Mutex
-	recent *list.List
-	held   map[string]*list.Element
-	bytes  int64
+	mu    sync.Mutex
+	held  map[string]*heldHistory
+	bytes int64
+	letGo int
 }
 
 func newLegacyHistories(store *XwalStore) *legacyHistories {
-	return &legacyHistories{store: store, max: legacyHistoriesHeld, recent: list.New(), held: map[string]*list.Element{}}
+	return &legacyHistories{store: store, max: legacyHistoriesBudget(), held: map[string]*heldHistory{}}
 }
 
 func (l *legacyHistories) of(source string) (*legacyHistory, bool) {
@@ -98,39 +119,38 @@ func (l *legacyHistories) of(source string) (*legacyHistory, bool) {
 		return nil, false
 	}
 	l.mu.Lock()
-	el := l.held[stump]
-	if el == nil {
-		el = l.recent.PushFront(&heldHistory{source: stump})
-		l.held[stump] = el
+	e := l.held[stump]
+	if e == nil {
+		e = &heldHistory{}
+		l.held[stump] = e
 	}
-	l.recent.MoveToFront(el)
-	e := el.Value.(*heldHistory)
 	l.mu.Unlock()
 	e.once.Do(func() {
-		h, err := readLegacyHistory(&stumpFormLog{store: l.store, stump: stump})
+		h, err := readLegacyHistory(&stumpFormLog{store: l.store, stump: stump}, l.room())
 		if err != nil {
 			slog.Warn("legacy libretto unreadable", "form", source, "err", err)
 			return
 		}
-		l.keep(e, h)
+		e.h = l.keep(h)
 	})
 	return e.h, e.h != nil
 }
 
-func (l *legacyHistories) keep(e *heldHistory, h *legacyHistory) {
+func (l *legacyHistories) room() int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e.h = h
-	l.bytes += h.bytes
-	for el := l.recent.Back(); l.bytes > l.max && el != nil && el != l.recent.Front(); {
-		prev := el.Prev()
-		if e := el.Value.(*heldHistory); e.h != nil {
-			l.bytes -= e.h.bytes
-			delete(l.held, e.source)
-			l.recent.Remove(el)
-		}
-		el = prev
+	return l.max - l.bytes
+}
+
+func (l *legacyHistories) keep(h *legacyHistory) *legacyHistory {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if h.letGo || l.bytes+h.bytes > l.max {
+		l.letGo++
+		return h.withoutDetails()
 	}
+	l.bytes += h.bytes
+	return h
 }
 
 func (b *XwalBackend) legacyHistory(source string) (*legacyHistory, bool) {

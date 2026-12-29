@@ -39,6 +39,11 @@ func (b *XwalBackend) materializeLegacyUI() (LibrettosOut, error) {
 		said()
 		return rep, passOver("legacy study rows", id, err)
 	})
+	b.modelsMu.Lock()
+	if l := b.histories; l != nil && l.letGo > 0 {
+		slog.Info("opening the store: old changes of the largest forms are told as changed, without details", "forms", l.letGo, "held_mb", l.bytes>>20)
+	}
+	b.modelsMu.Unlock()
 	b.closeLegacyReaders()
 	return rep, err
 }
@@ -217,7 +222,7 @@ func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord
 				kind = livedoc.FormRole
 			}
 			resync := livedoc.FormDelta{Kind: kind, Event: livedoc.FormResync, Form: source}
-			if unbound != nil {
+			if unbound != nil || h.letGo {
 				deltas[livedoc.ResyncPath(source)] = resync
 				continue
 			}
