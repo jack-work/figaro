@@ -85,7 +85,7 @@ func (x *XWAL) newChannel(mc manifestChannel) (*channel, error) {
 		if !ok || r.Fold == nil {
 			return nil, fmt.Errorf("xwal: no reducer %q registered for channel %q", mc.Reducer, mc.Name)
 		}
-		ch.fold = r.Fold
+		ch.fold, ch.merge = r.Fold, r.Merge
 		ch.initial = r.Initial
 	default:
 		ch.kind = ChannelLog

@@ -30,6 +30,44 @@ func (x *XWAL) ReadAt(channelName string, channelLT uint64) (Record, error) {
 	return decodeRecordFrom(channelLT, f, ch.verified)
 }
 
+type RecordRun struct {
+	Record
+	First uint64
+}
+
+func (r RecordRun) Versions() uint64 { return r.ChannelLT - r.First + 1 }
+
+func (x *XWAL) RunAt(channelName string, channelLT uint64) (RecordRun, error) {
+	ch := x.channel(channelName)
+	if ch == nil {
+		return RecordRun{}, fmt.Errorf("xwal: no channel %q", channelName)
+	}
+	l, err := ch.Log()
+	if err != nil {
+		return RecordRun{}, err
+	}
+	first, last, frame, err := l.RunAt(channelLT)
+	if err != nil {
+		return RecordRun{}, err
+	}
+	rec, err := decodeRecordFrom(last, frame, ch.verified)
+	return RecordRun{Record: rec, First: first}, err
+}
+
+func (x *XWAL) RangeRuns(channelName string, from, upTo uint64, fn func(RecordRun) error) error {
+	for lt := from; lt >= 1 && lt <= upTo; {
+		r, err := x.RunAt(channelName, lt)
+		if err != nil {
+			return err
+		}
+		if err := fn(r); err != nil {
+			return err
+		}
+		lt = r.ChannelLT + 1
+	}
+	return nil
+}
+
 func (x *XWAL) Lookup(channelName string, mainLT uint64) (Record, bool, error) {
 	ch := x.channel(channelName)
 	if ch == nil {
