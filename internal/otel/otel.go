@@ -169,14 +169,18 @@ func (h *leveledHandler) WithGroup(name string) slog.Handler {
 }
 
 func newSpanProcessor(exp sdktrace.SpanExporter) sdktrace.SpanProcessor {
-	if os.Getenv("_FIGARO_DAEMON") == "1" {
+	if inDaemon {
 		return sdktrace.NewBatchSpanProcessor(exp)
 	}
 	return sdktrace.NewSimpleSpanProcessor(exp)
 }
 
+var inDaemon bool
+
+func SetDaemon() { inDaemon = true }
+
 func processRole() string {
-	if os.Getenv("_FIGARO_DAEMON") == "1" {
+	if inDaemon {
 		return "angelus"
 	}
 	return "cli"
