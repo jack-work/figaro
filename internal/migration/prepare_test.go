@@ -290,3 +290,12 @@ func TestAHalfWrittenRecordIsSwept(t *testing.T) {
 		t.Fatal("a half-written record outlived the next start")
 	}
 }
+
+func TestAnOldStoreAloneIsNotPassedOverForAnEmptyOne(t *testing.T) {
+	state := t.TempDir()
+	writeFile(t, filepath.Join(state, prevName, "xwal.json"), "{}")
+	err := recoverAttempt(dirs{state}, nil, func(string) {}, func(int64) {})
+	if err == nil || !strings.Contains(err.Error(), prevName) || onDisk(t, filepath.Join(state, "arias")) {
+		t.Fatalf("recovery = %v; a start with nothing but arias.prev went on", err)
+	}
+}

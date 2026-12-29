@@ -47,6 +47,8 @@ func removeStrays(d dirs, progress func(int64)) error {
 			}
 		} else if next, err := exists(d.next()); err != nil || next {
 			return errors.Join(err, fmt.Errorf("%s is missing and %s is there with no migration record; refusing to guess which store to keep", d.live(), d.next()))
+		} else if prev, err := exists(d.prev()); err != nil || prev {
+			return errors.Join(err, fmt.Errorf("%s is missing and %s is there; refusing to begin an empty store beside it: rename it to %s to go on with it, or move it away to begin anew", d.live(), d.prev(), d.live()))
 		}
 	}
 	for _, p := range []string{d.record() + ".tmp", d.refused() + ".tmp"} {
@@ -152,6 +154,9 @@ func finish(d dirs, rec *Record, now func() time.Time, at func(string)) error {
 				return err
 			}
 			at("prev-dropped")
+		}
+		if err := removeDurable(filepath.Join(d.next(), retiredName)); err != nil {
+			return err
 		}
 		if err := os.Rename(d.next(), d.prev()); err != nil {
 			return err

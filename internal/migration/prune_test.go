@@ -75,3 +75,18 @@ func TestACanceledPruneStops(t *testing.T) {
 		t.Fatal("a canceled prune ran to the end")
 	}
 }
+
+func TestTheStampOfAnEarlierUpgradeIsNotCarriedIntoTheNextPrev(t *testing.T) {
+	state := t.TempDir()
+	d := dirs{state}
+	first, now := time.UnixMilli(1_765_000_000_000), time.UnixMilli(1_769_000_000_000)
+	writeFile(t, filepath.Join(d.live(), "new"), "x")
+	writeFile(t, filepath.Join(d.next(), "old"), "x")
+	writeFile(t, filepath.Join(d.next(), retiredName), strconv.FormatInt(first.UnixMilli(), 10)+"\n")
+	if err := finish(d, &Record{Committed: 1}, func() time.Time { return now }, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if at, ok := retiredAt(d.prev()); !ok || !at.Equal(now) {
+		t.Fatalf("arias.prev counts from %v (%v), want %v", at, ok, now)
+	}
+}
