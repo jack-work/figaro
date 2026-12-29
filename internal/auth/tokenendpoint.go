@@ -104,10 +104,15 @@ func requestTokenContext(ctx context.Context, client *http.Client, endpoint, cli
 	if authorize != nil {
 		authorize(req)
 	}
+	asked := requestKey(endpoint, form, req.Header.Get("Authorization"))
+	if err := refusedTokens.held(asked, time.Now()); err != nil {
+		return tokenResponse{}, fmt.Errorf("client %s: %w", clientID, err)
+	}
 	resp, err := tokenEndpoints.do(client, req)
 	if err != nil {
 		return tokenResponse{}, fmt.Errorf("client %s: token request: %w", clientID, err)
 	}
+	refusedTokens.answered(asked, resp.StatusCode, time.Now())
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
