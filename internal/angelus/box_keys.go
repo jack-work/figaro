@@ -722,7 +722,7 @@ func (h *handlers) formAccess(ctx context.Context, id string, params json.RawMes
 	if h.allowed(ctx, rpc.VerbSet, authz.Aria(id)) != nil {
 		return &rpc.FormAccess{Mode: rpc.FormReadOnly}
 	}
-	return &rpc.FormAccess{Mode: rpc.FormWritable, Deny: h.callerKeysOn(ctx, lineage{of: id}).deny()}
+	return &rpc.FormAccess{Mode: rpc.FormWritable, Deny: append(h.callerKeysOn(ctx, lineage{of: id}).deny(), authz.DelegatedDenies(ctx)...)}
 }
 
 func (h *handlers) callerOwns(ctx context.Context) bool {

@@ -17,6 +17,7 @@ const (
 	DenyBoxHeld       KeyDenyKind = "box-held"
 	DenyBoxUnlisted   KeyDenyKind = "box-unlisted"
 	DenyProtected     KeyDenyKind = "protected"
+	DenyDelegated     KeyDenyKind = "delegated"
 )
 
 type KeyDeny struct {

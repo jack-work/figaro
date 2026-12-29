@@ -243,11 +243,12 @@ func WriterOf(path string) Writer {
 	return WriterSelf
 }
 
-func UnderExactRow(path string) (string, bool) {
+func ExactRows() []string {
+	var out []string
 	for _, s := range registry {
-		if s.Exact && !s.placeholder() && strings.HasPrefix(path, s.Path+".") {
-			return s.Path, true
+		if s.Exact && !s.placeholder() {
+			out = append(out, s.Path)
 		}
 	}
-	return "", false
+	return out
 }
