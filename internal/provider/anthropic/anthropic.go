@@ -570,6 +570,8 @@ type nativeMessage struct {
 	StopReason string        `json:"stop_reason,omitempty"`
 	Model      string        `json:"model,omitempty"`
 	Usage      *nativeUsage  `json:"usage,omitempty"`
+
+	refusalCategory string
 }
 
 type nativeUsage struct {
@@ -1069,6 +1071,10 @@ func (a *Anthropic) land(nm nativeMessage, err error) func(label string, bus pro
 			return err
 		}
 		if fault := provider.CheckCompletion(label, decodeNativeMessage(nm), nm.StopReason); fault != nil {
+			var refused *provider.CompletionFault
+			if errors.As(fault, &refused) {
+				refused.Category = nm.refusalCategory
+			}
 			if len(nm.Content) == 0 {
 				return fault
 			}
@@ -1481,7 +1487,10 @@ func (a *Anthropic) foldSSEEvent(ctx context.Context, eventType string, data []b
 	case "message_delta":
 		var md struct {
 			Delta struct {
-				StopReason string `json:"stop_reason"`
+				StopReason  string `json:"stop_reason"`
+				StopDetails struct {
+					Category string `json:"category"`
+				} `json:"stop_details"`
 			} `json:"delta"`
 			Usage struct {
 				OutputTokens int `json:"output_tokens"`
@@ -1491,6 +1500,9 @@ func (a *Anthropic) foldSSEEvent(ctx context.Context, eventType string, data []b
 			usage.OutputTokens = md.Usage.OutputTokens
 			if md.Delta.StopReason != "" {
 				*stopReason = md.Delta.StopReason
+			}
+			if md.Delta.StopDetails.Category != "" {
+				nm.refusalCategory = md.Delta.StopDetails.Category
 			}
 		}
 	case "message_stop":

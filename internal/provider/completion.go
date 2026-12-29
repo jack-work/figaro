@@ -24,6 +24,7 @@ type CompletionFault struct {
 	Provider string
 	Wire     string
 	Empty    bool
+	Category string
 }
 
 func (f *CompletionFault) Error() string {
@@ -31,7 +32,11 @@ func (f *CompletionFault) Error() string {
 	case f.Wire == "":
 		return f.Provider + ": the stream closed with no stop reason"
 	case f.Wire == "refusal" || f.Wire == "content_filter":
-		return fmt.Sprintf("%s: the provider refused the completion (stop_reason=%s): the conversation likely contains content the upstream filter rejected", f.Provider, f.Wire)
+		why := "stop_reason=" + f.Wire
+		if f.Category != "" {
+			why += ", category=" + f.Category
+		}
+		return fmt.Sprintf("%s: the provider refused the completion (%s): the conversation likely contains content the upstream filter rejected", f.Provider, why)
 	case f.Empty:
 		return fmt.Sprintf("%s: the provider returned an empty completion (stop_reason=%s)", f.Provider, f.Wire)
 	}

@@ -102,6 +102,7 @@ func TestAFilteredCompletionEndsTheSendInError(t *testing.T) {
 		kept     bool
 	}{
 		{"refusal, thinking only", sseBody(evStart, evThinking, evDelta("refusal"), evStop), "refusal", true},
+		{"refusal that names its category", sseBody(evStart, evThinking, "event: message_delta\ndata: "+`{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"reasoning_extraction","explanation":"no"}}}`, evStop), "category=reasoning_extraction", true},
 		{"content_filter, thinking only", sseBody(evStart, evThinking, evDelta("content_filter"), evStop), "content_filter", true},
 		{"refusal, nothing", sseBody(evStart, evDelta("refusal"), evStop), "refusal", false},
 		{"end_turn, nothing", sseBody(evStart, evDelta("end_turn"), evStop), "end_turn", false},
