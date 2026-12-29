@@ -32,6 +32,7 @@ type keyLayer struct {
 const (
 	prefixAction  = "prefix:"
 	commandAction = ":"
+	programAction = "!"
 )
 
 const commandModes = inIncipit | inTranscript | inPanel | inVisual | inList | inComposer
@@ -57,6 +58,28 @@ func commandBinding(action string) *keyAction {
 		}
 		in.lt.tr.command(line)
 		return keyHandled
+	}))
+	return &a
+}
+
+func boundProgram(action string) (string, bool) {
+	if !strings.HasPrefix(action, programAction) {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(action, programAction)), true
+}
+
+func programBinding(action string) *keyAction {
+	spec, ok := boundProgram(action)
+	if !ok || len(tokenize(spec)) == 0 {
+		return nil
+	}
+	a := named(action, atPager(inVisual, func(t *transcript) {
+		if t.runProgram == nil {
+			t.note("this session cannot run a program")
+			return
+		}
+		t.withTextUnderCursor(func(text string) { t.runProgram(spec, text) })
 	}))
 	return &a
 }
@@ -176,6 +199,9 @@ func compileLayers(layers []keyLayer) ([]keyBinding, []compileDiag) {
 			}
 			if a == nil {
 				a = commandBinding(b.action)
+			}
+			if a == nil {
+				a = programBinding(b.action)
 			}
 			if a == nil {
 				diags = append(diags, compileDiag{l.name, b.keys, fmt.Sprintf("no action named %q", b.action)})

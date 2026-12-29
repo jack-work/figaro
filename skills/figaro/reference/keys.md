@@ -79,6 +79,14 @@ never in the `:` line, the `/` box or a y/n question. `M-e =
 ":toggle system.methods.enabled"` turns the reasoning-effort method off and
 on again ([methods.md](methods.md)).
 
+A value that starts with `!` is a **program binding**, for visual mode: the
+rest is a program and its arguments, run in the terminal in place of the
+pager, which comes back when it ends. It gets the highlighted text, or the
+word under the cursor, in the variable `FIGARO_SELECTION` and wherever its
+arguments say `{}`. No shell reads the line, so the text is always text. A
+text may begin with `-`: put `--` before `{}`, or read the variable. `M-l =
+"!nvim -c LogFind"` opens a finder on the word you point at.
+
 Keys are spelled as the help panel prints them: `j`, `^D`, `M-y`, `Tab`, `Esc`,
 `Enter`, `Space`, `Up`, `PgDn`, `Home`. `^X` claims both encodings a terminal
 may send (the control byte and its CSI-u report). One key per binding: bind

@@ -801,16 +801,20 @@ func pagerVisualAttend(t *transcript) {
 }
 
 func pagerVisualOpenPath(t *transcript) {
+	if t.openPath == nil {
+		t.note("this session cannot open an editor")
+		return
+	}
+	t.withTextUnderCursor(t.openPath)
+}
+
+func (t *transcript) withTextUnderCursor(use func(text string)) {
 	text := t.visualTextUnderCursor()
 	if text == "" {
 		t.note("nothing under the cursor")
 		return
 	}
-	if t.openPath == nil {
-		t.note("this session cannot open an editor")
-		return
-	}
-	t.openPath(text)
+	use(text)
 }
 
 func pagerFindNextVisual(t *transcript) { t.findRepeatVisual(1) }

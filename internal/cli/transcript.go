@@ -70,6 +70,7 @@ type transcript struct {
 	attendParent      func()
 	confirm           *confirmAsk
 	openPath          func(path string)
+	runProgram        func(spec, text string)
 	w, h              int
 	tick              int
 

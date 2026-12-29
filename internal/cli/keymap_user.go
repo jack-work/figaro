@@ -106,6 +106,13 @@ func refuseUserBind(l *keyLayer, keys, action string) string {
 		if a = commandBinding(action); a == nil {
 			return "a command binding names a command after the colon, as \":toggle system.methods.enabled\""
 		}
+	} else if _, isProgram := boundProgram(action); isProgram {
+		if a = programBinding(action); a == nil {
+			return "a program binding names a program after the mark, as \"!nvim -c LogFind\""
+		}
+		if a.modes()&l.modes == 0 {
+			return "a program binding runs on the text under the cursor, so only in visual mode"
+		}
 	} else if action != "" && !strings.HasPrefix(action, prefixAction) {
 		if a = actionByName[action]; a == nil {
 			return fmt.Sprintf("no action named %q (figaro keys actions lists them)", action)

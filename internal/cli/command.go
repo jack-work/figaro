@@ -1062,6 +1062,7 @@ func (in *interactiveInput) wireHooks() {
 	in.lt.tr.openForm = func() { go in.openLive("form show", "", false) }
 	in.lt.tr.openStudies = func(tab int) { go in.openStudies(tab) }
 	in.lt.tr.openPath = in.openPath
+	in.lt.tr.runProgram = in.runProgram
 }
 
 func (in *interactiveInput) seedSubject(gen uint64) {

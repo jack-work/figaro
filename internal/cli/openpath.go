@@ -138,7 +138,7 @@ func (in *interactiveInput) openPath(text string) {
 			in.note(err.Error())
 			return
 		}
-		in.runEditor(argv, "edited "+filepath.Base(path), paused, resume)
+		in.runForeground(foreground{argv: argv, name: "editor", done: "edited " + filepath.Base(path)}, paused, resume)
 	}()
 }
 
@@ -154,7 +154,7 @@ func (in *interactiveInput) openPathIn(text, cwd string) {
 		return
 	}
 	paused, resume := in.gate.request()
-	go in.runEditor(argv, "edited "+filepath.Base(path), paused, resume)
+	go in.runForeground(foreground{argv: argv, name: "editor", done: "edited " + filepath.Base(path)}, paused, resume)
 }
 
 func (in *interactiveInput) subjectCwd() (string, bool) {
@@ -241,7 +241,7 @@ func (in *interactiveInput) openText(text func(context.Context) (string, error))
 			return
 		}
 		defer os.Remove(path)
-		in.runEditor(editorArgv(in.editorSpec(), path, 0), "", paused, resume)
+		in.runForeground(foreground{argv: editorArgv(in.editorSpec(), path, 0), name: "editor"}, paused, resume)
 	}()
 }
 
@@ -263,20 +263,44 @@ func writeTempText(text string) (string, error) {
 	return f.Name(), nil
 }
 
+const selectionEnv = "FIGARO_SELECTION"
+
+func programArgv(spec, text string) []string {
+	argv := tokenize(spec)
+	for i := range argv {
+		argv[i] = strings.ReplaceAll(argv[i], "{}", text)
+	}
+	return argv
+}
+
+func (in *interactiveInput) runProgram(spec, text string) {
+	text = strings.Join(strings.Fields(text), " ")
+	argv := programArgv(spec, text)
+	paused, resume := in.gate.request()
+	go in.runForeground(foreground{argv: argv, env: []string{selectionEnv + "=" + text}, name: filepath.Base(argv[0])}, paused, resume)
+}
+
 const editorParkWait = 2 * time.Second
 
-func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan struct{}, resume chan<- struct{}) {
+type foreground struct {
+	argv []string
+	env  []string
+	name string
+	done string
+}
+
+func (in *interactiveInput) runForeground(f foreground, paused <-chan struct{}, resume chan<- struct{}) {
 	select {
 	case <-paused:
 	case <-time.After(editorParkWait):
 		close(resume)
-		in.note("editor: the terminal is busy")
+		in.note(f.name + ": the terminal is busy")
 		return
 	}
 	defer close(resume)
 
 	if in.suspendTerm == nil || in.resumeTerm == nil {
-		in.note("editor: this session does not own a terminal")
+		in.note(f.name + ": this session does not own a terminal")
 		return
 	}
 	in.mu.Lock()
@@ -284,7 +308,7 @@ func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan 
 	in.mu.Unlock()
 
 	in.suspendTerm()
-	err := runEditorCommand(argv)
+	err := runForegroundCommand(f.argv, f.env)
 	in.resumeTerm()
 
 	in.mu.Lock()
@@ -294,18 +318,19 @@ func (in *interactiveInput) runEditor(argv []string, done string, paused <-chan 
 	in.mu.Unlock()
 
 	if err != nil {
-		in.note("editor: " + err.Error())
+		in.note(f.name + ": " + err.Error())
 		return
 	}
-	if done != "" {
-		in.note(done)
+	if f.done != "" {
+		in.note(f.done)
 	}
 }
 
-var runEditorCommand = runEditorForeground
+var runForegroundCommand = runInForeground
 
-func runEditorForeground(argv []string) error {
+func runInForeground(argv, env []string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = editorProcAttr()
 	if err := cmd.Start(); err != nil {

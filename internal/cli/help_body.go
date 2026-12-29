@@ -165,7 +165,7 @@ func helpBoundCommands(from keyMode, all bool) []string {
 	seen := map[string]bool{}
 	for i := range liveRows {
 		bd := &liveRows[i]
-		line, ok := boundCommand(bd.action)
+		what, ok := boundLine(bd.action)
 		if !ok || bd.modes == 0 || (!all && bd.modes&(1<<from) == 0) {
 			continue
 		}
@@ -174,9 +174,19 @@ func helpBoundCommands(from keyMode, all bool) []string {
 			continue
 		}
 		seen[s+bd.action] = true
-		out = append(out, helpLine(s, ":"+line))
+		out = append(out, helpLine(s, what))
 	}
 	return out
+}
+
+func boundLine(action string) (string, bool) {
+	if line, ok := boundCommand(action); ok {
+		return commandAction + line, true
+	}
+	if spec, ok := boundProgram(action); ok {
+		return spec + " on the text under the cursor", true
+	}
+	return "", false
 }
 
 func helpAllHint(all bool) string {
@@ -194,8 +204,8 @@ func helpAllHint(all bool) string {
 func actionSummary(action string, mode keyMode, inMode bool) string {
 	d := defaultDocs.actions[action]
 	if d == nil {
-		if line, ok := boundCommand(action); ok {
-			return "runs :" + line
+		if what, ok := boundLine(action); ok {
+			return "runs " + what
 		}
 		return ""
 	}

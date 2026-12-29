@@ -55,12 +55,13 @@ func openByKeys(in *interactiveInput, tc *searchInputTerminal, text string) {
 
 func plainEditorRunner(t *testing.T) {
 	t.Helper()
-	prev := runEditorCommand
-	runEditorCommand = func(argv []string) error {
+	prev := runForegroundCommand
+	runForegroundCommand = func(argv, env []string) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Env = append(os.Environ(), env...)
 		return cmd.Run()
 	}
-	t.Cleanup(func() { runEditorCommand = prev })
+	t.Cleanup(func() { runForegroundCommand = prev })
 }
 
 func waitArgv(t *testing.T, file string) []string {
