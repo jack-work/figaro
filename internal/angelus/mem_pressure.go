@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
 	"time"
@@ -18,6 +19,7 @@ const (
 	memPressureLow    = 0.75
 	memPressureSample = 30 * time.Second
 	memPressureRuns   = 3
+	memPressureShed   = 10 * time.Minute
 )
 
 type heapSample struct {
@@ -66,11 +68,53 @@ func (a *Angelus) fillFormMem(st *rpc.MemStatus) {
 	st.OpenSegments, st.SegmentHeaderBytes = store.OpenSegments()
 }
 
+func (a *Angelus) shedCaches(before uint64) {
+	arias := a.EvictNow()
+	var blocks int
+	if sw, ok := a.Backend.(segmentSweeper); ok {
+		blocks, _ = sw.SweepSegmentCache(0)
+	}
+	if a.Hubs != nil {
+		a.closeEndpointsUnusedSince(time.Now().Add(-memPressureSample))
+	}
+	runtime.GC()
+	after := readHeap().live
+	slog.Info("released caches under memory pressure",
+		"arias", arias, "segment_blocks", blocks, "live_before", before, "live_after", after)
+}
+
+type memEpisode struct {
+	runs   int
+	open   bool
+	shedAt time.Time
+}
+
+func (e *memEpisode) observe(live uint64, limit int64, now time.Time) (began, sheds, ended bool) {
+	if !underPressure(live, limit, memPressureHigh) {
+		e.runs = 0
+		if e.open && !underPressure(live, limit, memPressureLow) {
+			*e = memEpisode{}
+			return false, false, true
+		}
+		return false, false, false
+	}
+	e.runs++
+	if e.runs < memPressureRuns {
+		return false, false, false
+	}
+	began = !e.open
+	e.open = true
+	if began || now.Sub(e.shedAt) >= memPressureShed {
+		e.shedAt = now
+		sheds = true
+	}
+	return began, sheds, false
+}
+
 func (a *Angelus) watchMemPressure(ctx context.Context) {
 	t := time.NewTicker(memPressureSample)
 	defer t.Stop()
-	var runs int
-	var warned bool
+	var episode memEpisode
 	prev := readHeap()
 	prevAt := time.Now()
 	for {
@@ -82,21 +126,18 @@ func (a *Angelus) watchMemPressure(ctx context.Context) {
 			limit := memLimit()
 			rate := float64(h.cycles-prev.cycles) / now.Sub(prevAt).Seconds()
 			prev, prevAt = h, now
-			switch {
-			case underPressure(h.live, limit, memPressureHigh):
-				runs++
-				if runs >= memPressureRuns && !warned {
-					warned = true
-					slog.Warn("heap live is near the memory limit; the collector runs continuously",
-						"live_bytes", h.live, "limit_bytes", limit, "gc_per_s", rate,
-						"hint", "figaro doctor mem")
-				}
-			case warned && !underPressure(h.live, limit, memPressureLow):
-				warned, runs = false, 0
+			began, sheds, ended := episode.observe(h.live, limit, now)
+			if began {
+				slog.Warn("heap live is near the memory limit; the collector runs continuously",
+					"live_bytes", h.live, "limit_bytes", limit, "gc_per_s", rate,
+					"hint", "figaro doctor mem")
+			}
+			if sheds {
+				a.shedCaches(h.live)
+			}
+			if ended {
 				slog.Info("heap live is back under the memory limit",
 					"live_bytes", h.live, "limit_bytes", limit, "gc_per_s", rate)
-			default:
-				runs = 0
 			}
 		}
 	}
