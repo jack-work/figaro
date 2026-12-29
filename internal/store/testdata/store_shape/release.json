@@ -1,11 +1,11 @@
 {
-  "version": "0.104.11",
-  "generation": 3,
+  "version": "0.105.1",
+  "generation": 4,
   "channels": {
     "form": 2,
     "ir": 5,
     "translations-v2/": 5,
-    "ui": 1
+    "ui": 2
   },
   "repairs": [
     "stamped-own-logs"
