@@ -150,6 +150,8 @@ type StoreConfig struct {
 
 	GC string `toml:"gc"`
 
+	Merge string `toml:"merge"`
+
 	NodeSweep string `toml:"node_sweep"`
 
 	QueueGraceDays *int `toml:"queue_grace_days"`
@@ -702,13 +704,21 @@ const (
 )
 
 func (l *Loaded) Retention() (Retention, error) {
-	switch r := Retention(l.cfg().Store.GC); r {
+	return retentionSetting("gc", l.cfg().Store.GC, RetentionOff)
+}
+
+func (l *Loaded) FormMerge() (Retention, error) {
+	return retentionSetting("merge", l.cfg().Store.Merge, RetentionOff)
+}
+
+func retentionSetting(key, value string, unset Retention) (Retention, error) {
+	switch r := Retention(value); r {
 	case "":
-		return RetentionOff, nil
+		return unset, nil
 	case RetentionOff, RetentionDryRun, RetentionOn:
 		return r, nil
 	default:
-		return RetentionOff, fmt.Errorf("config: [store] gc must be \"off\", \"dry-run\" or \"on\", got %q", r)
+		return RetentionOff, fmt.Errorf("config: [store] %s must be \"off\", \"dry-run\" or \"on\", got %q", key, r)
 	}
 }
 
@@ -723,14 +733,7 @@ func (l *Loaded) QueueEntryGrace() time.Duration {
 }
 
 func (l *Loaded) NodeSweep() (Retention, error) {
-	switch r := Retention(l.cfg().Store.NodeSweep); r {
-	case "":
-		return RetentionDryRun, nil
-	case RetentionOff, RetentionDryRun, RetentionOn:
-		return r, nil
-	default:
-		return RetentionOff, fmt.Errorf("config: [store] node_sweep must be \"off\", \"dry-run\" or \"on\", got %q", r)
-	}
+	return retentionSetting("node_sweep", l.cfg().Store.NodeSweep, RetentionDryRun)
 }
 
 func (l *Loaded) RefSigil() (string, error) {
