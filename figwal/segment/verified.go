@@ -23,13 +23,16 @@ type verified struct {
 	count     uint64
 	headerEnd int64
 	offsets   []int64
+	ends      []uint64
 }
 
 func (a fileStamp) matches(b fileStamp) bool {
 	return a.dev == b.dev && a.ino == b.ino && a.size == b.size && a.mtime == b.mtime && a.ctime == b.ctime
 }
 
-func (v *verified) bytes() int64 { return int64(len(v.offsets))*8 + int64(len(v.path)) + 96 }
+func (v *verified) bytes() int64 {
+	return int64(len(v.offsets)+len(v.ends))*8 + int64(len(v.path)) + 96
+}
 
 var verifiedSegments = struct {
 	sync.Mutex
@@ -89,7 +92,7 @@ func (s *Segment) markVerified() {
 	}
 	rememberVerified(&verified{
 		path: s.path, stamp: stamp,
-		count: s.count, headerEnd: s.headerLen, offsets: slices.Clone(s.offsets),
+		count: s.count, headerEnd: s.headerLen, offsets: slices.Clone(s.offsets), ends: slices.Clone(s.ends),
 	})
 }
 
@@ -112,6 +115,6 @@ func (s *Segment) recoverVerified() bool {
 		}
 		s.header, s.headerLen = payload, v.headerEnd
 	}
-	s.offsets, s.count, s.size = slices.Clone(v.offsets), v.count, v.stamp.size
+	s.offsets, s.ends, s.count, s.size = slices.Clone(v.offsets), slices.Clone(v.ends), v.count, v.stamp.size
 	return true
 }

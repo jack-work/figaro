@@ -156,7 +156,9 @@ func (s *Segment) extendTail(payload []byte) {
 func (s *Segment) DropCache() {
 	s.handle().Drop()
 	regMu.Lock()
-	delete(registry, s.path)
+	if registry[s.path] == s {
+		delete(registry, s.path)
+	}
 	regMu.Unlock()
 	s.registered.Store(false)
 }

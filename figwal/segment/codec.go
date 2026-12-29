@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"strconv"
 )
 
 var (
 	ErrCorrupt     = errors.New("corrupt entry")
 	ErrNotJSON     = errors.New("payload is not valid JSON")
 	ErrNotObject   = errors.New("payload must be a JSON object")
-	ErrReservedKey = errors.New("payload uses reserved sidecar key (_idx or _hash)")
+	ErrReservedKey = errors.New("payload uses reserved sidecar key (_idx, _hash or _span)")
 	ErrEmptyFrame  = errors.New("binary codec: an empty payload frames as zeros, which a torn tail also reads as")
 )
 
@@ -40,6 +41,12 @@ type SegmentCodec interface {
 
 	FileExt() string
 	Name() string
+}
+
+type RunCodec interface {
+	SegmentCodec
+	FrameRun(last, span uint64, payload []byte) ([]byte, error)
+	ScanRuns(r io.Reader, fn func(off int64, frameLen int, last, span uint64) error) error
 }
 
 const headerSize = 8
@@ -156,9 +163,14 @@ func (JSONLCodec) Hash(payload []byte) (string, error) {
 const (
 	sidecarIdx  = "_idx"
 	sidecarHash = "_hash"
+	sidecarSpan = "_span"
 )
 
-func (JSONLCodec) Frame(idx uint64, payload []byte) ([]byte, error) {
+func (c JSONLCodec) Frame(idx uint64, payload []byte) ([]byte, error) {
+	return c.FrameRun(idx, 1, payload)
+}
+
+func (JSONLCodec) FrameRun(idx, span uint64, payload []byte) ([]byte, error) {
 	obj, err := decodeJSONObject(payload)
 	if err != nil {
 		return nil, err
@@ -168,6 +180,15 @@ func (JSONLCodec) Frame(idx uint64, payload []byte) ([]byte, error) {
 	}
 	if _, exists := obj[sidecarHash]; exists {
 		return nil, ErrReservedKey
+	}
+	if _, exists := obj[sidecarSpan]; exists && idx > 0 {
+		return nil, ErrReservedKey
+	}
+	if span == 0 || span > 1 && span > idx {
+		return nil, fmt.Errorf("%w: a record at %d cannot stand for %d", ErrCorrupt, idx, span)
+	}
+	if span > 1 {
+		obj[sidecarSpan] = span
 	}
 	canon, err := marshalCanonical(obj)
 	if err != nil {
@@ -193,11 +214,11 @@ func (JSONLCodec) ReadFrame(r io.ReaderAt, off, nextOff int64) ([]byte, int, err
 	if _, err := r.ReadAt(buf, off); err != nil {
 		return nil, 0, err
 	}
-	payload, err := decodeJSONLLine(buf, true)
+	line, err := decodeJSONLLine(buf, true)
 	if err != nil {
 		return nil, 0, err
 	}
-	return payload, length, nil
+	return line.payload, length, nil
 }
 
 func decodeJSONObject(b []byte) (map[string]any, error) {
@@ -214,7 +235,11 @@ func decodeJSONObject(b []byte) (map[string]any, error) {
 	return obj, nil
 }
 
-func (JSONLCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) error) error {
+func (c JSONLCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) error) error {
+	return c.ScanRuns(r, func(off int64, frameLen int, _, _ uint64) error { return fn(off, frameLen) })
+}
+
+func (JSONLCodec) ScanRuns(r io.Reader, fn func(off int64, frameLen int, last, span uint64) error) error {
 	reader, ok := r.(*bufio.Reader)
 	if !ok {
 		reader = bufio.NewReaderSize(r, 64<<10)
@@ -238,14 +263,15 @@ func (JSONLCodec) ScanFrames(r io.Reader, fn func(off int64, frameLen int) error
 			line = append(line, part...)
 			frame = line
 		}
-		if _, err := decodeJSONLLine(frame, true); err != nil {
+		decoded, err := decodeJSONLLine(frame, true)
+		if err != nil {
 			if jsonlLineFollows(reader) {
 				return &CorruptFrameError{Offset: off}
 			}
 			return nil
 		}
 		frameLen := len(frame)
-		if err := fn(off, frameLen); err != nil {
+		if err := fn(off, frameLen, decoded.last, decoded.span); err != nil {
 			return err
 		}
 		off += int64(frameLen)
@@ -275,7 +301,12 @@ func jsonlLineFollows(reader *bufio.Reader) bool {
 	}
 }
 
-func decodeJSONLLine(line []byte, verify bool) ([]byte, error) {
+type jsonlLine struct {
+	payload    []byte
+	last, span uint64
+}
+
+func decodeJSONLLine(line []byte, verify bool) (jsonlLine, error) {
 	if n := len(line); n > 0 && line[n-1] == '\n' {
 		line = line[:n-1]
 	}
@@ -283,11 +314,11 @@ func decodeJSONLLine(line []byte, verify bool) ([]byte, error) {
 	if verify && len(line) >= len(hashPrefix)+hashHexLen && bytes.HasPrefix(line, []byte(hashPrefix)) {
 		stored = string(line[len(hashPrefix) : len(hashPrefix)+hashHexLen])
 	}
-	if payload, ok := fastDecodeCanonicalLine(line); ok {
+	if payload, last, ok := fastDecodeCanonicalLine(line); ok {
 		if verify && hashCanonical(payload) != stored {
-			return nil, ErrCorrupt
+			return jsonlLine{}, ErrCorrupt
 		}
-		return payload, nil
+		return splitSpan(payload, last)
 	}
 	return slowDecodeJSONLLine(line, verify)
 }
@@ -295,69 +326,115 @@ func decodeJSONLLine(line []byte, verify bool) ([]byte, error) {
 const (
 	hashPrefix = `{"_hash":"`
 	idxPrefix  = `","_idx":`
+	spanPrefix = `{"_span":`
 )
 
-func fastDecodeCanonicalLine(line []byte) ([]byte, bool) {
+func digits(b []byte) (n uint64, width int) {
+	for width < len(b) && b[width] >= '0' && b[width] <= '9' {
+		n = n*10 + uint64(b[width]-'0')
+		width++
+	}
+	return n, width
+}
+
+func splitSpan(payload []byte, last uint64) (jsonlLine, error) {
+	whole := jsonlLine{payload: payload, last: last, span: 1}
+	if last == 0 || !bytes.HasPrefix(payload, []byte(spanPrefix)) {
+		return whole, nil
+	}
+	span, width := digits(payload[len(spanPrefix):])
+	at := len(spanPrefix) + width
+	if span < 2 || span > last || at >= len(payload) {
+		return jsonlLine{}, ErrCorrupt
+	}
+	switch payload[at] {
+	case ',':
+		payload[at] = '{'
+		return jsonlLine{payload: payload[at:], last: last, span: span}, nil
+	case '}':
+		return jsonlLine{payload: []byte("{}"), last: last, span: span}, nil
+	}
+	return jsonlLine{}, ErrCorrupt
+}
+
+func fastDecodeCanonicalLine(line []byte) (payload []byte, last uint64, ok bool) {
 	min := len(hashPrefix) + hashHexLen + len(idxPrefix) + 1 + 1
 	if len(line) < min {
-		return nil, false
+		return nil, 0, false
 	}
 	if !bytes.HasPrefix(line, []byte(hashPrefix)) {
-		return nil, false
+		return nil, 0, false
 	}
 	p := len(hashPrefix) + hashHexLen
 	if !bytes.HasPrefix(line[p:], []byte(idxPrefix)) {
-		return nil, false
+		return nil, 0, false
 	}
 	p += len(idxPrefix)
-	digitsStart := p
-	for p < len(line) && line[p] >= '0' && line[p] <= '9' {
-		p++
+	last, width := digits(line[p:])
+	if width == 0 {
+		return nil, 0, false
 	}
-	if p == digitsStart {
-		return nil, false
-	}
-	if line[len(line)-1] != '}' {
-		return nil, false
+	p += width
+	if p >= len(line) || line[len(line)-1] != '}' {
+		return nil, 0, false
 	}
 	switch line[p] {
 	case '}':
 		if p != len(line)-1 {
-			return nil, false
+			return nil, 0, false
 		}
-		return []byte{'{', '}'}, true
+		return []byte{'{', '}'}, last, true
 	case ',':
 		line[p] = '{'
-		return line[p:], true
+		return line[p:], last, true
 	default:
-		return nil, false
+		return nil, 0, false
 	}
 }
 
-func slowDecodeJSONLLine(line []byte, verify bool) ([]byte, error) {
+func slowDecodeJSONLLine(line []byte, verify bool) (jsonlLine, error) {
 	obj, err := decodeJSONObject(line)
 	if err != nil {
-		return nil, ErrCorrupt
+		return jsonlLine{}, ErrCorrupt
 	}
-	hashAny, ok := obj[sidecarHash]
+	storedHash, ok := obj[sidecarHash].(string)
 	if !ok {
-		return nil, ErrCorrupt
+		return jsonlLine{}, ErrCorrupt
 	}
-	storedHash, ok := hashAny.(string)
+	idx, ok := obj[sidecarIdx]
 	if !ok {
-		return nil, ErrCorrupt
+		return jsonlLine{}, ErrCorrupt
 	}
-	if _, ok := obj[sidecarIdx]; !ok {
-		return nil, ErrCorrupt
-	}
+	last, _ := sidecarNumber(idx)
 	delete(obj, sidecarHash)
 	delete(obj, sidecarIdx)
 	payload, err := marshalCanonical(obj)
 	if err != nil {
-		return nil, ErrCorrupt
+		return jsonlLine{}, ErrCorrupt
 	}
 	if verify && hashCanonical(payload) != storedHash {
-		return nil, ErrCorrupt
+		return jsonlLine{}, ErrCorrupt
 	}
-	return payload, nil
+	raw, spans := obj[sidecarSpan]
+	if last == 0 || !spans {
+		return jsonlLine{payload: payload, last: last, span: 1}, nil
+	}
+	span, ok := sidecarNumber(raw)
+	if !ok || span < 2 || span > last {
+		return jsonlLine{}, ErrCorrupt
+	}
+	delete(obj, sidecarSpan)
+	if payload, err = marshalCanonical(obj); err != nil {
+		return jsonlLine{}, ErrCorrupt
+	}
+	return jsonlLine{payload: payload, last: last, span: span}, nil
+}
+
+func sidecarNumber(v any) (uint64, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	u, err := strconv.ParseUint(n.String(), 10, 64)
+	return u, err == nil
 }
