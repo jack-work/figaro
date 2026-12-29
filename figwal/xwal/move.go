@@ -845,5 +845,8 @@ func (t *Trunks) removeNodes(c Component, plan string) error {
 	if err := disk.SyncDir(t.irDir("")); err != nil {
 		return err
 	}
-	return os.RemoveAll(plan)
+	if err := os.RemoveAll(plan); err != nil {
+		return err
+	}
+	return disk.SyncDir(t.root)
 }

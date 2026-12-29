@@ -406,7 +406,10 @@ func (t *Trunks) finishRemoval(c Component, plan string) error {
 		return err
 	}
 	t.step("dirs")
-	return os.RemoveAll(plan)
+	if err := os.RemoveAll(plan); err != nil {
+		return err
+	}
+	return disk.SyncDir(t.root)
 }
 
 func (t *Trunks) drainRemovals() bool {
