@@ -406,7 +406,7 @@ func assemble(b Backend, ariaID string, seed Seed, entries []arialog.Entry[messa
 			if sd == nil {
 				sd = map[string]livedoc.FormDelta{}
 			}
-			sd[fid+resyncSuffix] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
+			sd[livedoc.ResyncPath(fid)] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormResync, Form: fid}
 		}
 		for fid := range died {
 			sd[fid] = livedoc.FormDelta{Kind: studied[fid].kind(), Event: livedoc.FormDeleted, Form: fid}
@@ -859,8 +859,6 @@ func (r studyRows) put(lt uint64, d map[string]livedoc.FormDelta, windows map[st
 	}
 	return r.b.PutStudyRow(r.aria, lt, raw)
 }
-
-const resyncSuffix = ".⟳"
 
 func withForm(set map[string]bool, fid string) map[string]bool {
 	if set == nil {

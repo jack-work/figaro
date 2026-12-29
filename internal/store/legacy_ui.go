@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -87,9 +88,18 @@ type legacyRecord struct {
 }
 
 func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
-	var rep LibrettosOut
 	var records []legacyRecord
-	if err := b.rawIR(id, func(lt uint64, role message.Role, ended string, cursors map[string]uint64) bool {
+	unread := b.rawIR(id, collectLegacyRecords(&records))
+	return b.materializeReadRecords(id, records, unread)
+}
+
+func (b *XwalBackend) materializeReadRecords(id string, records []legacyRecord, unread error) (LibrettosOut, error) {
+	rep, err := b.materializeLegacyRecords(id, records)
+	return rep, errors.Join(err, unread)
+}
+
+func collectLegacyRecords(records *[]legacyRecord) func(uint64, message.Role, string, map[string]uint64) bool {
+	return func(lt uint64, role message.Role, ended string, cursors map[string]uint64) bool {
 		r := legacyRecord{lt: lt, role: role, form: cursors[chanForm], ended: ended}
 		for k, v := range cursors {
 			if source, ok := strings.CutPrefix(k, legacyCursorPrefix); ok {
@@ -99,11 +109,13 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 				r.stamped[source] = v
 			}
 		}
-		records = append(records, r)
+		*records = append(*records, r)
 		return true
-	}); err != nil {
-		return rep, err
 	}
+}
+
+func (b *XwalBackend) materializeLegacyRecords(id string, records []legacyRecord) (LibrettosOut, error) {
+	var rep LibrettosOut
 	swept := map[string]bool{}
 	present := map[string]bool{}
 	for _, r := range records {
@@ -156,9 +168,16 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 		if _, exists := ui.Lookup(r.lt); exists {
 			continue
 		}
-		bound, err := b.FormStateAt(id, r.form)
-		if err != nil {
-			return rep, fmt.Errorf("legacy UI %s LT %d: bound form: %w", id, r.lt, err)
+		bound, unbound := b.FormStateAt(id, r.form)
+		if unbound != nil {
+			unbound = fmt.Errorf("legacy UI %s LT %d: bound form: %w", id, r.lt, unbound)
+			if IsTheWholeStores(unbound) {
+				return rep, unbound
+			}
+			if !named[id] {
+				named[id] = true
+				_ = passOver("legacy study rows", id, unbound)
+			}
 		}
 		deltas := map[string]livedoc.FormDelta{}
 		windows := map[string]StudyWindowTold{}
@@ -169,8 +188,24 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 				continue
 			}
 			f, _ := b.legacyHusk(source)
+			kind := livedoc.FormStudied
+			if f.Read().Snapshot.Has("target-aria") {
+				kind = livedoc.FormRole
+			}
+			resync := livedoc.FormDelta{Kind: kind, Event: livedoc.FormResync, Form: source}
+			if unbound != nil {
+				deltas[livedoc.ResyncPath(source)] = resync
+				continue
+			}
+			if head := f.Read().Version; upTo > head {
+				deltas[livedoc.ResyncPath(source)] = resync
+				if upTo = head; upTo <= after {
+					continue
+				}
+			}
 			ps, err := legacyWindow(f, after, upTo)
 			if err != nil {
+				deltas[livedoc.ResyncPath(source)] = resync
 				err = fmt.Errorf("legacy UI %s LT %d: libretto %s%s (%d,%d]: %w", id, r.lt, legacyLibrettoPrefix, strings.TrimPrefix(source, "@"), after, upTo, err)
 				if named[source] {
 					continue
@@ -180,10 +215,6 @@ func (b *XwalBackend) materializeLegacyAria(id string) (LibrettosOut, error) {
 					return rep, err
 				}
 				continue
-			}
-			kind := livedoc.FormStudied
-			if f.Read().Snapshot.Has("target-aria") {
-				kind = livedoc.FormRole
 			}
 			keys := form.StudyKeys(bound, source)
 			window := make([]message.Patch, len(ps))

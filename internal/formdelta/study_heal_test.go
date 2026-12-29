@@ -143,7 +143,7 @@ func TestAWindowThatCanNeverBeProducedIsMarkedAndLaterRowsGoOn(t *testing.T) {
 	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := ds[src+resyncSuffix]; !ok || d.Event != livedoc.FormResync {
+	if d, ok := ds[livedoc.ResyncPath(src)]; !ok || d.Event != livedoc.FormResync {
 		t.Fatalf("the lost window is not marked resync: %v", ds)
 	}
 	if _, ok := rows.Lookup(next.LT); !ok {
@@ -217,7 +217,7 @@ func TestAWindowOfAFormThatIsGoneIsMarkedAndDeliveryGoesOn(t *testing.T) {
 	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := ds[src+resyncSuffix]; !ok || d.Event != livedoc.FormResync {
+	if d, ok := ds[livedoc.ResyncPath(src)]; !ok || d.Event != livedoc.FormResync {
 		t.Fatalf("the window of a gone form is not marked resync: %v", ds)
 	}
 }
@@ -410,7 +410,7 @@ func TestASourceUnreadableTooLongIsMarkedAndTheRowsGoOn(t *testing.T) {
 	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := ds[bad+resyncSuffix]; !ok || d.Event != livedoc.FormResync {
+	if d, ok := ds[livedoc.ResyncPath(bad)]; !ok || d.Event != livedoc.FormResync {
 		t.Fatalf("the window given up is not marked resync: %v", ds)
 	}
 	fb.down = false
@@ -557,7 +557,7 @@ func TestASourceThatComesBackQuietIsRebaselinedAtTheNextRecord(t *testing.T) {
 	if err := json.Unmarshal(row.Payload[0], &ds); err != nil {
 		t.Fatal(err)
 	}
-	if d, ok := ds[bad+resyncSuffix]; !ok || d.Event != livedoc.FormResync {
+	if d, ok := ds[livedoc.ResyncPath(bad)]; !ok || d.Event != livedoc.FormResync {
 		t.Fatalf("the window given up is not marked resync: %v", ds)
 	}
 	fb.down = false

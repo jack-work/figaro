@@ -20,6 +20,10 @@ func FoldStudy(deltas map[string]FormDelta, fid string, kind FormKind, keys []st
 	}
 }
 
+const resyncSuffix = ".⟳"
+
+func ResyncPath(fid string) string { return fid + resyncSuffix }
+
 type studyFold struct {
 	deltas map[string]FormDelta
 	fid    string
