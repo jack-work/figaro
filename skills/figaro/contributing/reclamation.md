@@ -216,6 +216,9 @@ an outfit or the form.
 dormant_after_minutes  = 15   # 0 disables reclamation entirely
 sweep_interval_seconds = 120  # floored at 1s
 keepalive_minutes      = 1440 # default system.keepalive; 0 = none
+fork_idle_minutes      = 120  # an ad hoc fork goes this long after its last use; 0 = never
+succeeded_idle_minutes = 1440 # a succeeded holder goes this long after its last use
+succeeded_max_hours    = 168  # and this long after the handover at the latest; 0 = no such end
 reaped_grace_hours     = 168  # reaped figaros wait this long; 0 = delete at once
 reaped_budget_mb       = 0    # 0 = none; set, purge oldest-reaped past the budget and
                               #   reaped_grace_hours becomes an optional age cap (0 = none)

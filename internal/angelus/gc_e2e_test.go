@@ -182,8 +182,8 @@ func TestGCDropsAFigaroUsedBetweenPlanAndApply(t *testing.T) {
 	plan := planGC(t, a, acli, ctx, rpc.GCSelector{IdleMS: month.Milliseconds()})
 	require.ElementsMatch(t, []string{used, other}, chosen(plan))
 
-	var page map[string]any
-	require.NoError(t, dialAria(t, a, used, nil).Call(ctx, rpc.MethodRead, rpc.ReadRequest{}, &page))
+	var out rpc.FollowResponse
+	require.NoError(t, dialAria(t, a, used, nil).Call(ctx, rpc.MethodFollow, struct{}{}, &out))
 
 	res, err := acli.GCApply(ctx, plan.Run)
 	require.NoError(t, err)

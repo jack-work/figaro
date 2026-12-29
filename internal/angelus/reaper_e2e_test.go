@@ -80,7 +80,7 @@ func TestReaperEndToEnd(t *testing.T) {
 		require.True(t, reaped(t, a, c.FigaroID), "the sweep did not soft-delete it")
 	})
 
-	t.Run("a read through the endpoint keeps it", func(t *testing.T) {
+	t.Run("a read through the endpoint does not keep it", func(t *testing.T) {
 		a, acli, ctx := daemonFixture(t)
 		c, err := acli.Create(ctx, dress(t, "mock"), nil)
 		require.NoError(t, err)
@@ -88,7 +88,18 @@ func TestReaperEndToEnd(t *testing.T) {
 		var page map[string]any
 		require.NoError(t, dialAria(t, a, c.FigaroID, nil).Call(ctx, rpc.MethodRead, rpc.ReadRequest{}, &page))
 		a.SweepLifetimesNow()
-		require.True(t, alive(t, a, c.FigaroID), "an aria read a moment ago was reaped")
+		require.True(t, reaped(t, a, c.FigaroID), "a script that reads it keeps it alive")
+	})
+
+	t.Run("a listener keeps it", func(t *testing.T) {
+		a, acli, ctx := daemonFixture(t)
+		c, err := acli.Create(ctx, dress(t, "mock"), nil)
+		require.NoError(t, err)
+		age(t, a, c.FigaroID, 72*time.Hour, 48*time.Hour, map[string]string{"system.keepalive": "0"})
+		var out rpc.FollowResponse
+		require.NoError(t, dialAria(t, a, c.FigaroID, nil).Call(ctx, rpc.MethodFollow, struct{}{}, &out))
+		a.SweepLifetimesNow()
+		require.True(t, alive(t, a, c.FigaroID), "an aria somebody has open was reaped")
 	})
 
 	t.Run("keepalive 0 restores reaping at the deadline", func(t *testing.T) {

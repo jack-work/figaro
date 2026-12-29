@@ -14,11 +14,14 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/internal/hierarchy"
 )
 
 const SystemTTLKey = "system.ttl"
 
 const SystemKeepaliveKey = "system.keepalive"
+
+const SystemTTLMaxKey = "system.ttl_max"
 
 const (
 	SystemRetiredKey = form.RetireRequestKey
@@ -34,6 +37,7 @@ type TTLEntry struct {
 	TTL          time.Duration
 	CreatedAtMS  int64
 	DeadlineMS   int64
+	LatestMS     int64
 	Keepalive    *time.Duration
 	RetiredAtMS  int64
 	LastAccessMS int64
@@ -42,6 +46,13 @@ type TTLEntry struct {
 }
 
 func (e TTLEntry) Expired(nowMS int64) bool { return e.TTL > 0 && e.DeadlineMS <= nowMS }
+
+func (e TTLEntry) PlacedUntil() int64 {
+	if e.Keepalive != nil && e.TTL <= *e.Keepalive {
+		return hierarchy.EndsByDisuse(e.DeadlineMS)
+	}
+	return e.DeadlineMS
+}
 
 func (e TTLEntry) Due(nowMS int64) bool {
 	return e.Expired(nowMS) || (e.ReapIfEmpty && e.CreatedAtMS+ReapIfEmptyGrace.Milliseconds() <= nowMS)
@@ -74,7 +85,28 @@ func KeepaliveFor(meta *AriaMeta, def time.Duration) time.Duration {
 }
 
 func (e TTLEntry) ReapsAt(def time.Duration, lastWriteMS int64) int64 {
-	return max(e.DeadlineMS, LastUse(e.LastAccessMS, lastWriteMS)+e.KeepaliveOr(def).Milliseconds())
+	at := max(e.DeadlineMS, LastUse(e.LastAccessMS, lastWriteMS)+e.KeepaliveOr(def).Milliseconds())
+	if e.LatestMS > 0 {
+		return min(at, e.LatestMS)
+	}
+	return at
+}
+
+func (m *AriaMeta) latestMS() int64 {
+	if m == nil || m.TTLMaxMS <= 0 {
+		return 0
+	}
+	return m.CreatedAtMS + m.TTLMaxMS
+}
+
+func (m *AriaMeta) PastItsLatest(nowMS int64) bool {
+	latest := m.latestMS()
+	return latest > 0 && latest <= nowMS
+}
+
+func KeptAlive(meta *AriaMeta, def time.Duration, lastUseMS, nowMS int64) bool {
+	ka := KeepaliveFor(meta, def)
+	return ka > 0 && lastUseMS+ka.Milliseconds() > nowMS && !meta.PastItsLatest(nowMS)
 }
 
 func LastUse(accessMS, lastWriteMS int64) int64 {
@@ -106,6 +138,7 @@ func lifetimeString(raw json.RawMessage) string { return form.ScalarString(raw) 
 
 type lifetimeChange struct {
 	ttl          *time.Duration
+	ttlMax       *time.Duration
 	keepalive    *time.Duration
 	keepaliveSet bool
 	retired      *string
@@ -143,6 +176,13 @@ func lifetimeFrom(id string, valueOf func(key string) (string, bool)) (lifetimeC
 			slog.Warn("system.ttl ignored", "node", id, "value", raw, "err", err)
 		} else {
 			c.ttl = &ttl
+		}
+	}
+	if raw, spoke := valueOf(SystemTTLMaxKey); spoke {
+		if latest, err := ParseTTL(raw); err != nil {
+			slog.Warn("system.ttl_max ignored", "node", id, "value", raw, "err", err)
+		} else {
+			c.ttlMax = &latest
 		}
 	}
 	if raw, spoke := valueOf(SystemKeepaliveKey); spoke {
@@ -200,7 +240,7 @@ func lifetimeFrom(id string, valueOf func(key string) (string, bool)) (lifetimeC
 		kind := strings.TrimSpace(raw)
 		c.kind = &kind
 	}
-	return c, c.ttl != nil || c.keepalive != nil || c.retired != nil || c.reapIfEmpty != nil || c.reapedRoot != nil || c.reapedUntil != nil || c.reapedBy != nil || c.quotaSpoke || c.aliasSpoke || c.ownerMade != nil || c.successionOf != nil || c.kind != nil
+	return c, c.ttl != nil || c.ttlMax != nil || c.keepalive != nil || c.retired != nil || c.reapIfEmpty != nil || c.reapedRoot != nil || c.reapedUntil != nil || c.reapedBy != nil || c.quotaSpoke || c.aliasSpoke || c.ownerMade != nil || c.successionOf != nil || c.kind != nil
 }
 
 func retiredValue(raw string) bool { return form.Truthy(raw) }
@@ -208,6 +248,9 @@ func retiredValue(raw string) bool { return form.Truthy(raw) }
 func (c lifetimeChange) applyTo(m *AriaMeta, now int64) {
 	if c.ttl != nil {
 		m.TTLMS = c.ttl.Milliseconds()
+	}
+	if c.ttlMax != nil {
+		m.TTLMaxMS = c.ttlMax.Milliseconds()
 	}
 	if c.keepalive != nil {
 		if c.keepaliveSet {
@@ -263,7 +306,7 @@ func (c lifetimeChange) applyTo(m *AriaMeta, now int64) {
 
 func sameLifetime(a, b *AriaMeta) bool {
 	ka, kb := a.KeepaliveMS, b.KeepaliveMS
-	return a.TTLMS == b.TTLMS && a.RetiredAtMS == b.RetiredAtMS && a.RetiredReason == b.RetiredReason && a.ReapIfEmpty == b.ReapIfEmpty &&
+	return a.TTLMS == b.TTLMS && a.TTLMaxMS == b.TTLMaxMS && a.RetiredAtMS == b.RetiredAtMS && a.RetiredReason == b.RetiredReason && a.ReapIfEmpty == b.ReapIfEmpty &&
 		a.ReapedAtMS == b.ReapedAtMS && a.ReapedRoot == b.ReapedRoot && a.ReapedUntilMS == b.ReapedUntilMS && a.ReapedBy == b.ReapedBy &&
 		(ka == nil) == (kb == nil) && (ka == nil || *ka == *kb) &&
 		(a.FanoutQuota == nil) == (b.FanoutQuota == nil) && (a.FanoutQuota == nil || *a.FanoutQuota == *b.FanoutQuota) && a.OwnerMade == b.OwnerMade && a.SuccessionOf == b.SuccessionOf && a.Kind == b.Kind
@@ -380,6 +423,9 @@ func ttlEntryOf(id string, meta *AriaMeta) (TTLEntry, bool) {
 	if meta.TTLMS > 0 {
 		e.TTL = time.Duration(meta.TTLMS) * time.Millisecond
 		e.DeadlineMS = meta.CreatedAtMS + meta.TTLMS
+		if e.LatestMS = meta.latestMS(); e.LatestMS > 0 {
+			e.DeadlineMS = min(e.DeadlineMS, e.LatestMS)
+		}
 	}
 	if meta.KeepaliveMS != nil {
 		ka := time.Duration(*meta.KeepaliveMS) * time.Millisecond

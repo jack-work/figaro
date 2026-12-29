@@ -187,8 +187,7 @@ func (a *Angelus) lastUse(id string, meta *store.AriaMeta) int64 {
 
 func (a *Angelus) keptAlive(id string, def time.Duration, now time.Time) bool {
 	meta, _ := a.Backend.Meta(id)
-	ka := store.KeepaliveFor(meta, def)
-	return ka > 0 && a.lastUse(id, meta)+ka.Milliseconds() > now.UnixMilli()
+	return store.KeptAlive(meta, def, a.lastUse(id, meta), now.UnixMilli())
 }
 
 func (h *handlers) holdOf(set []string, root string, now time.Time) (string, string, error) {
@@ -202,7 +201,7 @@ func (h *handlers) holdOf(set []string, root string, now time.Time) (string, str
 	}
 	def := a.keepalive()
 	for _, id := range set {
-		if hb := a.Hubs.get(id); hb != nil && hb.Attached() > 0 {
+		if a.openInAPager(id) {
 			return id, "a pane is attending", nil
 		}
 		if a.Sessions != nil && a.Sessions.Running(id) > 0 {

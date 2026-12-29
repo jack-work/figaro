@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/jack-work/figaro/api/form"
-	"github.com/jack-work/figaro/internal/store"
 )
 
 func (h *handlers) boundByTheLiveBoard(parent string, birth form.Patch) func(born form.Snapshot) (form.Patch, error) {
@@ -91,7 +90,7 @@ func authorityLeaves(snaps ...form.Snapshot) []string {
 }
 
 func heldToTheHolder(key string) bool {
-	return key == store.SystemTTLKey || key == store.SystemKeepaliveKey
+	return slices.Contains(lifetimeSpanKeys, key)
 }
 
 func anUnboxedParentLeavesTheCutsBox(key string, liveHas bool) bool {

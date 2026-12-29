@@ -1,0 +1,26 @@
+{
+  "forks": [
+    {"name": "says nothing", "ttl": "2h0m0s", "keepalive": "2h0m0s"},
+    {"name": "says it at the fork", "patch": {"system.ttl": "3d"}, "ttl": "3d"},
+    {"name": "asks to stay", "patch": {"system.ttl": "0"}, "ttl": "0"},
+    {"name": "of a parent with a shorter life", "parent": {"system.ttl": "1h", "system.keepalive": "30m"}, "ttl": "1h", "keepalive": "30m"},
+    {"name": "of a parent with a longer life", "parent": {"system.ttl": "7d", "system.keepalive": "2d"}, "ttl": "2h0m0s", "keepalive": "2h0m0s"},
+    {"name": "of a seat that never ends", "parent": {"system.ttl": "0"}, "ttl": "2h0m0s", "keepalive": "2h0m0s"},
+    {"name": "under a child policy", "parent": {"system.child_policy": {"system.ttl": "5h"}}, "ttl": "5h"},
+    {"name": "with the rule off", "off": true}
+  ],
+  "tool_sets": [
+    {"name": "a shorter keepalive than the default", "key": "system.keepalive", "value": "2h", "allowed": true},
+    {"name": "none", "key": "system.keepalive", "value": "0", "allowed": true},
+    {"name": "a longer keepalive", "key": "system.keepalive", "value": "9d"},
+    {"name": "a longer keepalive than it has", "held": {"system.keepalive": "1h"}, "key": "system.keepalive", "value": "2h"},
+    {"name": "an end where there was none", "key": "system.ttl_max", "value": "7d", "allowed": true},
+    {"name": "a later end", "held": {"system.ttl_max": "1d"}, "key": "system.ttl_max", "value": "7d"},
+    {"name": "no end any more", "held": {"system.ttl_max": "1d"}, "key": "system.ttl_max", "value": "0"}
+  ],
+  "sweeps": [
+    {"name": "open in a pager", "open": true, "kept": true},
+    {"name": "open in a pager, past its latest end", "open": true, "born": "8d", "ttl_max": "7d"},
+    {"name": "closed again"}
+  ]
+}

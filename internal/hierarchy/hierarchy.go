@@ -1179,7 +1179,12 @@ func (m Move) Fits(placement func(string) (string, int64)) bool {
 	return uz == zone && outlasts(ud, deadline)
 }
 
-func outlasts(place, stay int64) bool { return place == 0 || stay != 0 && place >= stay }
+func EndsByDisuse(deadline int64) int64 { return -deadline }
+
+func outlasts(place, stay int64) bool {
+	endsByDisuse := stay < 0
+	return place == 0 || endsByDisuse || stay != 0 && max(place, -place) >= stay
+}
 
 func (h *Hierarchy) commit(p Plan) (Plan, error) {
 	if p.Op == Restore {

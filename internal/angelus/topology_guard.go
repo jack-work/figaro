@@ -325,7 +325,7 @@ func (a *Angelus) placement(id string) (string, int64) {
 	}
 	for _, e := range keeper.TTLEntries() {
 		if e.ID == id && e.TTL > 0 {
-			return zone, e.DeadlineMS
+			return zone, e.PlacedUntil()
 		}
 	}
 	return zone, 0

@@ -199,7 +199,7 @@ func (h *handlers) listedOutfitKeys(ctx context.Context, line lineage, before fo
 	return before.Apply(form.Build(before, held, nil)), nil
 }
 
-var lifetimeKeys = []string{store.SystemTTLKey, store.SystemKeepaliveKey, store.SystemReapIfEmptyKey,
+var lifetimeKeys = []string{store.SystemTTLKey, store.SystemTTLMaxKey, store.SystemKeepaliveKey, store.SystemReapIfEmptyKey,
 	store.SystemRetiredKey, store.SystemRetirementKey, store.SystemSuccessionFailedKey}
 
 func lifetimeKey(key string) bool {

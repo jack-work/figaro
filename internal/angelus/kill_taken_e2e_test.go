@@ -157,9 +157,9 @@ func TestASpentLifetimeLeavesNoTakenChildServed(t *testing.T) {
 	a, acli, ctx := hardDeleteFixture(t)
 	root, kids := wokenSubtree(t, a, acli, ctx)
 	for _, id := range kids {
-		age(t, a, id, 72*time.Hour, 48*time.Hour, map[string]string{"system.ttl": "0", "system.keepalive": "0"})
+		age(t, a, id, 72*time.Hour, 48*time.Hour, map[string]string{"system.ttl": "0", "system.keepalive": "0", "system.ttl_max": "1h"})
 	}
-	age(t, a, root, 72*time.Hour, 48*time.Hour, map[string]string{"system.keepalive": "0"})
+	age(t, a, root, 72*time.Hour, 48*time.Hour, map[string]string{"system.keepalive": "0", "system.ttl_max": "1h"})
 	a.SweepLifetimesNow()
 	requireTaken(t, a, acli, ctx, append([]string{root}, kids...))
 }

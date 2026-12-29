@@ -171,6 +171,12 @@ type MemoryConfig struct {
 
 	KeepaliveMinutes *int `toml:"keepalive_minutes"`
 
+	ForkIdleMinutes *int `toml:"fork_idle_minutes"`
+
+	SucceededIdleMinutes *int `toml:"succeeded_idle_minutes"`
+
+	SucceededMaxHours *int `toml:"succeeded_max_hours"`
+
 	ReapedGraceHours *int `toml:"reaped_grace_hours"`
 
 	ReapedBudgetMB *int `toml:"reaped_budget_mb"`
@@ -216,6 +222,9 @@ const (
 	defaultDormantAfter  = 15 * time.Minute
 	defaultSweepInterval = 2 * time.Minute
 	defaultKeepalive     = 24 * time.Hour
+	defaultForkIdle      = 2 * time.Hour
+	defaultSucceededIdle = 24 * time.Hour
+	defaultSucceededMax  = 7 * 24 * time.Hour
 	defaultReapedGrace   = 7 * 24 * time.Hour
 	defaultReapedMinAge  = 24 * time.Hour
 	defaultKillGrace     = 3 * 24 * time.Hour
@@ -301,13 +310,26 @@ func (l *Loaded) KillGrace() time.Duration {
 }
 
 func (l *Loaded) Keepalive() time.Duration {
-	if l.cfg().Memory.KeepaliveMinutes == nil {
-		return defaultKeepalive
+	return spanOr(l.cfg().Memory.KeepaliveMinutes, time.Minute, defaultKeepalive)
+}
+
+func (l *Loaded) ForkIdle() time.Duration {
+	return spanOr(l.cfg().Memory.ForkIdleMinutes, time.Minute, defaultForkIdle)
+}
+
+func (l *Loaded) SucceededIdle() time.Duration {
+	return spanOr(l.cfg().Memory.SucceededIdleMinutes, time.Minute, defaultSucceededIdle)
+}
+
+func (l *Loaded) SucceededMax() time.Duration {
+	return spanOr(l.cfg().Memory.SucceededMaxHours, time.Hour, defaultSucceededMax)
+}
+
+func spanOr(n *int, unit, def time.Duration) time.Duration {
+	if n == nil {
+		return def
 	}
-	if *l.cfg().Memory.KeepaliveMinutes <= 0 {
-		return 0
-	}
-	return time.Duration(*l.cfg().Memory.KeepaliveMinutes) * time.Minute
+	return time.Duration(max(*n, 0)) * unit
 }
 
 // A negative quote count is returned as written; the quote refuses it by name.

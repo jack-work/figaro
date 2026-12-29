@@ -120,7 +120,7 @@ func TestAToolCallerOnlyShortensLifetimes(t *testing.T) {
 		{kid, "2h", false},
 		{kid, "30m", true},
 		{other, "30m", false},
-		{r.x, "12h", true},
+		{r.x, "90m", true},
 		{r.x, "0", false},
 	} {
 		err := r.setFrom(tool, t, step.on, map[string]any{store.SystemTTLKey: step.value})

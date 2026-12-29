@@ -36,7 +36,7 @@ func (h *handlers) endKeepaliveWithAnotherFigarosTTL(ctx context.Context, method
 	if err != nil {
 		return params, err
 	}
-	if _, held := snap.Get(store.SystemKeepaliveKey); held {
+	if held, ok := snap.Get(store.SystemKeepaliveKey); ok && lifetimeText(held) != h.config.ForkIdle().String() {
 		return params, nil
 	}
 	zero := form.Build(snap, map[string]json.RawMessage{store.SystemKeepaliveKey: json.RawMessage(`"0"`)}, nil)

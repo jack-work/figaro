@@ -34,7 +34,7 @@ func (h *handlers) freshBirth(holder string, board form.Snapshot, dress form.Pat
 	for k, v := range route {
 		keys[k] = v
 	}
-	copied(board, keys, "mantra", store.SystemTTLKey, store.SystemKeepaliveKey)
+	copied(board, keys, append([]string{"mantra"}, lifetimeSpanKeys...)...)
 	return form.Merge(form.Build(form.Snapshot{}, keys, drops), dress), nil
 }
 
@@ -97,10 +97,12 @@ func withSeatLifetime(dress form.Patch, holder, seat form.Snapshot) form.Patch {
 	}
 	set := map[string]json.RawMessage{store.SystemTTLKey: ttl}
 	var drop []string
-	if ka, ok := holder.Get(store.SystemKeepaliveKey); ok {
-		set[store.SystemKeepaliveKey] = ka
-	} else {
-		drop = append(drop, store.SystemKeepaliveKey)
+	for _, key := range []string{store.SystemKeepaliveKey, store.SystemTTLMaxKey} {
+		if span, ok := holder.Get(key); ok {
+			set[key] = span
+		} else {
+			drop = append(drop, key)
+		}
 	}
 	return form.Merge(dress, form.Build(form.Snapshot{}, set, drop))
 }

@@ -901,6 +901,8 @@ func (h *handlers) carryNarrowing(id string) error {
 	return nil
 }
 
+var lifetimeSpanKeys = []string{store.SystemTTLKey, store.SystemTTLMaxKey, store.SystemKeepaliveKey}
+
 func (h *handlers) toolShortensLifetime(ctx context.Context, c callerKeys, line lineage, before, after form.Snapshot, path string) bool {
 	if c.tool == "" {
 		return false
@@ -908,6 +910,10 @@ func (h *handlers) toolShortensLifetime(ctx context.Context, c callerKeys, line 
 	switch path {
 	case store.SystemTTLKey:
 		if !ttlShortened(before, after) {
+			return false
+		}
+	case store.SystemKeepaliveKey, store.SystemTTLMaxKey:
+		if !h.lifetimeShortened(path, before, after) {
 			return false
 		}
 	case store.SystemRetiredKey:
@@ -925,7 +931,7 @@ func (h *handlers) toolShortensLifetime(ctx context.Context, c callerKeys, line 
 }
 
 func (h *handlers) creatorSetsLifetime(ctx context.Context, c callerKeys, line lineage, before, after form.Snapshot, path string) bool {
-	if c.boxed || c.tool != "" || (path != store.SystemTTLKey && path != store.SystemKeepaliveKey) {
+	if c.boxed || c.tool != "" || !slices.Contains(lifetimeSpanKeys, path) {
 		return false
 	}
 	if line.birth {
@@ -952,7 +958,7 @@ func (h *handlers) refuseLongerLifetimeAtFork(line lineage, after form.Snapshot)
 	if err != nil {
 		return fmt.Errorf("the lifetime of %s cannot be read to hold its fork to it: %w", line.of, err)
 	}
-	for _, key := range []string{store.SystemTTLKey, store.SystemKeepaliveKey} {
+	for _, key := range lifetimeSpanKeys {
 		if !h.lifetimeShortened(key, parent, after) {
 			return fmt.Errorf("%s: a fork by anyone but the owner keeps or shortens the lifetime it inherits from %s, never lengthens or drops it", key, line.of)
 		}
@@ -967,7 +973,7 @@ func (h *handlers) clampToHolderLifetime(id string, holder form.Snapshot) error 
 	}
 	set := map[string]json.RawMessage{}
 	var drop []string
-	for _, key := range []string{store.SystemTTLKey, store.SystemKeepaliveKey} {
+	for _, key := range lifetimeSpanKeys {
 		if h.lifetimeShortened(key, holder, snap) {
 			continue
 		}
@@ -1006,7 +1012,7 @@ func (h *handlers) lifetimeOf(key string, snap form.Snapshot) (time.Duration, bo
 		return 0, false
 	}
 	switch key {
-	case store.SystemTTLKey:
+	case store.SystemTTLKey, store.SystemTTLMaxKey:
 		if d <= 0 {
 			return -1, true
 		}

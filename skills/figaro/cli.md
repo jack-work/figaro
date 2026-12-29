@@ -249,7 +249,7 @@ the full id.
 | `figaro fork --no-studies` | Branch without the parent's studies: the branch studies no form. |
 | `figaro fork -O <names> -S <k=v> -D <key>` | Dress the branch's birth patch: outfits, then keys set, then key paths removed; each repeats. The parent's `system.child_policy` applies first, so these win over it: `figaro fork <id> -D system.ttl` gives the branch no ttl the policy would set. |
 | `figaro promote <id> [levels]` | Raise a figaro in the tree `ls` draws; it takes its parent's place. Presentation only. |
-| `figaro succeed <@role> [--turn empty\|<n>\|head \| --successor <figaro>] [--no-studies] [--title <t>] [--ttl <d> \| --linger <d>] -- <prompt>` | Hand a role to a successor: mint a fresh one with no turns (default), fork the predecessor at `--turn`, or take `--successor` (it studies what the predecessor studies now; `--no-studies` keeps the fork turn's, or none for a fresh one), dressed from the role's route keys and `succession-policy.outfit` beneath any `-O`/`-S`/`-D`, its `system.ttl` the predecessor's or the role's when shorter; demote the predecessor beneath it, prompt and cast the successor into the role and every other role the predecessor holds, then retire the predecessor with `--ttl` (default 10m; `0` kills it) or keep it promptable for `--linger` (default the role's `succession-policy.linger`). Not atomic: a failure names the commands that finish the job. `:succeed` in the pager follows the successor unless `--stay`. See [reference/forms.md](reference/forms.md#roles). |
+| `figaro succeed <@role> [--turn empty\|<n>\|head \| --successor <figaro>] [--no-studies] [--title <t>] [--ttl <d> \| --linger <d>] -- <prompt>` | Hand a role to a successor: mint a fresh one with no turns (default), fork the predecessor at `--turn`, or take `--successor` (it studies what the predecessor studies now; `--no-studies` keeps the fork turn's, or none for a fresh one), dressed from the role's route keys and `succession-policy.outfit` beneath any `-O`/`-S`/`-D`, its `system.ttl` the predecessor's or the role's when shorter; demote the predecessor beneath it, prompt and cast the successor into the role and every other role the predecessor holds, then keep the predecessor promptable until `--linger` after its last use (default the role's `succession-policy.linger`, else one day; seven days at the latest), or retire it with `--ttl` (`0` kills it). Not atomic: a failure names the commands that finish the job. `:succeed` in the pager follows the successor unless `--stay`. See [reference/forms.md](reference/forms.md#roles). |
 | `figaro place <id> --under <parent>` | Draw a figaro, with what is drawn under it, under another figaro or form. Presentation only. Refuses a parent drawn under the figaro and a parent it would overfill (`max_children`); under a parent you neither minted nor hold adopt on, it parks as a proposal for `figaro adopt accept`. |
 | `figaro adopt <parent> [-j]` / `adopt accept\|refuse <parent> <id>` | List the moves waiting on a parent as proposals, and accept or refuse one. Accepting re-checks the move as the proposer, with the grants it holds now. Proposals live in daemon memory: they lapse after a day, and a restart drops them. |
 | `figaro move <id> --to <node> [-j]` | Move a figaro's whole fork tree to a peer node under the same ids; the old node keeps a forwarding address. Refused while any figaro of the tree has a turn running or queued. In development. |
@@ -311,13 +311,28 @@ lifetime and nothing is ever deleted.
 
 A spent lifetime does not delete a node in use. `system.keepalive` (same
 syntax; default one day, `[memory] keepalive_minutes`) keeps a node whose
-lifetime is spent while it was used within that window. Use is a successful
-call that names the figaro: a prompt, a `set`, a read or `show`, attend, bind,
-listen, a fork from it, a queue read. `ls`, the tree view, the pager's topology pit, status
-and `doctor ttl` are not use, and neither is a call that was refused. Records
-nobody asked for (translation catch-up, study marks) do not count either: a
-node is measured from its last use, and from its newest record only until it
-is first used under 0.50. `system.keepalive=0` gives reaping at the deadline.
+lifetime is spent while it was used within that window. Use is a prompt, the
+end of a turn it ran, being open in a pager or a `listen`, and being bound to a
+shell. Looking is not use: `status`, `show`, `state`, `ls`, a read by another
+figaro or a script, a `set`, a fork from it, `doctor ttl`. A node that was never
+used under this rule is measured from its newest record. `system.keepalive=0`
+gives reaping at the deadline. `system.ttl_max` (same syntax, counted from
+creation) is the end of all that: from then on neither use nor an open pager
+keeps a node whose lifetime is spent; a turn that runs, a bound shell and a role
+still do.
+
+A fork that says nothing about its lifetime is ad hoc: it is born with
+`system.ttl` and `system.keepalive` of two hours (`[memory] fork_idle_minutes`,
+`0` for none), so it goes two hours after its last use. A shorter lifetime of
+its parent stands. `-S system.ttl=0`, `-O` with an outfit that names a ttl, or a
+`system.child_policy` that does, decides instead; a succession is no ad hoc
+fork. `figaro reaped restore` brings one back.
+
+A succeeded holder lingers for one day after its last use (`[memory]
+succeeded_idle_minutes`, the role's `succession-policy.linger`, `succeed
+--linger`), and goes seven days after the handover at the latest (`[memory]
+succeeded_max_hours`).
+
 The sweep runs on `[memory] sweep_interval_seconds` (two minutes by default)
 and also passes over a node when anything its delete would take (the node and
 its branches) has a live agent, a bound shell, a role pointing at it, a prompt
@@ -327,7 +342,7 @@ keepalive it states itself, so `retire --ttl 1h` really ends it in an hour.
 Likewise, when one figaro (or a shell bound to it) sets a finite `system.ttl`
 on another, such as a parent on its finished lane, the daemon writes
 `system.keepalive=0` beside it unless the patch or the form already states a
-keepalive: the lane is reaped at its deadline, not a day after its last use.
+keepalive of its own (the one an ad hoc fork is born with is none): the lane is reaped at its deadline, not a day after its last use.
 A figaro setting its own ttl, and the owner's unbound CLI, keep the default.
 
 `system.retirement = { context_threshold = 700000, ttl = "72h" }` (owner-held)

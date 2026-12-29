@@ -1,0 +1,11 @@
+{
+  "default_keepalive": "24h",
+  "cases": [
+    {"name": "used after its deadline", "ttl": "2h", "keepalive": "2h", "used_at": "5h", "reaps_at": "7h"},
+    {"name": "never used", "ttl": "2h", "keepalive": "2h", "reaps_at": "2h"},
+    {"name": "an end that no use moves", "ttl": "24h", "keepalive": "24h", "ttl_max": "168h", "used_at": "160h", "reaps_at": "168h"},
+    {"name": "an end it does not reach", "ttl": "24h", "keepalive": "24h", "ttl_max": "168h", "used_at": "30h", "reaps_at": "54h"},
+    {"name": "an end before the ttl", "ttl": "48h", "ttl_max": "24h", "used_at": "10h", "reaps_at": "24h"},
+    {"name": "the default keepalive has the same end", "ttl": "24h", "ttl_max": "30h", "used_at": "23h", "reaps_at": "30h"}
+  ]
+}

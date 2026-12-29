@@ -27,6 +27,7 @@ Set or removed only by the owner: the local endpoint, an in-process call, or the
 - `system.ttl` and everything under it
 - `system.reap_if_empty` and everything under it
 - `system.keepalive` and everything under it
+- `system.ttl_max` and everything under it
 - `system.retired` and everything under it
 - `system.methods` and everything under it
 - `system.environment` and everything under it

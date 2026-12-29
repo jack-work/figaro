@@ -12,16 +12,17 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/cmdkit"
+	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk"
 )
 
 const (
-	succeedHeadTurn   = 0
-	succeedEmptyTurn  = "empty"
-	succeedDefaultTTL = 10 * time.Minute
-	succeedLingerKey  = "succession-policy.linger"
-	succeededPrefix   = "SUCCEEDED: "
+	succeedHeadTurn  = 0
+	succeedEmptyTurn = "empty"
+	succeedNoRoomTTL = 10 * time.Minute
+	succeedLingerKey = "succession-policy.linger"
+	succeededPrefix  = "SUCCEEDED: "
 
 	abdicateRetire = "retire"
 	abdicateLinger = "linger"
@@ -33,8 +34,10 @@ type succeedPlan struct {
 	turn       uint64
 	fresh      bool
 	ttl        time.Duration
+	latest     time.Duration
 	abdication string
 	roleWindow bool
+	fromConfig bool
 	title      string
 	prompt     string
 	stay       bool
@@ -108,6 +111,8 @@ func (p succeedPlan) windowName() string {
 	switch {
 	case p.abdication == abdicateRetire:
 		return "--ttl " + shortDuration(p.ttl)
+	case p.fromConfig:
+		return "the default linger " + shortDuration(p.ttl)
 	case p.roleWindow:
 		return fmt.Sprintf("the role's %s %s", succeedLingerKey, shortDuration(p.ttl))
 	}
@@ -115,7 +120,7 @@ func (p succeedPlan) windowName() string {
 }
 
 func refuseLengthenedLifetime(plan succeedPlan, pred string, board form.Snapshot, createdAt int64, caller string, now time.Time) error {
-	if caller == "" || plan.ttl <= 0 {
+	if caller == "" || plan.ttl <= 0 || plan.fromConfig {
 		return nil
 	}
 	raw, ok := board.Get(store.SystemTTLKey)
@@ -217,7 +222,7 @@ func (r *succeedReport) discardFork(ctx context.Context, acli *sdk.Angelus, caus
 }
 
 func parseSucceedPlan(role, successor, turn, ttl, linger, title, prompt string) (succeedPlan, error) {
-	p := succeedPlan{role: role, successor: successor, title: title, prompt: prompt, fresh: successor == "", abdication: abdicateRetire, ttl: succeedDefaultTTL}
+	p := succeedPlan{role: role, successor: successor, title: title, prompt: prompt, fresh: successor == "", abdication: abdicateRetire}
 	if strings.TrimSpace(role) == "" {
 		return p, errors.New("name the role: succeed <@role> -- <prompt>")
 	}
@@ -251,8 +256,10 @@ func parseSucceedPlan(role, successor, turn, ttl, linger, title, prompt string) 
 		}
 		p.ttl, p.abdication = d, abdicateLinger
 	default:
-		p.roleWindow = true
+		p.roleWindow, p.fromConfig, p.abdication = true, true, abdicateLinger
+		p.ttl = (*config.Loaded)(nil).SucceededIdle()
 	}
+	p.latest = (*config.Loaded)(nil).SucceededMax()
 	return p, nil
 }
 
@@ -279,8 +286,15 @@ func (p *succeedPlan) windowFromRole(roleBoard form.Snapshot) error {
 	if err != nil {
 		return fmt.Errorf("the role's %s %q: %w", succeedLingerKey, *v, err)
 	}
-	p.ttl, p.abdication = d, abdicateLinger
+	p.ttl, p.abdication, p.fromConfig = d, abdicateLinger, false
 	return nil
+}
+
+func (p *succeedPlan) windowFromConfig(loaded *config.Loaded) {
+	if idle := loaded.SucceededIdle(); p.fromConfig && idle > 0 {
+		p.ttl = idle
+	}
+	p.latest = loaded.SucceededMax()
 }
 
 func succeedPlanFrom(ctx *cmdkit.RunContext) (succeedPlan, error) {
@@ -293,6 +307,8 @@ func succeedPlanFrom(ctx *cmdkit.RunContext) (succeedPlan, error) {
 	if err != nil {
 		return plan, fmt.Errorf("succeed: %w", err)
 	}
+	loaded, _ := ctx.Extra.(*config.Loaded)
+	plan.windowFromConfig(loaded)
 	plan.stay = ctx.BoolFlag("stay")
 	plan.studies = rpc.ForkStudiesLive
 	if ctx.BoolFlag("no-studies") {
@@ -417,11 +433,32 @@ func abdicationPatch(plan succeedPlan, mantra string, createdAt int64, now time.
 		patch = retirePatch(dressing{}, false)
 	}
 	raw, _ := json.Marshal(succeededMantra(mantra))
-	ttl, _ := json.Marshal(store.TTLFromRetirement(createdAt, plan.ttl, now))
-	return form.Merge(patch, form.Build(form.Snapshot{}, map[string]json.RawMessage{
-		"mantra":           raw,
-		store.SystemTTLKey: ttl,
-	}, nil))
+	set := map[string]json.RawMessage{"mantra": raw}
+	set[store.SystemTTLKey], _ = json.Marshal(store.TTLFromRetirement(createdAt, plan.ttl, now))
+	if plan.abdication == abdicateLinger {
+		set[store.SystemKeepaliveKey], _ = json.Marshal(plan.ttl.String())
+		if plan.latest >= plan.ttl {
+			set[store.SystemTTLMaxKey], _ = json.Marshal(store.TTLFromRetirement(createdAt, plan.latest, now))
+		}
+	}
+	return form.Merge(patch, form.Build(form.Snapshot{}, set, nil))
+}
+
+func (p succeedPlan) abdicate(ctx context.Context, a *sdk.Aria, patch rpc.FormPatch) (kept []string, err error) {
+	if p.abdication != abdicateLinger || rpc.CallerFromEnv() == "" {
+		_, err = a.Set(ctx, patch, 0)
+		return nil, err
+	}
+	for _, e := range patch.Entries() {
+		one := form.Build(form.Snapshot{}, map[string]json.RawMessage{e.Key: e.New}, nil)
+		if _, serr := a.Set(ctx, one, 0); serr != nil {
+			if !p.fromConfig && (e.Key == store.SystemTTLKey || e.Key == "mantra") {
+				return kept, serr
+			}
+			kept = append(kept, e.Key)
+		}
+	}
+	return kept, nil
 }
 
 type succeedHooks struct {
@@ -503,6 +540,13 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 			return r, r.fail("fork", err)
 		}
 		out, err := acli.ForkWith(ctx, req)
+		if err != nil && plan.fromConfig && strings.Contains(err.Error(), "fanout:") && !daemonLacks(rpc.CapForkSucceed) {
+			r.warn("no room for %s to linger (%s): it is retired instead and reaped in %s", ariaName(old.ID), err, shortDuration(succeedNoRoomTTL))
+			plan.abdication, plan.ttl, plan.fromConfig = abdicateRetire, succeedNoRoomTTL, false
+			r.Abdication = plan.abdication
+			req.Abdicates, req.RetireTTL = true, plan.ttl
+			out, err = acli.ForkWith(ctx, req)
+		}
 		if err != nil && req.Abdicates && strings.Contains(err.Error(), rpc.AbdicationNeedsTrunks) {
 			if lerr := lifetimeRefusal(ctx, acli, plan, old); lerr != nil {
 				return r, r.fail("fork", lerr)
@@ -623,7 +667,10 @@ func succeedVerb(ctx context.Context, acli *sdk.Angelus, plan succeedPlan, hooks
 		abdication = *mantraPatch(succeededMantra(old.Mantra))
 	}
 	if err := withAria(old.ID, func(a *sdk.Aria) error {
-		_, err := a.Set(ctx, abdication, 0)
+		kept, err := plan.abdicate(ctx, a, abdication)
+		if len(kept) > 0 {
+			r.warn("%s keeps its own %s: the tools of a figaro only shorten a lifetime", ariaName(old.ID), strings.Join(kept, ", "))
+		}
 		return err
 	}); err != nil {
 		return r, r.fail("abdicate", err)

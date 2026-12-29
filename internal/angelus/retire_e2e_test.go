@@ -49,25 +49,8 @@ func TestARetiredAriaRefusesPromptsUntilUnretired(t *testing.T) {
 		"an unretired aria must take prompts")
 }
 
-// A read is an access: it moves the stamp the sweep's keepalive counts from.
-func TestAReadStampsTheAccessTheKeepaliveCounts(t *testing.T) {
-	a, acli, ctx := daemonFixture(t)
-	created, err := acli.Create(ctx, dress(t, "mock"), nil)
-	require.NoError(t, err)
-	id := created.FigaroID
-	_, err = a.Backend.(interface {
-		ApplyForm(string, form.Patch) (uint64, error)
-	}).ApplyForm(id, setKeys(t, map[string]string{"system.ttl": "1h"}).Patch)
-	require.NoError(t, err, "set through the store, not the endpoint: an endpoint set is itself an access")
-
-	before := time.Now().UnixMilli()
-	var page json.RawMessage
-	require.NoError(t, dialAria(t, a, id, nil).Call(ctx, rpc.MethodRead, rpc.ReadRequest{}, &page))
-	require.GreaterOrEqual(t, lastAccess(t, a, id), before, "the read left no access stamp")
-}
-
 // A fork carries its parent's sidecar across; retirement must not ride along,
-// and the inherited lifetime must reach the sweep without a restart.
+// and its own lifetime must reach the sweep without a restart.
 func TestAForkOfARetiredAriaTakesPrompts(t *testing.T) {
 	a, acli, ctx := daemonFixture(t)
 	created, err := acli.Create(ctx, dress(t, "mock"), nil)
@@ -84,7 +67,7 @@ func TestAForkOfARetiredAriaTakesPrompts(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Zero(t, meta.RetiredAtMS, "the fork inherited its parent's retirement")
-	require.Equal(t, (30 * 24 * time.Hour).Milliseconds(), meta.TTLMS, "the fork lost its inherited lifetime")
+	require.Equal(t, (2 * time.Hour).Milliseconds(), meta.TTLMS, "the fork is not born with the life of an ad hoc one")
 
 	var out rpc.QuaResponse
 	require.NoError(t, dialAria(t, a, child, nil).Call(ctx, rpc.MethodQua, rpc.QuaRequest{Text: "carry on"}, &out))
@@ -95,7 +78,7 @@ func TestAForkOfARetiredAriaTakesPrompts(t *testing.T) {
 	for _, e := range lister.TTLEntries() {
 		found = found || e.ID == child
 	}
-	require.True(t, found, "the fork's inherited lifetime is not in the sweep's index")
+	require.True(t, found, "the fork's lifetime is not in the sweep's index")
 }
 
 // ls marks a retired row whether or not its agent is resident.

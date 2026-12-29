@@ -23,49 +23,21 @@ func lastAccess(t *testing.T, a *angelus.Angelus, id string) int64 {
 	return r.LastAccess(id)
 }
 
-// The keepalive is only as good as what stamps it. Every call that means
-// somebody used the aria must stamp it, and nothing that merely looks at the
-// roster may, or `fig ls` in a loop would keep every aria alive forever.
+// The keepalive is only as good as what stamps it. Somebody uses an aria who
+// prompts it or has it open; a script that reads or lists arias in a loop must
+// not keep every one of them alive (#367).
 func TestAccessStampsMatrix(t *testing.T) {
 	stamps := map[string]func(ctx context.Context, a *angelus.Angelus, acli *sdk.Angelus, id string) error{
 		"prompt": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
 			var out rpc.QuaResponse
 			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodQua, rpc.QuaRequest{Text: "hi"}, &out)
 		},
-		"set": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
-			var out rpc.SetResponse
-			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodSet, setKeys(t, map[string]string{"mantra": "x"}), &out)
-		},
-		"read": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
-			var out map[string]any
-			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodRead, rpc.ReadRequest{}, &out)
-		},
-		"form": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
-			var out rpc.FormResponse
-			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodForm, rpc.FormRequest{}, &out)
-		},
-		"queued": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
-			var out rpc.QueuedResponse
-			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodQueued, struct{}{}, &out)
-		},
 		"follow": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
 			var out rpc.FollowResponse
 			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodFollow, struct{}{}, &out)
 		},
-		"attach": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
-			_, err := acli.Attach(ctx, id)
-			return err
-		},
 		"bind": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
 			return acli.Bind(ctx, os.Getpid(), id, 0)
-		},
-		"ir": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
-			_, err := acli.IR(ctx, id, 0, 10)
-			return err
-		},
-		"fork from it": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
-			_, err := acli.Fork(ctx, id, 0, 0, nil, nil)
-			return err
 		},
 	}
 	for name, call := range stamps {
@@ -82,6 +54,38 @@ func TestAccessStampsMatrix(t *testing.T) {
 	}
 
 	silent := map[string]func(ctx context.Context, a *angelus.Angelus, acli *sdk.Angelus, id string) error{
+		"set": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
+			var out rpc.SetResponse
+			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodSet, setKeys(t, map[string]string{"mantra": "x"}), &out)
+		},
+		"read": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
+			var out map[string]any
+			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodRead, rpc.ReadRequest{}, &out)
+		},
+		"form": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
+			var out rpc.FormResponse
+			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodForm, rpc.FormRequest{}, &out)
+		},
+		"queued": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
+			var out rpc.QueuedResponse
+			return dialAria(t, a, id, nil).Call(ctx, rpc.MethodQueued, struct{}{}, &out)
+		},
+		"attach": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
+			_, err := acli.Attach(ctx, id)
+			return err
+		},
+		"ir": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
+			_, err := acli.IR(ctx, id, 0, 10)
+			return err
+		},
+		"fork from it": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
+			_, err := acli.Fork(ctx, id, 0, 0, nil, nil)
+			return err
+		},
+		"a quiet form read (doctor form-keys --audit)": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
+			_, err := acli.FormQuiet(ctx, id)
+			return err
+		},
 		"ls": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, _ string) error {
 			_, err := acli.List(ctx)
 			return err
@@ -92,10 +96,6 @@ func TestAccessStampsMatrix(t *testing.T) {
 		},
 		"status": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, _ string) error {
 			_, err := acli.Status(ctx)
-			return err
-		},
-		"a quiet form read (doctor form-keys --audit)": func(ctx context.Context, _ *angelus.Angelus, acli *sdk.Angelus, id string) error {
-			_, err := acli.FormQuiet(ctx, id)
 			return err
 		},
 		"a refused prompt": func(ctx context.Context, a *angelus.Angelus, _ *sdk.Angelus, id string) error {
@@ -116,7 +116,7 @@ func TestAccessStampsMatrix(t *testing.T) {
 			require.NoError(t, err)
 			id := created.FigaroID
 			require.NoError(t, call(ctx, a, acli, id))
-			require.Zero(t, lastAccess(t, a, id), "%s stamped the aria; looking at the roster is not using it", name)
+			require.Zero(t, lastAccess(t, a, id), "%s stamped the aria; looking at it is not using it", name)
 		})
 	}
 }

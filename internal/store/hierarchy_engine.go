@@ -328,7 +328,7 @@ func (b *XwalBackend) deadlineOf(id string) int64 {
 	defer b.ttlMu.Unlock()
 	b.seedLifetimesLocked()
 	if e, ok := b.ttl[id]; ok && e.TTL > 0 {
-		return e.DeadlineMS
+		return e.PlacedUntil()
 	}
 	return 0
 }

@@ -444,6 +444,8 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 			return nil, err
 		}
 		dress = withSeatLifetime(dress, holder, seat)
+	} else if req.Seat == "" && !boxed && h.isConversation(req.FigaroID) {
+		dress = h.withForkIdle(dress, policy, inherited)
 	}
 	if !byOwner && !heir {
 		if err := h.refuseLongerLifetimeAtFork(forkOf(req.FigaroID), inherited.Apply(dress)); err != nil {
@@ -651,7 +653,11 @@ func (h *handlers) headForkOfAConversation(req rpc.ForkRequest) bool {
 	if req.AtTurn > 0 || req.AtLT > 0 || req.Fresh {
 		return false
 	}
-	n, ok := h.angelus.Backend.NodeLink(req.FigaroID)
+	return h.isConversation(req.FigaroID)
+}
+
+func (h *handlers) isConversation(id string) bool {
+	n, ok := h.angelus.Backend.NodeLink(id)
 	return ok && n.Kind == store.KindConversation
 }
 

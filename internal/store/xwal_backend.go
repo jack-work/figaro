@@ -889,7 +889,7 @@ func isLifetimeOnlyPatch(patch message.Patch) bool {
 
 func isLifetimeKey(key string) bool {
 	switch key {
-	case SystemTTLKey, SystemKeepaliveKey, SystemRetiredKey, RetiredKey, SystemReapIfEmptyKey,
+	case SystemTTLKey, SystemTTLMaxKey, SystemKeepaliveKey, SystemRetiredKey, RetiredKey, SystemReapIfEmptyKey,
 		ReapedKey, ReapedUntilKey, ReapedByKey, "system.reaped", "system.reaped_until", "system.reaped_by":
 		return true
 	}

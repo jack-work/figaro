@@ -224,6 +224,7 @@ func (h *handlers) successionParty(ctx context.Context, id string) (successionPa
 }
 
 func (h *handlers) turnEnded(e figaro.TurnEnd) {
+	h.angelus.touch(e.ID, time.Now())
 	h.succ.load()
 	if h.succ.succeededBy(e.ID) == nil && h.succ.of(e.ID) == nil && !e.AtThreshold() {
 		return

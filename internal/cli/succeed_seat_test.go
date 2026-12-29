@@ -38,7 +38,8 @@ func TestAKillingSuccessionRetiresItsPredecessorInTheForkForAMinute(t *testing.T
 		ok   bool
 	}{
 		"kill":         {[]string{"--ttl", "0"}, time.Minute, true},
-		"ten minutes":  {nil, 10 * time.Minute, true},
+		"ten minutes":  {[]string{"--ttl", "10m"}, 10 * time.Minute, true},
+		"no window":    {nil, 0, false},
 		"an hour":      {[]string{"--ttl", "1h"}, time.Hour, true},
 		"over an hour": {[]string{"--ttl", "2h"}, 0, false},
 		"linger":       {[]string{"--linger", "10m"}, 0, false},
@@ -91,7 +92,7 @@ func TestARefusedSeatLeavesNoForkBehind(t *testing.T) {
 
 func TestAPromptFailureLeavesTheSeatedSuccessorAndTheRetiredPredecessor(t *testing.T) {
 	s := seatedPredecessor(t, func(b *store.XwalBackend, _ string, turn uint64) { withTrunks(t, b, turn) })
-	plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+	plan, err := succeedArgs(t, s.role, "--ttl", "10m", "--", "you hold the seat")
 	require.NoError(t, err)
 	r, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
 	require.Error(t, err)
@@ -129,7 +130,7 @@ func TestAForkCallThatFailedAfterTheDaemonFinishedFindsTheSeatedSuccessor(t *tes
 	require.Empty(t, lost.Successor, "a successor was invented for a predecessor that was never succeeded")
 	require.Empty(t, lost.recovery(succeedPlan{ttl: 10 * time.Minute, abdication: abdicateRetire}))
 
-	plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+	plan, err := succeedArgs(t, s.role, "--ttl", "10m", "--", "you hold the seat")
 	require.NoError(t, err)
 	done, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
 	require.Error(t, err)
@@ -166,7 +167,7 @@ func TestRecoveryWarnsThatOnlyTheOwnerCastsAfterTheReap(t *testing.T) {
 
 func TestWithNoTrunksASuccessionFallsBackToTheOrdinaryPath(t *testing.T) {
 	s := seatedPredecessor(t, nil)
-	plan, err := succeedArgs(t, s.role, "--", "you hold the seat")
+	plan, err := succeedArgs(t, s.role, "--ttl", "10m", "--", "you hold the seat")
 	require.NoError(t, err)
 	r, err := succeedVerb(s.ctx, s.acli, plan, succeedHooks{})
 	require.Error(t, err)

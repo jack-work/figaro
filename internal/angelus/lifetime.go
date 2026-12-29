@@ -14,7 +14,6 @@ import (
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
-	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/hierarchy"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -53,6 +52,7 @@ func (a *Angelus) expireTTL() {
 			a.reclaims().enqueue(g.root)
 		}
 	}
+	a.touchWhatIsOpen(now)
 	def := a.keepalive()
 	for _, e := range keeper.TTLDue(now.UnixMilli()) {
 		if e.ReapedAtMS > 0 {
@@ -261,18 +261,20 @@ func (a *Angelus) heldIn(taken []string, self string, bound map[string][]int, ro
 		return node, why
 	}
 	for _, id := range taken {
+		meta, _ := a.Backend.Meta(id)
+		if a.openInAPager(id) && !meta.PastItsLatest(now.UnixMilli()) {
+			return id, "a pane is attending"
+		}
 		if id == self {
 			continue
 		}
-		meta, _ := a.Backend.Meta(id)
 		var access int64
 		if t, ok := a.Backend.(toucher); ok {
 			access = t.LastAccess(id)
 		} else if meta != nil {
 			access = meta.LastAccessMS
 		}
-		last := store.LastUse(access, a.Backend.LastTS(id))
-		if ka := store.KeepaliveFor(meta, def); ka > 0 && last+ka.Milliseconds() > now.UnixMilli() {
+		if store.KeptAlive(meta, def, store.LastUse(access, a.Backend.LastTS(id)), now.UnixMilli()) {
 			return id, "accessed within its keepalive"
 		}
 	}
@@ -385,25 +387,37 @@ func (a *Angelus) rolesOrScan() (roleSet, error) {
 	return newRoleSet(forms), nil
 }
 
-var touchingMethods = map[string]bool{
-	rpc.MethodAttach: true,
-	rpc.MethodBind:   true,
-	rpc.MethodIR:     true,
-	rpc.MethodFork:   true,
-	rpc.MethodStatus: true,
-	rpc.MethodFollow: true,
-}
-
 func touches(method string) bool {
-	if touchingMethods[method] {
+	switch method {
+	case rpc.MethodQua, rpc.MethodFollow, rpc.MethodBind:
 		return true
 	}
-	for _, m := range figaro.AgentMethods() {
-		if m == method {
-			return true
+	return false
+}
+
+func (a *Angelus) touch(id string, now time.Time) {
+	if t, ok := a.Backend.(toucher); ok {
+		t.Touch(id, now)
+	}
+}
+
+func (a *Angelus) openInAPager(id string) bool {
+	if a.Hubs == nil {
+		return false
+	}
+	hb := a.Hubs.get(id)
+	return hb != nil && hb.Attached() > 0
+}
+
+func (a *Angelus) touchWhatIsOpen(now time.Time) {
+	if a.Hubs == nil {
+		return
+	}
+	for _, id := range a.Hubs.ids() {
+		if a.openInAPager(id) {
+			a.touch(id, now)
 		}
 	}
-	return false
 }
 
 func (h *handlers) touching(method string, next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
@@ -412,11 +426,9 @@ func (h *handlers) touching(method string, next jkrpc.HandlerFunc) jkrpc.Handler
 	}
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
 		res, err := next(ctx, params)
-		if err == nil && !(method == rpc.MethodForm && rpc.QuietOf(params)) {
+		if err == nil {
 			if id := rpc.AriaOf(params); id != "" && !strings.Contains(id, rpc.NodeSeparator) {
-				if t, ok := h.angelus.Backend.(toucher); ok {
-					t.Touch(id, time.Now())
-				}
+				h.angelus.touch(id, time.Now())
 			}
 		}
 		return res, err

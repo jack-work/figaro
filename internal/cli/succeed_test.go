@@ -43,7 +43,7 @@ func TestSucceedGrammar(t *testing.T) {
 	if p.role != "@warden" || p.prompt != "take over" || p.title != "warden II" {
 		t.Fatalf("plan = %+v", p)
 	}
-	if !p.fresh || p.turn != 0 || p.ttl != 10*time.Minute || p.abdication != abdicateRetire || !p.roleWindow {
+	if !p.fresh || p.turn != 0 || p.ttl != 24*time.Hour || p.abdication != abdicateLinger || !p.roleWindow {
 		t.Fatalf("defaults: fresh %v turn %d ttl %s abdication %q role window %v", p.fresh, p.turn, p.ttl, p.abdication, p.roleWindow)
 	}
 }
@@ -56,12 +56,12 @@ func TestSucceedTurnAndWindowFlags(t *testing.T) {
 		ttl        time.Duration
 		abdication string
 	}{
-		"empty":     {[]string{"--turn", "empty"}, true, 0, 10 * time.Minute, abdicateRetire},
-		"turn one":  {[]string{"--turn", "1"}, false, 1, 10 * time.Minute, abdicateRetire},
-		"head":      {[]string{"--turn", "head"}, false, 0, 10 * time.Minute, abdicateRetire},
+		"empty":     {[]string{"--turn", "empty"}, true, 0, 24 * time.Hour, abdicateLinger},
+		"turn one":  {[]string{"--turn", "1"}, false, 1, 24 * time.Hour, abdicateLinger},
+		"head":      {[]string{"--turn", "head"}, false, 0, 24 * time.Hour, abdicateLinger},
 		"linger":    {[]string{"--linger", "2h"}, true, 0, 2 * time.Hour, abdicateLinger},
 		"ttl":       {[]string{"--ttl", "0"}, true, 0, 0, abdicateRetire},
-		"successor": {[]string{"--successor", "x"}, false, 0, 10 * time.Minute, abdicateRetire},
+		"successor": {[]string{"--successor", "x"}, false, 0, 24 * time.Hour, abdicateLinger},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, err := succeedArgs(t, append(append([]string{"@warden"}, tc.argv...), "--", "go")...)
@@ -162,7 +162,14 @@ func TestAbdicationRetireStampsAndCountsTheTTLFromNow(t *testing.T) {
 }
 
 func TestAbdicationLingerLeavesTheAriaPromptable(t *testing.T) {
-	got := patchKeys(t, abdicationPatch(succeedPlan{ttl: time.Minute, abdication: abdicateLinger}, "x", 0, time.Now()))
+	now := time.UnixMilli(1_000_000_000)
+	born := now.Add(-time.Hour).UnixMilli()
+	got := patchKeys(t, abdicationPatch(succeedPlan{ttl: 24 * time.Hour, latest: 7 * 24 * time.Hour, abdication: abdicateLinger}, "x", born, now))
+	for key, want := range map[string]time.Duration{store.SystemTTLKey: 25 * time.Hour, store.SystemKeepaliveKey: 24 * time.Hour, store.SystemTTLMaxKey: 169 * time.Hour} {
+		if d, err := store.ParseTTL(got[key]); err != nil || d != want {
+			t.Errorf("%s = %q, want %s", key, got[key], want)
+		}
+	}
 	if _, ok := got[store.SystemRetiredKey]; ok {
 		t.Error("linger stamped system.retired")
 	}

@@ -52,6 +52,7 @@ type AriaMeta struct {
 	// TTLMS mirrors the bound form's system.ttl so the sweep finds what is due without opening a node.
 	TTLMS         int64  `json:"ttl_ms,omitempty"`
 	KeepaliveMS   *int64 `json:"keepalive_ms,omitempty"`
+	TTLMaxMS      int64  `json:"ttl_max_ms,omitempty"`
 	RetiredAtMS   int64  `json:"retired_at_ms,omitempty"`
 	RetiredReason string `json:"retired_reason,omitempty"`
 	LastAccessMS  int64  `json:"last_access_ms,omitempty"`
@@ -80,6 +81,7 @@ type AriaMeta struct {
 type Lifetime struct {
 	TTLMS         int64
 	KeepaliveMS   *int64
+	TTLMaxMS      int64
 	RetiredAtMS   int64
 	RetiredReason string
 	LastAccessMS  int64
@@ -106,13 +108,14 @@ func (m AriaMeta) AfterPatch(id string, patch form.Patch, nowMS int64) AriaMeta 
 }
 
 func (m *AriaMeta) Lifetime() Lifetime {
-	return Lifetime{TTLMS: m.TTLMS, KeepaliveMS: m.KeepaliveMS, RetiredAtMS: m.RetiredAtMS, RetiredReason: m.RetiredReason,
+	return Lifetime{TTLMS: m.TTLMS, TTLMaxMS: m.TTLMaxMS, KeepaliveMS: m.KeepaliveMS, RetiredAtMS: m.RetiredAtMS, RetiredReason: m.RetiredReason,
 		LastAccessMS: m.LastAccessMS, ReapedAtMS: m.ReapedAtMS, ReapedRoot: m.ReapedRoot,
 		ReapedUntilMS: m.ReapedUntilMS, ReapedBy: m.ReapedBy, ReapIfEmpty: m.ReapIfEmpty,
 		FanoutQuota: m.FanoutQuota, OwnerMade: m.OwnerMade, SuccessionOf: m.SuccessionOf, Kind: m.Kind}
 }
 
 func (m *AriaMeta) SetLifetime(l Lifetime) {
+	m.TTLMaxMS = l.TTLMaxMS
 	m.TTLMS, m.KeepaliveMS, m.RetiredAtMS, m.LastAccessMS = l.TTLMS, l.KeepaliveMS, l.RetiredAtMS, l.LastAccessMS
 	m.ReapedAtMS, m.ReapedRoot, m.ReapedUntilMS, m.ReapedBy = l.ReapedAtMS, l.ReapedRoot, l.ReapedUntilMS, l.ReapedBy
 	m.ReapIfEmpty, m.RetiredReason = l.ReapIfEmpty, l.RetiredReason

@@ -1188,11 +1188,14 @@ In order, stopping at the first step that fails:
   5. the predecessor drops those roles and its mantra gains "SUCCEEDED: ".
      Then:
        --ttl D     it refuses prompts from now on and is reaped D from now
-                   (default 10m, at most 1h); 0 kills it instead
+                   (at most 1h); 0 kills it instead
        --linger D  it still answers prompts for a handover, and is
-                   reaped D from now
-     With neither, the role's succession-policy.linger (a duration) gives
-     the linger window, else the predecessor retires with --ttl 10m.
+                   reaped D after it was last used, seven days from now
+                   at the latest ([memory] succeeded_max_hours)
+     With neither, it lingers: the role's succession-policy.linger (a
+     duration) gives the window, else one day ([memory]
+     succeeded_idle_minutes). Where the seat has no room for one child
+     more, it retires instead and is reaped in 10m.
      Something that holds it (a bound shell, a recent branch) delays the
      reap. A reaped predecessor stays in ` + "`figaro reaped`" + `.
      Run from a figaro (its tool shell), a linger that would end the

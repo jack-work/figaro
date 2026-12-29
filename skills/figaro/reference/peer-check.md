@@ -41,8 +41,8 @@ trusted every same-uid caller as the owner and the claim was honour only.
 
 | Refused from a tool shell | The move |
 | --- | --- |
-| `system.ttl 0`, removing a ttl, a later deadline, unretiring | Ask the owner, who runs it from their terminal. A seat's successor needs nothing: succeed carries the holder's ttl. |
-| Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keepalive`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are the owner's; or ask the owner to set it. |
+| `system.ttl 0`, removing a ttl, a later deadline, a longer `system.keepalive` or `system.ttl_max`, unretiring | Ask the owner, who runs it from their terminal. A seat's successor needs nothing: succeed carries the holder's ttl. |
+| Any other owner-held key on any figaro, its own included (`system.model`, `system.provider`, `system.tools`, `system.credo`, `system.keep`, `system.retention`, ...), in `set` or in a `-S` birth patch | Pick an outfit that carries it (`-O`), since outfits are the owner's; or ask the owner to set it. |
 | Protected keys on a figaro that is not your descendant, or on a role form | The owner from their terminal. |
 | `figaro study <figaro id>` (another figaro's bound form) | Study the role it holds (`figaro study @role`) or an unbound form it writes to; or ask the owner to add the study. |
 | Owner-only topology moves, managed apply's operator paths | The owner from their terminal. |
