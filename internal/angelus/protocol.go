@@ -291,7 +291,7 @@ func (h *handlers) judgeAndRoute(ctx context.Context, hb *ariaHub, method, id st
 		return nil, false, err
 	}
 	if err := h.refuseRetired(method, id, dressed); err != nil {
-		return nil, false, err
+		return nil, false, h.promptKept(id, dressed, err)
 	}
 	if err := h.refuseCredoChange(method, id, dressed); err != nil {
 		return nil, false, err

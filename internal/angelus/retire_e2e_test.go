@@ -10,6 +10,7 @@ import (
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/jkrpc"
 )
 
 func setKeys(t *testing.T, set map[string]string, drop ...string) rpc.SetRequest {
@@ -38,6 +39,11 @@ func TestARetiredAriaRefusesPromptsUntilUnretired(t *testing.T) {
 	err = conn.Call(ctx, rpc.MethodQua, rpc.QuaRequest{Text: "are you there?"}, &out)
 	require.Error(t, err, "a retired aria must refuse a prompt")
 	require.Contains(t, err.Error(), "retired")
+	var refused *jkrpc.Error
+	require.ErrorAs(t, err, &refused)
+	var back rpc.RefusedPrompt
+	require.NoError(t, json.Unmarshal(refused.Data, &back))
+	require.Equal(t, "are you there?", back.Text, "the sender does not get back what it wrote")
 	err = conn.Call(ctx, rpc.MethodQua, rpc.QuaRequest{Images: []rpc.QuaImage{{Data: "AAAA"}}}, &out)
 	require.ErrorContains(t, err, "retired", "a picture with no text is still a prompt")
 

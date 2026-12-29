@@ -15,6 +15,8 @@ const (
 	ErrCodeFormUnavailable = -32041
 
 	ErrCodeIntrinsicDormant = -32042
+
+	ErrCodePromptRefused = -32043
 )
 
 const (
@@ -87,3 +89,8 @@ const (
 	// RejectClosed: the inbox is shut.
 	RejectClosed QueueRejection = "closed"
 )
+
+type RefusedPrompt struct {
+	Text string `json:"text,omitempty"`
+	Kept string `json:"kept,omitempty"`
+}

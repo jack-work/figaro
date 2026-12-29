@@ -58,6 +58,9 @@ func answerEndpoint(ctx context.Context, conn *jkrpc.Conn, handlers map[string]j
 		if !typed {
 			jerr = &jkrpc.Error{Code: -32000, Message: err.Error()}
 		}
+		if refused := (*promptRefused)(nil); errors.As(err, &refused) {
+			jerr = refused.onTheWire()
+		}
 		_ = conn.Send(jkrpc.Message{JSONRPC: "2.0", ID: msg.ID, Error: jerr})
 		return
 	}

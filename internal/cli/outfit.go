@@ -152,9 +152,21 @@ func dieOutfitFailure(label string, err error) {
 // outfits green, missing red.
 func dieWithClosure(err error, format string, args ...any) {
 	if !reportClosure(err, format, args...) {
-		die(format, args...)
+		fmt.Fprintf(stderrw, "error: "+format+"\n", args...)
+	}
+	if text := notSent(err); text != "" {
+		fmt.Fprintf(stderrw, "\nnot sent:\n%s\n", text)
 	}
 	exitNow(1)
+}
+
+func notSent(err error) string {
+	var jerr *jkrpc.Error
+	var back rpc.RefusedPrompt
+	if !errors.As(err, &jerr) || jerr.Code != rpc.ErrCodePromptRefused || json.Unmarshal(jerr.Data, &back) != nil {
+		return ""
+	}
+	return back.Text
 }
 
 func reportClosure(err error, format string, args ...any) bool {

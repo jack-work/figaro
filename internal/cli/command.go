@@ -119,7 +119,7 @@ func (in *interactiveInput) execSendComposer(text string, submittedAt time.Time)
 			return in.heldNote(), nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("send: %w", err)
+			return "", fmt.Errorf("send: %w%s", err, in.giveBackDraft(text))
 		}
 		if resp != nil && resp.Active {
 			in.mu.Lock()
@@ -128,6 +128,16 @@ func (in *interactiveInput) execSendComposer(text string, submittedAt time.Time)
 		}
 		return "sent", nil
 	})
+}
+
+func (in *interactiveInput) giveBackDraft(text string) string {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if !in.lt.tr.draft.empty() {
+		return ""
+	}
+	in.lt.tr.draft.set(text)
+	return "; your text is in the draft again"
 }
 
 func (in *interactiveInput) quaDraft(ctx context.Context, subject *sdk.Aria, text string) (*rpc.QuaResponse, error) {
