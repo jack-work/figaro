@@ -1,0 +1,21 @@
+{
+  "delete_paths": [
+    {"text": " b", "paths": [" b"]},
+    {"text": "b ", "paths": ["b "]},
+    {"text": "a,b", "paths": ["a", "b"]},
+    {"text": "a, b", "paths": ["a", " b"]},
+    {"text": "a,,", "paths": ["a"]}
+  ],
+  "not_applied": [
+    {"name": "an object where a string stands", "form": {"q": {"claimed_by": ""}}, "key": "q.claimed_by", "value": {"who": "a"}, "says": "q.claimed_by holds \"\""},
+    {"name": "a path under a string", "form": {"a": "x"}, "key": "a.b", "value": 1, "says": "a holds \"x\", so nothing stands under it; unset it first"},
+    {"name": "a path under a list", "form": {"a": [1]}, "key": "a.b.c", "value": 1, "says": "a holds [1], so nothing stands under it; unset it first"},
+    {"name": "the same value", "form": {"a": {"b": 1}}, "key": "a.b", "value": 1},
+    {"name": "a value the daemon keeps elsewhere", "form": {"a": {"b": 1}}, "key": "a.c", "value": true}
+  ],
+  "replaces": [
+    {"held": "\"\"", "value": "{\"who\":\"a\",\"id\":\"b\"}"},
+    {"held": "[1,2]", "value": "{\"who\":\"a\"}"},
+    {"held": "7", "value": "{\"who\":{\"deep\":1}}"}
+  ]
+}

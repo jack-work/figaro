@@ -1370,7 +1370,11 @@ See ` + "`figaro help outfits`" + ` for the outfit syntax.`,
 			case "set":
 				return runFormSet(ld, ctx.Flag("id"), args[1:])
 			case "delete", "unset":
-				return runFormDelete(ld, ctx.Flag("id"), args[1:])
+				ifVersion, err := parseIfVersion(ctx.Flag("if-version"))
+				if err != nil {
+					return err
+				}
+				return runFormDelete(ld, ctx.Flag("id"), args[1:], ifVersion)
 			case "log":
 				id := ctx.Flag("id")
 				if id == "" && len(args) > 1 {
@@ -1488,7 +1492,11 @@ and pwd prints that. Change it with figaro cd.`,
 	r.Register(verb("unset", &cmdkit.Command{
 		Run: func(ctx *cmdkit.RunContext) error {
 			ld := ctx.Extra.(*config.Loaded)
-			runUnsetArgs(ld, ctx.Flag("id"), ctx.Args)
+			ifVersion, err := parseIfVersion(ctx.Flag("if-version"))
+			if err != nil {
+				return err
+			}
+			runUnsetArgs(ld, ctx.Flag("id"), ctx.Args, ifVersion)
 			return nil
 		},
 	}))

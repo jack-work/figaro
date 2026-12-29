@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"github.com/jack-work/figaro/internal/cmdkit"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/outfit"
+	"github.com/jack-work/figaro/sdk"
 )
 
 func runSetArgs(loaded *config.Loaded, ariaID, keyArg, raw string) {
@@ -44,13 +47,19 @@ func runSetArgsAt(loaded *config.Loaded, ariaID, keyArg, raw string, want uint64
 
 	var topValue json.RawMessage
 	ifVersion := want
+	base := form.Snapshot{}
 	if len(path) == 0 {
 		topValue = value
+		if isObject(value) {
+			current, version := mustFetchFormKey(loaded, ariaID, top)
+			refuseMovedOn("set", version, want)
+			if len(current) > 0 && !isObject(current) {
+				base, ifVersion = base.SetPath(top, current), version
+			}
+		}
 	} else {
 		current, version := mustFetchFormKey(loaded, ariaID, top)
-		if want != 0 && version != want {
-			die("set: the form moved on: at version %d, not %d", version, want)
-		}
+		refuseMovedOn("set", version, want)
 		merged, err := deepSetJSON(current, path, value)
 		if err != nil {
 			die("set: %s", err)
@@ -58,10 +67,16 @@ func runSetArgsAt(loaded *config.Loaded, ariaID, keyArg, raw string, want uint64
 		topValue, ifVersion = merged, version
 	}
 
-	patch := form.Build(form.Snapshot{}, map[string]json.RawMessage{top: topValue}, nil)
+	patch := form.Build(base, map[string]json.RawMessage{top: topValue}, nil)
 	resp := mustCallSet(loaded, ariaID, patch, ifVersion)
 	fmt.Fprintf(stderrw, "%s %s = %s (figaro %s)%s\n",
 		resp.verb("set"), keyArg, value, ariaName(resp.figaroID), resp.at())
+}
+
+func refuseMovedOn(verb string, version, want uint64) {
+	if want != 0 && version != want {
+		die("%s: the form moved on: at version %d, not %d", verb, version, want)
+	}
 }
 
 func runToggle(loaded *config.Loaded, ariaID, key string) error {
@@ -143,13 +158,13 @@ func runFormSet(loaded *config.Loaded, ariaID string, args []string) error {
 	return nil
 }
 
-func runFormDelete(loaded *config.Loaded, ariaID string, args []string) error {
+func runFormDelete(loaded *config.Loaded, ariaID string, args []string, want uint64) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: form delete <path>[,<path>…]")
 	}
 	var paths []string
 	for _, a := range args {
-		more, err := outfit.ParseDelete(a)
+		more, err := outfit.ParsePaths(a)
 		if err != nil {
 			return err
 		}
@@ -158,7 +173,7 @@ func runFormDelete(loaded *config.Loaded, ariaID string, args []string) error {
 	if len(paths) == 0 {
 		return fmt.Errorf("form delete: no key paths given")
 	}
-	runUnsetArgs(loaded, ariaID, paths)
+	runUnsetArgs(loaded, ariaID, paths, want)
 	return nil
 }
 
@@ -173,10 +188,10 @@ func runFormHelp(ctx *cmdkit.RunContext, args []string) error {
 	return fmt.Errorf("no help topic %q (try `figaro help` for the list)", args[0])
 }
 
-func runUnsetArgs(loaded *config.Loaded, ariaID string, args []string) {
+func runUnsetArgs(loaded *config.Loaded, ariaID string, args []string, want uint64) {
 	keys := map[string]json.RawMessage{}
 	var drops []string
-	var ifVersion uint64
+	ifVersion := want
 	for _, keyArg := range args {
 		top, path, err := parseFormPath(keyArg)
 		if err != nil {
@@ -187,6 +202,7 @@ func runUnsetArgs(loaded *config.Loaded, ariaID string, args []string) {
 			continue
 		}
 		current, version := mustFetchFormKey(loaded, ariaID, top)
+		refuseMovedOn("unset", version, want)
 		if len(current) == 0 {
 			continue
 		}
@@ -467,8 +483,49 @@ func callSet(loaded *config.Loaded, ariaID string, patch rpc.FormPatch, ifVersio
 		if err != nil {
 			die("set: %s", err)
 		}
+		if held := notApplied(ctx, s.Figaro, patch, resp); held != "" {
+			die("set: not applied: %s", held)
+		}
 		result = setResult{figaroID: s.AriaID, resp: resp}
 		return nil
 	})
 	return result
 }
+
+func notApplied(ctx context.Context, a *sdk.Aria, patch rpc.FormPatch, resp *rpc.SetResponse) string {
+	if resp == nil {
+		return ""
+	}
+	var open []form.Entry
+	for _, e := range patch.Entries() {
+		if _, landed := resp.Applied.Entry(e.Key); !landed && !e.IsRemoval() {
+			open = append(open, e)
+		}
+	}
+	if len(open) == 0 {
+		return ""
+	}
+	now, err := a.Form(ctx)
+	if err != nil {
+		return ""
+	}
+	return unmet(now.Snapshot, open)
+}
+
+func unmet(now form.Snapshot, wanted []form.Entry) string {
+	for _, e := range wanted {
+		if raw, ok := now.Get(e.Key); ok && isObject(raw) != isObject(e.New) {
+			return e.Key + " holds " + truncRunes(string(raw), 60)
+		}
+		for at := parentPath(e.Key); at != ""; at = parentPath(at) {
+			if raw, ok := now.Get(at); ok && !isObject(raw) {
+				return at + " holds " + truncRunes(string(raw), 60) + ", so nothing stands under it; unset it first"
+			}
+		}
+	}
+	return ""
+}
+
+func isObject(raw json.RawMessage) bool { return bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) }
+
+func parentPath(key string) string { return key[:max(strings.LastIndexByte(key, '.'), 0)] }

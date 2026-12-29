@@ -279,8 +279,8 @@ that goes wrong yields a store that looks fine.
 | Command | Effect |
 |---|---|
 | `figaro state [show] [<id>]` | The folded form snapshot. `-j` for JSON. Alias `form`; `show` is the explicit spelling. |
-| `figaro set [--id <id>] [--if-version <n>] <key> <value>` | Patch one key with no model round trip. `--if-version` refuses unless the form still stands at that version (`state show --version` prints it): a conditional write, such as a claim. |
-| `figaro unset [--id <id>] <key>...` | Remove keys. Every positional is a key; name another figaro with `--id`. |
+| `figaro set [--id <id>] [--if-version <n>] <key> <value>` | Patch one key with no model round trip. `--if-version` refuses unless the form still stands at that version (`state show --version` prints it): a conditional write, such as a claim. An object takes the place of a string, a number or a list that stands at the key, and is laid over an object that does; a value that did not land is an error that names what stands in its way. |
+| `figaro unset [--id <id>] [--if-version <n>] <key>...` | Remove keys. Every positional is a key; name another figaro with `--id`. `state delete` splits its paths at commas and takes them as written, spaces included. |
 | `figaro cd [--id <id>] [<path>]` | Change a figaro's working directory (`system.cwd`). |
 | `figaro toggle [--id <id>] <key>` | Flip a true/false key. Absent on the figaro, it reads the default outfit's value, else false. Refuses any other value. |
 | `figaro form set <key> <value>` | The same, from the form family. `form set a=1,b=2` takes the `-S` grammar instead. |

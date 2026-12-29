@@ -70,18 +70,26 @@ func ParseSet(text string) (form.Patch, error) {
 }
 
 func ParseDelete(text string) ([]string, error) {
+	paths, err := ParsePaths(text)
+	for i := range paths {
+		paths[i] = strings.TrimSpace(paths[i])
+	}
+	return paths, err
+}
+
+func ParsePaths(text string) ([]string, error) {
 	parts, err := splitTerms(text)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
 	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
+		term := strings.TrimSpace(part)
+		if term == "" {
 			continue
 		}
-		if strings.HasPrefix(part, "{") || strings.ContainsRune(part, '=') {
-			return nil, fmt.Errorf("outfit: %s: --delete takes key paths, one per comma", part)
+		if strings.HasPrefix(term, "{") || strings.ContainsRune(term, '=') {
+			return nil, fmt.Errorf("outfit: %s: --delete takes key paths, one per comma", term)
 		}
 		out = append(out, part)
 	}
