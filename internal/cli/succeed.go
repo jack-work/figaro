@@ -217,8 +217,9 @@ func (r *succeedReport) discardFork(ctx context.Context, acli *sdk.Angelus, caus
 	if _, err := acli.Kill(ctx, rpc.KillRequest{FigaroID: r.Successor}); err != nil {
 		return fmt.Errorf("%w; the fork %s it left could not be killed: %v", cause, ariaName(r.Successor), err)
 	}
+	gone := ariaName(r.Successor)
 	r.Forked, r.Successor = false, ""
-	return cause
+	return fmt.Errorf("%w; the successor %s minted for it is killed, a new try mints another", cause, gone)
 }
 
 func parseSucceedPlan(role, successor, turn, ttl, linger, title, prompt string) (succeedPlan, error) {

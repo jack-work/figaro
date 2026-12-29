@@ -370,7 +370,7 @@ func (g TopologyGuard) fanout(p hierarchy.Plan) error {
 		}
 		final := g.LiveChildren(to) - liveDepartures[to] + arrivals[to]
 		if final > max {
-			return fmt.Errorf("fanout: %s would hold %d live children of max_children %d; the reparent is refused and nothing moved", to, final, max)
+			return fmt.Errorf("fanout: %s would hold %d live children of max_children %d (the lowest of its own and those of the roles it holds); the reparent is refused and nothing moved", to, final, max)
 		}
 	}
 	return nil
