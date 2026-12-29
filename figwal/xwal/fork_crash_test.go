@@ -2,7 +2,9 @@ package xwal
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -16,6 +18,25 @@ func copyStoreDir(t *testing.T, src string) string {
 		t.Fatalf("copying the store as a crash would leave it: %v", err)
 	}
 	return dst
+}
+
+// A cut leaves a stub before it takes a segment, so a crash finds one of the
+// two. A walk that listed the directory before the stub was made would find
+// neither: it starts again.
+func copyStoreDirDuringACut(t *testing.T, src string) string {
+	t.Helper()
+	for range 100 {
+		dst := filepath.Join(t.TempDir(), "copy")
+		err := os.CopyFS(dst, os.DirFS(src))
+		if err == nil {
+			return dst
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("copying the store as a crash during a cut would leave it: %v", err)
+		}
+	}
+	t.Fatal("the cut never left the store still long enough to be copied")
+	return ""
 }
 
 func parentRecords(t *testing.T, s *Store, trunk string) map[uint64]string {
@@ -194,7 +215,7 @@ func TestACrashDuringACutOfTheForkedParentKeepsTheForksState(t *testing.T) {
 				_, err := fx.f.Retain(fx.formNode(), "chalkboard", false)
 				retained <- err
 			}()
-			crashed = copyStoreDir(t, fx.dir)
+			crashed = copyStoreDirDuringACut(t, fx.dir)
 		})
 	}
 	child := fx.birth()
