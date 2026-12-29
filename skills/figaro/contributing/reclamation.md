@@ -326,6 +326,43 @@ after reading that store's dry-run report. `figaro gc` does not run this
 pass; it chooses figaros through `internal/gc` (one selector, plan and apply,
 reaping through kill's path).
 
+## Disk: merged form history
+
+`gc` takes a closed segment only when everything in it lies below the oldest
+study start, so one figaro that has studied a form from its birth keeps all of
+it. The merge (`XwalBackend.MergeForms`, `figwal/disk/merge.go`) works between
+the held versions instead. In the closed segments of an unbound form, all but
+the newest, every run of versions nobody holds becomes one record: the net
+patch, with the run's last version in `_idx` and its length in `_span`. A
+closed segment without a held version joins the run before it and its file is
+removed. Versions keep their numbers.
+
+Held: each study's start, what each studier was shown last (and whatever it was
+shown since its newest study row), fork points, checkpoint marks. `full`,
+`system.retention.mode = "none"`, `last:N` and `system.retention.keep` (30 days
+on a `short` form) keep what they cover. A form with a studier that cannot be
+read, or that is owed everything, is left alone.
+
+What a reader meets: a single version inside a run answers `disk.ErrCompacted`
+(`Form.PatchesBetween`: `store.ErrBelowFloor`), the state at a held version and
+at the end of a run reads as before, a study window that touches a run is told
+as the net difference marked resync, and `figaro form log` shows the run as
+`v12..v340`. `XWAL.RunAt` and `RangeRuns` read runs, `ReadAt` never does.
+
+The pins are read again under the cut lock before the swap. Steps: write
+`<segment>.merge`, fsync, rename over the segment, fsync the directory, remove
+the joined files. A kill after any of them leaves every held state readable;
+the next pass finishes.
+
+```toml
+[store]
+merge = "off"   # default; "dry-run" logs what would be saved; "on" merges, hourly, after gc
+```
+
+The first merge raises the store to generation 5, which 0.105 and older refuse.
+Merged details do not come back: copy the store first if they may be wanted.
+`scripts/formbloat` makes a store of large forms and measures both passes.
+
 ## Disk: node directories nothing names
 
 A node directory in any channel with no `.node` marker in the main channel,
