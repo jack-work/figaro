@@ -1113,7 +1113,7 @@ func (l *Log) rewriteSegmentWith(path string, base, keep uint64, header []byte) 
 	defer old.Close()
 	tmp := path + ".cut"
 	_ = os.Remove(tmp)
-	fresh, err := segment.Create(tmp, l.codec, base, l.opts.SegmentSize)
+	fresh, err := segment.Create(tmp, l.codec, base, 0)
 	if err != nil {
 		return err
 	}
