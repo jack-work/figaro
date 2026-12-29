@@ -7,17 +7,15 @@ import (
 	"net"
 	"os"
 	"os/user"
-	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/jack-work/figaro/internal/boot"
 	"github.com/jack-work/figaro/internal/config"
-	"github.com/jack-work/figaro/internal/sandbox/valet"
 )
 
 type socketProbe struct {
-	Name    string `json:"name,omitempty"`
+	Name    string `json:"name"`
 	Socket  string `json:"socket"`
 	Answers bool   `json:"answers"`
 	Error   string `json:"error,omitempty"`
@@ -28,9 +26,6 @@ type modeReport struct {
 	Socket    string        `json:"socket"`
 	DaemonUID int           `json:"daemon_uid"`
 	Detail    string        `json:"detail"`
-	Userns    bool          `json:"userns"`
-	UsernsWhy string        `json:"userns_detail,omitempty"`
-	Valet     socketProbe   `json:"valet"`
 	Boxes     []socketProbe `json:"boxes,omitempty"`
 	Config    *configReport `json:"config,omitempty"`
 }
@@ -81,12 +76,6 @@ func judgeMode(sock string, me int, selfSpawn bool) modeReport {
 func runDoctorMode(loaded *config.Loaded, asJSON bool) error {
 	me := os.Getuid()
 	r := judgeMode(boot.AngelusSocketPath(), me, os.Getenv("FIGARO_NO_SELF_SPAWN") != "1")
-	if err := valet.Available(); err != nil {
-		r.UsernsWhy = err.Error()
-	} else {
-		r.Userns = true
-	}
-	r.Valet = probeSocket("", filepath.Join("/run/figaro-valet", userName(me), "exec.sock"))
 	if loaded != nil {
 		for _, name := range loaded.BoxNames() {
 			if b, ok := loaded.Box(name); ok && b.Exec != "" {
@@ -99,16 +88,8 @@ func runDoctorMode(loaded *config.Loaded, asJSON bool) error {
 		return json.NewEncoder(stdout).Encode(r)
 	}
 	fmt.Fprintf(stdout, "mode    %s: %s (%s)\n", r.Mode, r.Detail, r.Socket)
-	if r.Userns {
-		fmt.Fprintln(stdout, "userns  available: a valet can build its fence")
-	} else {
-		fmt.Fprintf(stdout, "userns  OFF: %s\n", r.UsernsWhy)
-	}
-	for _, p := range append([]socketProbe{r.Valet}, r.Boxes...) {
-		label := "valet"
-		if p.Name != "" {
-			label = "box " + p.Name
-		}
+	for _, p := range r.Boxes {
+		label := "box " + p.Name
 		if p.Answers {
 			fmt.Fprintf(stdout, "%-7s %s answers\n", label, p.Socket)
 		} else {

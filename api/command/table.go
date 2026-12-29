@@ -778,25 +778,6 @@ var table = []Command{
 		},
 	},
 	{
-		Name:  "valet",
-		Group: "System",
-		Help:  "Grant figaros paths for the tools your valet runs as you",
-		Usage: "valet grant <figaro|*> <path> ro|rw [--for 8h] | valet grants [-j] | valet revoke <figaro|*> [<path>] | valet serve [--peer <user>] [--endpoint <path>] [--hide <path>]",
-		Args: []Arg{
-			{Name: "verb", Kind: Word, Choices: valetChoices},
-			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
-		},
-		Flags: []Flag{
-			{Long: "for", Value: Word, Help: "grant: how long the grant lasts (default 8h; d and w suffixes work)"},
-			{Long: "max-grant", Value: Word, Help: "grant, serve: the longest grant to accept or honour (default 7d)"},
-			{Long: "state", Value: Word, Help: "the valet's state directory (default ~/.local/state/figaro-valet)"},
-			{Long: "json", Short: "j", Help: "grants: machine-readable output"},
-			{Long: "peer", Value: Word, Repeats: true, Help: "serve: a user or uid that may call the valet; repeats"},
-			{Long: "endpoint", Value: Word, Help: "serve: the daemon's endpoint socket for this box, bound into the fence"},
-			{Long: "hide", Value: Word, Repeats: true, Help: "serve: a path no tool sees; a grant overlapping it is dropped; repeats"},
-		},
-	},
-	{
 		Name:  "models",
 		Group: "System",
 		Help:  "List the models every provider offers, from the daemon's catalog",
@@ -874,7 +855,7 @@ var table = []Command{
 	{
 		Name:  "doctor",
 		Group: "System",
-		Help:  "Store and provider health: gc removes dead channels; schema reports channel versions; mem reports the daemon's footprint; pprof arms the profiler on the running daemon; provider shows recent provider round-trips (including in-flight) and the decision routes methods have stopped asking; normalize makes every aria own its history and drops the overrides its history now agrees with, and with --from opens a stopped store to move daemon-written keys under runtime.* (--revert moves them back); toolcalls closes the tool invokes no result answered, on a stopped store; skills lists what the binary ships; outfits names the overlay files a managed .locked refuses; ttl lists the nodes carrying a lifetime and when it is spent; residents lists live agents, open endpoints and _meta sidecars whose id the store no longer holds; admission compares the daemon's cached fan-out counts with the tree; snapshot copies the most recently active arias, with their history and every form, into a new store; misread-lineage lists, read-only, the nodes whose stored chain has a falling fork base and what a translations v4 to v5 open does to them (clears their derived channels, refolds their _meta counters); quarantine lists the segments a corrupt frame keeps closed and releases one by cutting it at the bad frame, after copying it aside (owner only); unit says whether the daemon on the socket is the systemd unit's; mode says home or house, whether user namespaces let a valet fence tools, and whether the valet and each box answer",
+		Help:  "Store and provider health: gc removes dead channels; schema reports channel versions; mem reports the daemon's footprint; pprof arms the profiler on the running daemon; provider shows recent provider round-trips (including in-flight) and the decision routes methods have stopped asking; normalize makes every aria own its history and drops the overrides its history now agrees with, and with --from opens a stopped store to move daemon-written keys under runtime.* (--revert moves them back); toolcalls closes the tool invokes no result answered, on a stopped store; skills lists what the binary ships; outfits names the overlay files a managed .locked refuses; ttl lists the nodes carrying a lifetime and when it is spent; residents lists live agents, open endpoints and _meta sidecars whose id the store no longer holds; admission compares the daemon's cached fan-out counts with the tree; snapshot copies the most recently active arias, with their history and every form, into a new store; misread-lineage lists, read-only, the nodes whose stored chain has a falling fork base and what a translations v4 to v5 open does to them (clears their derived channels, refolds their _meta counters); quarantine lists the segments a corrupt frame keeps closed and releases one by cutting it at the bad frame, after copying it aside (owner only); unit says whether the daemon on the socket is the systemd unit's; mode says home or house, and whether each box answers",
 		Usage: "doctor <gc [--dry-run] | schema | term | mem [-j] [--gc] | pprof <on | off> | provider [--id <aria>] [-c N] [-j] | normalize [--dry-run] [-j] [--from <store> [--revert]] | prune-channel-dirs [-n|--dry-run] [-j] | toolcalls [--dry-run] | skills [-j] | keys | form-keys [--audit] [-j] | outfits | ttl [-j] | tombstones [-j] [-n|--dry-run] [--reap] | residents [-j] | admission [-j] | unit [-j] | mode [-j] | snapshot <dir> [--from <store>] [--arias N] [--max-mb M] [-j] | misread-lineage [--from <store>] [-j] | quarantine [ls | release <figaro> --at <offset> [--channel <name>] [--yes]]>",
 		Args: []Arg{
 			{Name: "check", Kind: Word, Optional: true, Choices: doctorChoices},
@@ -1064,7 +1045,7 @@ var doctorChoices = []Choice{
 	{Name: "residents", Help: "agents, endpoints and sidecars the store no longer holds"},
 	{Name: "admission", Help: "the cached fan-out counts against the tree, and the enforcement switches with their would-refuse counts"},
 	{Name: "unit", Help: "whether the daemon on the socket is the systemd unit's"},
-	{Name: "mode", Help: "home or house, user namespaces, and whether the valet answers"},
+	{Name: "mode", Help: "home or house, and whether each box answers"},
 	{Name: "snapshot", Help: "copy recent arias into a new store"},
 	{Name: "misread-lineage", Help: "nodes whose stored chain falls, read-only"},
 	{Name: "quarantine", Help: "segments a corrupt frame keeps closed, and releasing one"},
@@ -1137,11 +1118,4 @@ var keysChoices = []Choice{
 var boxChoices = []Choice{
 	{Name: "serve", Help: "serve a sandbox over a unix socket"},
 	{Name: "exec", Help: "run one command through a box"},
-}
-
-var valetChoices = []Choice{
-	{Name: "grant", Help: "let a figaro see a path"},
-	{Name: "grants", Help: "the grants in force"},
-	{Name: "revoke", Help: "take a grant back"},
-	{Name: "serve", Help: "run the valet"},
 }

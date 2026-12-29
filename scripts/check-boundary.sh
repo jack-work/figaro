@@ -172,7 +172,7 @@ while IFS= read -r line; do
 		under "$dep" "$MOD/internal/sandbox" || continue
 		if [ "$importer" = "$MOD/internal/cli" ]; then
 			case "$dep" in
-			"$MOD/internal/sandbox/box" | "$MOD/internal/sandbox/valet") continue ;;
+			"$MOD/internal/sandbox/box") continue ;;
 			esac
 		fi
 		echo "$importer $dep sandbox-imports"
@@ -180,7 +180,7 @@ while IFS= read -r line; do
 done <"$direct" >>"$found"
 grep -l "\"$MOD/internal/sandbox" internal/cli/*.go | grep -v '_test\.go$' | while IFS= read -r file; do
 	case "$file" in
-	internal/cli/box.go | internal/cli/valet.go | internal/cli/valet_linux.go | internal/cli/valet_other.go | internal/cli/doctor_mode.go) ;;
+	internal/cli/box.go) ;;
 	*) echo "$MOD/internal/cli $file box-serve-edge" ;;
 	esac
 done >>"$found"

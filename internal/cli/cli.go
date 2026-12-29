@@ -55,8 +55,7 @@ func Run(progName string, args []string) {
 			exitAt(runBoxStandalone(progName, args))
 			return
 		case "valet":
-			exitAt(runValetStandalone(progName, args))
-			return
+			die("the valet is a program of its own now, run: %s", strings.Join(args, " "))
 		}
 	}
 
@@ -1650,7 +1649,6 @@ there until you revoke it with the provider.`,
 
 	registerTroupe(r)
 	r.Register(boxVerb)
-	r.Register(valetVerb)
 
 	r.Register(verb("models", &cmdkit.Command{
 		Long: `Reads the catalog @models: instant, no provider is asked. The daemon

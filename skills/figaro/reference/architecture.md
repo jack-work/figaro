@@ -1035,6 +1035,14 @@ The daemon listens on each `endpoint` (0660) at start; `box serve --endpoint
 `FIGARO_RUNTIME_DIR`, so `figaro` in the box calls back as the box and
 never starts a daemon there.
 
+Figaro holds no grants to files: which paths a figaro sees is the box's own
+business, decided by whatever answers on the `exec` socket. The first line of
+each connection is `box.open`, a JSON-RPC request with the figaro's id as
+`params.scope`. The valet is such a box, a project of its own: it runs the
+tools as you in a namespace that holds only the paths you granted that figaro.
+(`valet grant`, `valet grants`, `valet revoke`; `figaro valet` is gone.) Who
+may `use` a box stays figaro's policy.
+
 `[sandbox] local_tools = false` takes `local` away: a figaro whose
 `system.sandbox` is `local` or unset is refused when it opens (at birth, or
 when it wakes) with the way out, naming a box. House and estate mode set it,
@@ -1042,7 +1050,7 @@ since a tool run as the daemon's uid can rewrite any figaro's store. Setting
 `system.sandbox` on a refused figaro does not open it, so that is how one is
 moved. `[sandbox] default = "<box>"` names the box a figaro born naming no
 sandbox runs in: the birth (new, fork, bind, import) writes it on the form,
-so a house mints into the owner's valet without every outfit saying so. A
+so a house mints into the owner's box without every outfit saying so. A
 figaro that names `local` is not moved.
 
 ### Removed: bwrap

@@ -45,9 +45,11 @@ pkgs.testers.runNixOSTest {
       enable = true;
       owner = "alice";
       users = [ "carol" ];
-      valet.users = [ "alice" ];
       providers.gateway.base_url = "http://127.0.0.1:8099/v1";
-      settings.sandbox.boxes.stand-in.exec = "/run/stand-in/exec.sock";
+      settings.sandbox = {
+        default = "stand-in";
+        boxes.stand-in.exec = "/run/stand-in/exec.sock";
+      };
       outfits.boxed.system = {
         sandbox = "stand-in";
         provider = "gateway";
@@ -146,8 +148,6 @@ pkgs.testers.runNixOSTest {
     house.wait_for_unit("stub-model.service")
     house.wait_for_unit("stand-in-box.service")
     house.wait_until_succeeds("test -S /run/stand-in/exec.sock")
-    house.wait_for_unit("user@1000.service")
-    house.wait_for_unit("figaro-valet.socket", "alice")
 
     with subtest("the endpoint is the people's: figaro-endpoint, 0660, in a directory they may cross"):
         print(house.succeed("stat -c '%U %G %a %n' /run/figaro /run/figaro/angelus.sock"))
@@ -164,8 +164,7 @@ pkgs.testers.runNixOSTest {
         assert 'owner = "user:1000"' in rendered, rendered
         assert '1000 = "user:1000"' in rendered and '1002 = "user:1002"' in rendered, rendered
         assert "local_tools = false" in rendered, rendered
-        assert 'default = "valet-alice"' in rendered, rendered
-        assert 'figaro_claim = "required"' in rendered and "/run/figaro-valet/alice/exec.sock" in rendered, rendered
+        assert 'default = "stand-in"' in rendered, rendered
 
     with subtest("the owner's first call starts the angelus as uid figaro"):
         print(alice("figaro ls --json"))
@@ -192,25 +191,19 @@ pkgs.testers.runNixOSTest {
         out = refused("alice", "figaro new -j -O bare -S system.sandbox=local -- hello")
         assert "local_tools = false" in out, out
 
-    with subtest("the valet's endpoint is the daemon's, reachable by alice's valet alone"):
-        print(house.succeed("stat -c '%U %G %a %n' /run/figaro/boxes /run/figaro/boxes/valet-alice /run/figaro/boxes/valet-alice/endpoint.sock /run/figaro-valet/alice/exec.sock"))
-        assert house.succeed("stat -c '%G %a' /run/figaro/boxes/valet-alice/endpoint.sock").split() == ["figaro-valet-alice", "660"]
-        house.fail("su - carol -c 'test -r /run/figaro/boxes/valet-alice/endpoint.sock'")
+    with subtest("doctor mode reports the house and its box"):
         doc = json.loads(alice("figaro doctor mode -j"))
         print(doc)
-        assert doc["mode"] == "house" and doc["valet"]["answers"] is True, doc
+        assert doc["mode"] == "house" and doc["boxes"] == [{"name": "stand-in", "socket": "/run/stand-in/exec.sock", "answers": True}], doc
 
-    with subtest("a figaro naming no sandbox runs in the owner's valet: its tool is alice, fenced"):
-        alice("mkdir -p ~/dev/work && figaro valet grant '*' ~/dev/work rw --for 1h")
-        fig = json.loads(alice("figaro new -j -O bare -S system.cwd=/home/alice/dev/work -- probe").strip().splitlines()[-1])["aria_id"]
+    with subtest("a figaro naming no sandbox runs in the default box"):
+        fig = json.loads(alice("figaro new -j -O bare -- probe").strip().splitlines()[-1])["aria_id"]
         idle(fig)
         state = json.loads(alice(f"figaro state show {fig} -j"))
-        assert state["system"]["sandbox"] == "valet-alice", state
+        assert state["system"]["sandbox"] == "stand-in", state
         shown = alice(f"figaro show {fig}")
         print(shown)
-        assert "uid=1000" in shown and "pwd=/home/alice/dev/work" in shown and "wrote" in shown, shown
-        assert "endpoint-absent" in shown and "ENDPOINT-VISIBLE" not in shown, shown
-        assert house.succeed("stat -c %U /home/alice/dev/work/written").strip() == "alice"
+        assert "uid=1500" in shown and "pwd=/var/lib/stand-in" in shown and "wrote" in shown, shown
 
     with subtest("the owner binding: alice applies a managed fan-out, the daemon's uid cannot"):
         role = json.loads(alice(f"figaro form new -S name=house-role,target-aria={parent} -j"))["form_id"]
