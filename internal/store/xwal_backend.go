@@ -246,6 +246,7 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 	}
 	b.live = live
 	b.foldAt = foldAt
+	defer trimSegmentCacheWhileOpening()()
 	if len(b.store.trunks.ListLight()) > 0 {
 		b.doubtAllStudiers()
 	}
@@ -274,6 +275,28 @@ func runOpenStepsWatched(root string, segmentSize int, live string, foldAt func(
 	}
 	b.stepsRun = true
 	return b, nil
+}
+
+const openingTrimEvery = 250 * time.Millisecond
+
+func trimSegmentCacheWhileOpening() (stop func()) {
+	done, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		tick := time.NewTicker(openingTrimEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if segment.CachedBytes() > segment.CacheBudget() {
+					SweepSegmentCache(0)
+				}
+			}
+		}
+	}()
+	return func() { close(done); <-ended }
 }
 
 func openXwalBackend(root string, segmentSize int, runnersCopy bool) (*XwalBackend, error) {

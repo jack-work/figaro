@@ -15,7 +15,7 @@ import (
 
 const legacyStateEvery = 64
 
-const legacyHistoriesHeld = 1 << 30
+const legacyHistoriesHeld = 512 << 20
 
 type legacyHistory struct {
 	head    uint64

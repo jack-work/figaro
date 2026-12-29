@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/api/message"
+	"github.com/jack-work/figaro/figwal/segment"
 )
 
 type listedPatches struct {
@@ -76,6 +79,25 @@ func TestHistoriesOverTheLimitLetGoOfTheOldest(t *testing.T) {
 		}
 		if len(l.held) != 1 {
 			t.Errorf("%d histories are held over the limit, want the last alone", len(l.held))
+		}
+	}
+}
+
+// The daemon trims the cache of file payloads on a timer that starts behind
+// the open. An open that converts a store reads all of it, so it trims itself.
+func TestAnOpenTrimsTheFilePayloadsItRead(t *testing.T) {
+	budget := segment.CacheBudget()
+	segment.SetCacheBudget(1)
+	defer segment.SetCacheBudget(budget)
+	s := newLegacyStudier(t)
+	stop := trimSegmentCacheWhileOpening()
+	defer stop()
+	if err := s.b.rawIR(s.aria, func(uint64, message.Role, string, map[string]uint64) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); segment.CachedBytes() > 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d bytes are still cached", segment.CachedBytes())
 		}
 	}
 }
