@@ -1,6 +1,8 @@
 package tree
 
 import (
+	"cmp"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,7 +37,10 @@ type Budget struct {
 	evictions atomic.Int64
 }
 
+type resident struct{ epoch, bytes int64 }
+
 type owner interface {
+	residents([]resident) []resident
 	coldest() (int64, bool)
 	evictColdest() int64
 	evictOlderThan(cutoff int64) (dropped int, freed int64)
@@ -99,7 +104,45 @@ func (b *Budget) Sweep() (dropped int, freed int64) {
 		b.evictions.Add(1)
 		dropped++
 		freed += n
+		if dropped == 1 {
+			d, f := b.evictBelowExcess()
+			dropped += d
+			freed += f
+		}
 	}
+}
+
+func (b *Budget) evictBelowExcess() (dropped int, freed int64) {
+	limit := b.limit.Load()
+	excess := b.bytes.Load() - limit
+	if limit <= 0 || excess <= 0 {
+		return 0, 0
+	}
+	var held []resident
+	for _, o := range *b.owners.Load() {
+		held = o.residents(held)
+	}
+	slices.SortFunc(held, func(x, y resident) int { return cmp.Compare(x.epoch, y.epoch) })
+	for _, r := range held {
+		if excess -= r.bytes; excess <= 0 {
+			return b.evictOlderThan(r.epoch)
+		}
+	}
+	return 0, 0
+}
+
+func (b *Budget) evictOlderThan(cutoff int64) (dropped int, freed int64) {
+	for _, o := range *b.owners.Load() {
+		d, f := o.evictOlderThan(cutoff)
+		if d == 0 {
+			continue
+		}
+		b.bytes.Add(-f)
+		b.evictions.Add(int64(d))
+		dropped += d
+		freed += f
+	}
+	return dropped, freed
 }
 
 func (b *Budget) Settle(within time.Duration) bool {
@@ -130,18 +173,7 @@ func (b *Budget) TrimIdle(keep int64) (dropped int, freed int64) {
 	if b == nil {
 		return 0, 0
 	}
-	cutoff := b.epoch.Add(1) - 1 - keep
-	for _, o := range *b.owners.Load() {
-		d, f := o.evictOlderThan(cutoff)
-		if d == 0 {
-			continue
-		}
-		b.bytes.Add(-f)
-		b.evictions.Add(int64(d))
-		dropped += d
-		freed += f
-	}
-	return dropped, freed
+	return b.evictOlderThan(b.epoch.Add(1) - 1 - keep)
 }
 
 func (b *Budget) adopt(o owner) {
