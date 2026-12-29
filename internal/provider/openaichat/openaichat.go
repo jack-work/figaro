@@ -261,7 +261,7 @@ func (p *Provider) send(ctx context.Context, in provider.SendInput, bus provider
 	}
 	msg := out.toIRMessage()
 	if len(msg.Content) == 0 && msg.StopReason != message.StopLength {
-		return nil
+		return provider.CheckCompletion(p.Route.Name, msg, out.StopReason)
 	}
 	msg.Timestamp = time.Now().UnixMilli()
 

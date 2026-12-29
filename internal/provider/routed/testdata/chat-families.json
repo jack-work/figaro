@@ -79,7 +79,7 @@
 
   {"name": "reasoning and no answer is not an answer", "source": "figaro's own rule", "model": "explabs/deepseek-v4-pro", "catalog": {"supports_reasoning": true, "supported_reasoning_efforts": ["none", "low", "medium", "high", "xhigh", "max"]}, "effort": "high",
    "turns": [
-     {"deltas": [{"reasoning_content": "Hm."}], "finish": "stop", "efforts": ["high"]},
+     {"deltas": [{"reasoning_content": "Hm."}], "finish": "stop", "efforts": ["high"], "fails": "returned an empty completion"},
      {"deltas": [{"content": "Friday."}], "finish": "stop", "efforts": ["high"], "shown": ["prose: Friday."]}
    ]},
 
