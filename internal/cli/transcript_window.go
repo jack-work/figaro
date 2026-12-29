@@ -243,6 +243,15 @@ func (t *transcript) applySeek(req transcriptPageRequest, page aria.Page) {
 	if t.pageIsStale(req) {
 		return
 	}
+	if req.jump != nil && req.jump.target.typed {
+		if req.jump != t.jump {
+			return
+		}
+		if !t.typedInPage(page) {
+			t.render()
+			return
+		}
+	}
 	t.client.Apply(page, aria.Quiet)
 	t.invalidateWindow()
 	if t.jump == nil || req.jump != t.jump {

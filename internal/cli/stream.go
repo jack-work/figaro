@@ -970,17 +970,35 @@ func inputToggleSticky(in *interactiveInput, _ keyEvent) keyVerdict {
 }
 
 func inputQuestionNext(in *interactiveInput, _ keyEvent) keyVerdict {
-	return in.questionKey(1)
+	return in.travelKey(1, in.lt.transcriptJumpQuestion)
 }
 
 func inputQuestionPrev(in *interactiveInput, _ keyEvent) keyVerdict {
-	return in.questionKey(-1)
+	return in.travelKey(-1, in.lt.transcriptJumpQuestion)
 }
 
-func (in *interactiveInput) questionKey(delta int) keyVerdict {
+func inputTypedNext(in *interactiveInput, _ keyEvent) keyVerdict {
+	return in.travelKey(1, in.jumpTyped)
+}
+
+func inputTypedPrev(in *interactiveInput, _ keyEvent) keyVerdict {
+	return in.travelKey(-1, in.jumpTyped)
+}
+
+func (in *interactiveInput) jumpTyped(delta int) {
+	in.lt.tr.dukeTitle = ""
+	if in.bound != nil {
+		if title := in.bound.Shown().Lookup(rpc.DukeTitleKey); title != nil {
+			in.lt.tr.dukeTitle = rpc.SanitizeLabel(*title)
+		}
+	}
+	in.lt.transcriptJumpTyped(delta)
+}
+
+func (in *interactiveInput) travelKey(delta int, travel func(int)) keyVerdict {
 	in.mu.Lock()
 	in.cancelTranscriptSearchLocked()
-	in.lt.transcriptJumpQuestion(delta)
+	travel(delta)
 	in.pageWanted = in.lt.tr.jump != nil
 	in.mu.Unlock()
 	return keyHandled

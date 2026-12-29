@@ -194,6 +194,7 @@ modes = ["transcript"]
 bind = [
     { keys = "f", do = "prefix:fork" },
     { keys = "c", do = "prefix:comment" },
+    { keys = "b", do = "prefix:boss" },
     { keys = "a", do = "attend-row" },
     { keys = "^", do = "attend-parent" },
     { keys = "^O", do = "hop-back" },
@@ -326,6 +327,18 @@ bind = [
 ]
 
 [[layer]]
+name = "boss"
+prefix = true
+modes = ["transcript"]
+bind = [
+    { keys = "j", do = "typed-next" },
+    { keys = "Down", do = "typed-next" },
+    { keys = "k", do = "typed-prev" },
+    { keys = "Up", do = "typed-prev" },
+    { keys = "Esc", do = "clear-note" },
+]
+
+[[layer]]
 name = "comment"
 prefix = true
 modes = ["transcript"]
@@ -382,7 +395,7 @@ actions = ["leave", "detach", "interrupt", "hang-up", "hang-up-drop", "cancel"]
 
 [[section]]
 title = "Moving"
-actions = ["down", "half-down", "top", "left", "word-next", "word-end", "line-start", "line-first", "line-end", "para-prev", "screen-top", "screen-middle", "screen-bottom", "scroll-down", "select-next", "select-next-extend", "question-next", "fork-next", "comment-next", "hop-back", "attend-parent"]
+actions = ["down", "half-down", "top", "left", "word-next", "word-end", "line-start", "line-first", "line-end", "para-prev", "screen-top", "screen-middle", "screen-bottom", "scroll-down", "select-next", "select-next-extend", "question-next", "typed-next", "fork-next", "comment-next", "hop-back", "attend-parent"]
 
 [[section]]
 title = "Searching"
@@ -902,6 +915,14 @@ summary = "jump to the top"
 with = ["bottom"]
 in.composer = "jump to the top of the draft"
 in.list = "select the first row"
+
+[action.typed-next]
+summary = "travel to the next message you typed"
+with = ["typed-prev"]
+row = "travel to the next / previous message you typed; letters of other figaros are passed over"
+
+[action.typed-prev]
+summary = "travel to the previous message you typed"
 
 [action.up]
 summary = "one line up"

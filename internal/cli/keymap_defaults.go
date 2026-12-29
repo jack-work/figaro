@@ -19,6 +19,8 @@ var keyActions = []keyAction{
 	named("leave", atInput(inReading, inputLeavePit)),
 	named("question-next", atInputOpens(inTranscript|inPit, inputQuestionNext)),
 	named("question-prev", atInputOpens(inTranscript|inPit, inputQuestionPrev)),
+	named("typed-next", atInputOpens(inTranscript, inputTypedNext)),
+	named("typed-prev", atInputOpens(inTranscript, inputTypedPrev)),
 	named("sticky", atInputOpens(inTranscript|inPit, inputToggleSticky)),
 	named("yank", atInput(inClipboard, inputYank)),
 	named("yank-id", atInput(inClipboard, inputYankID)),

@@ -181,7 +181,7 @@ your changes applied.
 | help | list | `*` help-all |
 | pit | pit,list | `a` attend-row · `Enter` activate · `0x0a` activate · `l` branch-open · `h` branch-close · `Right` right · `Left` left · `Esc` cancel · `x` delete · `X` delete-now · `n` find-next · `N` find-prev · `f` notifications-filter |
 | list | list | `e` scroll-down · `^E` scroll-down · `^Y` scroll-up · `>` send-to · `A` show-state · `F` fullscreen · `z` prefix:z · `:` command · `o` sort-by-key · `O` sort-reset · `r` restore · `c` change-value · `0x0e` down · `0x10` up |
-| transcript | transcript | `f` prefix:fork · `c` prefix:comment · `a` attend-row · `^` attend-parent · `^O` hop-back · `Tab` hop-forward · `Enter` activate · `0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
+| transcript | transcript | `f` prefix:fork · `c` prefix:comment · `b` prefix:boss · `a` attend-row · `^` attend-parent · `^O` hop-back · `Tab` hop-forward · `Enter` activate · `0x0a` activate · `e` toggle-bodies · `Esc` cancel · `x` delete · `0x0e` select-next · `0x10` select-prev · `n` find-next · `N` find-prev |
 | pager | transcript,pit,list | `M-n` question-next · `M-p` question-prev · `s` sticky · `D` decisions · `Space` prefix:leader · `l` list-pit · `L` list-home · `K` list-forms · `M-l` recent-pit · `H` hang-up · `S` form-pit · `R` studies · `r` prefix:r · `T` focus · `p` pinned · `h` help-pit · `!` status-pit · `Q` queue-pit |
 | reading | transcript,pit,visual,list | `q` leave · `m` more · `/` search · `?` search-back |
 | conversation | transcript,visual | `v` mark-char · `V` mark-line · `X` hang-up-drop · `:` command · `>` compose · `o` open-editor |
@@ -190,6 +190,7 @@ your changes applied.
 | session | all | `^C` interrupt · `^D` detach · `^L` open-transcript · `^T` open-transcript · `csi:^N` select-next-extend · `csi:^P` select-prev-extend |
 | g (prefix) | transcript,visual,composer,list | `g` top |
 | fork (prefix) | transcript | `j` fork-next · `Down` fork-next · `k` fork-prev · `Up` fork-prev · `Esc` clear-note |
+| boss (prefix) | transcript | `j` typed-next · `Down` typed-next · `k` typed-prev · `Up` typed-prev · `Esc` clear-note |
 | comment (prefix) | transcript | `j` comment-next · `Down` comment-next · `k` comment-prev · `Up` comment-prev · `Esc` clear-note |
 | z (prefix) | list | `R` branch-open-all · `M` branch-close-all |
 | r (prefix) | transcript,pit,list | `1` study-1 · `2` study-2 · `3` study-3 · `4` study-4 · `5` study-5 · `6` study-6 · `7` study-7 · `8` study-8 · `9` study-9 · `0` study-0 |
@@ -210,6 +211,8 @@ your changes applied.
 | `leave` | transcript,pit,visual,list | close the pit; with none open, exit (the turn keeps running) |
 | `question-next` | transcript,pit,list | travel to the next question |
 | `question-prev` | transcript,pit,list | travel to the previous question |
+| `typed-next` | transcript | travel to the next message you typed |
+| `typed-prev` | transcript | travel to the previous message you typed |
 | `sticky` | transcript,pit,list | pin the question of the turn you are inside |
 | `yank` | incipit,transcript,pit,visual,composer,list | copy the selection, else the aria's name |
 | `yank-id` | incipit,transcript,pit,visual,composer,list | copy the aria's full id |

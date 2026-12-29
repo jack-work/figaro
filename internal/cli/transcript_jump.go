@@ -19,9 +19,14 @@ type jumpTarget struct {
 	node    int
 	hasNode bool
 	travel  int
+	typed   bool
+	at      aria.Anchor
 }
 
 func (tg jumpTarget) String() string {
+	if tg.typed {
+		return typedStep(tg.travel)
+	}
 	if tg.travel > 0 {
 		return "the next question"
 	}
@@ -38,6 +43,9 @@ func (tg jumpTarget) String() string {
 }
 
 func (tg jumpTarget) anchor() aria.Anchor {
+	if tg.typed {
+		return tg.at
+	}
 	if tg.start {
 		return aria.Anchor{}
 	}
@@ -55,6 +63,9 @@ func (tg jumpTarget) anchor() aria.Anchor {
 }
 
 func (tg jumpTarget) missing() string {
+	if tg.typed {
+		return noTypedStep(tg.travel)
+	}
 	if tg.start {
 		return "nothing here to jump to"
 	}
@@ -482,6 +493,9 @@ func (t *transcript) jumpSeek() (aria.Anchor, int, bool) {
 }
 
 func (t *transcript) jumpReachOf(tg jumpTarget) (int, nodeRef, jumpReach) {
+	if tg.typed {
+		return 0, nodeRef{}, jumpRead
+	}
 	if tg.travel != 0 {
 		tg.turn += tg.travel
 		tg.travel = 0
@@ -539,6 +553,9 @@ func (t *transcript) landJump(line int, ref nodeRef) {
 		line = 0
 	}
 	t.offset = line
+	if ref.valid() && ref.index != inquiryNode {
+		t.offset = max(line-t.headCovers(), 0)
+	}
 }
 
 func (t *transcript) selectRef(ref nodeRef, extend bool) bool {

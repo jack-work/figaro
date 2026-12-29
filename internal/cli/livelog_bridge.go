@@ -582,6 +582,11 @@ func (t *livelogTurn) transcriptJumpQuestion(delta int) {
 	t.tr.render()
 }
 
+func (t *livelogTurn) transcriptJumpTyped(delta int) {
+	t.tr.jumpTyped(delta)
+	t.tr.render()
+}
+
 // Asked before acting, so a click on chrome does not cancel a search prompt being
 // typed.
 func (t *livelogTurn) transcriptClickable(row int) bool {

@@ -15,6 +15,8 @@ const (
 )
 
 type transcript struct {
+	dukeTitle string
+
 	out    io.Writer
 	view   ldrender.NodeView
 	client *aria.Client
