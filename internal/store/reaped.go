@@ -51,13 +51,57 @@ func (b *XwalBackend) reapedNotedLocked(id string, meta *AriaMeta) bool {
 	prev, had := b.reaped[id]
 	switch {
 	case ok && (!had || prev != e):
-		b.reaped[id] = e
+		b.holdReapedLocked(e)
 		return true
 	case !ok && had:
-		delete(b.reaped, id)
+		b.dropReapedLocked(id)
 		return true
 	}
 	return false
+}
+
+func (b *XwalBackend) holdReapedLocked(e ReapedEntry) {
+	b.dropReapedLocked(e.ID)
+	b.reaped[e.ID] = e
+	group := b.reapedUnder[e.Root]
+	if group == nil {
+		group = map[string]bool{}
+		b.reapedUnder[e.Root] = group
+	}
+	group[e.ID] = true
+}
+
+func (b *XwalBackend) dropReapedLocked(id string) {
+	e, held := b.reaped[id]
+	if !held {
+		return
+	}
+	delete(b.reaped, id)
+	group := b.reapedUnder[e.Root]
+	delete(group, id)
+	if len(group) == 0 {
+		delete(b.reapedUnder, e.Root)
+	}
+}
+
+func (b *XwalBackend) seedReapedLocked(found map[string]ReapedEntry) {
+	b.reaped = make(map[string]ReapedEntry, len(found))
+	b.reapedUnder = map[string]map[string]bool{}
+	for _, e := range found {
+		b.holdReapedLocked(e)
+	}
+}
+
+func (b *XwalBackend) ReapedUnder(root string) []ReapedEntry {
+	b.ttlMu.Lock()
+	b.seedLifetimesLocked()
+	out := make([]ReapedEntry, 0, len(b.reapedUnder[root]))
+	for id := range b.reapedUnder[root] {
+		out = append(out, b.reaped[id])
+	}
+	b.ttlMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 func (b *XwalBackend) Reaped() []ReapedEntry {
@@ -82,7 +126,7 @@ func (b *XwalBackend) ReapedForget(ids ...string) {
 	changed := false
 	for _, id := range ids {
 		if _, ok := b.reaped[id]; ok {
-			delete(b.reaped, id)
+			b.dropReapedLocked(id)
 			changed = true
 		}
 	}

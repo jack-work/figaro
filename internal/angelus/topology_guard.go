@@ -31,12 +31,8 @@ func (a *Angelus) DefaultTopologyGuard() authz.TopologyGuard {
 			return a.heldIn(taken, root, a.Registry.BoundPIDsByFigaro(), roles, a.keepalive(), sweepTime(ctx))
 		},
 		Reaped: func(ctx context.Context, root string) ([]string, bool) {
-			for _, g := range a.reapedGroups() {
-				if g.root == root {
-					return g.nodes, a.pastGrace(g, sweepTime(ctx))
-				}
-			}
-			return nil, false
+			g, reaped := a.reapedGroupOf(root)
+			return g.nodes, reaped && a.pastGrace(g, sweepTime(ctx))
 		},
 		Empty:        a.ownsNoMessages,
 		MintPlaces:   a.mintPlaces,
@@ -309,24 +305,18 @@ func (a *Angelus) ownsNoMessages(id string) bool {
 }
 
 func (a *Angelus) isReapedRoot(id string) bool {
-	for _, g := range a.reapedGroups() {
-		if g.root == id {
-			return true
-		}
-	}
-	return false
+	_, reaped := a.reapedGroupOf(id)
+	return reaped
 }
 
 func (a *Angelus) placement(id string) (string, int64) {
 	zone := a.sandboxOf(id)
-	keeper, ok := a.Backend.(ttlLister)
+	keeper, ok := a.Backend.(ttlKeeper)
 	if !ok {
 		return zone, 0
 	}
-	for _, e := range keeper.TTLEntries() {
-		if e.ID == id && e.TTL > 0 {
-			return zone, e.PlacedUntil()
-		}
+	if e, held := keeper.TTLEntryOf(id); held && e.TTL > 0 {
+		return zone, e.PlacedUntil()
 	}
 	return zone, 0
 }

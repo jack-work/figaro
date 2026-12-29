@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"sync/atomic"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/topo"
@@ -79,6 +81,51 @@ func (l *stumpFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) e
 type TopologyTree struct {
 	form *Form
 	topo topo.Topology
+
+	stored func() *topologySnapshot
+	drawn  atomic.Pointer[drawnEdges]
+	held   atomic.Pointer[drawnIndex]
+}
+
+type drawnEdges struct {
+	version uint64
+	under   map[string]string
+}
+
+func (t *TopologyTree) edges() *drawnEdges {
+	snap, version := t.form.Snapshot()
+	if drawn := t.drawn.Load(); drawn != nil && drawn.version == version {
+		return drawn
+	}
+	drawn := &drawnEdges{version: version, under: edgesOf(snap)}
+	t.drawn.Store(drawn)
+	return drawn
+}
+
+type drawnIndex struct {
+	edges  *drawnEdges
+	stored *topologySnapshot
+
+	children   map[string][]string
+	normalized bool
+}
+
+func (t *TopologyTree) index() *drawnIndex {
+	stored := t.stored()
+	edges := t.edges()
+	if held := t.held.Load(); held != nil && held.edges == edges && held.stored == stored {
+		return held
+	}
+	d := &drawnIndex{edges: edges, stored: stored, normalized: true}
+	d.children = topo.ChildIndex(t.topo, t.parentVia(edges.under))
+	for id := range edges.under {
+		if !t.freeOfAncestry(id) {
+			d.normalized = false
+			break
+		}
+	}
+	t.held.Store(d)
+	return d
 }
 
 func OpenTopologyTree(s *XwalStore, dir string) (*TopologyTree, error) {
@@ -89,7 +136,7 @@ func OpenTopologyTree(s *XwalStore, dir string) (*TopologyTree, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the drawn tree in %s cannot be read: %w", filepath.Join(s.root, chanForm, topologyStump), err)
 	}
-	t := &TopologyTree{form: f, topo: s.TopologyAdjacency()}
+	t := &TopologyTree{form: f, topo: s.TopologyAdjacency(), stored: s.topologySnapshot}
 	if err := t.migrate(filepath.Join(dir, "trunks.json")); err != nil {
 		return nil, err
 	}
@@ -146,8 +193,7 @@ func (t *TopologyTree) migrate(path string) error {
 func (t *TopologyTree) Close() { t.form.Close() }
 
 func (t *TopologyTree) Edges() map[string]string {
-	snap, _ := t.form.Snapshot()
-	return edgesOf(snap)
+	return t.edges().under
 }
 
 func edgesOf(snap form.Snapshot) map[string]string {
@@ -197,30 +243,15 @@ func (t *TopologyTree) parentVia(over map[string]string) func(string) (string, b
 }
 
 func (t *TopologyTree) Children(id string) []string {
-	parentOf := t.parentVia(t.Edges())
-	var out []string
-	for _, n := range t.topo.Nodes() {
-		if p, ok := parentOf(n); ok && p == id && n != id {
-			out = append(out, n)
-		}
-	}
-	sort.Strings(out)
-	return out
+	return slices.Clone(t.index().children[id])
 }
 
 func (t *TopologyTree) DeleteSet(id string) []string {
-	kids := topo.ChildIndex(t.topo, t.parentVia(t.Edges()))
-	return topo.DescendantClosure(kids, id)
+	return topo.DescendantClosure(t.index().children, id)
 }
 
 func (t *TopologyTree) Normalized() bool {
-	for id := range t.Edges() {
-		if t.freeOfAncestry(id) {
-			continue
-		}
-		return false
-	}
-	return true
+	return t.index().normalized
 }
 
 func (t *TopologyTree) freeOfAncestry(id string) bool {

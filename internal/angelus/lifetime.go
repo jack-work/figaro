@@ -25,6 +25,7 @@ var (
 
 type ttlKeeper interface {
 	TTLDue(nowMS int64) []store.TTLEntry
+	TTLEntryOf(id string) (store.TTLEntry, bool)
 	TTLForget(ids ...string)
 	DeleteSet(id string) []string
 }
@@ -78,27 +79,18 @@ func (a *Angelus) reapOne(id string) error {
 		return nil
 	}
 	now := time.Now()
-	for _, g := range a.reapedGroups() {
-		if g.root == id {
-			if !a.pastGrace(g, now) {
-				return nil
-			}
-			return a.purge(keeper, g)
+	if g, reaped := a.reapedGroupOf(id); reaped {
+		if !a.pastGrace(g, now) {
+			return nil
 		}
+		return a.purge(keeper, g)
 	}
 	return a.expire(keeper, id, now)
 }
 
 func (a *Angelus) expire(keeper ttlKeeper, id string, now time.Time) error {
-	var e store.TTLEntry
-	found := false
-	for _, d := range keeper.TTLDue(now.UnixMilli()) {
-		if d.ID == id {
-			e, found = d, true
-			break
-		}
-	}
-	if !found || e.ReapedAtMS > 0 {
+	e, found := keeper.TTLEntryOf(id)
+	if !found || !e.Due(now.UnixMilli()) || e.ReapedAtMS > 0 {
 		return nil
 	}
 	if !e.Expired(now.UnixMilli()) {

@@ -79,11 +79,10 @@ func (e *hierarchyEngine) DrawnChildren(id string) []string {
 }
 
 func (e *hierarchyEngine) Overrides() map[string]string {
-	out := map[string]string{}
-	if e.s().tree != nil {
-		maps.Copy(out, e.s().tree.Edges())
+	if e.s().tree == nil {
+		return nil
 	}
-	return out
+	return e.s().tree.Edges()
 }
 
 func (e *hierarchyEngine) DeleteSet(id string) []string {

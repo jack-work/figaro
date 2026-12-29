@@ -1255,8 +1255,8 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if !req.Recursive && len(expect) > 1 {
 		expect = nil
 	}
-	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group, checked.Delete) {
-		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group, checked.Delete)
+	if group, reaped := h.angelus.reapedGroupOf(req.FigaroID); reaped && !sameMembers(group.nodes, checked.Delete) {
+		return nil, fmt.Errorf("%w: %s was reaped with %v, and a delete of it now takes %v; nothing was purged", store.ErrDeleteSetChanged, req.FigaroID, group.nodes, checked.Delete)
 	}
 	if req.IfVersion != 0 {
 		v, err := h.angelus.Backend.FormVersion(req.FigaroID)

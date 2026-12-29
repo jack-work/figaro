@@ -472,7 +472,9 @@ func (b *XwalBackend) seedLifetimesLocked() {
 	if b.ttl != nil {
 		return
 	}
-	b.ttl, b.reaped, b.buried = scanLifetimes(b.root)
+	var reaped map[string]ReapedEntry
+	b.ttl, reaped, b.buried = scanLifetimes(b.root)
+	b.seedReapedLocked(reaped)
 	if len(b.buried) > 0 {
 		b.buriedState.Store(buriedSome)
 	} else {
@@ -496,13 +498,24 @@ func (b *XwalBackend) TTLEntries() []TTLEntry {
 }
 
 func (b *XwalBackend) TTLDue(nowMS int64) []TTLEntry {
+	b.ttlMu.Lock()
+	defer b.ttlMu.Unlock()
+	b.seedLifetimesLocked()
 	var due []TTLEntry
-	for _, e := range b.TTLEntries() {
+	for _, e := range b.ttl {
 		if e.Due(nowMS) {
 			due = append(due, e)
 		}
 	}
 	return due
+}
+
+func (b *XwalBackend) TTLEntryOf(id string) (TTLEntry, bool) {
+	b.ttlMu.Lock()
+	defer b.ttlMu.Unlock()
+	b.seedLifetimesLocked()
+	e, ok := b.ttl[id]
+	return e, ok
 }
 
 func (b *XwalBackend) TTLForget(ids ...string) {

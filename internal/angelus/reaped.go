@@ -13,6 +13,7 @@ import (
 
 type reapedKeeper interface {
 	Reaped() []store.ReapedEntry
+	ReapedUnder(root string) []store.ReapedEntry
 	ApplyFormPrivileged(id string, patch form.Patch) (uint64, error)
 	SubmitFormPrivileged(id string, patch form.Patch) (func() (uint64, error), error)
 }
@@ -125,13 +126,16 @@ func (a *Angelus) reapedGroups() []reapedGroup {
 	return groupReaped(rk.Reaped())
 }
 
-func (a *Angelus) reapedGroupOf(root string) ([]string, bool) {
-	for _, g := range a.reapedGroups() {
-		if g.root == root {
-			return g.nodes, true
-		}
+func (a *Angelus) reapedGroupOf(root string) (reapedGroup, bool) {
+	rk, ok := a.Backend.(reapedKeeper)
+	if !ok {
+		return reapedGroup{}, false
 	}
-	return nil, false
+	groups := groupReaped(rk.ReapedUnder(root))
+	if len(groups) == 0 {
+		return reapedGroup{}, false
+	}
+	return groups[0], true
 }
 
 func (a *Angelus) mayBePastGrace(g reapedGroup, now time.Time) bool {

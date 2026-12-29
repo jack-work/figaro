@@ -884,7 +884,7 @@ func (h *Hierarchy) deriveArrange(parents map[string]string, restore []string, s
 	sort.Strings(ids)
 	o := newOverlay(h.eng)
 	trees := map[string]Tree{}
-	over := h.eng.Overrides()
+	over := maps.Clone(h.eng.Overrides())
 	for _, id := range restore {
 		up, _ := h.eng.Stored(id)
 		o.set(id, up)

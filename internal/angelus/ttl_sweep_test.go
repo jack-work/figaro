@@ -27,7 +27,15 @@ type ttlFakeBackend struct {
 }
 
 func (f *ttlFakeBackend) TTLDue(int64) []store.TTLEntry { return f.due }
-func (f *ttlFakeBackend) TTLForget(ids ...string)       { f.forgotten = append(f.forgotten, ids...) }
+func (f *ttlFakeBackend) TTLEntryOf(id string) (store.TTLEntry, bool) {
+	for _, e := range f.due {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return store.TTLEntry{}, false
+}
+func (f *ttlFakeBackend) TTLForget(ids ...string) { f.forgotten = append(f.forgotten, ids...) }
 func (f *ttlFakeBackend) DeleteSet(id string) []string {
 	return append([]string{id}, f.subtree[id]...)
 }

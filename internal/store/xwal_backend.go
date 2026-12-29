@@ -72,10 +72,13 @@ type XwalBackend struct {
 	// ttl holds only nodes carrying system.ttl; nil until the first read seeds
 	// it from the sidecars. Its own lock: the sweep reads it on a ticker and
 	// must not queue behind a cold node open holding b.mu.
-	ttlMu    sync.Mutex
-	ttl      map[string]TTLEntry
-	access   map[string]int64
-	reaped   map[string]ReapedEntry
+	ttlMu  sync.Mutex
+	ttl    map[string]TTLEntry
+	access map[string]int64
+	reaped map[string]ReapedEntry
+
+	reapedUnder map[string]map[string]bool
+
 	buried   map[string]bool
 	onReaped []func()
 	encoders translatorEncoders
