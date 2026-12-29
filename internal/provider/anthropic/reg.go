@@ -27,9 +27,6 @@ func init() {
 
 func buildFromContext(ctx provider.BuildContext) (provider.Provider, error) {
 	knobs := ctx.Knobs
-	if knobs.MaxTokens == 0 {
-		knobs.MaxTokens = 8192
-	}
 	reg := provider.Lookup("anthropic")
 	if knobs.Model == "" && reg != nil {
 		knobs.Model = reg.DefaultModel

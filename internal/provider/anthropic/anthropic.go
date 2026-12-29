@@ -802,12 +802,18 @@ func (a *Anthropic) projectMessagesWithLTs(perMessage [][]json.RawMessage, lts [
 	return req, nil
 }
 
+const (
+	answerTokens            = 8192
+	thinkingAndAnswerTokens = 32000
+)
+
 func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, tools []provider.Tool, maxTokens int, oauth bool, model string) (nativeRequest, provider.RowSeq, error) {
 	if maxTokens == 0 {
 		maxTokens = a.MaxTokens
 	}
-	if maxTokens == 0 {
-		maxTokens = 8192
+	chosen := maxTokens > 0
+	if !chosen {
+		maxTokens = answerTokens
 	}
 	req := nativeRequest{
 		Model: model, MaxTokens: maxTokens, Stream: true,
@@ -834,6 +840,9 @@ func (a *Anthropic) projectRequest(src provider.RowSeq, snapshot form.Snapshot, 
 	}
 	rows = markRowsSeq(rows, tailMark, messageTags(snapshot, a.route().Caps))
 	applyThinking(&req, snapshot, shape, inBand)
+	if !chosen && req.Thinking != nil && req.Thinking.Type == thinkingAdaptive {
+		req.MaxTokens = thinkingAndAnswerTokens
+	}
 	return req, rows, nil
 }
 
