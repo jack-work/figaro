@@ -139,8 +139,10 @@ func runDoctorSchema() error {
 		switch {
 		case disk > known:
 			note = "  ← written by a newer figaro; this build refuses to open it"
-		case disk < known:
+		case disk < store.OldestImportableGeneration:
 			note = "  ← stamped on next open"
+		case disk < known:
+			note = "  ← raised by the first merge of form history"
 		}
 		fmt.Fprintf(stdout, "%-20s disk=%-4d binary=%-4d%s\n", "store-version", disk, known, note)
 	}

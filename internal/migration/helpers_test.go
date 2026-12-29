@@ -41,7 +41,7 @@ func generation(t testing.TB, root string) int {
 func requireMigrated(t testing.TB, state string) {
 	t.Helper()
 	d := dirs{state}
-	if g, want := generation(t, d.live()), store.KnownStoreGeneration(); g != want {
+	if g, want := generation(t, d.live()), store.OldestImportableGeneration; g != want {
 		t.Fatalf("arias is generation %d, want %d", g, want)
 	}
 	for _, p := range []string{d.next(), d.swap(), d.record(), filepath.Join(d.live(), idName)} {

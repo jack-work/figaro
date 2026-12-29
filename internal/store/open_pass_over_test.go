@@ -211,7 +211,7 @@ func TestTheUpgradeOpensOverOneDamagedFigaroOrForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer b.Close()
-			if f, _ := readSchema(dir); !f.LibrettosOut || !f.Inherited || f.StoreVersion != storeVersion {
+			if f, _ := readSchema(dir); !f.LibrettosOut || !f.Inherited || f.StoreVersion != foldedGeneration {
 				t.Fatalf("the open did not record its steps: %+v", f)
 			}
 			if _, err := b.FormState(w); (err != nil) != tc.closed {

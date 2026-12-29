@@ -162,8 +162,8 @@ func TestSchemaWrittenOnFirstOpen(t *testing.T) {
 			t.Errorf("schema[%q] = %d, want %d", key, got.Channels[key], want.version)
 		}
 	}
-	if got.StoreVersion != storeVersion {
-		t.Errorf("store-version = %d, want %d", got.StoreVersion, storeVersion)
+	if got.StoreVersion != foldedGeneration {
+		t.Errorf("store-version = %d, want %d", got.StoreVersion, foldedGeneration)
 	}
 }
 
@@ -207,7 +207,7 @@ func TestStoreGenerationIsStampedAndGated(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Close()
-	if disk, known, err := StoreGeneration(dir); err != nil || disk != storeVersion || known != storeVersion {
+	if disk, known, err := StoreGeneration(dir); err != nil || disk != foldedGeneration || known != storeVersion {
 		t.Fatalf("generation on disk %d / known %d (err %v)", disk, known, err)
 	}
 

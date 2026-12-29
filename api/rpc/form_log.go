@@ -19,6 +19,7 @@ type FormLogResponse struct {
 
 type FormLogRecord struct {
 	Version uint64        `json:"version"`
+	Merged  uint64        `json:"merged,omitempty"`
 	At      string        `json:"at,omitempty"`
 	By      FormLogWriter `json:"by"`
 	Patch   FormPatch     `json:"patch"`

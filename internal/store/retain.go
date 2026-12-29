@@ -156,14 +156,14 @@ func (b *XwalBackend) firstRecordSince(key string, cutoff time.Time) (uint64, bo
 	lo, hi := first, last+1
 	for lo < hi {
 		mid := lo + (hi-lo)/2
-		rec, err := xw.ReadAt(chanForm, mid)
+		rec, err := xw.RunAt(chanForm, mid)
 		if err != nil {
 			return 0, false
 		}
 		if rec.TS != 0 && rec.TS >= ms {
-			hi = mid
+			hi = min(mid, rec.First)
 		} else {
-			lo = mid + 1
+			lo = rec.ChannelLT + 1
 		}
 	}
 	return lo, true

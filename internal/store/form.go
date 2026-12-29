@@ -21,6 +21,7 @@ import (
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/models"
 	"github.com/jack-work/figaro/figwal/disk"
+	"github.com/jack-work/figaro/figwal/xwal"
 	"github.com/jack-work/figaro/internal/actor"
 	"github.com/jack-work/figaro/internal/formguard"
 	figOtel "github.com/jack-work/figaro/internal/otel"
@@ -121,6 +122,27 @@ type formRecord struct {
 	Seq       uint64   `json:"seq,omitempty"`
 	Aria      string   `json:"aria,omitempty"`
 	Roles     []string `json:"roles,omitempty"`
+
+	Seqs map[string]uint64 `json:"seqs,omitempty"`
+}
+
+func (r formRecord) raise(seqs map[string]uint64) map[string]uint64 {
+	raise := func(k string, seq uint64) {
+		if seq <= seqs[k] {
+			return
+		}
+		if seqs == nil {
+			seqs = map[string]uint64{}
+		}
+		seqs[k] = seq
+	}
+	if r.Seq > 0 {
+		raise(r.origin().key(), r.Seq)
+	}
+	for k, seq := range r.Seqs {
+		raise(k, seq)
+	}
+	return seqs
 }
 
 func (r formRecord) origin() Origin {
@@ -225,15 +247,13 @@ func openFormFrom(log FormLog, st *formState, from uint64) (*Form, error) {
 			return err
 		}
 		p := rec.Patch
-		if k := rec.origin().key(); rec.Seq > 0 && rec.Seq > st.seqs[k] {
-			if st.seqs == nil {
-				st.seqs = map[string]uint64{}
-			}
-			st.seqs[k] = rec.Seq
-		}
+		st.seqs = rec.raise(st.seqs)
 		st.snap = st.snap.Apply(p)
+		merged := index > st.version+1
 		st.version = index
-		if !p.IsIdentity() {
+		if merged {
+			st.patches, st.windowBytes, st.trimmed = nil, 0, index
+		} else if !p.IsIdentity() {
 			st.windowBytes += int64(p.ApproxBytes())
 			st.patches, st.trimmed, st.windowBytes = trimPatches(
 				append(st.patches, VersionedPatch{Version: index, Patch: p}), st.trimmed, st.windowBytes)
@@ -1363,7 +1383,9 @@ func (l *xwalFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) er
 		if floor := xw.ChannelFloor(chanForm); floor > l.base {
 			return errors.Join(fmt.Errorf("%w, and the records up to %d are gone: %w", errFormStartLost, floor, disk.ErrCompacted), l.baseErr)
 		}
-		from = l.base + 1
+		return xw.RangeRuns(chanForm, max(first, l.base+1), last, func(r xwal.RecordRun) error {
+			return fn(r.ChannelLT, r.Payload)
+		})
 	}
 	if from > first {
 		first = from

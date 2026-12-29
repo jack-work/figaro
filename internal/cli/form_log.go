@@ -99,9 +99,13 @@ func formLogLines(r rpc.FormLogRecord) []string {
 			}
 		}
 	}
+	version := fmt.Sprintf("v%d", r.Version)
+	if r.Merged > 1 {
+		version = fmt.Sprintf("v%d..v%d", r.Version-r.Merged+1, r.Version)
+	}
 	var out []string
 	for _, e := range form.Patch(r.Patch).Entries() {
-		out = append(out, fmt.Sprintf("v%d  %s  %s  %s  %s -> %s", r.Version, at, by, e.Key, rawOrNone(e.Old), rawOrNone(e.New)))
+		out = append(out, fmt.Sprintf("%s  %s  %s  %s  %s -> %s", version, at, by, e.Key, rawOrNone(e.Old), rawOrNone(e.New)))
 	}
 	return out
 }
