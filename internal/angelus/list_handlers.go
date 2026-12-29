@@ -147,6 +147,7 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 	}
 
 	if req.Global {
+		reapedAt := h.angelus.reapedTimes()
 		for _, n := range nodeList {
 			if n.Kind == conversationKind {
 				continue
@@ -159,6 +160,7 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 			if n.Kind == string(store.KindForm) {
 				entry.State = "form"
 				entry.LastActive = h.angelus.Backend.LastTS(n.ID)
+				entry.ReapedAt = reapedAt[n.ID]
 				if l, ok := h.formListing(n.ID); ok {
 					entry.Name, entry.TargetAria = l.Name, l.Target
 					entry.Sandbox = h.heldBoxNamed(l.Sandbox)
@@ -213,6 +215,16 @@ func (h *handlers) listing(ctx context.Context, req rpc.ListRequest, scope listS
 		result = unreaped(result)
 	}
 	return rpc.ListResponse{Figaros: result, NextBefore: nextBefore, Refused: refused.count, RefusedWhy: refused.why}, nil
+}
+
+func (a *Angelus) reapedTimes() map[string]int64 {
+	out := map[string]int64{}
+	if index, ok := a.Backend.(interface{ Reaped() []store.ReapedEntry }); ok {
+		for _, e := range index.Reaped() {
+			out[e.ID] = e.AtMS
+		}
+	}
+	return out
 }
 
 type buriedAsker interface {
