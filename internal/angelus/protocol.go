@@ -424,11 +424,10 @@ type handlers struct {
 	cappedMu sync.Mutex
 	capped   map[string]time.Time
 
-	reapedForm         *store.Form
+	reaped             reapedCatalog
 	troupeForm         *store.Form
 	nav                *primitive.Sessions[navstack.History]
 	navForms           navForms
-	reapedMu           sync.Mutex
 	succ               *successions
 	successionCastHook func(role string) error
 	studyPendingIndex  *store.Form

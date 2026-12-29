@@ -137,6 +137,5 @@ func (h *handlers) restoreGroup(ctx context.Context, group reapedGroup, keep boo
 		}
 		resp.Restored = append(resp.Restored, id)
 	}
-	h.refreshReapedForm()
 	return resp, nil
 }
