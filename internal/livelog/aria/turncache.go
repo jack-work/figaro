@@ -174,6 +174,7 @@ func (c *TurnCache) seed(turns []Turn) {
 	tail := turns[len(turns)-1]
 	c.tail = &tail
 
+	base := c.ownBase()
 	target := c.cache.RunTargetBytes()
 	var batch []Turn
 	bytes := 0
@@ -183,7 +184,7 @@ func (c *TurnCache) seed(turns []Turn) {
 		if len(batch) == 0 {
 			return
 		}
-		c.put(from, to, batch)
+		c.put(base, from, to, batch)
 		batch, bytes, from, open = nil, 0, to, false
 	}
 	for i, t := range turns[:len(turns)-1] {
@@ -209,8 +210,7 @@ func (c *TurnCache) seed(turns []Turn) {
 	}
 }
 
-func (c *TurnCache) put(from, to uint64, turns []Turn) {
-	base := c.ownBase()
+func (c *TurnCache) put(base, from, to uint64, turns []Turn) {
 	for len(turns) > 0 && coordOf(turns[0]) < base {
 		turns = turns[1:]
 		if len(turns) > 0 {
@@ -247,7 +247,7 @@ func (c *TurnCache) flushTail() {
 		c.putPinned(t)
 		return
 	}
-	c.put(c.keys[i].lo-1, c.keys[i].lo, []Turn{t})
+	c.put(c.ownBase(), c.keys[i].lo-1, c.keys[i].lo, []Turn{t})
 }
 
 func (c *TurnCache) Slice(lo, hi int) []Turn {
