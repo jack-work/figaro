@@ -45,7 +45,7 @@ func (h *handlers) reroute(ctx context.Context, params json.RawMessage) (any, er
 		return nil, err
 	}
 	owner := authz.WithSubject(inProcess(context.Background()), jkauthz.Subject{Principal: h.angelus.owner()})
-	return h.ariaMethod(rpc.MethodSet)(owner, setParams)
+	return h.ariaMethod(rpc.MethodSet)(authz.WithWriter(owner, authz.FigaroOf(ctx)), setParams)
 }
 
 func (h *handlers) refuseRerouteBy(ctx context.Context, id string) error {
@@ -58,9 +58,17 @@ func (h *handlers) refuseRerouteBy(ctx context.Context, id string) error {
 		}
 		return fmt.Errorf("reroute: only the owner, or a figaro holding whole set on %s, moves its route", id)
 	}
-	return h.figaroGrant(ctx, rpc.VerbSet, authz.Aria(id), func(v authz.FigaroView, s jkauthz.Subject) bool {
+	if err := h.figaroGrant(ctx, rpc.VerbSet, authz.Aria(id), func(v authz.FigaroView, s jkauthz.Subject) bool {
 		return v.AllowWhole(s, rpc.VerbSet, authz.Aria(id))
-	}, "holds only keyed set there, and a reroute writes the owner-held route")
+	}, "holds only keyed set there, and a reroute writes the owner-held route"); err != nil {
+		return err
+	}
+	if slices.Contains(h.ancestorsOf(lineage{of: id, self: true}), authz.FigaroOf(ctx)) {
+		return nil
+	}
+	return h.figaroGrant(ctx, rpc.VerbSet, authz.Aria(id), func(v authz.FigaroView, _ jkauthz.Subject) bool {
+		return v.Written()
+	}, "is neither the figaro itself nor its ancestor, and no written set grant reaches it, so it may not move its route")
 }
 
 func (h *handlers) dressRoute(outfits []string, pins *rpc.FormPatch) (form.Patch, error) {

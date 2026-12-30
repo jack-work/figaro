@@ -157,7 +157,7 @@ func TestTheOwnersRerouteStillLandsItsLeafPins(t *testing.T) {
 func TestAWholeSetFigaroStillPinsAModel(t *testing.T) {
 	r := newReroutePinsRig(t)
 	target := r.born(map[string]any{"system.ttl": "24h", form.ScopesKey: []string{"read:aria:self"}, form.OutfitGrantsKey: []string{"mock"}})
-	x := r.born(nil)
+	x := r.born(map[string]any{form.ScopesKey: []string{"set:aria:" + target, "read:aria:" + target}})
 	before := r.held(target)
 	for _, raw := range []string{
 		`{"object":{"Update":{"system":{"object":{"Set":{"model":"leaf"}}}}}}`,
