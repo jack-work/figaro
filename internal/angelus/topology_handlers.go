@@ -1235,14 +1235,7 @@ func (h *handlers) kill(ctx context.Context, params json.RawMessage) (interface{
 	if h.afterKillCheck != nil {
 		h.afterKillCheck()
 	}
-	grace := time.Duration(req.GraceMS) * time.Millisecond
-	if box, ok := h.config.BoxPurgeGrace(h.angelus.sandboxOf(req.FigaroID)); ok {
-		if grace <= 0 || grace > box {
-			grace = box
-		}
-	} else if grace <= 0 {
-		grace = h.config.KillGrace()
-	}
+	grace := h.killGrace(req.FigaroID, time.Duration(req.GraceMS)*time.Millisecond)
 	if !req.Now && grace > 0 {
 		if until, ok, err := h.reapKilled(ctx, by, req.FigaroID, req.Recursive, req.KeepChildren, time.Now().Add(grace), checked.Delete); ok || err != nil {
 			if err != nil {

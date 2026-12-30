@@ -199,7 +199,11 @@ func (a *Angelus) take(keeper ttlKeeper, e store.TTLEntry, taken []string) error
 	if err := a.scanForRoleIn(taken, e.ID); err != nil {
 		return err
 	}
-	if g, capped := a.purgeGraceIn(a.sandboxOf(e.ID)); g > 0 || !capped {
+	g, capped, err := a.purgeGraceOf(e.ID)
+	if err != nil {
+		return err
+	}
+	if g > 0 || !capped {
 		var d softDeletion
 		_, err := a.topology().Under(sweepingAt(context.Background(), time.Now()), hierarchy.System,
 			hierarchy.Plan{Op: hierarchy.Reap, Node: e.ID, Delete: taken},
@@ -221,31 +225,38 @@ func (a *Angelus) take(keeper ttlKeeper, e store.TTLEntry, taken []string) error
 }
 
 func (a *Angelus) otherSandboxIn(taken []string, self string) string {
-	own := a.sandboxOf(self)
+	own, _ := a.placement(self)
 	for _, id := range taken {
-		if id != self && a.sandboxOf(id) != own {
+		if zone, _ := a.placement(id); zone != own {
 			return id
 		}
 	}
 	return ""
 }
 
-func (a *Angelus) purgeGraceIn(sandbox string) (time.Duration, bool) {
-	if d, ok := a.Settings.BoxPurgeGrace(sandbox); ok {
-		return d, true
+func (a *Angelus) purgeGraceOf(id string) (grace time.Duration, capped bool, err error) {
+	if _, any := a.Settings.ShortestBoxPurgeGrace(); any {
+		box, err := a.readSandbox(id)
+		if err != nil {
+			return 0, false, fmt.Errorf("the box of %s cannot be read, so nobody knows its purge grace: %w", id, err)
+		}
+		if d, ok := a.Settings.BoxPurgeGrace(box); ok {
+			return d, true, nil
+		}
 	}
-	return a.Settings.ReapedAgeCap()
+	grace, capped = a.Settings.ReapedAgeCap()
+	return grace, capped, nil
 }
 
-func (a *Angelus) sandboxOf(id string) string {
+func (a *Angelus) readSandbox(id string) (string, error) {
 	snap, err := a.Backend.FormState(id)
 	if err != nil {
-		return "local"
+		return "", err
 	}
 	if s := snap.Lookup("system.sandbox"); s != nil && *s != "" {
-		return *s
+		return *s, nil
 	}
-	return "local"
+	return "local", nil
 }
 
 func (a *Angelus) heldIn(taken []string, self string, bound map[string][]int, roles roleSet, def time.Duration, now time.Time) (string, string) {

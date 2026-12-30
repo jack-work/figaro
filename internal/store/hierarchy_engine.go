@@ -109,10 +109,10 @@ func (e *hierarchyEngine) StorageOrphans(id string) []string {
 
 func (e *hierarchyEngine) Placement(id string) (string, int64) {
 	zone := "local"
-	if snap, err := e.b.FormState(id); err == nil {
-		if v := snap.Lookup("system.sandbox"); v != nil && *v != "" {
-			zone = *v
-		}
+	if snap, err := e.b.FormState(id); err != nil {
+		zone = hierarchy.UnreadZone(id)
+	} else if v := snap.Lookup("system.sandbox"); v != nil && *v != "" {
+		zone = *v
 	}
 	return zone, e.b.deadlineOf(id)
 }

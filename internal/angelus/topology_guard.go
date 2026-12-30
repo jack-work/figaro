@@ -310,7 +310,10 @@ func (a *Angelus) isReapedRoot(id string) bool {
 }
 
 func (a *Angelus) placement(id string) (string, int64) {
-	zone := a.sandboxOf(id)
+	zone, err := a.readSandbox(id)
+	if err != nil {
+		zone = hierarchy.UnreadZone(id)
+	}
 	keeper, ok := a.Backend.(ttlKeeper)
 	if !ok {
 		return zone, 0

@@ -90,10 +90,12 @@ func (a *Angelus) reapedCapOf(g reapedGroup) (time.Duration, bool) {
 	if g.killed() {
 		return 0, true
 	}
-	if _, any := a.Settings.ShortestBoxPurgeGrace(); !any {
-		return a.Settings.ReapedAgeCap()
+	grace, capped, err := a.purgeGraceOf(g.root)
+	if err != nil {
+		slog.Warn("a reaped node is kept", "node", g.root, "err", err)
+		return 0, false
 	}
-	return a.purgeGraceIn(a.sandboxOf(g.root))
+	return grace, capped
 }
 
 func groupReaped(entries []store.ReapedEntry) []reapedGroup {

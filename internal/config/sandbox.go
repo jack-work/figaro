@@ -72,6 +72,15 @@ func (l *Loaded) ShortestBoxPurgeGrace() (time.Duration, bool) {
 	return least, found
 }
 
+func (l *Loaded) LongestBoxPurgeGrace() time.Duration {
+	var most time.Duration
+	for _, name := range append(sortedKeys(l.cfg().Sandbox.Boxes), l.LeasedBoxes()...) {
+		d, _ := l.BoxPurgeGrace(name)
+		most = max(most, d)
+	}
+	return most
+}
+
 func (l *Loaded) BoxEndpoints() map[string]string {
 	out := map[string]string{}
 	for name, b := range l.cfg().Sandbox.Boxes {

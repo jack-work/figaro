@@ -1179,6 +1179,8 @@ func (m Move) Fits(placement func(string) (string, int64)) bool {
 	return uz == zone && outlasts(ud, deadline)
 }
 
+func UnreadZone(id string) string { return "unread " + id }
+
 func EndsByDisuse(deadline int64) int64 { return -deadline }
 
 func outlasts(place, stay int64) bool {

@@ -163,7 +163,14 @@ func (w gcWorld) Reap(root string, expect []string, stamp string) error {
 }
 
 func (h *handlers) killGrace(id string, asked time.Duration) time.Duration {
-	if box, ok := h.config.BoxPurgeGrace(h.angelus.sandboxOf(id)); ok {
+	name, err := h.angelus.readSandbox(id)
+	if err != nil {
+		if asked > 0 {
+			return asked
+		}
+		return max(h.config.KillGrace(), h.config.LongestBoxPurgeGrace())
+	}
+	if box, ok := h.config.BoxPurgeGrace(name); ok {
 		if asked <= 0 || asked > box {
 			return box
 		}
