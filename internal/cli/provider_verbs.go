@@ -222,8 +222,18 @@ func signIn(ctx context.Context, loaded *config.Loaded, name string, reg *provid
 	if err != nil {
 		return err
 	}
+	if err := bindSignIn(loaded, name, reg); err != nil {
+		return err
+	}
 	relistProvider(name)
 	return nil
+}
+
+func bindSignIn(loaded *config.Loaded, name string, reg *providerPkg.Registration) error {
+	if !boot.ConsultsHushOAuth(loaded, reg) {
+		return nil
+	}
+	return boot.BindSignIn(loaded, name)
 }
 
 func relistProvider(name string) {

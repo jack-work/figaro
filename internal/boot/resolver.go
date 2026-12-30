@@ -43,16 +43,16 @@ func buildResolver(loaded *config.Loaded, providerName string) (auth.TokenResolv
 	}
 	reg := providerPkg.Lookup(providerName)
 	if exchanges(loaded, reg) {
-		return &exchangeResolver{loaded: loaded, reg: reg, name: providerName}, nil
+		return &exchangeResolver{loaded: loaded, reg: reg, name: providerName, address: addressed(loaded, providerName, nil)}, nil
 	}
 
 	pf := &providerAuthFile{loaded: loaded, name: providerName}
 	strategies := append(EnvironmentStrategies(reg), fileStrategies(pf)...)
 	strategies = append(strategies, storedKey(pf)...)
 	if reg != nil && reg.HasOAuth {
-		strategies = append(strategies, &hushStrategy{build: func(c *hush.Client) auth.CredentialStrategy {
+		strategies = append(strategies, addressed(loaded, providerName, &hushStrategy{build: func(c *hush.Client) auth.CredentialStrategy {
 			return &auth.OAuth{Hush: c, Name: providerName}
-		}})
+		}}))
 	}
 	return &auth.Aggregate{Strategies: strategies, Unsigned: func() error { return notSignedIn(loaded, providerName) }}, nil
 }
@@ -156,6 +156,8 @@ type exchangeResolver struct {
 	reg    *providerPkg.Registration
 	name   string
 
+	address *addressedSignIn
+
 	mu    sync.Mutex
 	oauth *auth.OAuth
 }
@@ -188,6 +190,9 @@ func (e *exchangeResolver) Resolve() (string, error) {
 	}
 	if !ok {
 		return "", notSignedIn(e.loaded, e.name)
+	}
+	if err := e.address.check(); err != nil {
+		return "", err
 	}
 	return tok, nil
 }
