@@ -73,7 +73,17 @@ func (d *Dialer) untrack(l *Link) {
 	d.mu.Unlock()
 }
 
-const defaultDialTimeout = 10 * time.Second
+const (
+	defaultDialTimeout = 10 * time.Second
+	linkSilence        = 20 * time.Second
+)
+
+func linkDialer() *net.Dialer {
+	return &net.Dialer{
+		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: linkSilence / 4, Interval: linkSilence / 4, Count: 3},
+		Control:         endsWhenUnanswered(linkSilence),
+	}
+}
 
 type Link struct {
 	node     string
@@ -104,7 +114,7 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	conn, err := (&tls.Dialer{Config: m.tls}).DialContext(ctx, "tcp", m.Address)
+	conn, err := (&tls.Dialer{NetDialer: linkDialer(), Config: m.tls}).DialContext(ctx, "tcp", m.Address)
 	if err != nil {
 		return nil, unreachable(err)
 	}
