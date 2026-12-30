@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/jack-work/figaro/api/command"
 	"github.com/jack-work/figaro/internal/cmdkit"
@@ -55,7 +56,14 @@ func actionCountArg(a *keyAction, args []string) (int, error) {
 	return n, nil
 }
 
+var jumpsToASender = map[string]int{"typed-next": 1, "typed-prev": -1}
+
 func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
+	dir, named := jumpsToASender[a.name]
+	sender := strings.Join(args, " ")
+	if named {
+		args = nil
+	}
 	n, err := actionCountArg(a, args)
 	if err != nil {
 		in.noteErr(err.Error())
@@ -79,6 +87,10 @@ func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
 		return
 	}
 	in.mu.Unlock()
+	if named {
+		in.travelKey(dir, func(delta int) { in.jumpTypedBy(sender, delta) })
+		return
+	}
 	impl.input(in, keyEvent{mode: mode})
 }
 

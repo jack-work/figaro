@@ -142,6 +142,22 @@ M-e = ":toggle system.methods.enabled"
 			}
 		},
 	},
+	{
+		title: "b k and b j go to the messages under the figaro's duke-title. Name a sender and they go to\n" +
+			"# that one: a title as it stands over a message, or a figaro's handle.",
+		toml: `[bind.boss]
+k = ":typed-prev Ada"
+j = ":typed-next Ada"
+`,
+		check: func(t *testing.T) {
+			for k, want := range map[byte]string{'k': ":typed-prev Ada", 'j': ":typed-next Ada"} {
+				bd := prefixBinding("boss", modeTranscript, keyEvent{b: k})
+				if bd == nil || bd.action != want {
+					t.Errorf("b %c reaches %+v, want %s", k, bd, want)
+				}
+			}
+		},
+	},
 }
 
 func renderKeyExample() string {

@@ -16,6 +16,7 @@ const (
 
 type transcript struct {
 	dukeTitle string
+	typedBy   string
 
 	out    io.Writer
 	view   ldrender.NodeView

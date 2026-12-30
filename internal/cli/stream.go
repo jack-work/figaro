@@ -985,8 +985,10 @@ func inputTypedPrev(in *interactiveInput, _ keyEvent) keyVerdict {
 	return in.travelKey(-1, in.jumpTyped)
 }
 
-func (in *interactiveInput) jumpTyped(delta int) {
-	in.lt.tr.dukeTitle = ""
+func (in *interactiveInput) jumpTyped(delta int) { in.jumpTypedBy("", delta) }
+
+func (in *interactiveInput) jumpTypedBy(sender string, delta int) {
+	in.lt.tr.dukeTitle, in.lt.tr.typedBy = "", sender
 	if in.bound != nil {
 		if title := in.bound.Shown().Lookup(rpc.DukeTitleKey); title != nil {
 			in.lt.tr.dukeTitle = rpc.SanitizeLabel(*title)

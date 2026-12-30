@@ -34,3 +34,9 @@ p = "prefix:panels"
 [bind.user]
 M-s = "sticky"
 M-e = ":toggle system.methods.enabled"
+
+# b k and b j go to the messages under the figaro's duke-title. Name a sender and they go to
+# that one: a title as it stands over a message, or a figaro's handle.
+[bind.boss]
+k = ":typed-prev Ada"
+j = ":typed-next Ada"

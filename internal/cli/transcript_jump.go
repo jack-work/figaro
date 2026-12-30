@@ -20,12 +20,13 @@ type jumpTarget struct {
 	hasNode bool
 	travel  int
 	typed   bool
+	typedBy string
 	at      aria.Anchor
 }
 
 func (tg jumpTarget) String() string {
 	if tg.typed {
-		return typedStep(tg.travel)
+		return typedStep(tg.travel, tg.typedBy)
 	}
 	if tg.travel > 0 {
 		return "the next question"
@@ -64,7 +65,7 @@ func (tg jumpTarget) anchor() aria.Anchor {
 
 func (tg jumpTarget) missing() string {
 	if tg.typed {
-		return noTypedStep(tg.travel)
+		return noTypedStep(tg.travel, tg.typedBy)
 	}
 	if tg.start {
 		return "nothing here to jump to"

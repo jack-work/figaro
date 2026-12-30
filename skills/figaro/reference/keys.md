@@ -211,8 +211,8 @@ your changes applied.
 | `leave` | transcript,pit,visual,list | close the pit; with none open, exit (the turn keeps running) |
 | `question-next` | transcript,pit,list | travel to the next question |
 | `question-prev` | transcript,pit,list | travel to the previous question |
-| `typed-next` | transcript | travel to the next message you typed |
-| `typed-prev` | transcript | travel to the previous message you typed |
+| `typed-next` | transcript | travel to the next message you typed, or the next from the sender named after it |
+| `typed-prev` | transcript | travel to the previous message you typed, or the previous from the sender named after it |
 | `sticky` | transcript,pit,list | pin the question of the turn you are inside |
 | `yank` | incipit,transcript,pit,visual,composer,list | copy the selection, else the aria's name |
 | `yank-id` | incipit,transcript,pit,visual,composer,list | copy the aria's full id |
