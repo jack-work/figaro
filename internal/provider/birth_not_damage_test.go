@@ -28,9 +28,9 @@ func (w warnings) Handle(_ context.Context, r slog.Record) error {
 }
 
 // The record a figaro is born with is not translated on append, so its first
-// prompt gets a row over a record without one. That is every birth and no
-// damage: nobody is warned, and a fork keeps what it inherited. A row missing
-// under more than the newest one is still reported.
+// prompt waits for the catch-up, which writes both rows in order: nothing is
+// repaired or said twice, and a fork keeps what it inherited. A missing row
+// under others is still reported.
 func TestAHealthyBirthIsNotReportedAsDamage(t *testing.T) {
 	var said []string
 	before := slog.Default()
@@ -74,9 +74,6 @@ func TestAHealthyBirthIsNotReportedAsDamage(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		if rowsOf(aria).Len() == 0 {
-			t.Fatal("the prompt got no row on append")
-		}
 		stats, err := CatchUp(CatchUpConfig{Log: ir, Translator: rowsOf(aria), Fingerprint: "f", Provider: "anthropic", Encode: encode})
 		if err != nil {
 			t.Fatal(err)
@@ -86,16 +83,19 @@ func TestAHealthyBirthIsNotReportedAsDamage(t *testing.T) {
 	rowsOf(born(""))
 
 	parent := born("")
-	if stats := turn(parent, "one"); stats.RepairedAt == 0 {
-		t.Fatal("the first prompt stood over no record without a row, so this proves nothing")
+	if stats := turn(parent, "one"); stats.RepairedAt != 0 {
+		t.Fatalf("the first turn repaired its rows at %d", stats.RepairedAt)
 	}
-	turn(parent, "two")
+	encoded = 0
+	if turn(parent, "two"); encoded != 1 {
+		t.Errorf("a prompt over whole rows is encoded %d times, want once, on append", encoded)
+	}
 	inherited := rowsOf(parent).Len()
 	fork := born(parent)
 	encoded = 0
 	stats := turn(fork, "three")
-	if stats.RepairedAt == 0 || encoded != 3 {
-		t.Errorf("the fork's first turn repaired at %d and encoded %d, want its birth and its prompt, the prompt twice", stats.RepairedAt, encoded)
+	if stats.RepairedAt != 0 || encoded != 2 {
+		t.Errorf("the fork's first turn repaired at %d and encoded %d, want no repair, its birth and its prompt", stats.RepairedAt, encoded)
 	}
 	if got := rowsOf(fork).Len(); got != inherited+2 {
 		t.Errorf("the fork has %d rows, want the %d it inherited and 2 of its own", got, inherited)
