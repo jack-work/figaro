@@ -322,8 +322,11 @@ keeps a node whose lifetime is spent; a turn that runs, a bound shell and a role
 still do.
 
 A fork that says nothing about its lifetime is ad hoc: it is born with
-`system.ttl` and `system.keepalive` of two hours (`[memory] fork_idle_minutes`,
-`0` for none), so it goes two hours after its last use. A shorter lifetime of
+`system.ttl` and `system.keepalive` of two hours when a figaro made it
+(`[memory] fork_idle_minutes`), of one day when a person did
+(`own_fork_idle_minutes`; `0` for none), and goes that long after its last use.
+A call that names a figaro (`FIGARO_ARIA`, set in every figaro's tools) is the
+figaro's; one that names none, from the owner, is a person's. A shorter lifetime of
 its parent stands. `-S system.ttl=0`, `-O` with an outfit that names a ttl, or a
 `system.child_policy` that does, decides instead; a succession is no ad hoc
 fork. `figaro reaped restore` brings one back.

@@ -21,6 +21,7 @@ type typedJumpFixture struct {
 		Name  string   `json:"name"`
 		At    string   `json:"at"`
 		Duke  string   `json:"duke"`
+		By    string   `json:"by"`
 		Keys  string   `json:"keys"`
 		Lands []string `json:"lands"`
 		Note  string   `json:"note"`
@@ -60,7 +61,7 @@ func TestTheTypedKeysStopOnlyAtWhatAPersonTyped(t *testing.T) {
 		for _, c := range f.Cases {
 			t.Run(fmt.Sprintf("%s/%d held", c.Name, held), func(t *testing.T) {
 				tr, _ := deepJumpFixture(t, turns, held)
-				tr.dukeTitle = c.Duke
+				tr.dukeTitle, tr.typedBy = c.Duke, c.By
 				settleTypedJump(t, tr, server)
 				if c.At != "" {
 					target, err := parseJumpTarget(c.At)

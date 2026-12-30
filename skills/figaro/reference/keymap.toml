@@ -917,12 +917,12 @@ in.composer = "jump to the top of the draft"
 in.list = "select the first row"
 
 [action.typed-next]
-summary = "travel to the next message you typed"
+summary = "travel to the next message you typed, or the next from the sender named after it"
 with = ["typed-prev"]
 row = "travel to the next / previous message you typed; letters of other figaros are passed over"
 
 [action.typed-prev]
-summary = "travel to the previous message you typed"
+summary = "travel to the previous message you typed, or the previous from the sender named after it"
 
 [action.up]
 summary = "one line up"

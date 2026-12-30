@@ -73,7 +73,7 @@ func TestAForkOfARetiredAriaTakesPrompts(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, meta)
 	require.Zero(t, meta.RetiredAtMS, "the fork inherited its parent's retirement")
-	require.Equal(t, (2 * time.Hour).Milliseconds(), meta.TTLMS, "the fork is not born with the life of an ad hoc one")
+	require.Equal(t, (24 * time.Hour).Milliseconds(), meta.TTLMS, "the fork is not born with the life of an ad hoc one")
 
 	var out rpc.QuaResponse
 	require.NoError(t, dialAria(t, a, child, nil).Call(ctx, rpc.MethodQua, rpc.QuaRequest{Text: "carry on"}, &out))

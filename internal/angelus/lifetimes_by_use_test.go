@@ -19,6 +19,7 @@ type lifetimesByUse struct {
 		Parent    map[string]any `json:"parent"`
 		Patch     map[string]any `json:"patch"`
 		Off       bool           `json:"off"`
+		ByAFigaro bool           `json:"by_a_figaro"`
 		TTL       string         `json:"ttl"`
 		Keepalive string         `json:"keepalive"`
 	} `json:"forks"`
@@ -69,12 +70,18 @@ func TestAnAdHocForkIsBornWithAShortLife(t *testing.T) {
 			hs, b, outfit := fanoutHandlers(t)
 			if c.Off {
 				never := 0
-				hs.h.config.Config.Memory.ForkIdleMinutes = &never
+				hs.h.config.Config.Memory.OwnForkIdleMinutes = &never
 			}
 			parent, _ := b.CreateConversation(outfit)
 			applyKeys(t, b, parent, c.Parent)
 			patch := form.Build(form.Snapshot{}, rawKeys(t, c.Patch), nil)
-			out, err := callFork(t, hs, rpc.ForkRequest{FigaroID: parent, Patch: &patch})
+			req := rpc.ForkRequest{FigaroID: parent, Patch: &patch}
+			out, err := rpc.ForkResponse{}, error(nil)
+			if c.ByAFigaro {
+				out, err = callForkAsFigaro(t, hs, parent, req)
+			} else {
+				out, err = callFork(t, hs, req)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

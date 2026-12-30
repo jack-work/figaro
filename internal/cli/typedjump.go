@@ -4,24 +4,45 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jack-work/figaro/api/handle"
 	"github.com/jack-work/figaro/api/livedoc"
 	"github.com/jack-work/figaro/api/message"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/sdk/aria"
 )
 
-func typedStep(dir int) string {
+func typedStep(dir int, by string) string {
+	if by != "" && dir > 0 {
+		return "the next message from " + by
+	}
+	if by != "" {
+		return "the previous message from " + by
+	}
 	if dir > 0 {
 		return "the next message you typed"
 	}
 	return "the previous message you typed"
 }
 
-func noTypedStep(dir int) string {
+func noTypedStep(dir int, by string) string {
+	if by != "" && dir > 0 {
+		return "nothing from " + by + " below"
+	}
+	if by != "" {
+		return "nothing from " + by + " above"
+	}
 	if dir > 0 {
 		return "you typed nothing below"
 	}
 	return "you typed nothing above"
+}
+
+func (t *transcript) jumpStopsAt(sender string) bool {
+	if t.typedBy == "" {
+		return t.typedByTheDuke(sender)
+	}
+	id := senderAria(sender)
+	return strings.EqualFold(sender, t.typedBy) || id != "" && strings.EqualFold(handle.Words(id, handle.MinWords), t.typedBy)
 }
 
 func (t *transcript) typedByTheDuke(sender string) bool {
@@ -38,11 +59,11 @@ func typedByAPerson(sender string) bool {
 
 func (t *transcript) typedRefs(turn int, from uint64, segments []aria.InquirySegment, nodes []livedoc.Node) []nodeRef {
 	var out []nodeRef
-	if from == 0 && slices.ContainsFunc(segments, func(s aria.InquirySegment) bool { return t.typedByTheDuke(s.Sender) }) {
+	if from == 0 && slices.ContainsFunc(segments, func(s aria.InquirySegment) bool { return t.jumpStopsAt(s.Sender) }) {
 		out = append(out, nodeRef{turn: turn, index: inquiryNode})
 	}
 	for i, n := range nodes {
-		if n.Type == livedoc.NodeSteering && t.typedByTheDuke(n.Sender) {
+		if n.Type == livedoc.NodeSteering && t.jumpStopsAt(n.Sender) {
 			out = append(out, nodeRef{turn: turn, index: int(from) + i})
 		}
 	}
@@ -81,7 +102,7 @@ func (t *transcript) jumpTyped(dir int) {
 		take(*m)
 	}
 	hit, found := nearestRef(refs, origin, dir)
-	target := jumpTarget{travel: dir, typed: true}
+	target := jumpTarget{travel: dir, typed: true, typedBy: t.typedBy}
 	if gap := t.holeBetween(origin, hit, found, dir); gap != nil {
 		target.at = gap.From
 		if dir < 0 {

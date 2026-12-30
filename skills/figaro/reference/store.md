@@ -81,6 +81,37 @@ Key points:
 - **Closed/ceremonial trunks** (the null root and outfits) live in the same
   tree but never append: see [trunks.md](trunks.md).
 
+## Making a large store smaller
+
+`[store]` in `config.toml`, read when the daemon starts:
+
+```toml
+[store]
+merge = "off"             # "dry-run" logs what it would save, "on" merges
+gc = "off"                # "dry-run" logs what it would drop, "on" drops
+request_copies_days = 7   # request copies of figaros idle this long go; 0 keeps them
+```
+
+`merge = "on"` is for a store whose `form/` directory is many times larger
+than what the forms hold today (`du -sh <state>/arias/form`): forms that
+change all day keep every version. Once an hour, and 5 minutes after a start,
+the versions nobody needs are joined into one record: what a figaro was shown,
+fork points, checkpoints and the last versions stay. A form of 161,000
+versions went from 734 MB to 18.
+
+Before you switch it on:
+
+1. **It cannot be undone**, and figaro 0.105 and older cannot open the store
+   afterwards. Copy it first: `figaro doctor snapshot <dir> --arias 0 --max-mb 0`.
+2. Set `merge = "dry-run"`, restart the daemon, and read the line `form merge
+   pass` in `<state>/logs.jsonl` for `bytes_saved`.
+3. Set `merge = "on"` and restart again.
+
+`gc = "on"` drops whole old segments, but nothing newer than the first moment
+of the oldest study of a form, so on a form somebody has always studied it
+frees nothing; the merge does. Which versions are kept, and why:
+[reclamation.md](../contributing/reclamation.md).
+
 ## Entry + payload shape
 
 Every line in an `ir/.../*.jsonl` segment is one figwal record:
