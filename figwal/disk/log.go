@@ -709,6 +709,14 @@ func (l *Log) openActiveLocked(baseIndex uint64) error {
 	if err != nil {
 		return err
 	}
+	if err := l.beginActiveLocked(s, baseIndex); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+func (l *Log) beginActiveLocked(s *segment.Segment, baseIndex uint64) error {
+	var err error
 	if l.opts.OnSegmentOpen != nil {
 		var prevHeader []byte
 		var sealed [][]byte
