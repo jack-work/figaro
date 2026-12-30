@@ -316,24 +316,21 @@ func (t *transcript) resize(w, h int) {
 }
 
 func (t *transcript) viewportAnchor() (sliceKey, int) {
-	if t.follow || t.offset >= len(t.lineKey) {
+	k := t.index.entryAt(t.offset)
+	if t.follow || k < 0 {
 		return 0, 0
 	}
-	key := t.lineKey[t.offset]
-	start := t.offset
-	for start > 0 && t.lineKey[start-1] == key {
-		start--
-	}
-	return key, t.offset - start
+	e := &t.index.entries[k]
+	return e.key, t.offset - entryRowsStart(e)
 }
 
 func (t *transcript) restoreViewportAnchor(key sliceKey, within int) {
 	if key == 0 {
 		return
 	}
-	for i, k := range t.lineKey {
-		if k == key {
-			t.offset = i + within
+	for k := range t.index.entries {
+		if e := &t.index.entries[k]; e.key == key {
+			t.offset = max(entryRowsStart(e)+within, 0)
 			return
 		}
 	}
