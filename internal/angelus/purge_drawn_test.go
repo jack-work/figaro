@@ -188,7 +188,7 @@ func TestTheEndOfItsGraceTakesAReapedGroupWhereverItsNodesStandAndNobodyElse(t *
 		}
 		return made.FigaroID
 	}
-	living, away, under := mint(), mint(), mint()
+	living, away, under, later := mint(), mint(), mint(), mint()
 	draw := func(node, up string) {
 		if err := setTopology(t, d.grantRig, asOwner(), map[string]string{node: up}); err != nil {
 			t.Fatal(err)
@@ -212,6 +212,8 @@ func TestTheEndOfItsGraceTakesAReapedGroupWhereverItsNodesStandAndNobodyElse(t *
 		t.Fatal(err)
 	}
 	draw(living, p)
+	draw(later, p)
+	reap(later)
 	draw(c, away)
 
 	past := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.ReapedUntilKey: json.RawMessage(strconv.Quote(store.ReapedUntilValue(time.Now().Add(-time.Minute))))}, nil)
@@ -220,7 +222,10 @@ func TestTheEndOfItsGraceTakesAReapedGroupWhereverItsNodesStandAndNobodyElse(t *
 	}
 	d.a.SweepLifetimesNow()
 	gone(t, d.grantRig, p, c, under)
-	for _, id := range []string{living, away, shares} {
+	if e := d.backend.ReapedUnder(later); len(e) != 1 {
+		t.Errorf("what was reaped on its own, for longer, is %v after the purge above it", e)
+	}
+	for _, id := range []string{living, away, shares, later} {
 		if _, ok := d.backend.Node(id); !ok {
 			t.Errorf("%s was alive and went with a purge", id)
 		}
