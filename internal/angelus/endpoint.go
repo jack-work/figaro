@@ -290,7 +290,7 @@ func (a *Angelus) handleConn(ctx context.Context, endpoint authz.Endpoint, conn 
 
 	done := make(chan struct{})
 	go func() {
-		if err := serveRequests(context.WithValue(ctx, followerKey{}, f), rc, a.Handlers); errors.Is(err, errFrameTooLarge) {
+		if err := serveRequests(context.WithValue(ctx, followerKey{}, f), rc, a.Handlers); errors.Is(err, errFrameTooLarge) || errors.Is(err, errFrameNames) {
 			slog.Warn("endpoint closed a connection", "endpoint", endpoint.String(), "err", err)
 		}
 		close(done)
