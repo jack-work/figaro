@@ -545,6 +545,9 @@ func (s *XwalStore) carryOutRemoval(r removal, bury, unlinked func([]string)) er
 }
 
 func (s *XwalStore) cutFree(r removal) error {
+	if err := s.pin(r.homes); err != nil {
+		return err
+	}
 	free := map[string]string{}
 	for _, orphan := range s.stillHere(r.orphans) {
 		if err := s.cutOneFree(orphan); err != nil {
@@ -554,6 +557,19 @@ func (s *XwalStore) cutFree(r removal) error {
 		free[orphan] = r.homes[orphan]
 	}
 	s.rehome(r.homes)
+	return nil
+}
+
+func (s *XwalStore) pin(homes map[string]string) error {
+	w, draws := s.tree.(edgeWriter)
+	set := maps.Clone(homes)
+	maps.DeleteFunc(set, func(child, home string) bool { return home == "" || len(s.stillHere([]string{child})) == 0 })
+	if !draws || len(set) == 0 {
+		return nil
+	}
+	if err := w.Write(set, nil); err != nil {
+		return fmt.Errorf("the places of who stays: %w", err)
+	}
 	return nil
 }
 

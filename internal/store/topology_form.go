@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -212,11 +213,18 @@ func (t *TopologyTree) Prune(judge func(edges map[string]string) []topo.Stale, d
 	if dryRun || len(stale) == 0 {
 		return stale, version, nil
 	}
-	remove := make([]string, len(stale))
-	for i, st := range stale {
-		remove[i] = st.ID
+	ticket, err := t.form.submit(&formWrite{priv: true, decide: func(now, _ form.Snapshot) (form.Patch, form.Patch, error) {
+		stale = judge(edgesOf(now))
+		remove := make([]string, len(stale))
+		for i, st := range stale {
+			remove[i] = st.ID
+		}
+		return form.Build(now, nil, remove), form.Patch{}, nil
+	}})
+	if err != nil {
+		return nil, version, err
 	}
-	landed, _, err := t.form.applyEffect(form.Build(snap, nil, remove), version, Ensure, true)
+	landed, _, err := t.form.Await(context.Background(), ticket)
 	if err != nil {
 		return nil, version, err
 	}

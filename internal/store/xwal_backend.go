@@ -352,7 +352,7 @@ func (b *XwalBackend) Normalize(dryRun bool) (NormalizeReport, error) {
 func (b *XwalBackend) TopologyDirty() bool { return b.store.TopologyDirty() }
 
 func (b *XwalBackend) CleanTopology(dryRun bool) ([]topo.Stale, error) {
-	return b.store.CleanTopology(dryRun)
+	return b.store.cleanBeside(dryRun, b.goingNow)
 }
 
 func (b *XwalBackend) Store() *XwalStore { return b.store }
