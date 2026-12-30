@@ -3,7 +3,7 @@
 #
 #   goreleaser check                     # validate this file
 #   goreleaser build --snapshot --clean  # local binaries, no tag needed
-#   goreleaser release --clean           # what CI runs on a v* tag push
+#   scripts/publish-release.sh v1.2.3   # build and publish one tag, from this machine
 version: 2
 
 project_name: figaro
@@ -72,6 +72,7 @@ release:
     name: figaro
   name_template: "{{ .Env.FIGARO_RELEASE_TITLE }}"
   mode: replace
+  replace_existing_artifacts: true
 
 # A cask, not a formula. `brews:` is deprecated as of goreleaser 2.10 and
 # `goreleaser check` now FAILS on it, so a formula is no longer a validated

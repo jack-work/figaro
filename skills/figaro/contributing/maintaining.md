@@ -484,9 +484,10 @@ message**, so the two cannot disagree.
 `go.mod` carries `replace` lines (the patched glamour, lipgloss and x/ansi
 forks, and `api/sandbox` from its directory), so `go install ...@vX.Y.Z`
 cannot build a release; a build inside a clone or the flake can.
-Pushing the tag runs `.github/workflows/release.yml`: GoReleaser builds the
-linux, darwin and windows archives and uploads them with `checksums.txt` to the
-release the script already made (`mode: keep-existing`, so the notes survive).
+Behind the push `scripts/publish-release.sh vX.Y.Z` runs on the same machine:
+GoReleaser builds the linux, darwin and windows archives and puts them with
+`checksums.txt` on the GitHub release. It needs nix and a signed-in `gh`; if it
+fails, the tag stands and the script can be run again by itself.
 The installers at figar.org download those archives. Smoke test with
 `nix run github:jack-work/figaro/vX.Y.Z -- version`, and bump the
 flake's `vendorHash` if the build asks.

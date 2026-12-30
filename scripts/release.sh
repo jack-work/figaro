@@ -26,8 +26,8 @@
 #   4. Move the `release` branch to the tag: that is what a `nix profile`
 #      entry tracking ?ref=release will pick up.
 #   5. Push branch + release + tag, then wait until GitHub carries the tag.
-#      .github/workflows/release.yml makes the GitHub release from it, title
-#      and notes read straight back out of the tag. One source of truth.
+#      scripts/publish-release.sh then builds the archives on this machine and
+#      makes the GitHub release, title and notes read back out of the tag.
 #
 # What it deliberately does NOT do: install, upgrade, or restart anything
 # here. Follow it yourself, from a terminal, with:
@@ -328,7 +328,7 @@ if [ "$DRY" = 1 ]; then
 else
 	git tag -a --cleanup=strip "${tag_args[@]}" "$TAG"
 
-	# Line 1 is the subject, the same split release.yml makes. git's own
+	# Line 1 is the subject, the same split publish-release.sh makes. git's own
 	# %(contents:subject) means "first PARAGRAPH", which would silently
 	# swallow a body written without a blank line after the title.
 	msg=$(git for-each-ref "refs/tags/$TAG" --format='%(contents)')
@@ -390,7 +390,10 @@ if [ "$WAIT" = 1 ] && [ "$DRY" != 1 ]; then
 elif [ "$WAIT" = 1 ]; then
 	printf '   \033[2m[dry-run]\033[0m wait for GitHub to carry %s (git ls-remote)\n' "$TAG" >&2
 fi
-say "the release workflow on GitHub makes the $TAG release from the tag"
+say "building the archives here and publishing the $TAG release"
+if ! run "$(dirname "$0")/publish-release.sh" "$TAG"; then
+	printf 'release: %s is pushed, but its GitHub release is not complete. Again: scripts/publish-release.sh %s\n' "$TAG" "$TAG" >&2
+fi
 
 # ------------------------------------------------------------------- coda
 
