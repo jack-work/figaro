@@ -494,7 +494,7 @@ func (p *Provider) cacheFor(aria string) (arialog.Log[[]json.RawMessage], error)
 	p.mu.Unlock()
 	if cached != nil && sameAria {
 		if !p.invalidateIfStale(cached) {
-			return arialog.NewMemLog[[]json.RawMessage](), nil
+			return nil, fmt.Errorf("gemini: %w", provider.ErrRowsUnchecked)
 		}
 		return cached, nil
 	}
