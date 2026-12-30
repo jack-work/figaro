@@ -378,9 +378,15 @@ client_ca = %q
 	return r
 }
 
+const restOfASilentPeer = 11 * time.Second
+
 func (r *fedRig) link(s linkState) {
+	silent := r.links[0].state == linkHangs
 	for _, l := range r.links {
 		l.set(s)
+	}
+	if silent {
+		time.Sleep(restOfASilentPeer)
 	}
 }
 
@@ -490,6 +496,42 @@ func underLine(screen, text string) string {
 
 func times(text string, n int) func(string) bool {
 	return func(s string) bool { return strings.Count(s, text) >= n }
+}
+
+// The rows of the machine in front of you are on the terminal at once, in ls and
+// in the pager's :ls, whatever became of the peer; what is known of the peer is
+// one line. A silent peer once held ls for ten seconds and then failed it. The
+// owner at his terminal holds no bearer, so no peer is asked for him.
+func TestAPeerInAnyStateHoldsNobodysOwnRows(t *testing.T) {
+	endpointPagerCase(t)
+	r := newFedRig(t, 8, 4, true)
+	const soon = 2 * time.Second
+	for _, state := range []linkState{linkLiving, linkDead, linkHangs, linkFar} {
+		t.Run(string(state), func(t *testing.T) {
+			r.link(state)
+			// The panes of the case before stopped the daemon as they closed.
+			r.run(r.homeEnv, "ls", "-n", "1")
+			for name, env := range map[string][]string{"owner": r.owner, "guest": r.guest} {
+				got := r.timeLs(env, "-a")
+				if got.local == 0 || got.local > soon {
+					t.Errorf("%s: ls showed this node's rows after %s: %s", name, got.local, got.err)
+				}
+				asks, lives := name == "guest", state == linkLiving || state == linkFar
+				if (asks && lives) != (got.far > 0) {
+					t.Errorf("%s: ls showed the peer's rows after %s: %s", name, got.far, got.err)
+				}
+				if n := strings.Count(got.err, "is unreachable"); asks && !lives && n != 1 {
+					t.Errorf("%s: a dead peer is %d lines, want one: %s", name, n, got.err)
+				}
+				p := r.openPager(t, env, r.home.arias[0])
+				p.send("l")
+				if took := p.firstSight(soon, times("home figaro", 4))[0]; took == 0 {
+					t.Errorf("%s: :ls did not show this node's rows within %s:\n%s", name, soon, p.visible())
+				}
+				_, _ = p.run("kill-server")
+			}
+		})
+	}
 }
 
 // Numbers for the page, not a verdict: FIGARO_FED_BENCH names the file they go to.
