@@ -32,7 +32,7 @@
       overlays.default = final: prev: {
         figaro = final.buildGoModule rec {
           pname = "figaro";
-          version = "0.105.3";
+          version = "0.106.0";
           src = self;
           vendorHash = "sha256-0CAOBdsIe8EX+JCwyhn3Jo7bKcEaFTKbVYKVmn+orE4=";
 

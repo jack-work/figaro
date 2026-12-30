@@ -1,5 +1,5 @@
 {
-  "version": "0.105.3",
+  "version": "0.106.0",
   "protocol": 2,
   "types": {
     "AdmissionResponse": {
@@ -324,6 +324,7 @@
     "FormLogRecord": {
       "at": "string|omitempty",
       "by": "FormLogWriter|",
+      "merged": "uint64|omitempty",
       "patch": "FormPatch|",
       "version": "uint64|"
     },
@@ -1028,6 +1029,10 @@
       "restored": "[]string|",
       "root": "string|"
     },
+    "RefusedPrompt": {
+      "kept": "string|omitempty",
+      "text": "string|omitempty"
+    },
     "RerouteRequest": {
       "figaro_id": "string|",
       "outfits": "[]string|",
@@ -1447,6 +1452,7 @@
     "DefaultDukeTitle": "|\"user\"",
     "DenyBoxHeld": "KeyDenyKind|\"box-held\"",
     "DenyBoxUnlisted": "KeyDenyKind|\"box-unlisted\"",
+    "DenyDelegated": "KeyDenyKind|\"delegated\"",
     "DenyOwnerHeld": "KeyDenyKind|\"owner-held\"",
     "DenyProtected": "KeyDenyKind|\"protected\"",
     "DenySystemManaged": "KeyDenyKind|\"system-managed\"",
