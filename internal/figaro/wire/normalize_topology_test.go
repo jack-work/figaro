@@ -56,7 +56,7 @@ func TestNormalizeDropsTheOverrideHistoryNowAgreesWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{conv: "null"}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{conv: "null"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r, err := b.Normalize(false)
@@ -104,7 +104,7 @@ func TestAnAriaDrawnAwayFromATTLdBirthFormSurvivesItsExpiryAfterAClean(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{x: "null"}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{x: "null"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.ApplyFormPrivileged(f, patch("system.ttl", "1ms")); err != nil {
@@ -187,22 +187,29 @@ func TestTopologyDirtyFollowsTheDiskAndTheOverrides(t *testing.T) {
 	}
 }
 
-// The clean writes nothing when what it judged has moved on: an arrangement
-// that lands mid-pass is kept whole.
-func TestPruneRefusesWhenAnArrangementLandsMidPass(t *testing.T) {
+// The clean judges the edges it writes over: an arrangement that lands after
+// its first look is seen by the second and kept whole.
+func TestTheCleanJudgesWhatAnArrangementLeftMidPass(t *testing.T) {
 	b, _, conv, alt := promotedPair(t)
 	tree := b.Store().Tree()
-	_, _, err := tree.Prune(func(edges map[string]string) []topo.Stale {
-		if err := b.HierarchyEngine().WriteDrawn(nil, []string{conv}); err != nil {
-			t.Fatal(err)
+	looks := 0
+	dropped, _, err := tree.Prune(func(edges map[string]string) []topo.Stale {
+		if looks++; looks == 1 {
+			if err := b.HierarchyEngine().WriteDrawn(nil, []string{conv}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			return []topo.Stale{{ID: alt, Reason: topo.StaleHistoryAgrees}}
 		}
-		return []topo.Stale{{ID: alt, Reason: topo.StaleHistoryAgrees}}
+		if _, ok := edges[conv]; ok {
+			t.Error("the second look does not see the arrangement")
+		}
+		return nil
 	}, false)
-	if err == nil {
-		t.Fatal("prune wrote over an arrangement it did not see")
+	if err != nil || len(dropped) != 0 || looks != 2 {
+		t.Fatalf("prune dropped %v after %d looks: %v", dropped, looks, err)
 	}
 	if _, ok := tree.Edges()[alt]; !ok {
-		t.Fatal("prune dropped an override after refusing")
+		t.Fatal("prune dropped an override by its first look")
 	}
 	if _, ok := tree.Edges()[conv]; ok {
 		t.Fatal("the arrangement that landed mid-pass was lost")

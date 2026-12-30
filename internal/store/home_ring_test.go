@@ -59,7 +59,7 @@ func TestAFigaroOfADefaultFormGoesHomeToTheTopNotUnderItsOwnChild(t *testing.T) 
 				t.Fatal(err)
 			}
 			eng := be.HierarchyEngine()
-			if err := eng.WriteDrawn(map[string]string{z: d, top: z, y: q}, nil); err != nil {
+			if err := eng.WriteDrawn(map[string]string{z: d, top: z, y: q}, nil, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			if n, _ := eng.Node(z); n.Stump != "" {

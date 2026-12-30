@@ -53,9 +53,13 @@ func (e treeEngine) DeleteSet(id string) []string     { return e.x.DeleteSet(id)
 func (e treeEngine) StorageOrphans(string) ([]string, error) {
 	return nil, nil
 }
-func (e treeEngine) Placement(string) (string, int64) { return "local", 0 }
-func (e treeEngine) WriteDrawn(set map[string]string, remove []string) error {
-	return e.x.Write(set, remove)
+func (e treeEngine) Placement(string) (string, int64)     { return "local", 0 }
+func (e treeEngine) Survivors([]string) ([]string, error) { return nil, nil }
+func (e treeEngine) WriteDrawn(set map[string]string, remove []string, on *hierarchy.Version, ask func() error) error {
+	if on == nil {
+		return e.x.WriteOn(set, remove, nil, ask)
+	}
+	return e.x.WriteOn(set, remove, &on.Drawn, ask)
 }
 func (e treeEngine) MoveStorage(string, string) error { return hierarchy.ErrStorageRefused }
 func (e treeEngine) Remove(string, bool, []string, map[string]string, uint64) error {

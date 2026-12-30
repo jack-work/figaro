@@ -21,8 +21,8 @@ own form carries none.
 The daemon refuses:
 
 - `fork`, when the figaro being forked already holds `max_children` live
-  children. Counted under the topology lock together with the birth, so
-  concurrent forks and reparents cannot overfill; nothing is created. The
+  children. The slot is held in the same step as the count, so concurrent
+  forks and reparents cannot overfill; nothing is created. The
   refusal names the grant its parent can run:
   `figaro set --id <it> system.fanout.max_children <n>`.
 - a `set` that brings a child back to counting (removing `system.retired`,
@@ -123,14 +123,14 @@ until its use drops under, and meanwhile it charges its parent
 `1 + max(quota, used)`. A figaro never writes its own. `figaro ls` marks a
 figaro using more than its quota with `!`. Usage is never written to a form.
 
-**Admission holds what it admits.** A fork, a mint and a quota raise take
-no hierarchy lock. Each checks the budget and holds its charge in the
-daemon's counts in one step, and lets the hold go once the birth or the
-write has landed, so forks and raises racing each other never overdraw.
-A reparent (demote, adopt) is checked under the hierarchy lock instead,
-against what has landed and what forks and raises hold, so one racing them
-lands a figaro over by at most what was admitted while the reparent was
-decided. An overshoot is
+**Admission holds what it admits.** A fork, a mint and a quota raise check
+the budget and hold their charge in the daemon's counts in one step, and let
+the hold go once the birth or the write has landed, so forks and raises racing
+each other never overdraw. A reparent (demote, adopt) is checked against what
+has landed and what forks and raises hold, and lands only if no other reparent
+landed since; else it is checked again. So one racing forks and raises lands a
+figaro over by at most what was admitted while the reparent was decided. An
+overshoot is
 never undone: the figaro is over budget, refused every fork until it is back
 under, charges its parent `1 + max(quota, used)`, and nothing is reaped. The
 reconciler rebuilds any count that drifted from the tree, and `figaro doctor

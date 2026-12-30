@@ -130,7 +130,7 @@ func TestRandomTopologyChangesKeepEveryQuotaAgainstAModel(t *testing.T) {
 					continue
 				}
 				m[x].parent = to
-				c.move(x, to)
+				c.moveAll([]hierarchy.Move{{Node: x, To: to}})
 			case op < 9:
 				if x == "king" {
 					continue
@@ -152,8 +152,8 @@ func TestRandomTopologyChangesKeepEveryQuotaAgainstAModel(t *testing.T) {
 				c.put(fanoutNode{id: y, parent: x, live: true, capped: true})
 				gp := m[x].parent
 				m[y].parent, m[x].parent = gp, y
-				c.move(y, gp)
-				c.move(x, y)
+				c.moveAll([]hierarchy.Move{{Node: y, To: gp}})
+				c.moveAll([]hierarchy.Move{{Node: x, To: y}})
 				m[y].quota, m[y].capped, m[y].lowered = m[x].quota, m[x].capped, m[x].lowered
 				c.setOwn(y, m[x].quota, m[x].capped)
 				m[x].capped = false

@@ -33,6 +33,7 @@ type fanoutRole struct {
 type fanoutCache struct {
 	mu      sync.Mutex
 	parent  map[string]string
+	unborn  map[string]string
 	live    map[string]bool
 	kids    map[string]int
 	held    map[string]int
@@ -48,7 +49,7 @@ type fanoutCache struct {
 }
 
 func newFanoutCache() *fanoutCache {
-	return &fanoutCache{parent: map[string]string{}, live: map[string]bool{}, kids: map[string]int{}, held: map[string]int{},
+	return &fanoutCache{parent: map[string]string{}, unborn: map[string]string{}, live: map[string]bool{}, kids: map[string]int{}, held: map[string]int{},
 		own: map[string]int{}, roles: map[string]fanoutRole{}, eff: map[string]int{}, used: map[string]int{}, owners: map[string]bool{}, pending: map[string]int{}, marks: map[string]fanoutHold{}, writing: map[string]chan struct{}{}}
 }
 
@@ -57,6 +58,7 @@ func (c *fanoutCache) reset(nodes []fanoutNode, roles map[string]fanoutRole) {
 	defer c.mu.Unlock()
 	t := fanoutTree(nodes, roles, c.pending)
 	c.parent, c.live, c.kids, c.own, c.roles, c.eff, c.used, c.owners = t.parent, t.live, t.kids, t.own, t.roles, t.eff, t.used, t.owners
+	maps.DeleteFunc(c.unborn, func(id, _ string) bool { _, known := c.parent[id]; return known })
 }
 
 func fanoutTree(nodes []fanoutNode, roles map[string]fanoutRole, pending map[string]int) *fanoutCache {
@@ -171,8 +173,12 @@ func (c *fanoutCache) attach(id string) {
 func (c *fanoutCache) put(n fanoutNode) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, known := c.parent[n.id]; known {
+	if up, known := c.parent[n.id]; known {
+		n.parent = up
 		c.detach(n.id)
+	} else if to, moved := c.unborn[n.id]; moved {
+		n.parent = to
+		delete(c.unborn, n.id)
 	}
 	c.parent[n.id], c.live[n.id] = n.parent, n.live
 	if n.capped {
@@ -198,20 +204,57 @@ func (c *fanoutCache) setLive(id string, live bool) {
 	c.attach(id)
 }
 
-func (c *fanoutCache) move(id, parent string) {
+func (c *fanoutCache) moveAll(moves []hierarchy.Move) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.moveLocked(id, parent)
+	for _, m := range moves {
+		if _, known := c.parent[m.Node]; !known {
+			c.unborn[m.Node] = m.To
+		}
+	}
+	c.moveAllLocked(moves)
 }
 
-func (c *fanoutCache) moveLocked(id, parent string) {
-	from, known := c.parent[id]
-	if !known || from == parent {
-		return
+func (c *fanoutCache) closesARingLocked(moves []hierarchy.Move) bool {
+	to := make(map[string]string, len(moves))
+	for _, m := range moves {
+		if _, known := c.parent[m.Node]; known {
+			to[m.Node] = m.To
+		}
 	}
-	c.detach(id)
-	c.parent[id] = parent
-	c.attach(id)
+	for id := range to {
+		up := id
+		for range len(c.parent) + 1 {
+			next, moved := to[up]
+			if !moved {
+				next = c.parent[up]
+			}
+			if up = next; up == "" || up == id {
+				break
+			}
+		}
+		if up != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *fanoutCache) moveAllLocked(moves []hierarchy.Move) (back []hierarchy.Move) {
+	for _, m := range moves {
+		from, known := c.parent[m.Node]
+		if !known || from == m.To {
+			continue
+		}
+		c.detach(m.Node)
+		c.parent[m.Node] = ""
+		back = append(back, hierarchy.Move{Node: m.Node, From: m.To, To: from})
+	}
+	for _, m := range back {
+		c.parent[m.Node] = m.From
+		c.attach(m.Node)
+	}
+	return back
 }
 
 func (c *fanoutCache) forget(id string) {
@@ -566,16 +609,10 @@ func (c *fanoutCache) fitsMoves(moves []hierarchy.Move) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	before := maps.Clone(c.used)
-	type undo struct{ id, from string }
-	var done []undo
-	for _, m := range moves {
-		from, known := c.parent[m.Node]
-		if !known || from == m.To {
-			continue
-		}
-		c.moveLocked(m.Node, m.To)
-		done = append(done, undo{m.Node, from})
+	if c.closesARingLocked(moves) {
+		return fmt.Errorf("%w: a reparent landed since", hierarchy.ErrOvertaken)
 	}
+	back := c.moveAllLocked(moves)
 	var err error
 	for _, m := range moves {
 		if id, ok := c.absorberOf(c.parent[m.Node]); ok && c.spent(id)-c.markedAt(id, moves) > c.eff[id] && c.used[id] > before[id] {
@@ -583,9 +620,7 @@ func (c *fanoutCache) fitsMoves(moves []hierarchy.Move) error {
 			break
 		}
 	}
-	for i := len(done) - 1; i >= 0; i-- {
-		c.moveLocked(done[i].id, done[i].from)
-	}
+	c.moveAllLocked(back)
 	return err
 }
 
@@ -766,9 +801,6 @@ func (a *Angelus) holdBirth(parent string, charge int, abdicating bool) (release
 
 func (a *Angelus) settleFanout(p hierarchy.Plan) {
 	c := a.fanoutCounts()
-	for _, m := range p.Moves {
-		c.move(m.Node, m.To)
-	}
 	for _, id := range p.Delete {
 		if a.nodeKept(id) {
 			c.setLive(id, false)
@@ -778,6 +810,9 @@ func (a *Angelus) settleFanout(p hierarchy.Plan) {
 	}
 	for _, id := range p.Revive {
 		c.put(a.fanoutNodeOf(id, a.drawnParentOf(id)))
+		if !a.nodeKept(id) {
+			c.forget(id)
+		}
 	}
 }
 
@@ -801,12 +836,13 @@ func (a *Angelus) fanoutDrift() []rpc.FanoutDrift {
 	if a.Backend == nil {
 		return nil
 	}
-	var out []rpc.FanoutDrift
-	_ = a.topology().WithLock(func() error {
-		out = a.settledFanout().drift(a.fanoutNodes(), a.fanoutRoles())
+	read := func() []rpc.FanoutDrift { return a.settledFanout().drift(a.fanoutNodes(), a.fanoutRoles()) }
+	first := read()
+	if len(first) == 0 {
 		return nil
-	})
-	return out
+	}
+	again := read()
+	return slices.DeleteFunc(again, func(d rpc.FanoutDrift) bool { return !slices.Contains(first, d) })
 }
 
 func (a *Angelus) reconcileFanout() {

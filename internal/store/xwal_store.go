@@ -1276,16 +1276,22 @@ func (s *XwalStore) TopologyDirty() bool {
 }
 
 func (s *XwalStore) CleanTopology(dryRun bool) ([]topo.Stale, error) {
+	return s.cleanBeside(dryRun, func(string) bool { return false })
+}
+
+func (s *XwalStore) cleanBeside(dryRun bool, leaving func(id string) bool) ([]topo.Stale, error) {
 	if s.tree == nil {
 		return nil, nil
 	}
 	unread := s.trunks.EveryMarkerRead()
 	trunks := s.trunks.Version()
-	judge := s.redundantGiven(nil)
+	redundant := s.redundantGiven(nil)
 	if unread != nil {
-		judge = keepingUnknown(judge)
+		redundant = keepingUnknown(redundant)
 	}
-	stale, present, err := s.tree.Prune(judge, dryRun)
+	stale, present, err := s.tree.Prune(func(edges map[string]string) []topo.Stale {
+		return slices.DeleteFunc(redundant(edges), func(st topo.Stale) bool { return s.standsOn(st.ID, leaving) })
+	}, dryRun)
 	if err != nil || dryRun || unread != nil {
 		return stale, err
 	}
@@ -1297,6 +1303,16 @@ func keepingUnknown(judge func(map[string]string) []topo.Stale) func(map[string]
 	return func(edges map[string]string) []topo.Stale {
 		return slices.DeleteFunc(judge(edges), func(st topo.Stale) bool { return st.Reason == topo.StaleAriaGone })
 	}
+}
+
+func (s *XwalStore) standsOn(id string, leaving func(id string) bool) bool {
+	at := s.TopologyAdjacency()
+	for up, ok := at.From(id); ok && up != ""; up, ok = at.From(up) {
+		if leaving(up) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *XwalStore) redundantGiven(assume map[string]string) func(map[string]string) []topo.Stale {

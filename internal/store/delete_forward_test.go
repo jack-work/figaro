@@ -895,14 +895,14 @@ func TestAnEdgeIsTakenAwayOnlyFromWhoDoesNotFallUnderASealedOne(t *testing.T) {
 	f := strandedFork(t)
 	eng := f.b.HierarchyEngine()
 	sealAsDeleted(t, f.b, f.doomed)
-	if err := eng.WriteDrawn(nil, []string{f.survive}); !errors.Is(err, ErrBeingDeleted) {
+	if err := eng.WriteDrawn(nil, []string{f.survive}, nil, nil); !errors.Is(err, ErrBeingDeleted) {
 		t.Errorf("a living figaro falls back under a sealed one: %v, want ErrBeingDeleted", err)
 	}
 	if up, _ := f.b.store.tree.Parent(f.survive); up != f.home {
 		t.Errorf("it is drawn under %s, want %s", up, f.home)
 	}
 	sealAsDeleted(t, f.b, f.survive)
-	if err := eng.WriteDrawn(nil, []string{f.survive}); err != nil {
+	if err := eng.WriteDrawn(nil, []string{f.survive}, nil, nil); err != nil {
 		t.Errorf("the edge of a deleted figaro stays: %v", err)
 	}
 	if _, drawn := eng.Overrides()[f.survive]; drawn {

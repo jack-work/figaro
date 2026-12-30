@@ -44,8 +44,13 @@ func (a *Angelus) DefaultTopologyGuard() authz.TopologyGuard {
 			if len(p.Moves) == 0 {
 				return nil
 			}
-			return a.Policies.Shadow(authz.Quota, a.settledFanout().fitsMoves(p.Moves))
+			err := a.settledFanout().fitsMoves(p.Moves)
+			if errors.Is(err, hierarchy.ErrOvertaken) {
+				return err
+			}
+			return a.Policies.Shadow(authz.Quota, err)
 		},
+		Moves:     func(moves []hierarchy.Move) { a.fanoutCounts().moveAll(moves) },
 		Committed: a.topologyCommitted,
 	}
 }
