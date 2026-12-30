@@ -98,6 +98,8 @@ type ListRequest struct {
 	Before  string `json:"before,omitempty"`
 
 	ExceptNodes []string `json:"except_nodes,omitempty"`
+	Own         bool     `json:"own,omitempty"`
+	Node        string   `json:"node,omitempty"`
 }
 
 type ListResponse struct {
@@ -105,7 +107,8 @@ type ListResponse struct {
 	NextBefore  string               `json:"next_before,omitempty"`
 	Unreachable []NodeUnreachable    `json:"unreachable,omitempty"`
 
-	PeersUnasked int `json:"peers_unasked,omitempty"`
+	PeersUnasked int      `json:"peers_unasked,omitempty"`
+	Peers        []string `json:"peers,omitempty"`
 
 	Refused    int    `json:"refused,omitempty"`
 	RefusedWhy string `json:"refused_why,omitempty"`

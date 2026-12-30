@@ -165,7 +165,7 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		}
 
 		if o.global {
-			resp, err := listWithHome(ctx, acli, rpc.ListRequest{Global: true})
+			resp, away, err := listHere(ctx, acli, rpc.ListRequest{Global: true})
 			if err != nil {
 				die("list: %s", err)
 			}
@@ -175,20 +175,24 @@ func runList(loaded *config.Loaded, o lsOpts) {
 			renderGlobal(figs, boundID, o.limit)
 			printExpiredNote(hidden, withheldReaped(resp.Figaros, figs))
 			printPeersUnasked(loaded, resp.PeersUnasked)
+			away.each(func(node string, rows []rpc.FigaroInfoResponse) {
+				fmt.Fprintf(stderrw, "\nnode %s\n", node)
+				renderGlobal(rows, "", o.limit)
+			})
 			return nil
 		}
 
 		limit := o.limit
 		withRoles := boundID != "" && !o.home && o.rootID == ""
 		homeView := o.rootID == "/" || (o.rootID == "" && (o.home || boundID == ""))
-		resp, err := listWithHome(ctx, acli, rpc.ListRequest{})
+		resp, away, err := listHere(ctx, acli, rpc.ListRequest{})
 		if err != nil {
 			die("list: %s", err)
 		}
 		var global *rpc.ListResponse
 		var studies []string
 		if withRoles || homeView {
-			if g, gerr := listWithHome(ctx, acli, rpc.ListRequest{Global: true}); gerr == nil {
+			if g, gerr := acli.ListWith(ctx, rpc.ListRequest{Global: true, Own: true}); gerr == nil {
 				global = g
 			}
 		}
@@ -270,6 +274,9 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		}
 		printExpiredNote(hidden, reapedHidden)
 		printPeersUnasked(loaded, resp.PeersUnasked)
+		if rootID == "" {
+			away.each(printNodeRows(limit))
+		}
 		return nil
 	})
 }

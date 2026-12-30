@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
@@ -295,6 +296,11 @@ type nodeListing struct {
 
 func (h *handlers) listingPeers(next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
+		var req rpc.ListRequest
+		_ = json.Unmarshal(params, &req)
+		if req.Node != "" && !h.isSelf(req.Node) {
+			return h.listingOf(ctx, req)
+		}
 		res, err := next(ctx, params)
 		if err != nil || h.fed == nil || forwarded(ctx) {
 			return res, err
@@ -303,11 +309,16 @@ func (h *handlers) listingPeers(next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
 		if !ok {
 			return res, nil
 		}
-		var req rpc.ListRequest
-		_ = json.Unmarshal(params, &req)
+		if req.Node != "" {
+			return local, nil
+		}
 		nodes := slices.DeleteFunc(h.fed.members.Nodes(), func(n string) bool { return slices.Contains(req.ExceptNodes, n) })
 		if _, ok := authz.BearerOf(ctx); !ok {
 			local.PeersUnasked = len(nodes)
+			return local, nil
+		}
+		if req.Own {
+			local.Peers = nodes
 			return local, nil
 		}
 		answers := make([]nodeListing, len(nodes))
@@ -324,8 +335,26 @@ func (h *handlers) listingPeers(next jkrpc.HandlerFunc) jkrpc.HandlerFunc {
 	}
 }
 
+func (h *handlers) listingOf(ctx context.Context, req rpc.ListRequest) (any, error) {
+	node, ok := h.peerNamed(req.Node)
+	if !ok || forwarded(ctx) {
+		return nil, fmt.Errorf("%s: this node has no peer %s", rpc.MethodList, req.Node)
+	}
+	req.Node = ""
+	params, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := h.mergeListings(req, rpc.ListResponse{}, []nodeListing{h.listPeer(ctx, node, params)})
+	return merged, err
+}
+
+const listPeerWait = 5 * time.Second
+
 func (h *handlers) listPeer(ctx context.Context, node string, params json.RawMessage) nodeListing {
 	out := nodeListing{node: node}
+	ctx, cancel := context.WithTimeoutCause(ctx, listPeerWait, &peer.Unreachable{Node: node, Err: fmt.Errorf("no listing within %s", listPeerWait)})
+	defer cancel()
 	l, done, err := h.linkFor(ctx, node)
 	if err != nil {
 		out.err = err
@@ -335,6 +364,10 @@ func (h *handlers) listPeer(ctx context.Context, node string, params json.RawMes
 	raw, err := l.Call(ctx, rpc.MethodList, params)
 	if refusedByPolicy(err) {
 		return out
+	}
+	var silent *peer.Unreachable
+	if err != nil && errors.As(context.Cause(ctx), &silent) {
+		err = silent
 	}
 	if err == nil {
 		err = json.Unmarshal(raw, &out.resp)
