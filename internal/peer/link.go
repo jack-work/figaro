@@ -76,6 +76,7 @@ func (d *Dialer) untrack(l *Link) {
 const (
 	defaultDialTimeout = 10 * time.Second
 	linkSilence        = 20 * time.Second
+	quickRefusal       = 100 * time.Millisecond
 )
 
 func linkDialer() *net.Dialer {
@@ -100,9 +101,9 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 	if left, why := d.Versions.Down(node); why != nil && d.Rest > 0 {
 		return nil, &Unreachable{Node: node, Err: why, Again: left}
 	}
-	caller := ctx
+	caller, asked := ctx, time.Now()
 	unreachable := func(err error) error {
-		if caller.Err() != nil {
+		if caller.Err() != nil || time.Since(asked) < quickRefusal {
 			return &Unreachable{Node: node, Err: err}
 		}
 		d.Versions.failed(node, err, d.Rest)

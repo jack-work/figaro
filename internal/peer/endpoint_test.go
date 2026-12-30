@@ -387,4 +387,10 @@ func TestANodeThatDoesNotAnswerIsAskedOnceAndThenLeftAloneForAWhile(t *testing.T
 	require.Error(t, err)
 	_, why = seen.Down("b")
 	require.NoError(t, why, "a caller that went away says nothing about the node")
+
+	silent.Close()
+	_, err = a.Open(context.Background(), "b", rpc.Passage{}, nil)
+	require.ErrorAs(t, err, new(*peer.Unreachable))
+	_, why = seen.Down("b")
+	require.NoError(t, why, "a node that refuses at once costs nothing to ask again, so it is found the moment it is back")
 }
