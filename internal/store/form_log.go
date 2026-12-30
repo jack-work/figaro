@@ -122,10 +122,10 @@ func (l *xwalFormLog) RecordBounds() (uint64, uint64, error) {
 		return 0, 0, err
 	}
 	defer xw.Close()
-	if err := xw.OpenChannel(chanForm); err != nil {
+	first, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
 		return 0, 0, err
 	}
-	first, last, _ := xw.ChannelBounds(chanForm)
 	first = max(first, xw.ChannelFloor(chanForm)+1, 1)
 	if last == 0 {
 		first = 0

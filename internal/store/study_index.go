@@ -516,7 +516,10 @@ func (b *XwalBackend) studyStartFrom(first map[string]uint64, source string) uin
 	}
 	if x, err := b.store.openNode(source); err == nil {
 		defer x.Close()
-		first, last, _ := x.ChannelBounds(chanForm)
+		first, last, err := x.ChannelBounds(chanForm)
+		if err != nil {
+			slog.Warn("study index: the first version of a form cannot be read", "form", source, "err", err)
+		}
 		if last > 0 {
 			return max(first, 1)
 		}

@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -100,12 +103,29 @@ func (l *xwalLog[T]) openOnce(fn func(*xwal.XWAL) error) error {
 	return fn(xw)
 }
 
+const unopenedSaidEvery = time.Minute
+
+var unopenedSaid sync.Map
+
+func (l *xwalLog[T]) read(fn func(*xwal.XWAL) error) {
+	err := l.openOnce(fn)
+	if err == nil || errors.Is(err, ErrClosed) || errors.Is(err, xwal.ErrUnknownTrunk) || errors.Is(err, xwal.ErrBeingDeleted) {
+		return
+	}
+	key, now := l.ariaID+"/"+l.channel, time.Now()
+	if last, said := unopenedSaid.Load(key); said && now.Sub(last.(time.Time)) < unopenedSaidEvery {
+		return
+	}
+	unopenedSaid.Store(key, now)
+	slog.Warn("a channel cannot be opened, so its reader is told of no records", "aria", l.ariaID, "channel", l.channel, "err", err)
+}
+
 func (l *xwalLog[T]) Read() []arialog.Entry[T] {
 	var out []arialog.Entry[T]
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		out = make([]arialog.Entry[T], 0, last-first+1)
 		for lt := first; lt <= last; lt++ {
@@ -127,10 +147,10 @@ func (l *xwalLog[T]) TailAfter(lt uint64) ([]arialog.Entry[T], int) {
 		out   []arialog.Entry[T]
 		total int
 	)
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		total = int(last-first) + 1
 		start := first
@@ -154,10 +174,10 @@ func (l *xwalLog[T]) TailAfter(lt uint64) ([]arialog.Entry[T], int) {
 // ScanRange walks (from..to] under one open, handing each record over before
 // the next is read.
 func (l *xwalLog[T]) ScanRange(from, to uint64, yield func(arialog.Entry[T]) bool) {
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		start := first
 		if from+1 > start {
@@ -184,20 +204,20 @@ func (l *xwalLog[T]) ScanRange(from, to uint64, yield func(arialog.Entry[T]) boo
 }
 
 // ok is false for an empty channel.
-func channelBounds(xw *xwal.XWAL, channel string) (first, last uint64, ok bool) {
-	first, last, _ = xw.ChannelBounds(channel)
+func channelBounds(xw *xwal.XWAL, channel string) (first, last uint64, ok bool, err error) {
+	first, last, err = xw.ChannelBounds(channel)
 	// first == 0 with last > 0: the channel starts at index 1 with no parent
 	// to inherit from.
 	if first == 0 {
 		if last == 0 {
-			return 0, 0, false
+			return 0, 0, false, err
 		}
 		first = 1
 	}
 	if last < first {
-		return 0, 0, false
+		return 0, 0, false, err
 	}
-	return first, last, true
+	return first, last, true, nil
 }
 
 // TailBudgeted reads backward from the tail, decoding only what it keeps,
@@ -207,10 +227,10 @@ func (l *xwalLog[T]) TailBudgeted(budget, maxRows, num, denom int) ([]arialog.En
 		out   []arialog.Entry[T]
 		total int
 	)
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		total = int(last-first) + 1
 
@@ -258,16 +278,12 @@ func (l *xwalLog[T]) TailBudgeted(budget, maxRows, num, denom int) ([]arialog.En
 
 func (l *xwalLog[T]) Len() int {
 	n := 0
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		if first, last, ok := xw.ChannelBounds(l.channel); ok && last > 0 {
-			if first == 0 {
-				first = 1
-			}
-			if last >= first {
-				n = int(last-first) + 1
-			}
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
+		if ok {
+			n = int(last-first) + 1
 		}
-		return nil
+		return err
 	})
 	return n
 }
@@ -277,10 +293,10 @@ func (l *xwalLog[T]) Len() int {
 // their own LT, so the start index is the coordinate.
 func (l *xwalLog[T]) ReadFrom(lt uint64, n int) []arialog.Entry[T] {
 	var out []arialog.Entry[T]
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		if n > 0 {
 			out = make([]arialog.Entry[T], 0, n)
@@ -308,10 +324,10 @@ func (l *xwalLog[T]) ReadFrom(lt uint64, n int) []arialog.Entry[T] {
 func (l *xwalLog[T]) ReadPage(from, before uint64, n int) ([]arialog.Entry[T], int) {
 	var out []arialog.Entry[T]
 	total := 0
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, ok := channelBounds(xw, l.channel)
+	l.read(func(xw *xwal.XWAL) error {
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		total = int(last-first) + 1
 		read := func(lt uint64) (arialog.Entry[T], bool) {
@@ -367,9 +383,10 @@ func (l *xwalLog[T]) ReadPage(from, before uint64, n int) ([]arialog.Entry[T], i
 func (l *xwalLog[T]) TailSnapshot(n int) []arialog.Entry[T] {
 	var from uint64
 	var ok bool
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		from, _, ok = tailWindow(xw, l.channel, n)
-		return nil
+	l.read(func(xw *xwal.XWAL) error {
+		var err error
+		from, _, ok, err = tailWindow(xw, l.channel, n)
+		return err
 	})
 	if !ok {
 		return nil
@@ -377,29 +394,26 @@ func (l *xwalLog[T]) TailSnapshot(n int) []arialog.Entry[T] {
 	return l.ReadFrom(from, n)
 }
 
-func tailWindow(xw *xwal.XWAL, channel string, n int) (from, last uint64, ok bool) {
+func tailWindow(xw *xwal.XWAL, channel string, n int) (from, last uint64, ok bool, err error) {
 	if n <= 0 {
-		return 0, 0, false
+		return 0, 0, false, nil
 	}
-	first, last, ok := xw.ChannelBounds(channel)
-	if !ok || last == 0 {
-		return 0, 0, false
-	}
-	if first == 0 {
-		first = 1
+	first, last, ok, err := channelBounds(xw, channel)
+	if !ok {
+		return 0, 0, false, err
 	}
 	from = last - uint64(n) + 1
 	if n >= int(last) || from < first {
 		from = first
 	}
-	return from, last, true
+	return from, last, true, nil
 }
 
 func (l *xwalLog[T]) tailEnds(n int) (oldest, newest arialog.Entry[T], ok bool) {
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		from, last, inWindow := tailWindow(xw, l.channel, n)
+	l.read(func(xw *xwal.XWAL) error {
+		from, last, inWindow, err := tailWindow(xw, l.channel, n)
 		if !inWindow {
-			return nil
+			return err
 		}
 		a, err := xw.ReadAt(l.channel, from)
 		if err != nil {
@@ -416,7 +430,7 @@ func (l *xwalLog[T]) tailEnds(n int) (oldest, newest arialog.Entry[T], ok bool) 
 }
 
 func (l *xwalLog[T]) coordsAt(lt uint64) (at arialog.Entry[T], ok bool) {
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
+	l.read(func(xw *xwal.XWAL) error {
 		r, err := xw.ReadAt(l.channel, lt)
 		if err != nil {
 			return nil
@@ -436,7 +450,7 @@ func (l *xwalLog[T]) Lookup(figaroLT uint64) (arialog.Entry[T], bool) {
 		rec xwal.Record
 		hit bool
 	)
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
+	l.read(func(xw *xwal.XWAL) error {
 		r, ok, err := xw.Lookup(l.channel, figaroLT)
 		if err == nil && ok {
 			rec, hit = r, true
@@ -444,12 +458,9 @@ func (l *xwalLog[T]) Lookup(figaroLT uint64) (arialog.Entry[T], bool) {
 		}
 		// figwal's mid-life-added channels have an empty FK on reopen
 		// (buildFK bails when FirstIndex walks to an empty parent).
-		first, last, _ := xw.ChannelBounds(l.channel)
-		if first == 0 && last > 0 {
-			first = 1
-		}
-		if first == 0 || last < first {
-			return nil
+		first, last, ok, err := channelBounds(xw, l.channel)
+		if !ok {
+			return err
 		}
 		for lo, hi := first, last; lo <= hi; {
 			mid := lo + (hi-lo)/2
@@ -484,7 +495,7 @@ func (l *xwalLog[T]) ForkBase() (uint64, bool) {
 		base  uint64
 		found bool
 	)
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
+	l.read(func(xw *xwal.XWAL) error {
 		base, found = xw.ChannelForkBase(l.channel)
 		return nil
 	})
@@ -502,9 +513,9 @@ func (l *xwalLog[T]) Extent() (e arialog.Extent[T], err error) {
 				return err
 			}
 		}
-		first, last, ok := channelBounds(xw, l.channel)
+		first, last, ok, err := channelBounds(xw, l.channel)
 		if !ok {
-			return nil
+			return err
 		}
 		e.Rows = int(last-first) + 1
 		r, err := xw.ReadAt(l.channel, last)
@@ -526,13 +537,10 @@ func (l *xwalLog[T]) PeekTail() (arialog.Entry[T], bool) {
 		rec xwal.Record
 		hit bool
 	)
-	_ = l.openOnce(func(xw *xwal.XWAL) error {
-		first, last, _ := xw.ChannelBounds(l.channel)
-		if first == 0 && last > 0 {
-			first = 1
-		}
-		if first == 0 || last < first {
-			return nil
+	l.read(func(xw *xwal.XWAL) error {
+		_, last, ok, err := channelBounds(xw, l.channel)
+		if !ok {
+			return err
 		}
 		r, err := xw.ReadAt(l.channel, last)
 		if err != nil {

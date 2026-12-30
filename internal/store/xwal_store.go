@@ -652,7 +652,11 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 		return 0, message.Patch{}, 0, err
 	}
 	if b.lift != nil {
-		if patch, err = b.lift(inheritedFormVersion(x), patch); err != nil {
+		inherited, err := inheritedFormVersion(x)
+		if err != nil {
+			return 0, message.Patch{}, 0, fmt.Errorf("xwal store: %s: what it inherits: %w", node, err)
+		}
+		if patch, err = b.lift(inherited, patch); err != nil {
 			return 0, message.Patch{}, 0, err
 		}
 	}
@@ -683,8 +687,8 @@ func (s *XwalStore) writeBirth(node string, patch message.Patch, b birthSpec) (u
 }
 
 func changesFromInherited(x *xwal.XWAL, patch message.Patch) message.Patch {
-	_, last, ok := x.ChannelBounds(chanForm)
-	if !ok || last == 0 {
+	_, last, err := x.ChannelBounds(chanForm)
+	if err != nil || last == 0 {
 		return patch
 	}
 	raw, err := x.StateAt(chanForm, last)
@@ -865,11 +869,9 @@ func mainTailOf(x *xwal.XWAL) uint64 {
 	return 0
 }
 
-func inheritedFormVersion(x *xwal.XWAL) uint64 {
-	if _, last, ok := x.ChannelBounds(chanForm); ok {
-		return last
-	}
-	return 0
+func inheritedFormVersion(x *xwal.XWAL) (uint64, error) {
+	_, last, err := x.ChannelBounds(chanForm)
+	return last, err
 }
 
 // OutfitVersion is an outfit's IDENTITY: the value-stable hash of the birth

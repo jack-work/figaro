@@ -73,8 +73,8 @@ func readBatchChannel(t *testing.T, s *Store, tr TrunkID) []batchRecord {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	first, last, ok := x.ChannelBounds(batchChannel)
-	if !ok || last == 0 {
+	first, last, err := x.ChannelBounds(batchChannel)
+	if err != nil || last == 0 {
 		return nil
 	}
 	if first == 0 {

@@ -284,16 +284,16 @@ func (x *XWAL) DurableThrough(name string) uint64 {
 	return first - 1
 }
 
-func (x *XWAL) ChannelBounds(name string) (first, last uint64, ok bool) {
+func (x *XWAL) ChannelBounds(name string) (first, last uint64, err error) {
 	ch := x.channel(name)
 	if ch == nil {
-		return 0, 0, false
+		return 0, 0, nil
 	}
 	l, err := ch.Log()
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, err
 	}
-	return l.FirstIndex(), l.LastIndex(), true
+	return l.FirstIndex(), l.LastIndex(), nil
 }
 
 func (x *XWAL) OpenChannel(name string) error {

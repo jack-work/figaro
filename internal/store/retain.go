@@ -153,7 +153,10 @@ func (b *XwalBackend) firstRecordSince(key string, cutoff time.Time) (uint64, bo
 		return 0, false
 	}
 	defer xw.Close()
-	first, last, _ := xw.ChannelBounds(chanForm)
+	first, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
+		return 0, false
+	}
 	first = max(first, xw.ChannelFloor(chanForm)+1, 1)
 	ms := cutoff.UnixMilli()
 	lo, hi := first, last+1
@@ -186,10 +189,10 @@ func (b *XwalBackend) headState(key string) (form.Snapshot, bool) {
 		return form.Snapshot{}, false
 	}
 	defer xw.Close()
-	if err := xw.OpenChannel(chanForm); err != nil {
+	_, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
 		return form.Snapshot{}, false
 	}
-	_, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return form.Snapshot{}, true
 	}

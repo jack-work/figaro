@@ -68,8 +68,8 @@ func TestAChannelThatFailedToOpenIsAskedAgain(t *testing.T) {
 	require.ErrorIs(t, x.OpenChannel("chalkboard"), os.ErrPermission)
 	open()
 	require.NoError(t, x.OpenChannel("chalkboard"))
-	_, last, ok := x.ChannelBounds("chalkboard")
-	require.True(t, ok)
+	_, last, err := x.ChannelBounds("chalkboard")
+	require.NoError(t, err)
 	require.NotZero(t, last)
 }
 

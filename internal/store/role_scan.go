@@ -44,10 +44,10 @@ func (b *XwalBackend) roleTargetOnDisk(formID string) (string, error) {
 		return "", err
 	}
 	defer xw.Close()
-	if err := xw.OpenChannel(chanForm); err != nil {
+	first, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
 		return "", err
 	}
-	first, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return "", nil
 	}

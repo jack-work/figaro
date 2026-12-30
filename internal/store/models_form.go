@@ -34,10 +34,10 @@ func openCompactingStumpLog(s *XwalStore, stump string) (*compactingStumpLog, er
 		return nil, err
 	}
 	defer x.Close()
-	if err := x.OpenChannel(chanForm); err != nil {
+	_, last, err := x.ChannelBounds(chanForm)
+	if err != nil {
 		return nil, err
 	}
-	_, last, _ := x.ChannelBounds(chanForm)
 	if err := l.loadBase(x, last); err != nil {
 		return nil, err
 	}
@@ -98,9 +98,9 @@ func (l *compactingStumpLog) SyncThrough(index uint64) error {
 }
 
 func (l *compactingStumpLog) dropSealed(x *xwal.XWAL, last uint64) error {
-	first, _, ok := x.ChannelBounds(chanForm)
-	if !ok || last == 0 {
-		return nil
+	first, _, err := x.ChannelBounds(chanForm)
+	if err != nil || last == 0 {
+		return err
 	}
 	_, active, err := x.SegmentHeaderAt(chanForm, last)
 	if err != nil {

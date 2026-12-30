@@ -388,10 +388,10 @@ func (b *XwalBackend) rawIR(id string, visit func(lt uint64, role message.Role, 
 		return err
 	}
 	defer x.Close()
-	if err := x.OpenChannel(chanIR); err != nil {
+	first, last, err := x.ChannelBounds(chanIR)
+	if err != nil {
 		return err
 	}
-	first, last, _ := x.ChannelBounds(chanIR)
 	first = max(first, 1)
 	for lt := first; lt <= last; lt++ {
 		progress.Bump(1)

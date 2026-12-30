@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/jack-work/figaro/figwal/xwal"
 )
 
 var (
@@ -272,14 +275,11 @@ func (s *XwalStore) lastIndexOf(aria, channel string) (uint64, error) {
 		return 0, err
 	}
 	defer x.Close()
-	if err := x.OpenChannel(channel); err != nil {
-		return 0, err
-	}
-	_, last, ok := x.ChannelBounds(channel)
-	if !ok {
+	if !slices.ContainsFunc(x.Channels(), func(ch xwal.ChannelInfo) bool { return ch.Name == channel }) {
 		return 0, fmt.Errorf("%s has no channel %q to read", aria, channel)
 	}
-	return last, nil
+	_, last, err := x.ChannelBounds(channel)
+	return last, err
 }
 
 func (s *XwalStore) settleParent(aria string) {

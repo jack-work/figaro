@@ -36,8 +36,8 @@ func TestAClearedForkBeginsAtItsOwnFirstRow(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer x.Close()
-		if f, l, ok := x.ChannelBounds("notes"); !ok || f != first || l != last {
-			t.Errorf("%s holds rows %d to %d (%v), want %d to %d", trunk, f, l, ok, first, last)
+		if f, l, err := x.ChannelBounds("notes"); err != nil || f != first || l != last {
+			t.Errorf("%s holds rows %d to %d (%v), want %d to %d", trunk, f, l, err, first, last)
 		}
 	}
 	top, err := s.SpawnUnderRoot()

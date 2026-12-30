@@ -1266,10 +1266,10 @@ func (l *xwalFormLog) readBase() (FormBase, error) {
 		return FormBase{}, err
 	}
 	defer xw.Close()
-	if err := xw.OpenChannel(chanForm); err != nil {
+	_, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
 		return FormBase{}, err
 	}
-	_, last, _ := xw.ChannelBounds(chanForm)
 	if last == 0 {
 		return FormBase{}, nil
 	}
@@ -1372,10 +1372,10 @@ func (l *xwalFormLog) RangePatches(from, upTo uint64, fn func(uint64, []byte) er
 		return err
 	}
 	defer xw.Close()
-	if err := xw.OpenChannel(chanForm); err != nil {
+	first, last, err := xw.ChannelBounds(chanForm)
+	if err != nil {
 		return err
 	}
-	first, last, _ := xw.ChannelBounds(chanForm)
 	if first == 0 && last > 0 {
 		first = 1
 	}
