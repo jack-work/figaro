@@ -35,6 +35,9 @@ func (b *XwalBackend) ReleaseQuarantine(id, channel string, offset int64, apply 
 	b.doubtWhatItDeclares(id)
 	if err == nil {
 		b.finishPassedOver(id, plan.Channel)
+		if plan.Channel == chanForm {
+			err = b.keepScopesBehindTheCut(id, rel)
+		}
 	}
 	return rel, err
 }

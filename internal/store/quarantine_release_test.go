@@ -260,3 +260,71 @@ func TestAReleaseThatCutsButCannotTrimSaysSo(t *testing.T) {
 		t.Fatalf("the error claims a cut the segment does not show: %d bytes, cut at %d", len(now), found[0].Offset)
 	}
 }
+
+// Everything behind the bad frame goes aside, and scopes narrowed there with
+// it: the figaro would come back with the wider ones it had before.
+func TestReleasingAQuarantinedFormKeepsTheScopesWrittenBehindTheCut(t *testing.T) {
+	dir := t.TempDir()
+	be, err := NewXwalBackend(dir, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label, _ := be.CreateOutfit("d", message.Patch{})
+	id, _ := be.CreateConversation(label)
+	write := func(key, value string) {
+		t.Helper()
+		snap, err := be.FormState(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := be.ApplyFormPrivileged(id, form.Build(snap, map[string]json.RawMessage{key: json.RawMessage(value)}, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(form.ScopesKey, `["*:*"]`)
+	write("note", `"broken"`)
+	write(form.ScopesKey, `["read:aria:self"]`)
+	for i := range 12 {
+		write("note", fmt.Sprintf(`"after-%d"`, i))
+	}
+	_ = be.Close()
+	segs, _ := filepath.Glob(filepath.Join(dir, "form", "*", "*.jsonl"))
+	damaged := false
+	for _, seg := range segs {
+		b, _ := os.ReadFile(seg)
+		at := bytes.Index(b, []byte(`{"After":"broken"`))
+		if at < 0 {
+			at = bytes.Index(b, []byte(`"broken"`))
+		}
+		if at < 0 || damaged {
+			continue
+		}
+		damaged = true
+		b[at+len(`"br`)] ^= 0x01
+		if err := os.WriteFile(seg, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if be, err = NewXwalBackend(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer be.Close()
+	found, err := be.ScanQuarantine()
+	if err != nil || len(found) != 1 || found[0].Channel != "form" {
+		t.Fatalf("scan: %+v %v", found, err)
+	}
+	rel, err := be.ReleaseQuarantine(id, "", found[0].Offset, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := be.FormState(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := snap.Get(form.ScopesKey); string(got) != `["read:aria:self"]` {
+		t.Fatalf("scopes after the release = %s (%d later segments)", got, len(rel.LaterSegments))
+	}
+	if snap.Has("note") {
+		t.Fatal("more than the scopes came back")
+	}
+}
