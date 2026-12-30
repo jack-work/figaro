@@ -19,7 +19,7 @@ type RowsLostError struct {
 }
 
 func (e *RowsLostError) Error() string {
-	return fmt.Sprintf("%s: a translation row after %d is gone and catch-up did not bring it back", e.Provider, e.FigaroLT)
+	return fmt.Sprintf("%s: a translation row after %d is gone and catch-up did not bring it back; the fault is figaro's own, nothing is lost and asking again is safe", e.Provider, e.FigaroLT)
 }
 
 const mostRowAttempts = 3

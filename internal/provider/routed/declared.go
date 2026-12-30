@@ -260,7 +260,7 @@ func (d *DeclaredProvider) Send(ctx context.Context, in provider.SendInput, bus 
 				}
 				outbound = strings.TrimSpace(buf.String())
 			}
-			applyOutbound := d.mapRe == nil || matched || (!d.shared.populated() && d.mapRe.MatchString(outbound))
+			applyOutbound := d.mapRe == nil || matched || (!d.shared.populated() && d.mapRe.MatchString(outbound) && !d.listedPlain(model, outbound))
 			if outbound != "" && applyOutbound {
 				if outbound != model {
 					if e, known := d.lookup(model); known {
@@ -273,6 +273,12 @@ func (d *DeclaredProvider) Send(ctx context.Context, in provider.SendInput, bus 
 		}
 	}
 	return d.Provider.Send(ctx, in, bus)
+}
+
+func (d *DeclaredProvider) listedPlain(model, outbound string) bool {
+	_, plain := d.lookup(model)
+	_, tiered := d.lookup(outbound)
+	return plain && !tiered
 }
 
 var builtinRungScores = map[string]float64{

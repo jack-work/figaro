@@ -45,6 +45,54 @@ func writeFigIR(t *testing.T, log arialog.Log[message.Message], text string) ari
 	return e
 }
 
+// caughtUp gives every record that has none its row, as a turn's catch-up and
+// the provider's own answer do, and says how many rows there are.
+func caughtUp(t *testing.T, rows arialog.Log[[]json.RawMessage], log arialog.Log[message.Message]) int {
+	t.Helper()
+	tail, _ := rows.PeekTail()
+	for _, e := range log.Read() {
+		if e.LT <= tail.FigaroLT || e.Payload.Role == message.RoleGenesis {
+			continue
+		}
+		if _, err := rows.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: e.LT, Payload: []json.RawMessage{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rows.Len()
+}
+
+// A prompt over a record without a row waits for the catch-up, which writes
+// both in order: a row of its own would leave a hole below it.
+func TestAPromptOverARecordWithoutARowGetsNone(t *testing.T) {
+	be, aria := NewTestAria(t, "d", message.Patch{})
+	enc := &forgettingEncoder{countingEncoder: countingEncoder{provider: "anthropic"}}
+	be.AddTranslatorEncoders(enc)
+	trans, err := be.OpenTranslator(aria, "anthropic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := be.OpenFigIR(aria)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFigIR(t, log, "first")
+	if enc.calls != 0 || trans.Len() != 0 || enc.forgot != 1 {
+		t.Fatalf("%d encoded, %d rows, cursor let go %d times; want none, none and once", enc.calls, trans.Len(), enc.forgot)
+	}
+	had := caughtUp(t, trans, log)
+	writeFigIR(t, log, "second")
+	if enc.calls != 1 || trans.Len() != had+1 {
+		t.Fatalf("over whole rows: %d encoded, %d rows, want 1 and %d", enc.calls, trans.Len(), had+1)
+	}
+}
+
+type forgettingEncoder struct {
+	countingEncoder
+	forgot int
+}
+
+func (e *forgettingEncoder) Forget(string) { e.forgot++ }
+
 // A translation is written by the site that holds the repaired payload, to
 // the channels the aria already has, never to one it does not.
 func TestAnAppendTranslatesIntoTheChannelsTheAriaAlreadyHas(t *testing.T) {
@@ -63,6 +111,7 @@ func TestAnAppendTranslatesIntoTheChannelsTheAriaAlreadyHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	had := caughtUp(t, trans, log)
 	first := writeFigIR(t, log, "one")
 	second := writeFigIR(t, log, "two")
 
@@ -73,7 +122,7 @@ func TestAnAppendTranslatesIntoTheChannelsTheAriaAlreadyHas(t *testing.T) {
 		t.Fatalf("an encoder ran %d times for a channel this aria does not have", never.calls)
 	}
 
-	got := trans.Read()
+	got := trans.Read()[had:]
 	if len(got) != 2 {
 		t.Fatalf("translator entries=%d, want 2", len(got))
 	}
@@ -100,7 +149,8 @@ func TestATranslationFailureDoesNotFailTheFigIRAppend(t *testing.T) {
 	be, aria := NewTestAria(t, "d", message.Patch{})
 	bad := &countingEncoder{provider: "anthropic", fail: true}
 	be.AddTranslatorEncoders(bad)
-	if _, err := be.OpenTranslator(aria, "anthropic"); err != nil {
+	trans, err := be.OpenTranslator(aria, "anthropic")
+	if err != nil {
 		t.Fatal(err)
 	}
 	log, err := be.OpenFigIR(aria)
@@ -108,6 +158,7 @@ func TestATranslationFailureDoesNotFailTheFigIRAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	had := caughtUp(t, trans, log)
 	before := len(log.Read())
 	e := writeFigIR(t, log, "the entry that must survive a bad encoder")
 	if e.LT == 0 {
@@ -116,12 +167,8 @@ func TestATranslationFailureDoesNotFailTheFigIRAppend(t *testing.T) {
 	if got := len(log.Read()); got != before+1 {
 		t.Fatalf("fig IR entries=%d, want %d", got, before+1)
 	}
-	trans, err := be.OpenTranslator(aria, "anthropic")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := len(trans.Read()); got != 0 {
-		t.Fatalf("translator entries=%d, want 0 -- a refused encode writes nothing", got)
+	if got := len(trans.Read()); got != had || bad.calls != 1 {
+		t.Fatalf("translator entries=%d after %d calls, want %d and 1 -- a refused encode writes nothing", got, bad.calls, had)
 	}
 }
 
@@ -131,7 +178,8 @@ func TestTheWritePathTranslatesTheRecordsItMintsItself(t *testing.T) {
 	be, aria := NewTestAria(t, "d", message.Patch{})
 	enc := &countingEncoder{provider: "anthropic"}
 	be.AddTranslatorEncoders(enc)
-	if _, err := be.OpenTranslator(aria, "anthropic"); err != nil {
+	trans, err := be.OpenTranslator(aria, "anthropic")
+	if err != nil {
 		t.Fatal(err)
 	}
 	log, err := be.OpenFigIR(aria)
@@ -153,6 +201,7 @@ func TestTheWritePathTranslatesTheRecordsItMintsItself(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	had := caughtUp(t, trans, log)
 	writeFigIR(t, log, "something else entirely")
 
 	appended := log.Read()[born:]
@@ -168,10 +217,6 @@ func TestTheWritePathTranslatesTheRecordsItMintsItself(t *testing.T) {
 			minted.Role, len(minted.Content))
 	}
 
-	trans, err := be.OpenTranslator(aria, "anthropic")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// The assistant entry belongs to the provider that produced it, so what
 	// must be translated here is the minted tool-close and the message after it.
 	var want []uint64
@@ -181,7 +226,7 @@ func TestTheWritePathTranslatesTheRecordsItMintsItself(t *testing.T) {
 		}
 	}
 	var got []uint64
-	for _, e := range trans.Read() {
+	for _, e := range trans.Read()[had:] {
 		got = append(got, e.FigaroLT)
 	}
 	if len(got) != len(want) {
@@ -207,14 +252,16 @@ func TestRegisteringASecondEncoderKeepsTheFirst(t *testing.T) {
 	be.AddTranslatorEncoders(first)
 	be.AddTranslatorEncoders(second)
 
-	for _, p := range []string{"anthropic", "copilot-messages"} {
-		if _, err := be.OpenTranslator(aria, p); err != nil {
-			t.Fatal(err)
-		}
-	}
 	log, err := be.OpenFigIR(aria)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, p := range []string{"anthropic", "copilot-messages"} {
+		trans, err := be.OpenTranslator(aria, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caughtUp(t, trans, log)
 	}
 	writeFigIR(t, log, "one")
 
@@ -234,7 +281,8 @@ func TestAnAssistantEntryIsNotTranslatedOnAppend(t *testing.T) {
 	be, aria := NewTestAria(t, "d", message.Patch{})
 	enc := &countingEncoder{provider: "anthropic"}
 	be.AddTranslatorEncoders(enc)
-	if _, err := be.OpenTranslator(aria, "anthropic"); err != nil {
+	trans, err := be.OpenTranslator(aria, "anthropic")
+	if err != nil {
 		t.Fatal(err)
 	}
 	log, err := be.OpenFigIR(aria)
@@ -242,6 +290,7 @@ func TestAnAssistantEntryIsNotTranslatedOnAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	caughtUp(t, trans, log)
 	writeFigIR(t, log, "a user message")
 	if _, err := log.Append(arialog.Entry[message.Message]{Payload: message.Message{
 		Role:    message.RoleOutput,
@@ -250,10 +299,6 @@ func TestAnAssistantEntryIsNotTranslatedOnAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trans, err := be.OpenTranslator(aria, "anthropic")
-	if err != nil {
-		t.Fatal(err)
-	}
 	seen := map[uint64]int{}
 	for _, e := range trans.Read() {
 		seen[e.FigaroLT]++
@@ -332,8 +377,9 @@ func TestAnEmptyTranslationStillOwnsARow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			had := caughtUp(t, trans, log)
 			e := writeFigIR(t, log, "nothing on the wire")
-			got := trans.Read()
+			got := trans.Read()[had:]
 			if len(got) != tc.rows {
 				t.Fatalf("rows=%d, want %d", len(got), tc.rows)
 			}
@@ -360,6 +406,7 @@ func TestRowsOfRecordsThatWereLostGoWhenTheirPlaceIsTaken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		had := caughtUp(t, trans, log)
 		first := writeFigIR(t, log, "one")
 		for i := range uint64(2) {
 			if _, err := trans.Append(arialog.Entry[[]json.RawMessage]{FigaroLT: first.LT + 1 + i, Payload: []json.RawMessage{json.RawMessage(`{"lost":true}`)}, Fingerprint: "anthropic/v1"}); err != nil {
@@ -373,7 +420,7 @@ func TestRowsOfRecordsThatWereLostGoWhenTheirPlaceIsTaken(t *testing.T) {
 		if role == message.RoleOutput {
 			want = 1
 		}
-		rows := trans.Read()
+		rows := trans.Read()[had:]
 		if len(rows) != want {
 			t.Fatalf("%s: %d rows, want %d: %+v", role, len(rows), want, rows)
 		}

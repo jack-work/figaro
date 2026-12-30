@@ -111,6 +111,12 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 		if !ok || e.Payload.Role == message.RoleOutput {
 			continue
 		}
+		if !rowsReach(trans, source, e.LT) {
+			if f, ok := enc.(interface{ Forget(ariaID string) }); ok {
+				f.Forget(ariaID)
+			}
+			continue
+		}
 		encoded, fingerprint, err := enc.EncodeEntry(ariaID, source, e)
 		if err != nil {
 			slog.Warn("translate on append: encode", "aria", ariaID, "provider", provider, "flt", e.LT, "err", err)
@@ -131,6 +137,14 @@ func (b *XwalBackend) translateOnAppend(ariaID string, source arialog.Log[messag
 			slog.Warn("translate on append: write", "aria", ariaID, "provider", provider, "flt", e.LT, "err", err)
 		}
 	}
+}
+
+func rowsReach(rows arialog.Log[[]json.RawMessage], source arialog.Log[message.Message], figaroLT uint64) bool {
+	if tail, ok := rows.PeekTail(); ok && tail.FigaroLT >= figaroLT-1 {
+		return true
+	}
+	before, ok := source.Lookup(figaroLT - 1)
+	return !ok || before.Payload.Role == message.RoleGenesis
 }
 
 func firstRowFrom(rows arialog.Log[[]json.RawMessage], tail arialog.Entry[[]json.RawMessage], figaroLT uint64) arialog.Entry[[]json.RawMessage] {

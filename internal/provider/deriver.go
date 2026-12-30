@@ -2,6 +2,7 @@ package provider
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/message"
@@ -66,11 +67,7 @@ func (d *Deriver) SeedAt(log arialog.Log[message.Message], rows arialog.Log[[]js
 	}
 	if at, ok := lastCommittedAtOrBefore(log, rows, watermark); ok {
 		d.lastForm = at.FormChannelVersion
-		for fid, v := range at.StudyVersions {
-			d.lastStudy[fid] = v
-			d.lastStudyLT[fid] = at.LT
-		}
-		d.forgetEnded(at)
+		d.seedStudies(log, rows, at)
 	}
 	switch {
 	case d.form != nil:
@@ -97,6 +94,32 @@ func (d *Deriver) SeedAt(log arialog.Log[message.Message], rows arialog.Log[[]js
 			}
 			d.snap = form.Fold(d.snap, e.Payload.Patches)
 		}
+	}
+}
+
+const unstampedBehind = 16
+
+func (d *Deriver) seedStudies(log arialog.Log[message.Message], rows arialog.Log[[]json.RawMessage], at arialog.Entry[message.Message]) {
+	behind := rowsBehind{rows: rows}
+	ended := []arialog.Entry[message.Message]{at}
+	for n := 0; len(at.StudyVersions) == 0 && at.LT > 1 && n < unstampedBehind; n++ {
+		e, ok := log.Lookup(at.LT - 1)
+		if !ok {
+			break
+		}
+		at = e
+		ended = append(ended, e)
+		if len(e.StudyVersions) > 0 && (!carriesBlocks(e.Payload) || !behind.carriesBytes(e.LT)) {
+			at.StudyVersions = nil
+		}
+	}
+	for fid, v := range at.StudyVersions {
+		d.lastStudy[fid] = v
+		d.lastStudyLT[fid] = at.LT
+	}
+	for _, e := range slices.Backward(ended) {
+		d.forgetGone(e)
+		d.forgetEnded(e)
 	}
 }
 

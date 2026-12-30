@@ -1,10 +1,12 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jack-work/figaro/api/form"
@@ -483,4 +485,51 @@ func TestAWindowTheWalkDoesNotHaveIsAskedTheOldWay(t *testing.T) {
 	// One change in the row let go, and the five since the form's birth in the
 	// last one: a record that did not name the form came before it.
 	same(w, last.LT, again, 6, "a window over a row that was let go")
+}
+
+// The birth record of a fork carries no stamp. Its row may be written alone,
+// before the first message: the next catch-up still knows what the parent was
+// told, and says only what changed.
+func TestAForkCaughtUpAtItsBirthIsToldOnlyWhatChanged(t *testing.T) {
+	s := studyLive(t, map[string]string{"goal": `"a"`, "note": `"n"`}, nil)
+	encode := func(m message.Message, snap form.Snapshot) ([]json.RawMessage, error) {
+		raw, err := json.Marshal(append([]string{fmt.Sprint(m.LogicalTime)}, StudyReminderTexts(m, snap)...))
+		return []json.RawMessage{raw}, err
+	}
+	catchUp := func(id string) string {
+		t.Helper()
+		log, err := s.be.OpenFigIR(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.be.OpenTranslator(id, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CatchUp(CatchUpConfig{Context: context.Background(), Log: log, Translator: rows, Form: returnView{be: s.be, id: id}, Fingerprint: "f", Provider: "test", Channel: "test", Encode: encode}); err != nil {
+			t.Fatal(err)
+		}
+		tail, _ := rows.PeekTail()
+		return string(tail.Payload[0])
+	}
+	returnRecord(t, s.be, s.w, nil)
+	catchUp(s.w)
+	for _, quiet := range []bool{true, false} {
+		child, _, err := s.be.ForkWith(s.w, 0, returnPatch(map[string]string{"mantra": `"child"`}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.be.SetObservedForms(child, nil)
+		returnRecord(t, s.be, child, nil)
+		catchUp(child)
+		if !quiet {
+			s.set("goal", `"b"`)
+		}
+		s.be.SetObservedForms(child, []string{s.a})
+		returnRecord(t, s.be, child, nil)
+		told := catchUp(child)
+		if strings.Contains(told, "note") || strings.Contains(told, `\"goal\":\"b\"`) == quiet {
+			t.Errorf("quiet %v: the fork is told %s", quiet, told)
+		}
+	}
 }
