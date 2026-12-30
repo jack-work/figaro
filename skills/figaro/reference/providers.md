@@ -624,6 +624,13 @@ figaro provider logout copilot     remove figaro's copy
 with no flow (`openrouter`, `gateway`) asks for an API key and seals it into
 `providers/<name>.toml` as `AGE-ENC[...]`.
 
+A stored sign-in belongs to one address: scheme, host and port of the
+provider's `base_url` when it was given. One from an older figaro takes the
+address of its first use. If `base_url`, a config base or `<NAME>_BASE_URL`
+later names another, the sign-in is not sent there and the error names both
+addresses; `figaro provider login <name>` binds it anew. The binding lies in
+`figaro-sign-in-address/` in hush's state directory.
+
 A device-code sign-in asks for its answer after 10, 20 and 40 seconds and then
 every 30, or at the provider's own interval when that is longer. It shows the
 time left and stops by itself when the code ends, after ten minutes at most.

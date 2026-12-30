@@ -451,6 +451,9 @@ func (h *handlers) refuseCallerKeys(ctx context.Context, line lineage, before fo
 	if err := h.refuseDelegatedPickBeyondAllowance(ctx, before, patch); err != nil {
 		return err
 	}
+	if err := refuseDecideAddress(ctx, before, patch); err != nil {
+		return err
+	}
 	err := h.checkCallerKeys(ctx, line, before, patch)
 	p := h.angelus.Policies
 	if err == nil || h.enforcesKeyGrantsFor(ctx) {
@@ -461,6 +464,18 @@ func (h *handlers) refuseCallerKeys(ctx context.Context, line lineage, before fo
 	}
 	p.WouldRefuse(authz.KeyGrants, err.Error())
 	return nil
+}
+
+func refuseDecideAddress(ctx context.Context, before form.Snapshot, patch *form.Patch) error {
+	if patch == nil || authz.FigaroOf(ctx) == "" {
+		return nil
+	}
+	is, now := before.Get(decide.BaseURLKey)
+	will, then := before.Apply(*patch).Get(decide.BaseURLKey)
+	if !then || now && form.NewValue(is).Equal(form.NewValue(will)) {
+		return nil
+	}
+	return fmt.Errorf("%s is owner-held: a provider's sign-in is sent there, so a figaro never sets it", decide.BaseURLKey)
 }
 
 func (h *handlers) checkCallerKeys(ctx context.Context, line lineage, before form.Snapshot, patch *form.Patch) error {

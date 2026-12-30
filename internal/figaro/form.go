@@ -86,7 +86,7 @@ func (a *Agent) SetFrom(ctx context.Context, req rpc.SetRequest) (store.FormVerd
 	}
 	return a.writeForm(store.FormWrite{
 		Patch: req.Patch, IfVersion: req.IfVersion, Intent: intent,
-		Origin: store.Origin{Principal: authz.PrincipalText(authz.PrincipalOf(ctx)), Client: req.Client, Seq: req.Seq, Aria: authz.FigaroOf(ctx)},
+		Origin: store.Origin{Principal: authz.PrincipalText(authz.PrincipalOf(ctx)), Client: req.Client, Seq: req.Seq, Aria: authz.WriterOf(ctx)},
 	}, "set")
 }
 

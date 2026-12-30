@@ -80,6 +80,19 @@ func FigaroOf(ctx context.Context) string {
 	return id.FigaroID
 }
 
+type writerKey struct{}
+
+func WithWriter(ctx context.Context, figaro string) context.Context {
+	return context.WithValue(ctx, writerKey{}, figaro)
+}
+
+func WriterOf(ctx context.Context) string {
+	if f, _ := ctx.Value(writerKey{}).(string); f != "" {
+		return f
+	}
+	return FigaroOf(ctx)
+}
+
 func Claimed(ctx context.Context) bool {
 	id, _ := identityOf(ctx)
 	return id.Claimed

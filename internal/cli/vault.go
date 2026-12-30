@@ -348,6 +348,11 @@ func reloginProviders(loaded *config.Loaded, providers []string) error {
 			failed = append(failed, name)
 			continue
 		}
+		if err := bindSignIn(loaded, name, reg); err != nil {
+			fmt.Fprintf(stderrw, "login %s: %v\n", name, err)
+			failed = append(failed, name)
+			continue
+		}
 		relistProvider(name)
 		ok = append(ok, name)
 	}

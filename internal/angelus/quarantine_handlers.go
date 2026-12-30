@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/store"
@@ -94,8 +96,23 @@ func (h *handlers) quarantineRelease(ctx context.Context, params json.RawMessage
 		if err := os.WriteFile(filepath.Join(rel.Aside, "RELEASED"), []byte(note), 0o600); err != nil {
 			resp.Warning = fmt.Sprintf("released, but the RELEASED note beside the copy was not written: %v", err)
 		}
+		if rel.Channel == store.FormChannel {
+			resp.Warning = strings.TrimPrefix(resp.Warning+"; "+h.scopesAfterTheCut(req.Figaro), "; ")
+		}
 	}
 	return resp, nil
+}
+
+func (h *handlers) scopesAfterTheCut(id string) string {
+	snap, err := h.angelus.Backend.FormState(id)
+	if err != nil {
+		return fmt.Sprintf("its form cannot be read: %v", err)
+	}
+	scopes, held := snap.Get(form.ScopesKey)
+	if !held {
+		scopes = json.RawMessage("none of its own")
+	}
+	return fmt.Sprintf("its form was cut: compare its %s, now %s, with what it should hold", form.ScopesKey, scopes)
 }
 
 func (h *handlers) holdAsleep(id string) (func(), error) {

@@ -641,6 +641,11 @@ func (v FigaroView) AllowWhole(s jkauthz.Subject, verb rpc.Verb, r Resource) boo
 	return all
 }
 
+func (v FigaroView) Written() bool {
+	ff, _, ok := v.p.figaroFacts()
+	return ok && v.p.writtenScopes(ff, v.figaro)
+}
+
 func (v FigaroView) KeyGlobs(s jkauthz.Subject, verb rpc.Verb, r Resource) (all bool, globs []string) {
 	if v.figaro == "" {
 		return true, nil
