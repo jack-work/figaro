@@ -76,6 +76,16 @@ func (v *embeddedVault) latch(t *testing.T, name, reason string) {
 	require.NoError(t, os.WriteFile(path, []byte("relogin_required = \""+reason+"\"\n"+string(raw)), 0o600))
 }
 
+func (v *embeddedVault) endWaits(t *testing.T) {
+	t.Helper()
+	dirs, err := filepath.Glob(filepath.Join(v.state, "*cooldown*"))
+	require.NoError(t, err)
+	require.NotEmpty(t, dirs, "the wait is not on disk")
+	for _, d := range dirs {
+		require.NoError(t, os.RemoveAll(d))
+	}
+}
+
 type hushAnswer struct {
 	status int
 	body   string
@@ -92,13 +102,14 @@ var (
 func TestOnlyARevokedGrantEndsAVaultCredential(t *testing.T) {
 	const latchedOnA429 = "token endpoint 429: temporarily_unavailable: Too many requests. Try again later."
 	for name, tc := range map[string]struct {
-		latched string
-		answers []hushAnswer
-		tries   []string
-		posts   int32
+		latched      string
+		answers      []hushAnswer
+		tries        []string
+		waitedBefore int
+		posts        int32
 	}{
-		"a 429 leaves it alive and it refreshes afterwards": {
-			answers: []hushAnswer{hushThrottled, hushMinted}, tries: []string{"try later", "A2"}, posts: 2,
+		"a 429 leaves it alive, nobody asks during the wait, and it refreshes afterwards": {
+			answers: []hushAnswer{hushThrottled, hushMinted}, tries: []string{"try later", "try later", "A2"}, waitedBefore: 2, posts: 2,
 		},
 		"a file hush 0.18.5 latched on a 429 loads and refreshes": {
 			latched: latchedOnA429, answers: []hushAnswer{hushMinted}, tries: []string{"A2"}, posts: 1,
@@ -125,6 +136,9 @@ func TestOnlyARevokedGrantEndsAVaultCredential(t *testing.T) {
 				v.sleep(t)
 				if i == 0 && tc.latched != "" {
 					v.latch(t, "rou2", tc.latched)
+				}
+				if i > 0 && i == tc.waitedBefore {
+					v.endWaits(t)
 				}
 				v.wake(t)
 				require.Equal(t, want, refreshOutcome(&OAuth{Hush: v.Client(), Name: "rou2", StateDir: t.TempDir()}), "try %d", i)
