@@ -3,10 +3,12 @@ package cli
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/jkrpc"
 )
 
 const mountSep = "\x1f"
@@ -162,6 +164,15 @@ func mountIndents(inner []pitRow, cont string) []string {
 	return out
 }
 
+func mountRefusal(err error) string {
+	var answered *jkrpc.Error
+	if !errors.As(err, &answered) || answered.Code != rpc.ErrCodeUnavailable {
+		return err.Error()
+	}
+	_, why, _ := strings.Cut(answered.Message, "is unreachable: ")
+	return strings.TrimSuffix("does not answer now: "+why, ": ")
+}
+
 func (v *formView) openMount(path string, m *viewMount) {
 	addr := m.addr
 	if v.topology != nil && v.topology.global {
@@ -180,7 +191,7 @@ func (v *formView) openMount(path string, m *viewMount) {
 		return
 	}
 	if err != nil {
-		m.note = err.Error()
+		m.note = mountRefusal(err)
 		if addr != m.addr {
 			m.note = "ls -g requires " + rpc.GlobalAriasFormID + ": " + m.note
 		}

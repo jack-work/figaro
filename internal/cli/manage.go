@@ -1351,7 +1351,11 @@ func nameIn(names map[string]string, id string) string {
 
 func printUnreachable(nodes []rpc.NodeUnreachable) {
 	for _, n := range nodes {
-		fmt.Fprintf(stderrw, "node %s: %s\n", n.Node, n.Error)
+		said := strings.TrimPrefix(n.Error, "node "+n.Node)
+		if said == n.Error {
+			said = ": " + said
+		}
+		fmt.Fprintf(stderrw, "node %s%s\n", n.Node, said)
 	}
 }
 
