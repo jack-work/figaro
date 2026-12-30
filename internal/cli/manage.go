@@ -32,6 +32,7 @@ type lsOpts struct {
 	global  bool
 	limit   int
 	rootID  string
+	node    string
 }
 
 // forceHome is what `lsh` adds; the typed flags still adjudicate each other.
@@ -40,6 +41,7 @@ func listOptsFrom(ctx *cmdkit.RunContext, forceHome bool) lsOpts {
 		jsonOut: ctx.BoolFlag("json"),
 		home:    forceHome || ctx.BoolFlag("home"),
 		global:  ctx.BoolFlag("global"),
+		node:    ctx.Flag("node"),
 		limit:   10,
 	}
 	if len(ctx.Args) > 0 {
@@ -47,7 +49,7 @@ func listOptsFrom(ctx *cmdkit.RunContext, forceHome bool) lsOpts {
 	}
 	hasN := ctx.Flag("limit") != ""
 	if o.jsonOut && (ctx.BoolFlag("home") || o.global || ctx.BoolFlag("all") || hasN || o.rootID != "") {
-		die("ls --json is the global escape hatch and takes no other flags")
+		die("ls --json is the global escape hatch and takes no other flag but --node")
 	}
 	if ctx.BoolFlag("all") && hasN {
 		die("ls: -a/--all and -n are mutually exclusive")
@@ -121,9 +123,12 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		defer cancel()
 
 		if o.jsonOut {
-			resp, err := listWithHome(ctx, acli, rpc.ListRequest{Global: true})
+			resp, err := listWithHome(ctx, acli, rpc.ListRequest{Global: true, Node: o.node})
 			if err != nil {
 				die("list: %s", err)
+			}
+			if o.node != "" {
+				printUnreachable(resp.Unreachable)
 			}
 			figs := resp.Figaros
 			sort.SliceStable(figs, func(i, j int) bool { return vectorLess(figs[i].Vector, figs[j].Vector) })
@@ -136,6 +141,17 @@ func runList(loaded *config.Loaded, o lsOpts) {
 			if err := enc.Encode(rows); err != nil {
 				die("list --json: %s", err)
 			}
+			return nil
+		}
+
+		if o.node != "" {
+			resp, err := acli.ListWith(ctx, rpc.ListRequest{Global: o.global, Node: o.node})
+			if err != nil {
+				die("list: %s", err)
+			}
+			printUnreachable(resp.Unreachable)
+			rows, _ := dropExpired(resp.Figaros, time.Now().UnixMilli())
+			printNodeRows(o.limit)(o.node, rows)
 			return nil
 		}
 

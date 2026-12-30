@@ -35,6 +35,7 @@ These hold across the whole CLI:
 | `figaro send [flags] -- <prompt>` | The same, with the verb spelled out. Alias `qua`. |
 | `figaro new [-O <names>] [-S <k=v>] -- <prompt>` | Mint a fresh figaro, bind this shell to it, prompt it. |
 | `figaro new -C [<@form>]` | Mint the figaro and CAST it in one gesture. With a role named, `-O`/`-S` dress the figaro; with none, they mint the role (`new -CO reviewer`, `new -CS name=x`). When the call MINTS a role, the shell ends up attending that role (`--stay` opts out); a role redirects turn-shaped verbs to its holder, so prompts still reach the figaro. A figaro minted but not cast is reported as that partial, with its id. |
+| `figaro new --pool <name> [-- <prompt>]` | Mint on a machine of that pool of the troupe (`[pools]` in the troupe policy) and attend it from here. |
 | `figaro new` | With no prompt: mint on the default outfit and attend it, no turn. `new` always mints; `figaro attend null` is how you go home. In the pager, `:new [-O] [-S] [-D]` does the same and shows the new figaro there. |
 | `figaro` | At a terminal, with no arguments: `figaro listen`. Off a terminal: the usage. |
 | `figaro decide [-C <a,b>] -- <question>` | Ask a decision model (jev or luna) a yes/no or multiple-choice question over the attended figaro's conversation. Reads only; prints the scored answer. See [reference/decisions.md](reference/decisions.md). |
@@ -162,7 +163,7 @@ The wire behind all of this: the interrupt's queue disposition, the
 
 | Command | Effect |
 |---|---|
-| `figaro ls [<id>]` | List figaros. Attended, the default scope is you and everything forked below you, then a ROLES block of up to 5 roles held outside it: above you, studied by you, then held at top level, and on stderr how many more `ls -g -a` shows; detached it is home. `<id>` names another subtree, `/` is home. Alias `list`. Through a troupe endpoint, this node's rows come from its own daemon, not from the endpoint. Without one, it lists this node only and says how many peers it did not ask. |
+| `figaro ls [<id>]` | List figaros. Attended, the default scope is you and everything forked below you, then a ROLES block of up to 5 roles held outside it: above you, studied by you, then held at top level, and on stderr how many more `ls -g -a` shows; detached it is home. `<id>` names another subtree, `/` is home. Alias `list`. Through a troupe endpoint, this node's rows come from its own daemon, not from the endpoint. Without one, this node's rows come first and each peer's follow as a block of their own when it answers; a peer that does not is one line, and peers the troupe lets nobody vouch to are counted. `--node <id>` lists one peer; `-j` lists this node, or with `--node` that one. |
 | `figaro ls ^` / `^2` / `^^` | Climb N layers: your parent's subtree, you still in it. Past the root it clamps to the top-level figaro and prints a note. |
 | `figaro ls -H` | Home view: every top-level figaro, without unbinding you, then on stderr how many roles `ls -g -a` lists. (`-h` is help, on every verb.) |
 | `figaro lsh` | `ls -H`, spelled shorter. Same flags. |

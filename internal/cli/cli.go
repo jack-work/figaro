@@ -727,8 +727,11 @@ positional slot belongs to the sub-verb.`,
 			"  (default)     10 rows, trees ordered by their most recent member\n" +
 			"  -a, --all     no cap, on the rows and on the ROLES block\n" +
 			"  -n <count>    cap to <count>\n\n" +
-			"  -j, --json    pro/dev: every aria incl. null + outfits as JSON;\n" +
-			"                takes no other flags",
+			"This machine's rows come first. The rows of the troupe's other machines\n" +
+			"follow, each when it answers; one that does not is one line.\n\n" +
+			"  --node <id>   only that machine's arias, with -j too\n" +
+			"  -j, --json    pro/dev: every aria of this machine incl. null + outfits\n" +
+			"                as JSON; takes no other flag but --node",
 		Run: func(ctx *cmdkit.RunContext) error {
 			runList(ctx.Extra.(*config.Loaded), listOptsFrom(ctx, false))
 			return nil
@@ -740,7 +743,7 @@ positional slot belongs to the sub-verb.`,
 	lshCmd.Name = "lsh"
 	lshCmd.Aliases = nil
 	lshCmd.Short = "List arias from home: `ls -H`, spelled shorter"
-	lshCmd.Usage = "lsh [<id>] [-g|--global] [-a|--all | -n <count>] [-j|--json]"
+	lshCmd.Usage = "lsh [<id>] [-g|--global] [-a|--all | -n <count>] [--node <id>] [-j|--json]"
 	lshCmd.Long = "`ls -H`: the home view, every top-level aria, without unbinding this\nshell. Every other `ls` flag applies; see `figaro help list`."
 	lshCmd.Run = func(ctx *cmdkit.RunContext) error {
 		runList(ctx.Extra.(*config.Loaded), listOptsFrom(ctx, true))
@@ -1261,7 +1264,8 @@ reaped_grace_hours becomes an optional age cap. The index is the catalog
 		Long: `Moves the aria's fork tree (every aria sharing its history) to a peer
 node under the same ids. The old node keeps a forwarding address, so the
 ids keep working from anywhere. Refused while any aria of the tree has a
-turn in flight or queued. Reaching another node needs a bearer.
+turn in flight or queued. The troupe policy lets this node vouch for you
+there ([[vouch]]), or you hold a bearer (figaro troupe login <name>).
 
 Status: in development; cross-node moves are not settled yet.`,
 		Run: func(ctx *cmdkit.RunContext) error {

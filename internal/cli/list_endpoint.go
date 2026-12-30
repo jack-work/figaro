@@ -13,7 +13,7 @@ import (
 )
 
 func listWithHome(ctx context.Context, acli *sdk.Angelus, req rpc.ListRequest) (*rpc.ListResponse, error) {
-	if !resolveEndpoint().configured {
+	if !resolveEndpoint().configured || req.Node != "" {
 		return acli.ListWith(ctx, req)
 	}
 	home, err := sdk.DialAngelus(transport.UnixEndpoint(boot.AngelusSocketPath()))
