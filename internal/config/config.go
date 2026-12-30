@@ -177,6 +177,8 @@ type MemoryConfig struct {
 
 	ForkIdleMinutes *int `toml:"fork_idle_minutes"`
 
+	OwnForkIdleMinutes *int `toml:"own_fork_idle_minutes"`
+
 	SucceededIdleMinutes *int `toml:"succeeded_idle_minutes"`
 
 	SucceededMaxHours *int `toml:"succeeded_max_hours"`
@@ -227,6 +229,7 @@ const (
 	defaultSweepInterval = 2 * time.Minute
 	defaultKeepalive     = 24 * time.Hour
 	defaultForkIdle      = 2 * time.Hour
+	defaultOwnForkIdle   = 24 * time.Hour
 	defaultSucceededIdle = 24 * time.Hour
 	defaultSucceededMax  = 7 * 24 * time.Hour
 	defaultReapedGrace   = 7 * 24 * time.Hour
@@ -319,6 +322,10 @@ func (l *Loaded) Keepalive() time.Duration {
 
 func (l *Loaded) ForkIdle() time.Duration {
 	return spanOr(l.cfg().Memory.ForkIdleMinutes, time.Minute, defaultForkIdle)
+}
+
+func (l *Loaded) OwnForkIdle() time.Duration {
+	return spanOr(l.cfg().Memory.OwnForkIdleMinutes, time.Minute, defaultOwnForkIdle)
 }
 
 func (l *Loaded) SucceededIdle() time.Duration {

@@ -2,13 +2,14 @@ package angelus
 
 import (
 	"encoding/json"
+	"slices"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func (h *handlers) withForkIdle(dress, policy form.Patch, inherited form.Snapshot) form.Patch {
-	idle := h.config.ForkIdle()
+func (h *handlers) withForkIdle(idle time.Duration, dress, policy form.Patch, inherited form.Snapshot) form.Patch {
 	if idle <= 0 {
 		return dress
 	}
@@ -27,4 +28,15 @@ func (h *handlers) withForkIdle(dress, policy form.Patch, inherited form.Snapsho
 		set[key], _ = json.Marshal(idle.String())
 	}
 	return form.Merge(dress, form.Build(form.Snapshot{}, set, nil))
+}
+
+func (h *handlers) forkIdleOf(byAPerson bool) time.Duration {
+	if byAPerson {
+		return h.config.OwnForkIdle()
+	}
+	return h.config.ForkIdle()
+}
+
+func (h *handlers) bornWithForkIdle(keepalive string) bool {
+	return slices.Contains([]string{h.config.ForkIdle().String(), h.config.OwnForkIdle().String()}, keepalive)
 }

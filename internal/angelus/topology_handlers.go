@@ -445,7 +445,7 @@ func (h *handlers) fork(ctx context.Context, params json.RawMessage) (interface{
 		}
 		dress = withSeatLifetime(dress, holder, seat)
 	} else if req.Seat == "" && !boxed && h.isConversation(req.FigaroID) {
-		dress = h.withForkIdle(dress, policy, inherited)
+		dress = h.withForkIdle(h.forkIdleOf(!claimed && h.callerOwns(ctx)), dress, policy, inherited)
 	}
 	if !byOwner && !heir {
 		if err := h.refuseLongerLifetimeAtFork(forkOf(req.FigaroID), inherited.Apply(dress)); err != nil {

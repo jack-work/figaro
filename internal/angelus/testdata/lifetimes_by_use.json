@@ -1,11 +1,12 @@
 {
   "forks": [
-    {"name": "says nothing", "ttl": "2h0m0s", "keepalive": "2h0m0s"},
+    {"name": "says nothing", "ttl": "24h0m0s", "keepalive": "24h0m0s"},
+    {"name": "says nothing, made by a figaro", "by_a_figaro": true, "ttl": "2h0m0s", "keepalive": "2h0m0s"},
     {"name": "says it at the fork", "patch": {"system.ttl": "3d"}, "ttl": "3d"},
     {"name": "asks to stay", "patch": {"system.ttl": "0"}, "ttl": "0"},
     {"name": "of a parent with a shorter life", "parent": {"system.ttl": "1h", "system.keepalive": "30m"}, "ttl": "1h", "keepalive": "30m"},
-    {"name": "of a parent with a longer life", "parent": {"system.ttl": "7d", "system.keepalive": "2d"}, "ttl": "2h0m0s", "keepalive": "2h0m0s"},
-    {"name": "of a seat that never ends", "parent": {"system.ttl": "0"}, "ttl": "2h0m0s", "keepalive": "2h0m0s"},
+    {"name": "of a parent with a longer life", "parent": {"system.ttl": "7d", "system.keepalive": "2d"}, "ttl": "24h0m0s", "keepalive": "24h0m0s"},
+    {"name": "of a seat that never ends", "parent": {"system.ttl": "0"}, "ttl": "24h0m0s", "keepalive": "24h0m0s"},
     {"name": "under a child policy", "parent": {"system.child_policy": {"system.ttl": "5h"}}, "ttl": "5h"},
     {"name": "with the rule off", "off": true}
   ],

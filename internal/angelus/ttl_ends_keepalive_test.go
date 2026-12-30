@@ -30,8 +30,8 @@ func TestAnotherFigarosTTLEndsTheKeepalive(t *testing.T) {
 	}{
 		{name: "a parent's finite ttl", by: parent, ttl: "10m", want: `"0"`, wantSet: true},
 		{name: "a parent's ttl over a stated keepalive", by: parent, ttl: "10m", held: "2h", want: `"2h"`, wantSet: true},
-		{name: "the figaro's own ttl", by: self, ttl: "10m", want: `"2h0m0s"`, wantSet: true},
-		{name: "the owner's ttl", by: owner, ttl: "10m", want: `"2h0m0s"`, wantSet: true},
+		{name: "the figaro's own ttl", by: self, ttl: "10m", want: `"24h0m0s"`, wantSet: true},
+		{name: "the owner's ttl", by: owner, ttl: "10m", want: `"24h0m0s"`, wantSet: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
