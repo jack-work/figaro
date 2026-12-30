@@ -122,6 +122,9 @@ func runList(loaded *config.Loaded, o lsOpts) {
 		ctx, cancel := commandContext()
 		defer cancel()
 
+		if err := refuseUnknownFields(rpc.ListRequest{Node: o.node}); err != nil {
+			die("list: %s", err)
+		}
 		if o.jsonOut {
 			resp, err := listWithHome(ctx, acli, rpc.ListRequest{Global: true, Node: o.node})
 			if err != nil {

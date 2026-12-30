@@ -107,6 +107,7 @@ ListRequest.ExceptNodes
 ListRequest.Global
 ListRequest.IDsOnly
 ListRequest.Limit
+ListRequest.Own
 ModelsPickRequest.FigaroID
 ModelsPickRequest.Model
 ModelsPickRequest.Provider

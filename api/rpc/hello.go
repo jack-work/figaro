@@ -16,6 +16,7 @@ const (
 	CapStudyKeys    Capability = "study.keys"
 	CapDecideOutfit Capability = "decide.outfit"
 	CapReadUntil    Capability = "read.until"
+	CapListNode     Capability = "list.node"
 	CapLogExact     Capability = "log.exact"
 )
 

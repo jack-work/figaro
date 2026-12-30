@@ -31,6 +31,7 @@ var requestFieldCapabilities = map[string]rpc.Capability{
 	"ForkRequest.RetireTTL":           rpc.CapForkSucceed,
 	"ForkRequest.Fresh":               rpc.CapForkFresh,
 	"ReadRequest.Until":               rpc.CapReadUntil,
+	"ListRequest.Node":                rpc.CapListNode,
 	"QuaRequest.Exact":                rpc.CapLogExact,
 	"KillRequest.IfVersion":           rpc.CapKillIfVer,
 }
