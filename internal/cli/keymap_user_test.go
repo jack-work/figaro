@@ -84,7 +84,7 @@ func TestOneBindingMeansTheRightThingPerMode(t *testing.T) {
 		modeComposer:   "composerDownLine",
 		modeList:       "listDown",
 	} {
-		if got := actionNameOfFunc(pagerAct.pager(m, chordEvent(j))); got != want {
+		if got := actionNameOfFunc(pagerIndex.lookup(m, chordEvent(j)).pager); got != want {
 			t.Errorf("j in %s reaches %s, want %s", modeName(m), got, want)
 		}
 	}

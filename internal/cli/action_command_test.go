@@ -46,8 +46,8 @@ func TestColonStudiesDoesWhatTheKeyDoes(t *testing.T) {
 	if len(*asked) != 2 || (*asked)[0] != -1 || (*asked)[1] != 2 {
 		t.Fatalf("asked %v", *asked)
 	}
-	if in.lt.tr.actionArg != 0 {
-		t.Fatalf("the count outlived the command: %d", in.lt.tr.actionArg)
+	if in.lt.tr.keyCount != 0 {
+		t.Fatalf("the count outlived the command: %d", in.lt.tr.keyCount)
 	}
 }
 

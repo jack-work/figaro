@@ -23,6 +23,7 @@ type typedJumpFixture struct {
 		Duke  string   `json:"duke"`
 		By    string   `json:"by"`
 		Keys  string   `json:"keys"`
+		Count int      `json:"count"`
 		Lands []string `json:"lands"`
 		Note  string   `json:"note"`
 	} `json:"cases"`
@@ -72,7 +73,8 @@ func TestTheTypedKeysStopOnlyAtWhatAPersonTyped(t *testing.T) {
 					settleTypedJump(t, tr, server)
 				}
 				for i, key := range c.Keys {
-					tr.jumpTyped(map[rune]int{'j': 1, 'k': -1}[key])
+					tr.keyCount = c.Count
+					tr.repeat(func() { tr.jumpTyped(map[rune]int{'j': 1, 'k': -1}[key]) })
 					settleTypedJump(t, tr, server)
 					ref := tr.selection.focus.nodeRef
 					got := strconv.Itoa(ref.turn)

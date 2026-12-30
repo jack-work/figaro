@@ -137,7 +137,7 @@ func (t *transcript) lowerFloor(a aria.Anchor) {
 }
 
 func (t *transcript) reachedFloor() {
-	t.wantTop = false
+	t.wantTop, t.owed = false, 0
 	t.finishSearch(false)
 	t.jumpAdvance()
 	t.render()
@@ -191,6 +191,7 @@ func (t *transcript) absorbOlder(gained []aria.Message, anchor sliceKey, within 
 	if t.search != nil {
 		if t.findPage(t.search.query, gained) {
 			t.search = nil
+			t.stepAgain()
 		}
 		return
 	}
@@ -202,6 +203,7 @@ func (t *transcript) absorbOlder(gained []aria.Message, anchor sliceKey, within 
 		}
 	} else {
 		t.restoreViewportAnchor(anchor, within)
+		t.payOwedScroll()
 	}
 	t.jumpAdvance()
 }

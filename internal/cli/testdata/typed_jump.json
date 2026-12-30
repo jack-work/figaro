@@ -22,6 +22,8 @@
     {"name": "down from a letter of a figaro", "at": "4", "keys": "j", "lands": ["7.1"]},
     {"name": "a named sender", "duke": "gluck", "by": "angelus", "keys": "kk", "lands": ["4", "4"], "note": "nothing from angelus above"},
     {"name": "a named sender in a running turn", "by": "[telegram]", "keys": "k", "lands": ["7.1"]},
+    {"name": "two at a time", "keys": "kkj", "count": 2, "lands": ["7.1", "3", "7.1"]},
+    {"name": "more than there are", "keys": "k", "count": 50, "lands": ["1"], "note": "you typed nothing above"},
     {"name": "from inside the turn it opens", "at": "3.1", "keys": "k", "lands": ["3"]}
   ],
   "held": [2, 5, 12]

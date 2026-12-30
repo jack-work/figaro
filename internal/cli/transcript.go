@@ -92,7 +92,8 @@ type transcript struct {
 	pending     string
 	count       int
 	keyCount    int
-	actionArg   int
+	again       *repeatedStep
+	owed        int
 
 	comments  *commentIndex
 	entryOpen map[nodeRef]bool
@@ -195,6 +196,8 @@ func (t *transcript) setNoticeTTL(d time.Duration) {
 func (t *transcript) enter() {
 	t.active, t.follow, t.prev = true, true, nil
 	t.pending, t.inSearch, t.query, t.matchQuery = "", false, "", ""
+	t.count = 0
+	t.dropRepeat()
 	t.searchDir = 1
 	t.box, t.jumpNote, t.jump = boxNone, "", nil
 	t.cmdline.reset()
@@ -382,7 +385,8 @@ func (t *transcript) retarget(client *aria.Client, figaroID string, status *sess
 	t.search = nil
 	t.inSearch, t.query, t.matchQuery = false, "", ""
 	t.searchDir = 1
-	t.pending = ""
+	t.pending, t.count = "", 0
+	t.dropRepeat()
 
 	t.prev = nil
 	if t.active {

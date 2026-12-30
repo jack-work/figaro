@@ -1,0 +1,39 @@
+{
+  "same": [
+    {"name": "lines up", "keys": "10k", "as": "kkkkkkkkkk"},
+    {"name": "lines down", "first": "gg", "keys": "12j", "as": "jjjjjjjjjjjj"},
+    {"name": "arrows", "first": "gg", "keys": "3\u001b[B", "as": "jjj"},
+    {"name": "half pages", "keys": "2u", "as": "uu"},
+    {"name": "past the end", "first": "u", "keys": "999j", "as": "G"},
+    {"name": "questions", "keys": "3\u001bp", "as": "\u001bp\u001bp\u001bp"},
+    {"name": "typed messages", "keys": "2bk", "as": "bkbk"},
+    {"name": "typed messages by arrow", "keys": "2b\u001b[A", "as": "bkbk"},
+    {"name": "blocks", "keys": "3\u0010", "as": "\u0010\u0010\u0010"},
+    {"name": "search hits", "first": "/message\r", "keys": "3n", "as": "nnn"},
+    {"name": "search hits backward", "first": "/message\r", "keys": "3N", "as": "NNN"},
+    {"name": "the visual cursor", "first": "ggv", "keys": "3j", "as": "jjj"},
+    {"name": "words in visual mode", "first": "ggv", "keys": "2w", "as": "ww"},
+    {"name": "a zero alone is the start of the row", "first": "ggvww", "keys": "0", "as": "0"},
+    {"name": "a zero after a digit is a digit", "first": "ggv", "keys": "10j", "as": "jjjjjjjjjj"},
+    {"name": "words of the draft", "first": ">one two three four\u001b0", "keys": "2w", "as": "ww"},
+    {"name": "the last count wins no more than itself", "keys": "3kk", "as": "kkkk"},
+    {"name": "a key with no use for it", "keys": "5sk", "as": "sk"},
+    {"name": "a prefix that misses", "keys": "5fsk", "as": "fsk"},
+    {"name": "Esc drops it", "keys": "5\u001bOAk", "as": "kkkkkk"},
+    {"name": "a digit after a prefix is the prefix's", "keys": "r3", "as": "r3"}
+  ],
+  "bar": [
+    {"keys": "1", "count": "1"},
+    {"keys": "10", "count": "10"},
+    {"keys": "10b", "count": "10"},
+    {"keys": "10bk", "count": ""},
+    {"keys": "10k", "count": ""},
+    {"keys": "12345", "count": "999"},
+    {"keys": "h7", "count": "7"},
+    {"keys": "v7", "count": "7"},
+    {"keys": "0", "count": ""},
+    {"keys": "/7", "count": ""},
+    {"keys": ":7", "count": ""},
+    {"keys": ">7", "count": ""}
+  ]
+}

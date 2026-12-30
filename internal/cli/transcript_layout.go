@@ -177,6 +177,7 @@ func (t *transcript) footerRows(total, body int) (rule string, bar []string) {
 	if t.follow {
 		pos = strings.TrimSpace(pos + " live")
 	}
+	pos = strings.TrimSpace(t.countText() + "  " + pos)
 	stanza := footerStanza(t.status, t.w, pos, t.openPit(), t.status.barVerbose(), t.floorRuleCells())
 	if len(stanza) == 0 {
 		return "", []string{""}

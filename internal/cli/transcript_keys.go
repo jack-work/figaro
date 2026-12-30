@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -67,17 +66,30 @@ func (t *transcript) dispatch(ev keyEvent) {
 		return
 	}
 	t.held = false
+	defer func() { t.keyCount = 0 }()
 	if t.pending != "" {
-		t.count = 0
 		bd := t.prefixed(ev)
 		t.pending = ""
 		if bd != nil && bd.pager != nil {
-			bd.pager(t)
+			t.takeCount()
+			counted(bd.action, bd.pager)(t)
 			t.render()
 			return
 		}
+		t.count = 0
 	}
-	switch t.mode() {
+	mode := t.mode()
+	if t.typesCount(mode, ev) {
+		t.dropRepeat()
+		t.render()
+		return
+	}
+	t.takeCount()
+	if t.keyCount > 0 && ev.chord() == byteChord(0x1b) {
+		t.render()
+		return
+	}
+	switch mode {
 	case modeConfirm:
 		if act := pagerAct.pager(modeConfirm, ev); act != nil {
 			act(t)
@@ -122,10 +134,6 @@ func (t *transcript) dispatch(ev keyEvent) {
 		}
 		return
 	case modeList:
-		if t.takeCountDigit(ev) {
-			t.render()
-			return
-		}
 		if t.viewTakesKey(ev) {
 			t.render()
 			return
@@ -372,23 +380,6 @@ var viewOnlyActions = map[string]bool{"change-value": true, "notifications-filte
 func unclaimedViewKey(mode keyMode, ev keyEvent) bool {
 	bd := pagerIndex.lookup(mode, ev)
 	return bd != nil && viewOnlyActions[bd.action]
-}
-
-func (t *transcript) takeCountDigit(ev keyEvent) bool {
-	t.keyCount, t.count = t.count, 0
-	if _, ok := t.pit.live.(sortView); !ok || ev.nav != navNone {
-		return false
-	}
-	if ev.b < '0' || ev.b > '9' || ev.b == '0' && t.keyCount == 0 {
-		if t.keyCount > 0 {
-			t.note("")
-		}
-		return false
-	}
-	t.count = min(t.keyCount*10+int(ev.b-'0'), 999)
-	t.keyCount = 0
-	t.note(strconv.Itoa(t.count))
-	return true
 }
 
 func pagerSortBy(t *transcript)    { t.sortAtCursor(false) }

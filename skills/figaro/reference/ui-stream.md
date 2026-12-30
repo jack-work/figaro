@@ -523,6 +523,7 @@ pit follows a remap, so it shows your map rather than this one.
 
 | Key | Action |
 | --- | --- |
+| `10` before a key | repeat a motion: `10k`, `3d`, `10bk`. The bar shows the number; Esc drops it. See [keys.md](keys.md) |
 | `j` / `k` | line down / up |
 | `u` / `d` | half-page up / down |
 | `gg` / `G` | top of the retained buffer / bottom |

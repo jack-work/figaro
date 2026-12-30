@@ -36,7 +36,7 @@ func (t *transcript) jumpFork(dir int) {
 	t.buildIndex()
 	points := t.forkPoints()
 	if len(points) == 0 {
-		t.note("no fork point in view")
+		t.noteOrClear("no fork point in view")
 		return
 	}
 	type landing struct {
@@ -50,7 +50,7 @@ func (t *transcript) jumpFork(dir int) {
 		}
 	}
 	if len(lands) == 0 {
-		t.note("no fork point in view")
+		t.noteOrClear("no fork point in view")
 		return
 	}
 	from := t.offset
@@ -61,7 +61,7 @@ func (t *transcript) jumpFork(dir int) {
 				return
 			}
 		}
-		t.note("no fork point below")
+		t.noteOrClear("no fork point below")
 		return
 	}
 	for i := len(lands) - 1; i >= 0; i-- {
@@ -70,7 +70,7 @@ func (t *transcript) jumpFork(dir int) {
 			return
 		}
 	}
-	t.note("no fork point above")
+	t.noteOrClear("no fork point above")
 }
 
 func pagerAttendFork(t *transcript) {

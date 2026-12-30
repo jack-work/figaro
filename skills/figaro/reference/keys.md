@@ -29,6 +29,20 @@ the `g` layer (so `gg` is `top`), `f` arms `fork`, `c` arms `comment`, Space
 arms `leader`. Any key the prefix does not bind is itself, and spends the
 prefix.
 
+## A number before a key
+
+In the pager a number typed before a motion repeats it: `10k` is ten lines up,
+`3d` three half pages, `10bk` ten of your messages back. The number stands at
+the right of the bar until a key takes it, and Esc drops it. 999 is the most.
+The actions table marks the actions that take one; every other key ignores it.
+A motion that needs history the pager has not read yet reads on until the count
+is done or the history ends, and any key stops it. A selection, a visual cursor
+and a search stay within what is loaded once they have found something there.
+
+A number belongs to the transcript, a pit, visual mode and the composer's normal
+mode. A digit you bind yourself keeps its meaning and starts no number. `0`
+starts none either: alone it is `line-start`.
+
 ## Modes
 
 | Mode | When |
@@ -127,7 +141,8 @@ Every action is also a `:` command in the pager: `:studies`, `:half-down`,
 `:branch-open`. It does what its key does in the mode the pager is in, and says
 so on the bar when it means nothing there. An action that takes a count says so
 in the actions table below: `:studies 3` opens the third tab, `:sort-by-key 2`
-climbs two levels. Tab completes the names. These are pager commands only: they
+climbs two levels, `:half-down 3` goes down three half pages. `:typed-next` and
+`:typed-prev` take a sender there instead. Tab completes the names. These are pager commands only: they
 are not in `figaro help` and the CLI does not know them.
 
 An action never shares a word with a verb or an alias (a test fails on it), so
@@ -206,48 +221,48 @@ your changes applied.
 | `detach` | all | exit; keeps the turn running |
 | `open-transcript` | all | open the transcript (stays open until you close it) |
 | `more` | transcript,pit,visual,list | more: names, addresses, state, model, last interaction |
-| `select-next-extend` | all | travel to the next question where the terminal reports ^N apart (CSI-u); Alt extends a selection |
-| `select-prev-extend` | all | travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection |
+| `select-next-extend` | all | travel to the next question where the terminal reports ^N apart (CSI-u); Alt extends a selection · takes a count |
+| `select-prev-extend` | all | travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection · takes a count |
 | `leave` | transcript,pit,visual,list | close the pit; with none open, exit (the turn keeps running) |
-| `question-next` | transcript,pit,list | travel to the next question |
-| `question-prev` | transcript,pit,list | travel to the previous question |
-| `typed-next` | transcript | travel to the next message you typed, or the next from the sender named after it |
-| `typed-prev` | transcript | travel to the previous message you typed, or the previous from the sender named after it |
+| `question-next` | transcript,pit,list | travel to the next question · takes a count |
+| `question-prev` | transcript,pit,list | travel to the previous question · takes a count |
+| `typed-next` | transcript | travel to the next message you typed, or the next from the sender named after it · takes a count |
+| `typed-prev` | transcript | travel to the previous message you typed, or the previous from the sender named after it · takes a count |
 | `sticky` | transcript,pit,list | pin the question of the turn you are inside |
 | `yank` | incipit,transcript,pit,visual,composer,list | copy the selection, else the aria's name |
 | `yank-id` | incipit,transcript,pit,visual,composer,list | copy the aria's full id |
 | `yank-coordinate` | visual | copy the selection's coordinate (<lt.block:a-b>!) |
 | `hang-up` | transcript,pit,list | hang up: stop the turn, keep listening |
 | `hang-up-drop` | transcript,visual | hang up and drop queued messages (printed on exit) |
-| `down` | transcript,visual,composer,list | one line down |
-| `up` | transcript,visual,composer,list | one line up |
-| `half-down` | transcript,visual,list | half a page down |
-| `half-up` | transcript,visual,list | half a page up |
+| `down` | transcript,visual,composer,list | one line down · takes a count |
+| `up` | transcript,visual,composer,list | one line up · takes a count |
+| `half-down` | transcript,visual,list | half a page down · takes a count |
+| `half-up` | transcript,visual,list | half a page up · takes a count |
 | `top` | transcript,visual,composer,list | jump to the top |
 | `bottom` | transcript,visual,composer,list | jump to the bottom |
-| `left` | visual,composer,list | move left |
+| `left` | visual,composer,list | move left · takes a count |
 | `branch-open` | list | open the branch under the cursor |
 | `branch-close` | list | close the branch, or go up to its parent |
-| `sort-by-key` | list | sort the entries of the object above the cursor by the key under it; again for descending, a count climbs |
-| `sort-reset` | list | restore the order of the object above the cursor |
+| `sort-by-key` | list | sort the entries of the object above the cursor by the key under it; again for descending, a count climbs · takes a count |
+| `sort-reset` | list | restore the order of the object above the cursor · takes a count |
 | `branch-open-all` | list | open every branch of the form |
 | `branch-close-all` | list | close every branch of the form |
-| `right` | visual,composer,list | move right |
-| `word-next` | visual,composer | next word |
-| `word-prev` | visual,composer | previous word |
-| `word-end` | visual,composer | end of the word |
+| `right` | visual,composer,list | move right · takes a count |
+| `word-next` | visual,composer | next word · takes a count |
+| `word-prev` | visual,composer | previous word · takes a count |
+| `word-end` | visual,composer | end of the word · takes a count |
 | `line-start` | visual,composer | start of the line |
 | `line-first` | visual,composer | first non-blank of the line |
 | `line-end` | visual,composer | end of the line |
-| `para-prev` | visual,composer | previous blank line |
-| `para-next` | visual,composer | next blank line |
+| `para-prev` | visual,composer | previous blank line · takes a count |
+| `para-next` | visual,composer | next blank line · takes a count |
 | `screen-top` | visual | cursor to the top of the screen |
 | `screen-middle` | visual | cursor to the middle of the screen |
 | `screen-bottom` | visual | cursor to the bottom of the screen |
 | `search` | transcript,pit,visual,composer,list | search forward (in a pit, its rows) |
 | `search-back` | transcript,pit,visual,composer,list | search backward (in a pit, its rows) |
-| `find-next` | transcript,pit,visual,composer,list | next match, with the cursor on it |
-| `find-prev` | transcript,pit,visual,composer,list | previous match, with the cursor on it |
+| `find-next` | transcript,pit,visual,composer,list | next match, with the cursor on it · takes a count |
+| `find-prev` | transcript,pit,visual,composer,list | previous match, with the cursor on it · takes a count |
 | `activate` | transcript,search,command,pit,visual,list | the row's own action; open tool bodies, quoted passages and form deltas |
 | `cancel` | transcript,search,command,pit,visual,confirm,composer,list | clear the selection, close the panel, or leave the mode |
 | `answer-yes` | confirm | answer yes |
@@ -262,10 +277,10 @@ your changes applied.
 | `attend-parent` | transcript | attend the parent of the attended figaro |
 | `hop-back` | transcript | back through the figaros this shell attended (:back) |
 | `hop-forward` | transcript | forward through the figaros this shell attended (:forward) |
-| `fork-next` | transcript | next fork point |
-| `fork-prev` | transcript | previous fork point |
-| `comment-next` | transcript | next comment |
-| `comment-prev` | transcript | previous comment |
+| `fork-next` | transcript | next fork point · takes a count |
+| `fork-prev` | transcript | previous fork point · takes a count |
+| `comment-next` | transcript | next comment · takes a count |
+| `comment-prev` | transcript | previous comment · takes a count |
 | `clear-note` | transcript | clear the note on the bar |
 | `notifications-pit` | transcript,pit,list | notifications: what figaro said, and what went wrong |
 | `command` | transcript,visual,composer,list | command line: any figaro verb, or a coordinate (:12, :12.3, :0) |
@@ -280,7 +295,7 @@ your changes applied.
 | `list-forms` | transcript,pit,list | the forms in the forest, figaros collapsed |
 | `recent-pit` | transcript,pit,list | every figaro, most recently active first |
 | `form-pit` | transcript,pit,list | the form (state) in the pit |
-| `studies` | transcript,pit,list | the forms this figaro studies, as tabs in a pit; again closes it (:studies n opens tab n) |
+| `studies` | transcript,pit,list | the forms this figaro studies, as tabs in a pit; again closes it (:studies n opens tab n) · takes a count |
 | `study-1` | transcript,pit,list | open the studies pit on tab 1 |
 | `study-2` | transcript,pit,list | open the studies pit on tab 2 |
 | `study-3` | transcript,pit,list | open the studies pit on tab 3 |
@@ -295,8 +310,8 @@ your changes applied.
 | `pinned` | transcript,pit,list | expand the pinned question: j/k page it, F fullscreen, T reads on below it, Esc folds it |
 | `delete` | transcript,pit,list | drop the selected row, or delete the comment thread, asking first |
 | `delete-now` | pit,list | drop the selected row at once |
-| `select-next` | transcript | select the next node (each form delta is one) |
-| `select-prev` | transcript | select the previous node |
+| `select-next` | transcript | select the next node (each form delta is one) · takes a count |
+| `select-prev` | transcript | select the previous node · takes a count |
 | `toggle-bodies` | transcript | open the tool bodies within the selection |
 | `mark-char` | transcript,visual,composer | visual mode: a cursor; again to mark by character |
 | `mark-line` | transcript,visual,composer | mark by line |
@@ -305,8 +320,8 @@ your changes applied.
 | `insert-home` | composer | insert at the start of the line |
 | `insert-end` | composer | insert at the end of the line |
 | `fullscreen` | composer,list | take the pane for the draft or the list |
-| `scroll-down` | list | scroll down a line; the selection stays |
-| `scroll-up` | list | scroll up a line; the selection stays |
+| `scroll-down` | list | scroll down a line; the selection stays · takes a count |
+| `scroll-up` | list | scroll up a line; the selection stays · takes a count |
 | `send-draft` | composer | send the draft (M-Enter where the terminal does not eat it; Windows claims it) |
 | `send-to` | list | send a line to the selected figaro or role without attending it |
 | `show-state` | list | open the selected figaro's state without attending it |

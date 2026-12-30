@@ -583,6 +583,7 @@ func (t *transcript) finishSearch(found bool) {
 	}
 	origin := t.search
 	t.search = nil
+	t.dropRepeat()
 	t.offset = origin.offset
 	t.follow = origin.follow
 	t.pruneCaches()

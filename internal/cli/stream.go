@@ -534,6 +534,7 @@ func (in *interactiveInput) finishSearchWorkerLocked(gen uint64) {
 }
 
 func (in *interactiveInput) cancelTranscriptSearchLocked() {
+	in.lt.tr.dropRepeat()
 	if in.searchCancel != nil {
 		in.searchCancel()
 		in.searchCancel = nil
@@ -775,7 +776,7 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 		awaiting := in.lt.tr.awaiting
 		if in.lt.tr.pending != "" && !awaiting {
 			if armed = in.lt.tr.prefixed(ev); armed == nil {
-				in.lt.tr.pending = ""
+				in.lt.tr.pending, in.lt.tr.count = "", 0
 			}
 		}
 		in.mu.Unlock()
@@ -792,9 +793,15 @@ func (in *interactiveInput) consume(data []byte) (pending []byte, stop bool) {
 			act = inputAct.input(ev.mode, ev)
 		}
 		if act != nil {
+			in.mu.Lock()
+			in.lt.tr.takeCount()
+			in.mu.Unlock()
 			if act(in, ev) == keyStop {
 				return pending, true
 			}
+			in.mu.Lock()
+			in.lt.tr.keyCount = 0
+			in.mu.Unlock()
 			continue
 		}
 		if ev.mode != modeIncipit {

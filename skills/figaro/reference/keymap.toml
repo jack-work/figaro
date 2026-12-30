@@ -611,11 +611,13 @@ summary = "command line: any figaro verb, or a coordinate (:12, :12.3, :0)"
 
 [action.comment-next]
 summary = "next comment"
+count = true
 with = ["comment-prev"]
 row = "next / previous comment"
 
 [action.comment-prev]
 summary = "previous comment"
+count = true
 
 [action.change-value]
 summary = "change the value of the selected row, where the form allows it"
@@ -640,6 +642,7 @@ summary = "exit; keeps the turn running"
 
 [action.down]
 summary = "one line down"
+repeat = true
 with = ["up"]
 in.visual = "move the cursor down a line"
 in.composer = "move down a line of the draft"
@@ -647,22 +650,26 @@ in.list = "select the next row"
 
 [action.find-next]
 summary = "next match, with the cursor on it"
+repeat = true
 with = ["find-prev"]
 row = "next / previous match, with the cursor on it"
 
 [action.find-prev]
 summary = "previous match, with the cursor on it"
+repeat = true
 
 [action.focus]
 summary = "read the conversation without closing the pit (again to go back)"
 
 [action.fork-next]
 summary = "next fork point"
+repeat = true
 with = ["fork-prev"]
 row = "next / previous fork point"
 
 [action.fork-prev]
 summary = "previous fork point"
+repeat = true
 
 [action.form-pit]
 summary = "the form (state) in the pit"
@@ -672,11 +679,13 @@ summary = "take the pane for the draft or the list"
 
 [action.half-down]
 summary = "half a page down"
+repeat = true
 with = ["half-up"]
 in.list = "select half a page down"
 
 [action.half-up]
 summary = "half a page up"
+repeat = true
 in.list = "select half a page up"
 
 [action.hang-up]
@@ -711,6 +720,7 @@ summary = "close the pit; with none open, exit (the turn keeps running)"
 
 [action.left]
 summary = "move left"
+repeat = true
 with = ["right"]
 in.list = "close the branch, or go up to its parent"
 in.visual = "move the cursor's column left"
@@ -762,9 +772,11 @@ summary = "open the highlighted path in your editor, at its line"
 
 [action.para-next]
 summary = "next blank line"
+repeat = true
 
 [action.para-prev]
 summary = "previous blank line"
+repeat = true
 with = ["para-next"]
 
 [action.pinned]
@@ -772,11 +784,13 @@ summary = "expand the pinned question: j/k page it, F fullscreen, T reads on bel
 
 [action.question-next]
 summary = "travel to the next question"
+repeat = true
 with = ["question-prev"]
 row = "travel to the next / previous question"
 
 [action.question-prev]
 summary = "travel to the previous question"
+repeat = true
 
 [action.queue-pit]
 summary = "queued prompts panel; with nothing queued it says so on the bar and opens nothing"
@@ -786,6 +800,7 @@ summary = "every figaro, most recently active first"
 
 [action.right]
 summary = "move right"
+repeat = true
 in.list = "open the branch under the cursor"
 in.visual = "move the cursor's column right"
 in.composer = "move right in the draft"
@@ -801,10 +816,12 @@ summary = "cursor to the top of the screen"
 
 [action.scroll-down]
 summary = "scroll down a line; the selection stays"
+repeat = true
 with = ["scroll-up"]
 
 [action.scroll-up]
 summary = "scroll up a line; the selection stays"
+repeat = true
 
 [action.search]
 summary = "search forward (in a pit, its rows)"
@@ -829,19 +846,23 @@ summary = "previous match, wrapping"
 
 [action.select-next]
 summary = "select the next node (each form delta is one)"
+repeat = true
 with = ["select-prev"]
 row = "select the next / previous node (each form delta is one)"
 
 [action.select-next-extend]
 summary = "travel to the next question where the terminal reports ^N apart (CSI-u); Alt extends a selection"
+repeat = true
 with = ["select-prev-extend"]
 row = "travel between questions where the terminal reports ^N and ^P apart (CSI-u); Alt extends a selection"
 
 [action.select-prev]
 summary = "select the previous node"
+repeat = true
 
 [action.select-prev-extend]
 summary = "travel to the previous question where the terminal reports ^P apart (CSI-u); Alt extends a selection"
+repeat = true
 
 [action.send-draft]
 summary = "send the draft (M-Enter where the terminal does not eat it; Windows claims it)"
@@ -918,27 +939,33 @@ in.list = "select the first row"
 
 [action.typed-next]
 summary = "travel to the next message you typed, or the next from the sender named after it"
+repeat = true
 with = ["typed-prev"]
 row = "travel to the next / previous message you typed; letters of other figaros are passed over"
 
 [action.typed-prev]
 summary = "travel to the previous message you typed, or the previous from the sender named after it"
+repeat = true
 
 [action.up]
 summary = "one line up"
+repeat = true
 in.visual = "move the cursor up a line"
 in.composer = "move up a line of the draft"
 in.list = "select the previous row"
 
 [action.word-end]
 summary = "end of the word"
+repeat = true
 
 [action.word-next]
 summary = "next word"
+repeat = true
 with = ["word-prev"]
 
 [action.word-prev]
 summary = "previous word"
+repeat = true
 
 [action.yank]
 summary = "copy the selection, else the aria's name"

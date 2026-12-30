@@ -476,6 +476,7 @@ func (t *transcript) jumpAdvance() {
 	if reach == jumpHere {
 		t.jump = nil
 		t.landJump(line, ref)
+		t.stepAgain()
 	} else if reach == jumpAbsent {
 		t.abandonJump(t.jump.target.missing())
 	}
@@ -614,6 +615,7 @@ func (t *transcript) abandonJump(note string) {
 	}
 	origin := t.jump
 	t.jump = nil
+	t.dropRepeat()
 	t.offset = origin.offset
 	t.follow = origin.follow
 	t.noteOrClear(note)

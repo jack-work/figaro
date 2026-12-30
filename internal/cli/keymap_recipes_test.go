@@ -269,7 +269,11 @@ func renderActionTable() string {
 	var b strings.Builder
 	b.WriteString("| Action | Means something in | What it does |\n|---|---|---|\n")
 	for _, a := range keyActions {
-		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", a.name, spellModes(a.modes()), defaultDocs.actions[a.name].summary)
+		d, takes := defaultDocs.actions[a.name], ""
+		if d.count || d.repeat {
+			takes = " · takes a count"
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s%s |\n", a.name, spellModes(a.modes()), d.summary, takes)
 	}
 	return b.String()
 }

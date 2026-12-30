@@ -58,9 +58,17 @@ func (t *transcript) selectedCommentAddr() (string, bool) {
 	return commentAddress(c, ref.reply), true
 }
 
-func pagerCommentNext(t *transcript) { t.noteStep(t.stepComment(1)) }
+func pagerCommentNext(t *transcript) { t.stepComments(1) }
 
-func pagerCommentPrev(t *transcript) { t.noteStep(t.stepComment(-1)) }
+func pagerCommentPrev(t *transcript) { t.stepComments(-1) }
+
+func (t *transcript) stepComments(dir int) {
+	note := ""
+	for n := max(t.actionCount(), 1); n > 0 && note == ""; n-- {
+		note = t.stepComment(dir)
+	}
+	t.noteStep(note)
+}
 
 func pagerDeleteComment(t *transcript) {
 	addr, ok := t.selectedCommentAddr()

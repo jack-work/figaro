@@ -49,7 +49,12 @@ func commandBinding(action string) *keyAction {
 	if !ok || line == "" {
 		return nil
 	}
+	bound, args := boundActionCommand(line)
 	a := named(action, atInput(commandModes, func(in *interactiveInput, _ keyEvent) keyVerdict {
+		if bound != nil && in.countTyped() {
+			in.runActionCommand(bound, args)
+			return keyHandled
+		}
 		in.mu.Lock()
 		defer in.mu.Unlock()
 		if in.lt.tr.command == nil {
@@ -60,6 +65,21 @@ func commandBinding(action string) *keyAction {
 		return keyHandled
 	}))
 	return &a
+}
+
+func boundActionCommand(line string) (*keyAction, []string) {
+	words := tokenize(line)
+	if len(words) == 0 {
+		return nil, nil
+	}
+	a, _ := actionCommand(words[0])
+	return a, words[1:]
+}
+
+func (in *interactiveInput) countTyped() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.lt.tr.keyCount > 0
 }
 
 func boundProgram(action string) (string, bool) {
@@ -157,7 +177,7 @@ func prefixArming(layers []keyLayer) map[string]*keyAction {
 			continue
 		}
 		name := l.name
-		a := named(prefixAction+name, atPagerOpens(l.modes, func(t *transcript) { t.pending = name }))
+		a := named(prefixAction+name, atPagerOpens(l.modes, func(t *transcript) { t.pending, t.count = name, t.keyCount }))
 		out[a.name] = &a
 	}
 	return out

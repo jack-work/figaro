@@ -573,17 +573,17 @@ func (t *livelogTurn) reportAt(text string, level alertLevel) {
 }
 
 func (t *livelogTurn) transcriptSelect(delta int, extend bool) {
-	t.tr.selectNode(delta, extend)
+	t.tr.repeat(func() { t.tr.selectNode(delta, extend) })
 	t.tr.render()
 }
 
 func (t *livelogTurn) transcriptJumpQuestion(delta int) {
-	t.tr.jumpTurn(delta)
+	t.tr.repeat(func() { t.tr.jumpTurn(delta) })
 	t.tr.render()
 }
 
 func (t *livelogTurn) transcriptJumpTyped(delta int) {
-	t.tr.jumpTyped(delta)
+	t.tr.repeat(func() { t.tr.jumpTyped(delta) })
 	t.tr.render()
 }
 

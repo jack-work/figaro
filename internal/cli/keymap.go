@@ -219,6 +219,7 @@ func buildKeyIndex() {
 			}
 			continue
 		}
+		pager := counted(bd.action, bd.pager)
 		idx := &pagerIndex
 		if bd.input != nil {
 			idx = &inputIndex
@@ -230,19 +231,19 @@ func buildKeyIndex() {
 			switch bd.chord.kind {
 			case chordByte:
 				idx.byByte[m][bd.chord.b] = int16(i)
-				pagerAct.byByte[byteSlot(m, bd.chord.b)] = bd.pager
+				pagerAct.byByte[byteSlot(m, bd.chord.b)] = pager
 				inputAct.byByte[byteSlot(m, bd.chord.b)] = bd.input
 			case chordNav:
 				idx.byNav[m][bd.chord.nav] = int16(i)
-				pagerAct.byNav[m][bd.chord.nav] = bd.pager
+				pagerAct.byNav[m][bd.chord.nav] = pager
 				inputAct.byNav[m][bd.chord.nav] = bd.input
 			case chordCtrlLetter:
 				idx.byCtrl[m][bd.chord.b-'a'] = int16(i)
-				pagerAct.byCtrl[m][bd.chord.b-'a'] = bd.pager
+				pagerAct.byCtrl[m][bd.chord.b-'a'] = pager
 				inputAct.byCtrl[m][bd.chord.b-'a'] = bd.input
 			case chordMeta:
 				idx.byMeta[m][bd.chord.b] = int16(i)
-				pagerAct.byMeta[m][bd.chord.b] = bd.pager
+				pagerAct.byMeta[m][bd.chord.b] = pager
 				inputAct.byMeta[m][bd.chord.b] = bd.input
 			}
 		}

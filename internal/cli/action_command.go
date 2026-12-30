@@ -43,7 +43,7 @@ func actionCountArg(a *keyAction, args []string) (int, error) {
 	if len(args) == 0 {
 		return 0, nil
 	}
-	if !defaultDocs.actions[a.name].count {
+	if d := defaultDocs.actions[a.name]; !d.count && !d.repeat {
 		return 0, fmt.Errorf("%s takes no argument", a.name)
 	}
 	if len(args) > 1 {
@@ -73,15 +73,17 @@ func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
 	tr := in.lt.tr
 	mode := tr.mode()
 	impl := a.implIn(mode)
+	if n > 0 {
+		tr.keyCount = n
+	}
 	if impl == nil {
 		in.mu.Unlock()
 		in.noteErr(fmt.Sprintf("%s: means nothing in %s", a.name, modeName(mode)))
 		return
 	}
 	if impl.pager != nil {
-		tr.actionArg = n
-		impl.pager(tr)
-		tr.actionArg = 0
+		counted(a.name, impl.pager)(tr)
+		tr.keyCount = 0
 		tr.render()
 		in.mu.Unlock()
 		return
@@ -92,11 +94,4 @@ func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
 		return
 	}
 	impl.input(in, keyEvent{mode: mode})
-}
-
-func (t *transcript) actionCount() int {
-	if t.actionArg > 0 {
-		return t.actionArg
-	}
-	return t.keyCount
 }
