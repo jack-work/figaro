@@ -35,6 +35,12 @@ func (h *handlers) formApply(ctx context.Context, params json.RawMessage) (any, 
 	if node, ok := h.angelus.Backend.NodeLink(req.FigaroID); !ok || node.Kind != kindFormNode {
 		return nil, fmt.Errorf("form apply: %s is not an existing unbound role", req.FigaroID)
 	}
+	asks := req.Check && h.asksAsFigaro(ctx)
+	if asks {
+		if err := h.allowed(ctx, rpc.VerbRead, authz.Aria(req.FigaroID)); err != nil {
+			return nil, err
+		}
+	}
 	if err := h.refuseBoxOutfits(ctx, req.Outfits, false); err != nil {
 		return nil, err
 	}
@@ -51,7 +57,11 @@ func (h *handlers) formApply(ctx context.Context, params json.RawMessage) (any, 
 		return nil, err
 	}
 	desired := form.Snapshot{}.Apply(outfit)
-	patch, err := formapply.Plan(current.Snapshot, desired, req.Managed, managedHeldKeys(current.Snapshot), h.operatorPrefixes(ctx, params))
+	prefixes := h.operatorPrefixes(ctx, params)
+	if asks {
+		prefixes = formapply.OperatorPrefixes
+	}
+	patch, err := formapply.Plan(current.Snapshot, desired, req.Managed, managedHeldKeys(current.Snapshot), prefixes)
 	if err != nil {
 		return nil, err
 	}
@@ -70,8 +80,10 @@ func (h *handlers) formApply(ctx context.Context, params json.RawMessage) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if err := h.refuseCallerPatch(ctx, rpc.MethodSet, req.FigaroID, setParams); err != nil {
-		return nil, err
+	if !asks {
+		if err := h.refuseCallerPatch(ctx, rpc.MethodSet, req.FigaroID, setParams); err != nil {
+			return nil, err
+		}
 	}
 	result := rpc.FormApplyResponse{FigaroID: req.FigaroID, Version: current.Version, Outfit: identity, Outcome: rpc.OutcomeUnchanged}
 	if holder := current.Snapshot.Lookup("target-aria"); holder == nil || *holder == "" {
@@ -150,6 +162,12 @@ func managedHeldKeys(role form.Snapshot) []string {
 		handoff = successionDefaultHandoff
 	}
 	return append(held, handoff)
+}
+
+func (h *handlers) asksAsFigaro(ctx context.Context) bool {
+	_, boxed := callerBox(ctx)
+	sub, err := authz.SubjectOf(ctx)
+	return err == nil && !boxed && authz.FigaroOf(ctx) != "" && authz.IsOwner(h.angelus.owner(), sub)
 }
 
 func (h *handlers) operatorPrefixes(ctx context.Context, params json.RawMessage) []string {
