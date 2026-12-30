@@ -354,9 +354,15 @@ It holds OVERRIDES, never a full tree, so a lost topology form degrades to
   out of the forest.
 - **A legacy `trunks.json` is folded in on first open** and renamed
   `trunks.json.migrated`.
-- **The clean is one patch of removals**, conditional on the form version
-  it judged: an arrangement that lands mid-pass refuses it and nothing the
-  arrangement set is lost.
+- **The clean is one patch of removals**, judged by the form's writer on the
+  edges it is about to write over, so nothing an arrangement set is lost. It
+  leaves the edge of a figaro whose history is just being deleted.
+- **No lock stands around the tree.** A move is judged at a version of the
+  form and lands only if that version still stands, else it is judged again.
+  A change that takes more than one write (a kill, a history move, a seat)
+  first claims the figaros it touches, in memory; a change that meets a claim
+  waits for that one alone and is then judged on what it left. After 30
+  seconds it is refused, by name. A move elsewhere never waits for a kill.
 - **The daemon also cleans on its own.** The store counts the topology
   dirty when the disk's version or the form's has moved since the last
   clean (and at boot). The daemon checks hourly, five minutes after boot

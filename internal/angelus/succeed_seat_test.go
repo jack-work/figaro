@@ -283,7 +283,7 @@ func TestARefusedPrecheckLeavesNothing(t *testing.T) {
 
 type failedWrite struct{ hierarchy.Engine }
 
-func (failedWrite) WriteDrawn(map[string]string, []string) error {
+func (failedWrite) WriteDrawn(map[string]string, []string, *hierarchy.Version, func() error) error {
 	return errors.New("injected: the seat")
 }
 
@@ -292,12 +292,15 @@ type failsAfter struct {
 	ok *int
 }
 
-func (e failsAfter) WriteDrawn(set map[string]string, drop []string) error {
+func (e failsAfter) WriteDrawn(set map[string]string, drop []string, on *hierarchy.Version, ask func() error) error {
+	if len(set)+len(drop) == 0 {
+		return e.Engine.WriteDrawn(set, drop, on, ask)
+	}
 	if *e.ok <= 0 {
 		return errors.New("injected: the unseat")
 	}
 	*e.ok--
-	return e.Engine.WriteDrawn(set, drop)
+	return e.Engine.WriteDrawn(set, drop, on, ask)
 }
 
 type noDraws struct{ hierarchy.Engine }

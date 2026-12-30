@@ -16,6 +16,7 @@ import (
 
 type edgeWriter interface {
 	Write(set map[string]string, remove []string) error
+	WriteOn(set map[string]string, remove []string, on *uint64, ask func() error) error
 }
 
 type hierarchyEngine struct {
@@ -115,6 +116,13 @@ func (s *XwalStore) everyMarkerReadFor(id string) error {
 	if s.tree != nil {
 		taken = orSelf(s.tree.DeleteSet(id), id)
 	}
+	return s.everyMarkerReadOf(taken)
+}
+
+func (s *XwalStore) everyMarkerReadOf(taken []string) error {
+	if err := s.trunks.EveryMarkerRead(); !errors.Is(err, ErrUnreadMarker) {
+		return err
+	}
 	touched := make([]string, 0, len(taken))
 	for _, id := range taken {
 		if node, ok := s.trunks.HeadNode(id); ok {
@@ -142,13 +150,25 @@ func (e *hierarchyEngine) Component(id string) ([]string, error) {
 	return c.TrunkIDs(), nil
 }
 
-func (e *hierarchyEngine) WriteDrawn(set map[string]string, remove []string) error {
+func (e *hierarchyEngine) Survivors(ids []string) ([]string, error) {
+	if err := e.s().everyMarkerReadOf(ids); err != nil || e.s().tree == nil {
+		return nil, err
+	}
+	return e.s().survivorsOfAnySet(ids), nil
+}
+
+func (e *hierarchyEngine) WriteDrawn(set map[string]string, remove []string, on *hierarchy.Version, ask func() error) error {
 	if e.b.closed.Load() {
 		return ErrClosed
 	}
 	w, ok := e.s().tree.(edgeWriter)
-	if !ok {
+	switch {
+	case !ok && len(set)+len(remove) > 0:
 		return hierarchy.ErrUnsupported
+	case !ok && ask != nil:
+		return ask()
+	case !ok:
+		return nil
 	}
 	if err := e.b.refuseChildrenOfTheDoomed(maps.Values(set)); err != nil {
 		return err
@@ -156,7 +176,15 @@ func (e *hierarchyEngine) WriteDrawn(set map[string]string, remove []string) err
 	if err := e.b.refuseChildrenOfTheDoomed(e.fallsBackTo(remove)); err != nil {
 		return err
 	}
-	return w.Write(set, remove)
+	var at *uint64
+	if on != nil {
+		at = &on.Drawn
+	}
+	err := w.WriteOn(set, remove, at, ask)
+	if errors.Is(err, ErrFormMoved) {
+		return fmt.Errorf("%w: %w", hierarchy.ErrOvertaken, err)
+	}
+	return err
 }
 
 func (e *hierarchyEngine) fallsBackTo(remove []string) iter.Seq[string] {
@@ -366,8 +394,7 @@ func (s *XwalStore) move(id, under string) error {
 		}
 		return fmt.Errorf("move %s under %s: %w", id, under, err)
 	}
-	_, err := s.CleanTopology(false)
-	return err
+	return nil
 }
 
 func (b *XwalBackend) SetDetachCarry(carry func(ids []string) error) {

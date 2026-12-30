@@ -56,7 +56,7 @@ func TestNormalizeDropsTheOverrideHistoryNowAgreesWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{conv: "null"}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{conv: "null"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r, err := b.Normalize(false)
@@ -104,7 +104,7 @@ func TestAnAriaDrawnAwayFromATTLdBirthFormSurvivesItsExpiryAfterAClean(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{x: "null"}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{x: "null"}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.ApplyFormPrivileged(f, patch("system.ttl", "1ms")); err != nil {
@@ -195,7 +195,7 @@ func TestTheCleanJudgesWhatAnArrangementLeftMidPass(t *testing.T) {
 	looks := 0
 	dropped, _, err := tree.Prune(func(edges map[string]string) []topo.Stale {
 		if looks++; looks == 1 {
-			if err := b.HierarchyEngine().WriteDrawn(nil, []string{conv}); err != nil {
+			if err := b.HierarchyEngine().WriteDrawn(nil, []string{conv}, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			return []topo.Stale{{ID: alt, Reason: topo.StaleHistoryAgrees}}

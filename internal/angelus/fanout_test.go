@@ -170,7 +170,7 @@ func TestAReparentPastTheLimitIsRefusedWithTopologyUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	sibling, _ := b.CreateConversation(outfit)
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{sibling: top}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{sibling: top}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	setMaxChildren(t, b, sibling, 0)
@@ -516,7 +516,7 @@ func TestADemoteUnderANonForkMovesNoLimit(t *testing.T) {
 	setMaxChildren(t, b, pred, 2)
 	stranger, _ := b.CreateConversation(outfit)
 	setMaxChildren(t, b, stranger, 0)
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{stranger: pred}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{stranger: pred}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	err = swapUnder(t, hs, "", pred, stranger)
@@ -653,7 +653,7 @@ func TestAForkRacingADemoteOvershootsByAtMostOne(t *testing.T) {
 		hs, b, outfit := fanoutHandlers(t)
 		g, _ := b.CreateConversation(outfit)
 		p, _ := b.CreateConversation(outfit)
-		if err := b.HierarchyEngine().WriteDrawn(map[string]string{p: g}, nil); err != nil {
+		if err := b.HierarchyEngine().WriteDrawn(map[string]string{p: g}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := b.Fork(p); err != nil {

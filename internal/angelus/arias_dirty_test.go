@@ -186,7 +186,7 @@ func TestTicksThatFollowChangesAgreeWithAWholeListing(t *testing.T) {
 	r.h.rebuildArias(w)
 	setMantra(t, r.backend, child, "renamed")
 	r.h.rebuildArias(w)
-	if err := r.backend.HierarchyEngine().WriteDrawn(map[string]string{ids[4]: ids[0]}, nil); err != nil {
+	if err := r.backend.HierarchyEngine().WriteDrawn(map[string]string{ids[4]: ids[0]}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.h.rebuildArias(w)

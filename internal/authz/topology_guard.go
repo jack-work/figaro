@@ -83,7 +83,14 @@ type TopologyGuard struct {
 	Live         func(id string) bool
 	SwapLimit    func(pred, succ string) (max int, ok, swap bool)
 	Quota        func(p hierarchy.Plan) error
+	Moves        func(moves []hierarchy.Move)
 	Committed    func(p hierarchy.Plan)
+}
+
+func (g TopologyGuard) Moved(moves []hierarchy.Move) {
+	if g.Moves != nil {
+		g.Moves(moves)
+	}
 }
 
 func (g TopologyGuard) AfterCommit(p hierarchy.Plan) {

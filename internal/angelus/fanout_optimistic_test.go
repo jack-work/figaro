@@ -11,17 +11,19 @@ import (
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
+	"github.com/jack-work/figaro/internal/hierarchy"
 	"github.com/jack-work/figaro/internal/store"
 )
 
-func TestAForkNeverWaitsOnTheHierarchyLock(t *testing.T) {
+func TestAForkDoesNotWaitForAKillThatHasNotEnded(t *testing.T) {
 	hs, b, outfit := fanoutHandlers(t)
 	top, _ := b.CreateConversation(outfit)
 	setMaxChildren(t, b, top, 4)
+	victim, _ := b.CreateConversation(outfit)
 	held := make(chan struct{})
 	free := make(chan struct{})
 	go func() {
-		_ = hs.h.angelus.topology().WithLock(func() error {
+		_, _ = hs.h.angelus.topology().Under(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Depart, Node: victim}, func(hierarchy.Plan) error {
 			close(held)
 			<-free
 			return nil
@@ -37,10 +39,10 @@ func TestAForkNeverWaitsOnTheHierarchyLock(t *testing.T) {
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("fork while a topology edit held the lock: %v", err)
+			t.Fatalf("fork while a delete had not ended: %v", err)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("a fork waited on the hierarchy lock held by a topology edit")
+		t.Fatal("a fork waited for a delete elsewhere")
 	}
 	if n := hs.h.angelus.liveChildCount(top); n != 1 {
 		t.Fatalf("top holds %d live children after the fork, want 1", n)
@@ -212,16 +214,21 @@ func TestAReapWaitingOnItsFormSyncHoldsNoHierarchyLock(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	locked := make(chan struct{})
+	third, _ := b.CreateConversation(outfit)
+	moved := make(chan error, 1)
 	go func() {
-		_ = hs.h.angelus.topology().WithLock(func() error { return nil })
-		close(locked)
+		raw, _ := json.Marshal(rpc.PlaceRequest{FigaroID: other, Under: third})
+		_, err := hs.Map[rpc.MethodPlace](inProcess(context.Background()), raw)
+		moved <- err
 	}()
 	select {
-	case <-locked:
+	case err := <-moved:
+		if err != nil {
+			t.Fatalf("a move while a reap waited on its form sync: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		close(slow.stall)
-		t.Fatal("a reap waiting on its form sync held the hierarchy lock")
+		t.Fatal("a reap waiting on its form sync held up a move")
 	}
 	if _, err := callFork(t, hs, rpc.ForkRequest{FigaroID: other}); err != nil {
 		t.Fatalf("a fork while a reap waited on its form sync: %v", err)

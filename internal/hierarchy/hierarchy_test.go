@@ -121,7 +121,38 @@ func (f *fakeEngine) Placement(id string) (string, int64) {
 	return z, f.deadline[id]
 }
 
-func (f *fakeEngine) WriteDrawn(set map[string]string, remove []string) error {
+func (f *fakeEngine) Survivors(ids []string) ([]string, error) {
+	if f.orphansErr != nil {
+		return nil, f.orphansErr
+	}
+	var out []string
+	for n := range f.stored {
+		if slices.Contains(ids, n) {
+			continue
+		}
+		for up := f.stored[n]; up != ""; up = f.stored[up] {
+			if slices.Contains(ids, up) {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (f *fakeEngine) WriteDrawn(set map[string]string, remove []string, on *hierarchy.Version, ask func() error) error {
+	if on != nil && on.Drawn != f.Version().Drawn {
+		return hierarchy.ErrOvertaken
+	}
+	if ask != nil {
+		if err := ask(); err != nil {
+			return err
+		}
+	}
+	if len(set)+len(remove) == 0 {
+		return nil
+	}
 	f.writes++
 	maps.Copy(f.over, set)
 	for _, id := range remove {
@@ -265,7 +296,7 @@ func TestDrawnOnlyRewritesStorageMovesAndChecksAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || p.Moves[0].Tree != hierarchy.Drawn {
+	if judgedBeforeTheClaimAndUnderIt := 2; calls != 2*judgedBeforeTheClaimAndUnderIt || p.Moves[0].Tree != hierarchy.Drawn {
 		t.Fatalf("calls %d, moves %+v: want a second check of the drawn plan", calls, p.Moves)
 	}
 	if f.stored["C"] != "X" || f.over["C"] != "P" {

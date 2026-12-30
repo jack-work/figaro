@@ -294,6 +294,10 @@ func newEdgeIntent() *edgeIntent {
 }
 
 func (t *TopologyTree) Write(set map[string]string, remove []string) error {
+	return t.WriteOn(set, remove, nil, nil)
+}
+
+func (t *TopologyTree) WriteOn(set map[string]string, remove []string, on *uint64, ask func() error) error {
 	patch := newEdgeIntent()
 	for id, parent := range set {
 		raw, err := json.Marshal(parent)
@@ -303,7 +307,7 @@ func (t *TopologyTree) Write(set map[string]string, remove []string) error {
 		patch.set[id] = raw
 	}
 	patch.remove = append(patch.remove, remove...)
-	return t.apply(patch)
+	return t.applyOn(patch, on, ask)
 }
 
 func (t *TopologyTree) Forget(ids ...string) error {
@@ -324,9 +328,28 @@ func (t *TopologyTree) Forget(ids ...string) error {
 	return t.apply(&edgeIntent{remove: remove})
 }
 
-func (t *TopologyTree) apply(in *edgeIntent) error {
+func (t *TopologyTree) apply(in *edgeIntent) error { return t.applyOn(in, nil, nil) }
+
+func (t *TopologyTree) applyOn(in *edgeIntent, on *uint64, ask func() error) error {
 	base, _ := t.form.Snapshot()
-	_, _, err := t.form.applyEffect(form.Build(base, in.set, in.remove), 0, Ensure, true)
+	w := &formWrite{patch: form.Build(base, in.set, in.remove), priv: true}
+	if on != nil {
+		w.ifVersion = *on
+	}
+	w.decide = func(now, _ form.Snapshot) (form.Patch, form.Patch, error) {
+		if on != nil && *on == 0 && len(edgesOf(now)) > 0 {
+			return form.Patch{}, form.Patch{}, fmt.Errorf("%w: edges came to an empty tree", ErrFormMoved)
+		}
+		if ask == nil {
+			return form.Patch{}, form.Patch{}, nil
+		}
+		return form.Patch{}, form.Patch{}, ask()
+	}
+	ticket, err := t.form.submit(w)
+	if err != nil {
+		return err
+	}
+	_, _, err = t.form.Await(context.Background(), ticket)
 	return err
 }
 

@@ -9,7 +9,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -196,7 +196,8 @@ type Engine interface {
 	StorageOrphans(id string) ([]string, error)
 	Component(id string) ([]string, error)
 	Placement(id string) (zone string, deadlineMS int64)
-	WriteDrawn(set map[string]string, remove []string) error
+	Survivors(ids []string) ([]string, error)
+	WriteDrawn(set map[string]string, remove []string, on *Version, ask func() error) error
 	MoveStorage(id, under string) error
 	Remove(id string, recursive bool, expect []string, pins map[string]string, formAt uint64) error
 }
@@ -217,6 +218,7 @@ var (
 	ErrQueueFull      = errors.New("hierarchy: too many proposals already wait")
 	ErrManyParents    = errors.New("hierarchy: the plan needs consent from more than one receiving parent")
 	ErrProposerGone   = errors.New("hierarchy: the proposer is no longer admitted")
+	ErrOvertaken      = errors.New("hierarchy: the tree went on changing while this change was judged; try again")
 	ErrLiftRecursive  = errors.New("hierarchy: a kill that lifts its children takes nothing under it")
 )
 
@@ -225,15 +227,15 @@ func HasChildren(id string, n int) error {
 }
 
 type Hierarchy struct {
-	mu     sync.Mutex
 	eng    Engine
 	guard  Guard
 	now    func() time.Time
-	parked map[string]Proposal
+	claims claims
+	parked atomic.Pointer[map[string]Proposal]
 }
 
 func New(e Engine, g Guard) *Hierarchy {
-	return &Hierarchy{eng: e, guard: g, now: time.Now, parked: map[string]Proposal{}}
+	return &Hierarchy{eng: e, guard: g, now: time.Now}
 }
 
 func (h *Hierarchy) WithClock(now func() time.Time) *Hierarchy {
@@ -246,15 +248,6 @@ func (h *Hierarchy) Version() Version {
 		return Version{}
 	}
 	return h.eng.Version()
-}
-
-func (h *Hierarchy) WithLock(fn func() error) error {
-	if h == nil {
-		return fn()
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return fn()
 }
 
 func (h *Hierarchy) Drawn(id string) (string, bool) {
@@ -303,14 +296,14 @@ func (h *Hierarchy) Children(id string) []string {
 }
 
 func (h *Hierarchy) Check(ctx context.Context, by Principal, p Plan) (Plan, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	p.Consent = nil
-	plan, v, err := h.checkLocked(ctx, by, p)
-	if err == nil && v.Park != "" {
-		err = fmt.Errorf("%w %s", ErrParked, v.Park)
-	}
-	return plan, err
+	return h.settled(ctx, func() (Plan, error) {
+		plan, v, err := h.judge(ctx, by, p)
+		if err == nil && v.Park != "" {
+			err = fmt.Errorf("%w %s", ErrParked, v.Park)
+		}
+		return plan, err
+	})
 }
 
 func (h *Hierarchy) Draws() bool {
@@ -322,62 +315,32 @@ func (h *Hierarchy) Draws() bool {
 }
 
 func (h *Hierarchy) Apply(ctx context.Context, by Principal, p Plan) (Plan, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotApply, p.Op)
 	}
 	p.Consent = nil
-	plan, v, err := h.checkLocked(ctx, by, p)
-	if err != nil {
-		return plan, err
-	}
-	if v.Park != "" {
-		return plan, h.park(by, plan, v)
-	}
-	return h.commitAndTell(plan)
+	return h.change(ctx, by, p, func(plan Plan, v Verdict, mine map[string]bool) (Plan, error) {
+		if v.Park != "" {
+			return plan, h.park(by, plan, v)
+		}
+		return h.commit(plan, mine)
+	})
 }
 
-type afterCommitter interface {
+type committer interface {
+	Moved(moves []Move)
 	AfterCommit(Plan)
 }
 
-func (h *Hierarchy) commitAndTell(p Plan) (Plan, error) {
-	plan, err := h.commit(p)
-	if err != nil {
-		return plan, err
+func (h *Hierarchy) moved(moves []Move) {
+	if c, ok := h.guard.(committer); ok {
+		c.Moved(moves)
 	}
-	if c, ok := h.guard.(afterCommitter); ok {
-		c.AfterCommit(plan)
-	}
-	return plan, nil
 }
 
 func (h *Hierarchy) park(by Principal, plan Plan, v Verdict) error {
 	if plan.Op.Deletes() || plan.Op == Restore || plan.Op == Seat {
 		return fmt.Errorf("%w %s: %s never waits", ErrParked, v.Park, plan.Op)
-	}
-	h.expireLocked()
-	waiting, mine, mineHere := 0, 0, 0
-	for _, p := range h.parked {
-		here := p.Parent == v.Park
-		if here {
-			waiting++
-		}
-		if p.By.Name == by.Name {
-			mine++
-			if here {
-				mineHere++
-			}
-		}
-	}
-	switch {
-	case waiting >= ProposalsPerParent:
-		return fmt.Errorf("%w: %s holds %d", ErrQueueFull, v.Park, waiting)
-	case mineHere >= ProposalsPerProposerOnParent:
-		return fmt.Errorf("%w: %s already has %d waiting on %s", ErrQueueFull, by.Name, mineHere, v.Park)
-	case mine >= ProposalsPerProposer:
-		return fmt.Errorf("%w: %s already has %d waiting", ErrQueueFull, by.Name, mine)
 	}
 	expires := h.now().Add(ProposalTTL)
 	if !v.Until.IsZero() && v.Until.Before(expires) {
@@ -398,56 +361,110 @@ func (h *Hierarchy) park(by Principal, plan Plan, v Verdict) error {
 		Accepts: slices.Clone(v.Accepts),
 		Expires: expires,
 	}
-	h.parked[prop.ID] = prop
+	if err := h.proposals(func(waiting map[string]Proposal) error {
+		if err := roomFor(prop, waiting); err != nil {
+			return err
+		}
+		waiting[prop.ID] = prop
+		return nil
+	}); err != nil {
+		return err
+	}
 	return &ParkedError{Proposal: prop}
 }
 
-func (h *Hierarchy) expireLocked() {
-	now := h.now()
-	for id, p := range h.parked {
-		if !now.Before(p.Expires) {
-			delete(h.parked, id)
+func roomFor(prop Proposal, parked map[string]Proposal) error {
+	waiting, mine, mineHere := 0, 0, 0
+	for _, p := range parked {
+		here := p.Parent == prop.Parent
+		if here {
+			waiting++
+		}
+		if p.By.Name == prop.By.Name {
+			mine++
+			if here {
+				mineHere++
+			}
+		}
+	}
+	switch {
+	case waiting >= ProposalsPerParent:
+		return fmt.Errorf("%w: %s holds %d", ErrQueueFull, prop.Parent, waiting)
+	case mineHere >= ProposalsPerProposerOnParent:
+		return fmt.Errorf("%w: %s already has %d waiting on %s", ErrQueueFull, prop.By.Name, mineHere, prop.Parent)
+	case mine >= ProposalsPerProposer:
+		return fmt.Errorf("%w: %s already has %d waiting", ErrQueueFull, prop.By.Name, mine)
+	}
+	return nil
+}
+
+func (h *Hierarchy) proposals(edit func(waiting map[string]Proposal) error) error {
+	for {
+		old := h.parked.Load()
+		next := map[string]Proposal{}
+		if old != nil {
+			maps.Copy(next, *old)
+		}
+		now := h.now()
+		maps.DeleteFunc(next, func(_ string, p Proposal) bool { return !now.Before(p.Expires) })
+		if err := edit(next); err != nil {
+			return err
+		}
+		if h.parked.CompareAndSwap(old, &next) {
+			return nil
 		}
 	}
 }
 
 func (h *Hierarchy) Parked(parent string) []Proposal {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.expireLocked()
 	var out []Proposal
-	for _, p := range h.parked {
-		if p.Parent == parent {
-			out = append(out, p)
+	_ = h.proposals(func(waiting map[string]Proposal) error {
+		out = nil
+		for _, p := range waiting {
+			if p.Parent == parent {
+				out = append(out, p)
+			}
 		}
-	}
+		return nil
+	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Expires.Before(out[j].Expires) })
 	return out
 }
 
-func (h *Hierarchy) proposalLocked(ctx context.Context, by Principal, parent, id string) (Proposal, error) {
+func (h *Hierarchy) takeProposal(ctx context.Context, by Principal, parent, id string) (Proposal, error) {
 	if h == nil || h.guard == nil {
 		return Proposal{}, ErrNoGuard
 	}
-	h.expireLocked()
-	prop, ok := h.parked[id]
-	if !ok || prop.Parent != parent {
-		return Proposal{}, ErrNoProposal
+	var prop Proposal
+	find := func(waiting map[string]Proposal) error {
+		p, ok := waiting[id]
+		if !ok || p.Parent != parent {
+			return ErrNoProposal
+		}
+		prop = p
+		return nil
+	}
+	if err := h.proposals(find); err != nil {
+		return Proposal{}, err
 	}
 	if err := h.guard.MayConsent(ctx, by, parent); err != nil {
 		return Proposal{}, err
 	}
-	return prop, nil
+	err := h.proposals(func(waiting map[string]Proposal) error {
+		if err := find(waiting); err != nil {
+			return err
+		}
+		delete(waiting, id)
+		return nil
+	})
+	return prop, err
 }
 
 func (h *Hierarchy) Accept(ctx context.Context, by Principal, parent, id string) (Plan, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	prop, err := h.proposalLocked(ctx, by, parent, id)
+	prop, err := h.takeProposal(ctx, by, parent, id)
 	if err != nil {
 		return Plan{}, err
 	}
-	delete(h.parked, id)
 	proposer, err := h.guard.Readmit(ctx, prop.By)
 	if err != nil {
 		return Plan{}, fmt.Errorf("%w: %w", ErrProposerGone, err)
@@ -455,55 +472,144 @@ func (h *Hierarchy) Accept(ctx context.Context, by Principal, parent, id string)
 	asked := prop.Plan
 	asked.Moves, asked.Delete, asked.Version = nil, nil, Version{}
 	asked.Consent = &Consent{Parent: parent, By: by}
-	plan, v, err := h.checkLocked(ctx, proposer, asked)
-	if err != nil {
-		return plan, err
+	plan, err := h.change(ctx, proposer, asked, func(plan Plan, v Verdict, mine map[string]bool) (Plan, error) {
+		if v.Park != "" {
+			return plan, fmt.Errorf("%w %s: the topology changed since %s was proposed", ErrParked, v.Park, id)
+		}
+		return h.commit(plan, mine)
+	})
+	if gaveUp(err) {
+		_ = h.proposals(func(waiting map[string]Proposal) error { waiting[id] = prop; return nil })
 	}
-	if v.Park != "" {
-		return plan, fmt.Errorf("%w %s: the topology changed since %s was proposed", ErrParked, v.Park, id)
-	}
-	return h.commitAndTell(plan)
+	return plan, err
+}
+
+func gaveUp(err error) bool {
+	var busy *BusyError
+	return errors.As(err, &busy) || errors.Is(err, ErrOvertaken)
 }
 
 func (h *Hierarchy) Refuse(ctx context.Context, by Principal, parent, id string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, err := h.proposalLocked(ctx, by, parent, id); err != nil {
-		return err
-	}
-	delete(h.parked, id)
-	return nil
+	_, err := h.takeProposal(ctx, by, parent, id)
+	return err
 }
 
 func (h *Hierarchy) Under(ctx context.Context, by Principal, p Plan, commit func(Plan) error) (Plan, error) {
 	if !p.Op.committedByCaller() {
 		return p, fmt.Errorf("%w: %s", ErrNotUnder, p.Op)
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	p.Consent = nil
-	plan, v, err := h.checkLocked(ctx, by, p)
-	if err != nil {
-		return plan, err
-	}
-	if v.Park != "" {
-		return plan, fmt.Errorf("%w %s: %s never waits", ErrParked, v.Park, plan.Op)
-	}
-	if err := h.lifting(plan, func() error { return commit(plan) }); err != nil {
-		return plan, err
-	}
-	if plan.Op == Depart {
-		if err := h.forgetDeparted(plan); err != nil {
+	return h.change(ctx, by, p, func(plan Plan, v Verdict, mine map[string]bool) (Plan, error) {
+		if v.Park != "" {
+			return plan, fmt.Errorf("%w %s: %s never waits", ErrParked, v.Park, plan.Op)
+		}
+		if err := h.placing(plan, mine, func() error { return commit(plan) }); err != nil {
+			return plan, err
+		}
+		if plan.Op == Depart {
+			return plan, h.forgetDeparted(plan)
+		}
+		return plan, nil
+	})
+}
+
+const (
+	patience   = 30 * time.Second
+	firstPause = 200 * time.Microsecond
+	longPause  = 20 * time.Millisecond
+)
+
+type endedError struct{ error }
+
+func (h *Hierarchy) settled(ctx context.Context, try func() (Plan, error)) (Plan, error) {
+	pause, started := firstPause, time.Now()
+	for {
+		at := h.Version()
+		plan, err := try()
+		if err == nil {
+			return plan, nil
+		}
+		var ended *endedError
+		if errors.As(err, &ended) {
+			return plan, ended.error
+		}
+		var busy *BusyError
+		switch waits := errors.As(err, &busy); {
+		case ctx.Err() != nil || time.Since(started) > patience:
+			return plan, err
+		case waits:
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			}
+			pause = min(2*pause, longPause)
+		case !errors.Is(err, ErrOvertaken) && at.Drawn == h.Version().Drawn:
 			return plan, err
 		}
 	}
-	if c, ok := h.guard.(afterCommitter); ok {
-		c.AfterCommit(plan)
-	}
-	return plan, nil
 }
 
-func (h *Hierarchy) checkLocked(ctx context.Context, by Principal, p Plan) (Plan, Verdict, error) {
+func (h *Hierarchy) change(ctx context.Context, by Principal, asked Plan, act func(Plan, Verdict, map[string]bool) (Plan, error)) (Plan, error) {
+	return h.settled(ctx, func() (Plan, error) {
+		plan, v, err := h.judge(ctx, by, asked)
+		if err != nil {
+			return plan, err
+		}
+		mine := map[string]bool{}
+		if touchesMoreThanEdges(asked) {
+			mine = touched(plan)
+			release, err := h.claims.take(mine, asked.Op)
+			if err != nil {
+				return plan, err
+			}
+			defer release()
+			h.letEarlierWritesLand()
+			if plan, v, err = h.judge(ctx, by, asked); err != nil {
+				return plan, err
+			}
+			for id := range touched(plan) {
+				if !mine[id] {
+					return plan, fmt.Errorf("%w: %s came to %s", ErrOvertaken, id, asked.Node)
+				}
+			}
+		}
+		plan, err = act(plan, v, mine)
+		if err != nil && !gaveUp(err) {
+			err = &endedError{err}
+		}
+		if err != nil {
+			return plan, err
+		}
+		if c, ok := h.guard.(committer); ok {
+			c.AfterCommit(plan)
+		}
+		return plan, nil
+	})
+}
+
+func (h *Hierarchy) letEarlierWritesLand() { _ = h.eng.WriteDrawn(nil, nil, nil, nil) }
+
+func touchesMoreThanEdges(p Plan) bool {
+	return p.Op.Deletes() || p.Op == Place || p.Op == Seat || p.Op == Demote || p.Op == Arrange && p.Storage
+}
+
+func touched(p Plan) map[string]bool {
+	ids := map[string]bool{}
+	for _, id := range p.Delete {
+		ids[id] = true
+	}
+	for _, m := range p.Moves {
+		if p.Op.Deletes() || m.Tree == Storage || m.Node == p.Node {
+			ids[m.Node] = true
+			if p.Op == Seat || p.Op == Demote {
+				ids[m.To] = true
+			}
+		}
+	}
+	return ids
+}
+
+func (h *Hierarchy) judge(ctx context.Context, by Principal, p Plan) (Plan, Verdict, error) {
 	if h == nil || h.guard == nil {
 		return p, Verdict{}, ErrNoGuard
 	}
@@ -1049,7 +1155,14 @@ func (h *Hierarchy) derivePurgeOf(id string, group []string) ([]string, []Move, 
 		m.Lift = true
 		moves = append(moves, m)
 	}
-	return taken, moves, nil
+	left, err := h.eng.Survivors(taken)
+	if err != nil {
+		return nil, nil, err
+	}
+	orphans := slices.DeleteFunc(h.living(left), func(orphan string) bool {
+		return doomed[orphan] || slices.Contains(living, orphan)
+	})
+	return taken, append(moves, h.rehome(orphans, doomed, tree)...), nil
 }
 
 func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Move, error) {
@@ -1076,63 +1189,107 @@ func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Mo
 		moves = append(moves, Move{Node: kid, From: id, To: to, Tree: Drawn, Lift: true})
 	}
 	if op == Kill {
-		orphans, err := h.eng.StorageOrphans(id)
+		left, err := h.eng.Survivors([]string{id})
 		if err != nil {
 			return nil, nil, err
 		}
-		orphans = slices.DeleteFunc(h.living(orphans), func(orphan string) bool {
-			return slices.Contains(kids, orphan) || !standsBelow(h.eng.Stored, orphan, id)
+		orphans := slices.DeleteFunc(h.living(left), func(orphan string) bool {
+			return slices.Contains(kids, orphan)
 		})
 		moves = append(moves, h.rehome(orphans, map[string]bool{id: true}, tree)...)
 	}
 	return []string{id}, moves, nil
 }
 
-func (h *Hierarchy) lifting(p Plan, then func() error) error {
-	if !p.Lift {
-		return then()
-	}
+func (h *Hierarchy) placing(p Plan, mine map[string]bool, then func() error) error {
 	before := h.eng.Overrides()
+	var moves []Move
 	set, remove := map[string]string{}, []string(nil)
-	undoSet, undoRemove := map[string]string{}, []string(nil)
 	for _, m := range p.Moves {
-		if !m.Lift {
-			continue
-		}
-		if up, _ := h.eng.Stored(m.Node); m.To == up {
+		up, _ := h.eng.Stored(m.Node)
+		if m.To == "" || m.Lift && m.To == up {
 			remove = append(remove, m.Node)
 		} else {
 			set[m.Node] = m.To
 		}
-		if was, ok := before[m.Node]; ok {
-			undoSet[m.Node] = was
-		} else {
-			undoRemove = append(undoRemove, m.Node)
+		moves = append(moves, m)
+	}
+	if len(moves) > 0 {
+		if err := h.write(set, remove, moves, &p.Version, mine); err != nil {
+			return fmt.Errorf("placing who stays when %s goes: %w", p.Node, err)
 		}
-	}
-	if len(set) == 0 && len(remove) == 0 {
-		return then()
-	}
-	if err := h.eng.WriteDrawn(set, remove); err != nil {
-		return fmt.Errorf("lifting the children of %s: %w", p.Node, err)
 	}
 	err := then()
 	var partly *PartlyGoneError
-	if err == nil || errors.As(err, &partly) && slices.Contains(partly.Gone, p.Node) {
+	if err == nil || len(moves) == 0 || errors.As(err, &partly) && slices.Contains(partly.Gone, p.Node) {
 		return err
 	}
-	maps.DeleteFunc(undoSet, func(_, up string) bool { return h.doomed(up) })
-	undoRemove = slices.DeleteFunc(undoRemove, func(id string) bool {
-		up, _ := h.eng.Stored(id)
-		return h.doomed(up)
-	})
-	if len(undoSet) == 0 && len(undoRemove) == 0 {
-		return err
-	}
-	if uerr := h.eng.WriteDrawn(undoSet, undoRemove); uerr != nil {
-		return errors.Join(err, fmt.Errorf("putting the children of %s back: %w", p.Node, uerr))
+	if uerr := h.putBack(moves, before, mine); uerr != nil {
+		return errors.Join(err, fmt.Errorf("putting back who stood under %s: %v", p.Node, uerr))
 	}
 	return err
+}
+
+func (h *Hierarchy) putBack(moves []Move, before map[string]string, mine map[string]bool) error {
+	_, err := h.settled(context.Background(), func() (Plan, error) {
+		at := h.Version()
+		set, remove := map[string]string{}, []string(nil)
+		var back []Move
+		for _, m := range moves {
+			was, drawn := before[m.Node]
+			up := was
+			if !drawn {
+				up, _ = h.eng.Stored(m.Node)
+			}
+			if h.doomed(up) || h.drawnBelow(up, m.Node) {
+				continue
+			}
+			if drawn {
+				set[m.Node] = was
+			} else {
+				remove = append(remove, m.Node)
+			}
+			back = append(back, Move{Node: m.Node, From: m.To, To: m.From, Tree: Drawn})
+		}
+		if len(back) == 0 {
+			return Plan{}, nil
+		}
+		return Plan{}, h.write(set, remove, back, &at, mine)
+	})
+	return err
+}
+
+func (h *Hierarchy) write(set map[string]string, remove []string, moves []Move, on *Version, mine map[string]bool) error {
+	landed := false
+	err := h.eng.WriteDrawn(set, remove, on, func() error {
+		for _, m := range moves {
+			if err := h.claims.busy(mine, m.Node, m.To); err != nil {
+				return err
+			}
+			if _, here := h.eng.Node(m.To); m.ToReceiver && (!here || h.takesNobody(m.To)) {
+				return fmt.Errorf("%w: %s is gone", ErrOvertaken, m.To)
+			}
+			if _, here := h.eng.Node(m.Node); !here {
+				return fmt.Errorf("%w: %s is gone", ErrOvertaken, m.Node)
+			}
+		}
+		h.moved(moves)
+		landed = true
+		return nil
+	})
+	if err != nil && landed {
+		h.moved(reversed(moves))
+	}
+	return err
+}
+
+func reversed(moves []Move) []Move {
+	out := slices.Clone(moves)
+	slices.Reverse(out)
+	for i := range out {
+		out[i].From, out[i].To = out[i].To, out[i].From
+	}
+	return out
 }
 
 func (h *Hierarchy) deriveDepart(root string) ([]string, []Move, error) {
@@ -1165,28 +1322,22 @@ func (h *Hierarchy) forgetDeparted(p Plan) error {
 	for _, id := range p.Delete {
 		gone[id] = true
 	}
-	set := map[string]string{}
-	var remove []string
+	home := make(map[string]bool, len(p.Moves))
 	for _, m := range p.Moves {
-		if up, _ := h.eng.Stored(m.Node); m.To == "" || m.To == up {
-			remove = append(remove, m.Node)
-			continue
-		}
-		set[m.Node] = m.To
+		up, _ := h.eng.Stored(m.Node)
+		home[m.Node] = m.To == up
 	}
+	var remove []string
 	for child, up := range h.eng.Overrides() {
-		if _, pinned := set[child]; pinned {
-			continue
-		}
-		if gone[child] || gone[up] {
+		if gone[child] || gone[up] || home[child] {
 			remove = append(remove, child)
 		}
 	}
-	if len(set) == 0 && len(remove) == 0 {
+	if len(remove) == 0 {
 		return nil
 	}
 	sort.Strings(remove)
-	return h.eng.WriteDrawn(set, slices.Compact(remove))
+	return h.eng.WriteDrawn(nil, remove, nil, nil)
 }
 
 func (h *Hierarchy) home(id string, doomed map[string]bool, tree *overlay) string {
@@ -1238,68 +1389,64 @@ func outlasts(place, stay int64) bool {
 	return place == 0 || endsByDisuse || stay != 0 && max(place, -place) >= stay
 }
 
-func (h *Hierarchy) commit(p Plan) (Plan, error) {
-	if p.Op == Restore {
+func (h *Hierarchy) commit(p Plan, mine map[string]bool) (Plan, error) {
+	if p.Op.Deletes() {
+		return p, h.placing(p, mine, func() error {
+			homes := map[string]string{}
+			for _, m := range p.Moves {
+				homes[m.Node] = m.To
+			}
+			return h.eng.Remove(p.Node, p.Recursive || p.Op == Sweep || p.Op == Purge, p.Delete, homes, p.FormAt)
+		})
+	}
+	return h.move(p, mine)
+}
+
+func (h *Hierarchy) move(p Plan, mine map[string]bool) (Plan, error) {
+	p.Moves = slices.Clone(p.Moves)
+	before := h.eng.Overrides()
+	set, remove := map[string]string{}, []string(nil)
+	for _, m := range p.Moves {
+		up, _ := h.eng.Stored(m.Node)
+		switch {
+		case p.Op == Place && m.Tree == Storage:
+		case m.To == up:
+			remove = append(remove, m.Node)
+		default:
+			set[m.Node] = m.To
+		}
+	}
+	if len(p.Moves) == 0 {
 		return p, nil
 	}
-	if p.Op.Deletes() {
-		err := h.lifting(p, func() error {
-			pins := map[string]string{}
-			for _, m := range p.Moves {
-				pins[m.Node] = m.To
-			}
-			if p.Lift {
-				orphans, err := h.eng.StorageOrphans(p.Node)
-				if err != nil {
-					return err
-				}
-				tree, late := newOverlay(h.eng), []string(nil)
-				doomed := map[string]bool{p.Node: true}
-				for _, id := range p.Delete {
-					doomed[id] = true
-				}
-				for _, orphan := range h.living(orphans) {
-					if _, set := pins[orphan]; !set {
-						late = append(late, orphan)
-					}
-				}
-				for _, m := range p.Moves {
-					tree.set(m.Node, m.To)
-				}
-				for _, m := range h.rehome(late, doomed, tree) {
-					pins[m.Node] = m.To
-				}
-			}
-			return h.eng.Remove(p.Node, p.Recursive || p.Op == Sweep || p.Op == Purge, p.Delete, pins, p.FormAt)
-		})
+	if err := h.write(set, remove, p.Moves, &p.Version, mine); err != nil {
 		return p, err
 	}
+	var kept, moved []string
 	for i := range p.Moves {
 		m := &p.Moves[i]
 		if m.Tree != Storage {
 			continue
 		}
 		err := h.eng.MoveStorage(m.Node, m.To)
-		if errors.Is(err, ErrStorageRefused) {
+		switch {
+		case errors.Is(err, ErrStorageRefused):
 			m.Tree = Drawn
-			continue
-		}
-		if err != nil {
+			kept = append(kept, m.Node)
+		case err != nil:
+			if uerr := h.putBack(p.Moves, before, mine); uerr != nil {
+				err = fmt.Errorf("%w; and its edge stays: %v", err, uerr)
+			}
 			return p, err
+		default:
+			moved = append(moved, m.Node)
 		}
 	}
-	set := map[string]string{}
-	var remove []string
-	for _, m := range p.Moves {
-		up, _ := h.eng.Stored(m.Node)
-		if m.To == up {
-			remove = append(remove, m.Node)
-			continue
-		}
-		set[m.Node] = m.To
+	if p.Op == Place && len(kept) > 0 {
+		return p, h.eng.WriteDrawn(map[string]string{p.Node: p.To}, nil, nil, nil)
 	}
-	if len(set) == 0 && len(remove) == 0 {
-		return p, nil
+	if p.Op != Place && len(moved) > 0 {
+		return p, h.eng.WriteDrawn(nil, moved, nil, nil)
 	}
-	return p, h.eng.WriteDrawn(set, remove)
+	return p, nil
 }

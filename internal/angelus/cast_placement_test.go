@@ -306,7 +306,7 @@ func TestCastRefusesANonForkDemotedOverTheHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	stranger, _ := b.CreateConversation(outfit)
-	if err := b.HierarchyEngine().WriteDrawn(map[string]string{stranger: holder}, nil); err != nil {
+	if err := b.HierarchyEngine().WriteDrawn(map[string]string{stranger: holder}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	role := mintRoleFor(t, hs, holder)

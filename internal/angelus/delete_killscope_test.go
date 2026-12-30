@@ -144,7 +144,7 @@ func TestADeleteIsRefusedWhileTheBoxOfAFigaroItTakesCannotBeRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := r.backend.HierarchyEngine().WriteDrawn(map[string]string{form: root.FigaroID}, nil); err != nil {
+			if err := r.backend.HierarchyEngine().WriteDrawn(map[string]string{form: root.FigaroID}, nil, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			fault.Break(c.broken(root.FigaroID, child, form))

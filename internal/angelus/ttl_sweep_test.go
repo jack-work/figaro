@@ -275,10 +275,17 @@ func (e ttlFakeEngine) DeleteSet(id string) []string  { return e.f.DeleteSet(id)
 func (e ttlFakeEngine) StorageOrphans(string) ([]string, error) {
 	return nil, nil
 }
-func (e ttlFakeEngine) Placement(string) (string, int64) { return "local", 0 }
-func (e ttlFakeEngine) MoveStorage(string, string) error { return hierarchy.ErrUnsupported }
-func (e ttlFakeEngine) WriteDrawn(map[string]string, []string) error {
-	return hierarchy.ErrUnsupported
+func (e ttlFakeEngine) Placement(string) (string, int64)     { return "local", 0 }
+func (e ttlFakeEngine) MoveStorage(string, string) error     { return hierarchy.ErrUnsupported }
+func (e ttlFakeEngine) Survivors([]string) ([]string, error) { return nil, nil }
+func (e ttlFakeEngine) WriteDrawn(set map[string]string, drop []string, _ *hierarchy.Version, ask func() error) error {
+	if len(set)+len(drop) > 0 {
+		return hierarchy.ErrUnsupported
+	}
+	if ask != nil {
+		return ask()
+	}
+	return nil
 }
 func (e ttlFakeEngine) Remove(string, bool, []string, map[string]string, uint64) error {
 	return hierarchy.ErrUnsupported

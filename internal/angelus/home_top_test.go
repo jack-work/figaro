@@ -49,7 +49,7 @@ func TestASandboxedFigaroThatFitsNowhereGoesHomeToTheTop(t *testing.T) {
 				t.Fatal(err)
 			}
 			eng := b.HierarchyEngine()
-			if err := eng.WriteDrawn(map[string]string{z: d, y: q}, nil); err != nil {
+			if err := eng.WriteDrawn(map[string]string{z: d, y: q}, nil, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := row.act(hs, d, y); err != nil {

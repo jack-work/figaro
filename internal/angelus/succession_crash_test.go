@@ -31,7 +31,12 @@ func diedDuring(fn func()) (died bool) {
 
 type diesAtTheSeat struct{ hierarchy.Engine }
 
-func (diesAtTheSeat) WriteDrawn(map[string]string, []string) error { panic(processDied{}) }
+func (e diesAtTheSeat) WriteDrawn(set map[string]string, drop []string, on *hierarchy.Version, ask func() error) error {
+	if len(set)+len(drop) == 0 {
+		return e.Engine.WriteDrawn(set, drop, on, ask)
+	}
+	panic(processDied{})
+}
 
 func restartDaemon(f seatFixture) {
 	a := f.hs.h.angelus
