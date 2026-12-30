@@ -19,6 +19,8 @@ const (
 	ErrCodePromptRefused = -32043
 
 	ErrCodeFormMoved = -32044
+
+	ErrCodeUnavailable = -32045
 )
 
 const (

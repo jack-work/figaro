@@ -53,6 +53,11 @@ type NodeResolveResponse struct {
 	Moved map[string]Moved  `json:"moved,omitempty"`
 }
 
+type Unavailable struct {
+	ID           string `json:"id"`
+	RetryAfterMS int64  `json:"retry_after_ms,omitempty"`
+}
+
 type NodeUnreachable struct {
 	Node  string `json:"node"`
 	Error string `json:"error"`

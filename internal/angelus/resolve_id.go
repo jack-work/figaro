@@ -36,7 +36,7 @@ func (h *handlers) resolvingIDs(method string, next jkrpc.HandlerFunc) jkrpc.Han
 		}
 		params, node, ref, err := h.placeParams(ctx, method, params)
 		if err != nil {
-			return nil, err
+			return nil, unavailable(ref, err)
 		}
 		if node == "" && method == rpc.MethodQua {
 			return h.sendingThroughRole(ctx, ref, params, next)
@@ -49,8 +49,17 @@ func (h *handlers) resolvingIDs(method string, next jkrpc.HandlerFunc) jkrpc.Han
 		if err != nil && !errors.As(err, &answered) && !h.mayLearnFate(ctx, method, rpc.AriaOf(params)) {
 			return nil, authz.NotFound(method, ref)
 		}
-		return res, err
+		return res, unavailable(ref, err)
 	}
+}
+
+func unavailable(id string, err error) error {
+	var home *peer.Unreachable
+	if !errors.As(err, &home) {
+		return err
+	}
+	data, _ := json.Marshal(rpc.Unavailable{ID: id, RetryAfterMS: home.Again.Milliseconds()})
+	return &jkrpc.Error{Code: rpc.ErrCodeUnavailable, Message: err.Error(), Data: data}
 }
 
 func (h *handlers) refuseIDsFromWhoNamesNoFigaro(ctx context.Context, method string, params json.RawMessage) error {
