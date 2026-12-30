@@ -35,7 +35,9 @@ func (h *handlers) federate() {
 	if !growing && len(m.Nodes()) == 0 {
 		return
 	}
-	h.fed = &federation{members: m, dialer: &peer.Dialer{Members: m, Versions: h.angelus.PeerVersions}}
+	h.fed = &federation{members: m, dialer: &peer.Dialer{
+		Members: m, Versions: h.angelus.PeerVersions, Timeout: h.config.PeerDialTimeout(), Rest: h.config.PeerDownFor(),
+	}}
 	h.fed.dir = peer.NewCache(m.Nodes, h.askPeer, h.config.DirectorySize())
 	if growing {
 		ledger.OnEvict(h.fed.dialer.Evict)

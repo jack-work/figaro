@@ -15,8 +15,9 @@ import (
 )
 
 type Unreachable struct {
-	Node string
-	Err  error
+	Node  string
+	Err   error
+	Again time.Duration
 }
 
 func (e *Unreachable) Error() string { return fmt.Sprintf("node %s is unreachable: %v", e.Node, e.Err) }
@@ -35,6 +36,7 @@ type Dialer struct {
 	Members  Membership
 	Versions *Versions
 	Timeout  time.Duration
+	Rest     time.Duration
 
 	mu    sync.Mutex
 	links map[string]map[*Link]struct{}
@@ -85,6 +87,17 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 	if !ok {
 		return nil, fmt.Errorf("node %s is not a peer of this node", node)
 	}
+	if left, why := d.Versions.Down(node); why != nil && d.Rest > 0 {
+		return nil, &Unreachable{Node: node, Err: why, Again: left}
+	}
+	caller := ctx
+	unreachable := func(err error) error {
+		if caller.Err() != nil {
+			return &Unreachable{Node: node, Err: err}
+		}
+		d.Versions.failed(node, err, d.Rest)
+		return &Unreachable{Node: node, Err: err, Again: d.Rest}
+	}
 	wait := d.Timeout
 	if wait <= 0 {
 		wait = defaultDialTimeout
@@ -93,7 +106,7 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 	defer cancel()
 	conn, err := (&tls.Dialer{Config: m.tls}).DialContext(ctx, "tcp", m.Address)
 	if err != nil {
-		return nil, &Unreachable{Node: node, Err: err}
+		return nil, unreachable(err)
 	}
 	p.Version, p.Policy, p.Protocol = d.Members.Version(), d.Members.PolicyVersion(), rpc.ProtocolVersion
 	theirs, err := passage(ctx, conn, p)
@@ -104,7 +117,7 @@ func (d *Dialer) Open(ctx context.Context, node string, p rpc.Passage, onNotify 
 			refused.Node = node
 			return nil, refused
 		}
-		return nil, &Unreachable{Node: node, Err: err}
+		return nil, unreachable(err)
 	}
 	if err := rpc.PassageProtocolError(node, theirs.Protocol); err != nil {
 		conn.Close()

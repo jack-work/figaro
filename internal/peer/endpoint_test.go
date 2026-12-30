@@ -353,3 +353,38 @@ func TestPassageIsBoundedAndParsed(t *testing.T) {
 		conn.Close()
 	}
 }
+
+// A node that does not answer costs the first caller the dial timeout and the
+// next ones nothing, until its rest is over or it is heard from.
+func TestANodeThatDoesNotAnswerIsAskedOnceAndThenLeftAloneForAWhile(t *testing.T) {
+	p := peertest.NewPKI(t, "fed")
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { silent.Close() })
+	seen := &peer.Versions{}
+	a := &peer.Dialer{Members: members(t, p.Peer("a", "b", silent.Addr().String())), Versions: seen, Timeout: 200 * time.Millisecond, Rest: time.Minute}
+
+	start := time.Now()
+	_, err = a.Open(context.Background(), "b", rpc.Passage{}, nil)
+	require.ErrorAs(t, err, new(*peer.Unreachable))
+	require.GreaterOrEqual(t, time.Since(start), 200*time.Millisecond)
+
+	start = time.Now()
+	_, err = a.Open(context.Background(), "b", rpc.Passage{}, nil)
+	var down *peer.Unreachable
+	require.ErrorAs(t, err, &down)
+	require.Less(t, time.Since(start), 100*time.Millisecond)
+	require.Greater(t, down.Again, 30*time.Second)
+
+	seen.Saw("b", 0, 0, 0)
+	left, why := seen.Down("b")
+	require.Zero(t, left)
+	require.NoError(t, why, "a node that was heard from is asked again at once")
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = a.Open(gone, "b", rpc.Passage{}, nil)
+	require.Error(t, err)
+	_, why = seen.Down("b")
+	require.NoError(t, why, "a caller that went away says nothing about the node")
+}

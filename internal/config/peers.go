@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -165,10 +166,36 @@ func (l *Loaded) TroupeVersion() (uint64, error) {
 }
 
 type FederationConfig struct {
-	DirectorySize *int `toml:"directory_size"`
+	DirectorySize *int   `toml:"directory_size"`
+	DialTimeout   string `toml:"dial_timeout"`
+	DownFor       string `toml:"down_for"`
 }
 
-const defaultDirectorySize = 32768
+const (
+	defaultDirectorySize = 32768
+	defaultDialTimeout   = 2 * time.Second
+	defaultDownFor       = 10 * time.Second
+)
+
+func (l *Loaded) PeerDialTimeout() time.Duration {
+	return positiveSpan("federation.dial_timeout", l.cfg().Federation.DialTimeout, defaultDialTimeout)
+}
+
+func (l *Loaded) PeerDownFor() time.Duration {
+	return positiveSpan("federation.down_for", l.cfg().Federation.DownFor, defaultDownFor)
+}
+
+func positiveSpan(key, s string, def time.Duration) time.Duration {
+	if s == "" {
+		return def
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		slog.Warn("config: not a positive span, the default stands", "key", key, "value", s, "default", def)
+		return def
+	}
+	return d
+}
 
 func (l *Loaded) DirectorySize() int {
 	n := l.cfg().Federation.DirectorySize
