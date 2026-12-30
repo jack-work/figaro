@@ -1294,7 +1294,7 @@ func (h *handlers) RemoveAriaIf(id string, expect []string) error {
 }
 
 func (h *handlers) purgeAriaIf(id string, expect []string) error {
-	_, err := h.removeAria(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Purge, Node: id, Recursive: true, Delete: expect})
+	_, err := h.removeAria(context.Background(), hierarchy.System, hierarchy.Plan{Op: hierarchy.Purge, Node: id, Lift: true, Delete: expect})
 	return err
 }
 

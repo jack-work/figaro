@@ -2,10 +2,14 @@ package angelus_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/figaro/wire"
 	"github.com/jack-work/figaro/internal/store"
@@ -171,6 +175,57 @@ func TestAPurgeThatWouldTakeMoreThanItsGroupIsRefused(t *testing.T) {
 	for _, id := range []string{p, c, late.FigaroID} {
 		if _, ok := d.backend.Node(id); !ok {
 			t.Fatalf("%s was taken by a refused purge", id)
+		}
+	}
+}
+
+func TestTheEndOfItsGraceTakesAReapedGroupWhereverItsNodesStandAndNobodyElse(t *testing.T) {
+	d, p, c := drawnBoxChild(t)
+	mint := func() string {
+		made, err := d.create(asOwner(), "mock")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made.FigaroID
+	}
+	living, away, under := mint(), mint(), mint()
+	draw := func(node, up string) {
+		if err := setTopology(t, d.grantRig, asOwner(), map[string]string{node: up}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reap := func(id string) {
+		if _, err := d.call(asOwner(), rpc.MethodKill, rpc.KillRequest{FigaroID: id, Recursive: true, GraceMS: 3_600_000}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fork, err := d.call(asOwner(), rpc.MethodFork, rpc.ForkRequest{FigaroID: p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares := fork.(rpc.ForkResponse).Alternative
+	draw(under, c)
+	reap(under)
+	reap(p)
+	unreap := form.Build(form.Snapshot{}, nil, form.RuntimeDrops(store.ReapedKey, store.ReapedUntilKey, store.ReapedByKey))
+	if _, err := d.backend.ApplyFormPrivileged(shares, unreap); err != nil {
+		t.Fatal(err)
+	}
+	draw(living, p)
+	draw(c, away)
+
+	past := form.Build(form.Snapshot{}, map[string]json.RawMessage{store.ReapedUntilKey: json.RawMessage(strconv.Quote(store.ReapedUntilValue(time.Now().Add(-time.Minute))))}, nil)
+	if _, err := d.backend.ApplyFormPrivileged(p, past); err != nil {
+		t.Fatal(err)
+	}
+	d.a.SweepLifetimesNow()
+	gone(t, d.grantRig, p, c, under)
+	for _, id := range []string{living, away, shares} {
+		if _, ok := d.backend.Node(id); !ok {
+			t.Errorf("%s was alive and went with a purge", id)
+		}
+		if _, err := d.backend.FormState(id); err != nil {
+			t.Errorf("%s cannot be read after the purge: %v", id, err)
 		}
 	}
 }

@@ -32,7 +32,7 @@ func (a *Angelus) DefaultTopologyGuard() authz.TopologyGuard {
 		},
 		Reaped: func(ctx context.Context, root string) ([]string, bool) {
 			g, reaped := a.reapedGroupOf(root)
-			return g.nodes, reaped && a.pastGrace(g, sweepTime(ctx))
+			return a.reapedBefore(g).nodes, reaped && a.pastGrace(g, sweepTime(ctx))
 		},
 		Empty:        a.ownsNoMessages,
 		MintPlaces:   a.mintPlaces,

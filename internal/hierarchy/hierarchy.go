@@ -637,7 +637,11 @@ func (h *Hierarchy) derive(p Plan) (Plan, error) {
 	out.Moves, out.Delete, out.Version = nil, nil, Version{}
 	var err error
 	if p.Lift {
-		out.Delete, out.Moves, err = h.deriveLift(p.Op, p.Node, p.Recursive)
+		if p.Op == Purge {
+			out.Delete, out.Moves, err = h.derivePurgeOf(p.Node, p.Delete)
+		} else {
+			out.Delete, out.Moves, err = h.deriveLift(p.Op, p.Node, p.Recursive)
+		}
 		h.annotate(out.Moves)
 		return out, err
 	}
@@ -1006,6 +1010,41 @@ func (h *Hierarchy) rehome(orphans []string, doomed map[string]bool, tree *overl
 	return moves
 }
 
+func (h *Hierarchy) derivePurgeOf(id string, group []string) ([]string, []Move, error) {
+	if _, ok := h.eng.Node(id); !ok {
+		return nil, nil, fmt.Errorf("no aria %q", id)
+	}
+	doomed := map[string]bool{id: true}
+	taken := []string{id}
+	for _, n := range slices.Sorted(slices.Values(group)) {
+		if _, here := h.eng.Node(n); here && !doomed[n] && !h.buried(n) {
+			doomed[n] = true
+			taken = append(taken, n)
+		}
+	}
+	tree := newOverlay(h.eng)
+	var moves []Move
+	for _, n := range taken[1:] {
+		if up, _ := h.eng.Drawn(n); !doomed[up] {
+			tree.set(n, id)
+			moves = append(moves, Move{Node: n, From: up, To: id, Tree: Drawn, Rehome: true, Lift: true})
+		}
+	}
+	var living []string
+	for _, n := range taken {
+		for _, kid := range h.livingChildren(n) {
+			if !doomed[kid] {
+				living = append(living, kid)
+			}
+		}
+	}
+	for _, m := range h.rehome(living, doomed, tree) {
+		m.Lift = true
+		moves = append(moves, m)
+	}
+	return taken, moves, nil
+}
+
 func (h *Hierarchy) deriveLift(op Op, id string, recursive bool) ([]string, []Move, error) {
 	if op != Kill && op != Reap {
 		return nil, nil, fmt.Errorf("hierarchy: %s lifts no children", op)
@@ -1200,6 +1239,10 @@ func (h *Hierarchy) commit(p Plan) (Plan, error) {
 			}
 			if p.Lift {
 				tree, late := newOverlay(h.eng), []string(nil)
+				doomed := map[string]bool{p.Node: true}
+				for _, id := range p.Delete {
+					doomed[id] = true
+				}
 				for _, orphan := range h.living(h.eng.StorageOrphans(p.Node)) {
 					if _, set := pins[orphan]; !set {
 						late = append(late, orphan)
@@ -1208,7 +1251,7 @@ func (h *Hierarchy) commit(p Plan) (Plan, error) {
 				for _, m := range p.Moves {
 					tree.set(m.Node, m.To)
 				}
-				for _, m := range h.rehome(late, map[string]bool{p.Node: true}, tree) {
+				for _, m := range h.rehome(late, doomed, tree) {
 					pins[m.Node] = m.To
 				}
 			}

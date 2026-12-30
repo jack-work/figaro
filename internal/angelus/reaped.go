@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
@@ -140,6 +141,30 @@ func (a *Angelus) reapedGroupOf(root string) (reapedGroup, bool) {
 	return groups[0], true
 }
 
+func (a *Angelus) reapedBefore(g reapedGroup) reapedGroup {
+	rk, ok := a.Backend.(reapedKeeper)
+	if !ok {
+		return g
+	}
+	g.nodes = slices.Clone(g.nodes)
+	seen := map[string]bool{}
+	for _, n := range g.nodes {
+		seen[n] = true
+	}
+	for i := 0; i < len(g.nodes); i++ {
+		if g.nodes[i] == g.root {
+			continue
+		}
+		for _, e := range rk.ReapedUnder(g.nodes[i]) {
+			if !seen[e.ID] {
+				seen[e.ID] = true
+				g.nodes = append(g.nodes, e.ID)
+			}
+		}
+	}
+	return g
+}
+
 func (a *Angelus) mayBePastGrace(g reapedGroup, now time.Time) bool {
 	if g.atMS == 0 {
 		return false
@@ -178,17 +203,18 @@ func (a *Angelus) purge(keeper ttlKeeper, g reapedGroup) error {
 		slog.Debug("reaped node past its grace, waiting for the role index", "node", g.root)
 		return errNotYet
 	}
-	if node, why := a.liveIn(keeper.DeleteSet(g.root), a.Registry.BoundPIDsByFigaro(), roles); why != "" && !g.killed() {
+	g = a.reapedBefore(g)
+	if node, why := a.liveIn(g.nodes, a.Registry.BoundPIDsByFigaro(), roles); why != "" && !g.killed() {
 		a.held.keep(g.root, node, why, "reaped node past its grace, kept: "+why)
 		return nil
 	}
 	a.held.release(g.root)
 	if !g.killed() {
-		if err := a.scanForRoleIn(append(keeper.DeleteSet(g.root), g.root), g.root); err != nil {
+		if err := a.scanForRoleIn(g.nodes, g.root); err != nil {
 			return err
 		}
 	}
-	if err := a.purgeDecided(g.root, orSelf(keeper.DeleteSet(g.root), g.root)); err != nil {
+	if err := a.purgeDecided(g.root, g.nodes); err != nil {
 		if now, reaped := a.reapedGroupOf(g.root); !reaped || !a.pastGrace(now, time.Now()) {
 			slog.Info("not purged: it was restored meanwhile", "node", g.root, "refused", err)
 			return nil
