@@ -77,16 +77,45 @@ func (t *Trunks) seal() {
 	t.hotMu.Unlock()
 }
 
+func (t *Trunks) borrowHotToWrite(branch []string) (*XWAL, func() error, error) {
+	x, release, h, err := t.borrowHotFrom(branch)
+	if err != nil {
+		return nil, nil, err
+	}
+	if t.testAppendBorrow != nil {
+		t.testAppendBorrow()
+	}
+	return x, func() error {
+		err := release()
+		t.retireWhoOpenedBesideAWrite(h)
+		return err
+	}, nil
+}
+
+func (t *Trunks) retireWhoOpenedBesideAWrite(h *trunkStore) {
+	t.hotMu.Lock()
+	outlived := h.retired && t.hot != nil
+	t.hotMu.Unlock()
+	if outlived {
+		t.retireHot()
+	}
+}
+
 func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error) {
+	x, release, _, err := t.borrowHotFrom(branch)
+	return x, release, err
+}
+
+func (t *Trunks) borrowHotFrom(branch []string) (*XWAL, func() error, *trunkStore, error) {
 	key := strings.Join(branch, "\x00")
 	if holder := rootFenceHolder(t.registryRoot, key); holder != nil && holder != t {
 		if err := holder.retryFlush(key); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	h, head, creator, err := t.claimHead(key, branch)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if creator {
 		t.openHead(h, key, head, branch)
@@ -95,7 +124,7 @@ func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error
 	}
 	if head.err != nil {
 		_ = t.returnHead(h, head)
-		return nil, nil, head.err
+		return nil, nil, nil, head.err
 	}
 
 	var once sync.Once
@@ -104,7 +133,7 @@ func (t *Trunks) borrowHotUntracked(branch []string) (*XWAL, func() error, error
 		once.Do(func() { releaseErr = t.returnHead(h, head) })
 		return releaseErr
 	}
-	return head.x, release, nil
+	return head.x, release, h, nil
 }
 
 func (t *Trunks) claimHead(key string, branch []string) (h *trunkStore, head *hotHead, creator bool, err error) {

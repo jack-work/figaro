@@ -46,7 +46,7 @@ func (t *Trunks) appendChannelBatchLocked(trunk, channel string, rows []ChannelR
 	if err != nil {
 		return 0, false, err
 	}
-	x, release, err := t.borrowHotUntracked([]string{branch})
+	x, release, err := t.borrowHotToWrite([]string{branch})
 	if err != nil {
 		return 0, false, err
 	}

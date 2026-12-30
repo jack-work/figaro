@@ -32,12 +32,9 @@ func (t *Trunks) appendMainWith(trunk string, payload, meta []byte, extra map[st
 	if err != nil {
 		return "", 0, nil, err
 	}
-	x, release, err := t.borrowHotUntracked([]string{branch})
+	x, release, err := t.borrowHotToWrite([]string{branch})
 	if err != nil {
 		return "", 0, nil, err
-	}
-	if t.testAppendBorrow != nil {
-		t.testAppendBorrow()
 	}
 	lt, cursors, appendErr := x.AppendMainCursors(payload, meta, extra)
 	_ = release()
@@ -67,7 +64,7 @@ func (t *Trunks) appendChannel(trunk, channel string, mainLT uint64, payload, me
 	if err != nil {
 		return 0, err
 	}
-	x, release, err := t.borrowHotUntracked([]string{branch})
+	x, release, err := t.borrowHotToWrite([]string{branch})
 	if err != nil {
 		return 0, err
 	}
