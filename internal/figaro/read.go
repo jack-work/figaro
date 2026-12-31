@@ -7,6 +7,9 @@ import (
 func (a *Agent) hydrate() {
 	a.hydrateMu.Lock()
 	defer a.hydrateMu.Unlock()
+	if a.hydrated.Load() {
+		return
+	}
 	defer a.hydrated.Store(true)
 	if a.ariaSrv.LastTurn() > 0 || a.ariaSrv.HasOpen() {
 		return

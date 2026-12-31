@@ -132,7 +132,7 @@ func (h *handlers) routeRead(ctx context.Context, id, method string, params json
 		return srv.Handle(ctx, method, params)
 	}
 	v, ok, err := h.readFromStore(ctx, id, method, params)
-	if srv != nil && agentHydrated(srv) {
+	if srv = h.liveAgent(id); srv != nil && agentHydrated(srv) {
 		return srv.Handle(ctx, method, params)
 	}
 	if !ok {
