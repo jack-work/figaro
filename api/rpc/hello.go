@@ -18,6 +18,7 @@ const (
 	CapReadUntil    Capability = "read.until"
 	CapListNode     Capability = "list.node"
 	CapLogExact     Capability = "log.exact"
+	CapQuaID        Capability = "qua.id"
 )
 
 type PrincipalKind string

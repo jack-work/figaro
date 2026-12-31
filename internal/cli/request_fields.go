@@ -33,6 +33,7 @@ var requestFieldCapabilities = map[string]rpc.Capability{
 	"ReadRequest.Until":               rpc.CapReadUntil,
 	"ListRequest.Node":                rpc.CapListNode,
 	"QuaRequest.Exact":                rpc.CapLogExact,
+	"QuaRequest.ID":                   rpc.CapQuaID,
 	"KillRequest.IfVersion":           rpc.CapKillIfVer,
 }
 

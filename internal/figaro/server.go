@@ -93,7 +93,7 @@ func (a *Agent) Handle(ctx context.Context, method string, params json.RawMessag
 		if err != nil {
 			return nil, err
 		}
-		return rpc.QuaResponse{OK: true, Cursor: cursor, Active: active, Turn: got.Turn, LT: got.LT}, nil
+		return rpc.QuaResponse{OK: true, Cursor: cursor, Active: active, Turn: got.Turn, LT: got.LT, Repeated: got.Repeated}, nil
 
 	case rpc.MethodContext:
 		msgs := a.Context()

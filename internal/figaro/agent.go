@@ -186,6 +186,9 @@ type Agent struct {
 	spoolLast  []byte
 	spoolStale bool
 
+	takenMu sync.Mutex
+	taken   map[string]*takenQua
+
 	spoolWMu     sync.Mutex
 	spoolPending []byte
 	spoolDirty   bool
@@ -570,32 +573,52 @@ func (a *Agent) SubmitPromptFrom(ctx context.Context, req rpc.QuaRequest, sender
 }
 
 type LogAppend struct {
-	Turn uint64
-	LT   uint64
-	Err  error
+	Turn     uint64
+	LT       uint64
+	Err      error
+	Repeated bool
 }
 
 func (a *Agent) submitPrompt(ctx context.Context, req rpc.QuaRequest, sender string) (LogAppend, error) {
-	evt, err := a.quaEvent(ctx, req, sender, authz.PrincipalText(authz.PrincipalOf(ctx)), acceptKey())
+	principal := authz.PrincipalText(authz.PrincipalOf(ctx))
+	key, err := quaKey(req, principal)
 	if err != nil {
 		return LogAppend{}, err
 	}
-	if err := a.admit(ctx, evt); err != nil {
+	claim, before, repeated, err := a.claimQua(ctx, key)
+	if err != nil {
 		return LogAppend{}, err
+	}
+	if repeated {
+		before.Repeated = true
+		return before, nil
+	}
+	got, took, err := a.takeQua(ctx, req, sender, principal, key)
+	a.settleQua(key, claim, got, took)
+	return got, err
+}
+
+func (a *Agent) takeQua(ctx context.Context, req rpc.QuaRequest, sender, principal, key string) (got LogAppend, took bool, err error) {
+	evt, err := a.quaEvent(ctx, req, sender, principal, key)
+	if err != nil {
+		return LogAppend{}, false, err
+	}
+	if err := a.admit(ctx, evt); err != nil {
+		return LogAppend{}, false, err
 	}
 	if !a.turnActive() {
 		a.publishRuntime(rpc.RuntimeAccepted, "")
 	}
 	if evt.appended == nil {
-		return LogAppend{}, nil
+		return LogAppend{}, true, nil
 	}
 	select {
 	case got := <-evt.appended:
-		return got, got.Err
+		return got, got.Err == nil, got.Err
 	case <-ctx.Done():
-		return LogAppend{}, ctx.Err()
+		return LogAppend{}, true, ctx.Err()
 	case <-a.done:
-		return LogAppend{}, ErrStopping
+		return LogAppend{}, true, ErrStopping
 	}
 }
 

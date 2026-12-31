@@ -329,8 +329,12 @@ func (a *Agent) Redeliver() {
 		}
 		waiting = append(waiting, seatedEvent{p.event(), p.Seat})
 	}
+	var byID map[string]LogAppend
 	for _, h := range f.Held {
-		if landed[h.Key] {
+		if strings.HasPrefix(h.Key, quaIDPrefix) && byID == nil {
+			byID = a.quasLanded()
+		}
+		if _, repeated := byID[h.Key]; repeated || landed[h.Key] {
 			continue
 		}
 		evt, err := a.heldEvent(h)
@@ -592,8 +596,15 @@ func (s HeldSeat) HoldQua(params json.RawMessage, principal string) error {
 			return err
 		}
 	}
+	key, err := quaKey(req, principal)
+	if err != nil {
+		return err
+	}
 	return s.add(func(f *spoolFile) {
-		f.Held = append(f.Held, heldQua{Params: params, Principal: principal, Key: acceptKey(), At: time.Now().UnixMilli(), Seat: f.nextSeat()})
+		if slices.Contains(f.keys(), key) {
+			return
+		}
+		f.Held = append(f.Held, heldQua{Params: params, Principal: principal, Key: key, At: time.Now().UnixMilli(), Seat: f.nextSeat()})
 	})
 }
 

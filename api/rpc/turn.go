@@ -27,7 +27,10 @@ type QuaRequest struct {
 	TraceParent string     `json:"traceparent,omitempty"`
 	Exact       bool       `json:"exact,omitempty"`
 	HandsFree   bool       `json:"hands_free,omitempty"`
+	ID          string     `json:"id,omitempty"`
 }
+
+const MaxQuaID = 128
 
 const (
 	MaxQuaImages     = 4
@@ -80,6 +83,8 @@ type QuaResponse struct {
 	Active bool   `json:"active,omitempty"`
 	Turn   uint64 `json:"turn,omitempty"`
 	LT     uint64 `json:"lt,omitempty"`
+
+	Repeated bool `json:"repeated,omitempty"`
 }
 
 type InterruptRequest struct {
