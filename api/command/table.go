@@ -766,7 +766,7 @@ var table = []Command{
 		Name:  "box",
 		Group: "System",
 		Help:  "Serve a sandbox over a unix socket, or run one command through it",
-		Usage: "box serve --socket <path> --workspace <dir> [--endpoint <path>] | box exec --socket <path> [--cwd <dir>] [--scope <s>] -- <command>",
+		Usage: "box serve --socket <path> --workspace <dir> [--endpoint <path>] [--tools-memory-high <size>] | box exec --socket <path> [--cwd <dir>] [--scope <s>] -- <command>",
 		Args: []Arg{
 			{Name: "verb", Kind: Word, Choices: boxChoices},
 			{Name: "arg", Kind: Word, Optional: true, Repeats: true},
@@ -775,6 +775,7 @@ var table = []Command{
 			{Long: "socket", Short: "s", Value: Word, Help: "the box's unix socket"},
 			{Long: "workspace", Short: "w", Value: Word, Help: "serve: the directory every relative path and cwd resolves against"},
 			{Long: "endpoint", Value: Word, Help: "serve: the daemon's endpoint socket for this box, as a path inside it"},
+			{Long: "tools-memory-high", Value: Word, Help: "serve: slow the tools once they hold this much together, such as 22G"},
 			{Long: "cwd", Value: Word, Help: "exec: working directory, relative to the workspace"},
 			{Long: "scope", Value: Word, Help: "exec: session scope (default: this pid)"},
 		},

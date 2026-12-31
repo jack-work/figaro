@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"github.com/jack-work/figaro/api/sandbox"
+	"github.com/jack-work/figaro/internal/activation"
 	"github.com/jack-work/figaro/internal/cmdkit"
 	"github.com/jack-work/figaro/internal/sandbox/box"
 	"github.com/jack-work/figaro/internal/toolcgroup"
@@ -25,7 +27,10 @@ it in [sandbox.boxes.<name>] and an aria picks it with system.sandbox.
           --endpoint names the daemon's endpoint for this box as seen inside it:
           every command run here gets FIGARO_TROUPE=unix://<endpoint> and
           FIGARO_RUNTIME_DIR=<its dir>, so figaro in the box calls back
-          through the endpoint and never starts a daemon of its own
+          through the endpoint and never starts a daemon of its own.
+          Under a systemd socket unit it serves the socket it was handed, and
+          calls wait there while it restarts. --tools-memory-high 22G slows the
+          tools, not this server, once they hold that much together
   exec    run one shell command through a served box, stream its output
           and exit with its code (130 cancelled, 124 timed out). stdin
           is not forwarded`,
@@ -39,7 +44,7 @@ it in [sandbox.boxes.<name>] and an aria picks it with system.sandbox.
 			if len(ctx.Args) > 1 {
 				return fmt.Errorf("box serve takes no arguments")
 			}
-			return runBoxServe(sock, ctx.Flag("workspace"), ctx.Flag("endpoint"))
+			return runBoxServe(sock, ctx.Flag("workspace"), ctx.Flag("endpoint"), toolcgroup.Limits{ParentMemoryHigh: ctx.Flag("tools-memory-high")})
 		case "exec":
 			if len(ctx.Args) < 2 {
 				return fmt.Errorf("box exec: name a command after --")
@@ -61,7 +66,7 @@ func runBoxStandalone(progName string, args []string) int {
 	return r.Run(args)
 }
 
-func runBoxServe(sock, workspace, endpoint string) error {
+func runBoxServe(sock, workspace, endpoint string, lim toolcgroup.Limits) error {
 	if workspace == "" {
 		return fmt.Errorf("box serve: --workspace is required")
 	}
@@ -74,13 +79,24 @@ func runBoxServe(sock, workspace, endpoint string) error {
 			return err
 		}
 	}
+	if err := lim.Check(); err != nil {
+		return fmt.Errorf("box serve: --tools-memory-high: %w", err)
+	}
+	sockets, err := activation.TakeEnv()
+	if err != nil {
+		return err
+	}
 	if toolcgroup.Delegated() {
-		srv.ScopeCgroups(toolcgroup.Own(toolcgroup.NewRegistry(), toolcgroup.Limits{}))
+		tools := toolcgroup.Own(toolcgroup.NewRegistry(), lim)
+		if _, err := tools.Root(); err != nil {
+			return err
+		}
+		srv.ScopeCgroups(tools)
 		fmt.Fprintln(stderrw, "box: each scope runs in its own cgroup, ended whole when the scope is reaped")
 	} else {
 		fmt.Fprintln(stderrw, "box: no delegated cgroup (Delegate=yes on this unit): a reaped scope's processes that left its process group (setsid) outlive it")
 	}
-	ln, err := box.Listen(sock)
+	ln, err := boxListener(sockets, sock)
 	if err != nil {
 		return err
 	}
@@ -88,6 +104,18 @@ func runBoxServe(sock, workspace, endpoint string) error {
 	defer stop()
 	fmt.Fprintf(stderrw, "box: serving %s on %s\n", workspace, sock)
 	return srv.Serve(ctx, ln)
+}
+
+func boxListener(sockets *activation.Sockets, sock string) (net.Listener, error) {
+	names := sockets.Names()
+	switch len(names) {
+	case 0:
+		return box.Listen(sock)
+	case 1:
+		ln, _, err := sockets.Listener(names[0])
+		return ln, err
+	}
+	return nil, fmt.Errorf("box serve: systemd handed it %d sockets (%s), and it serves one", len(names), strings.Join(names, ", "))
 }
 
 func runBoxExec(sock, cwd, scope, command string) (int, error) {
