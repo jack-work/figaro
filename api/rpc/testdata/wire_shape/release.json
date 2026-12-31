@@ -1,5 +1,5 @@
 {
-  "version": "0.106.0",
+  "version": "0.107.0",
   "protocol": 2,
   "types": {
     "AdmissionResponse": {
@@ -627,11 +627,14 @@
       "except_nodes": "[]string|omitempty",
       "global": "bool|omitempty",
       "ids_only": "bool|omitempty",
-      "limit": "int|omitempty"
+      "limit": "int|omitempty",
+      "node": "string|omitempty",
+      "own": "bool|omitempty"
     },
     "ListResponse": {
       "figaros": "[]FigaroInfoResponse|",
       "next_before": "string|omitempty",
+      "peers": "[]string|omitempty",
       "peers_unasked": "int|omitempty",
       "refused": "int|omitempty",
       "refused_why": "string|omitempty",
@@ -928,6 +931,7 @@
       "exact": "bool|omitempty",
       "form": "*FormInput|omitempty",
       "hands_free": "bool|omitempty",
+      "id": "string|omitempty",
       "images": "[]QuaImage|omitempty",
       "text": "string|",
       "traceparent": "string|omitempty"
@@ -937,6 +941,7 @@
       "cursor": "int|",
       "lt": "uint64|omitempty",
       "ok": "bool|",
+      "repeated": "bool|omitempty",
       "turn": "uint64|omitempty"
     },
     "QuarantineEntry": {
@@ -1320,6 +1325,10 @@
       "root": "[]byte|",
       "ttl_ms": "int64|omitempty"
     },
+    "Unavailable": {
+      "id": "string|",
+      "retry_after_ms": "int64|omitempty"
+    },
     "UnbindRequest": {
       "pid": "int|"
     },
@@ -1436,9 +1445,11 @@
     "CapFormSeq": "Capability|\"form.seq\"",
     "CapFormView": "Capability|\"form.view\"",
     "CapKillIfVer": "Capability|\"kill.if_version\"",
+    "CapListNode": "Capability|\"list.node\"",
     "CapLogExact": "Capability|\"log.exact\"",
     "CapNormalize": "Capability|\"normalize.report\"",
     "CapPlace": "Capability|\"place\"",
+    "CapQuaID": "Capability|\"qua.id\"",
     "CapQuaImages": "Capability|\"qua.images\"",
     "CapReadUntil": "Capability|\"read.until\"",
     "CapRoleStudies": "Capability|\"cast.role_studies\"",
