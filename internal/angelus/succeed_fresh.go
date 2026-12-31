@@ -43,7 +43,7 @@ func (h *handlers) bearFresh(ctx context.Context, holder string, board form.Snap
 	if v := board.Lookup("system.cwd"); v != nil {
 		cwd = *v
 	}
-	cwd = birthCwd(cwd)
+	cwd = h.birthCwd(cwd)
 	if len(outfits) == 0 {
 		if worn := h.bornUnder(holder); worn != "" {
 			id, _, err := h.angelus.Backend.ForkWith(worn, 0, childBirthPatch(birth, cwd), mintedBy(ctx), bootStamp(cwd))

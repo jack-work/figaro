@@ -175,7 +175,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 	}
 	span.SetAttributes(attribute.String("figaro.outfit", outfitName))
 
-	cwd := birthCwd(req.Cwd)
+	cwd := h.birthCwd(req.Cwd)
 	owner, err := h.createdFor(ctx)
 	if err != nil {
 		return nil, err

@@ -15,7 +15,8 @@ func TestBoxesLoadAndRefuseWhatTheyCannotBe(t *testing.T) {
 	}{
 		{"[sandbox.boxes.judge]\nexec = \"/run/box/judge.sock\"\nendpoint = \"/run/endpoint/judge.sock\"\nprofile = \"build\"\n", true},
 		{"[sandbox.boxes.judge]\nexec = \"/run/box/judge.sock\"\n", true},
-		{"[sandbox.boxes.local]\nexec = \"/x\"\n", false},
+		{"[sandbox.boxes.local]\nexec = \"/x\"\n", true},
+		{"[sandbox.boxes.local]\nexec = \"/x\"\nendpoint = \"/d\"\noutfits = [\"*\"]\nproviders = [\"*\"]\n", false},
 		{"[sandbox.boxes.\"a@b\"]\nexec = \"/x\"\n", false},
 		{"[sandbox.boxes.judge]\nexec = \"judge.sock\"\n", false},
 		{"[sandbox.boxes.judge]\nexec = \"/x\"\nendpoint = \"endpoint.sock\"\n", false},

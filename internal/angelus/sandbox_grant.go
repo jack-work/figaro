@@ -60,12 +60,7 @@ func homeSandbox(p jkauthz.Principal) (string, bool) {
 	return p.ID, true
 }
 
-func sandboxName(kind string) string {
-	if kind == "" {
-		return "local"
-	}
-	return kind
-}
+func sandboxName(kind string) string { return config.SandboxNamed(kind) }
 
 func (h *handlers) grantSandboxOn(ctx context.Context, id, pinned string) error {
 	if pinned != "" {

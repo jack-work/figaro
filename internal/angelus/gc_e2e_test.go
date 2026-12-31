@@ -18,6 +18,7 @@ import (
 	"github.com/jack-work/figaro/api/transport"
 	"github.com/jack-work/figaro/internal/angelus"
 	"github.com/jack-work/figaro/internal/figaro"
+	"github.com/jack-work/figaro/internal/sandbox/box"
 	"github.com/jack-work/figaro/internal/sandbox/local"
 	"github.com/jack-work/figaro/internal/store"
 	"github.com/jack-work/figaro/sdk"
@@ -248,6 +249,18 @@ func TestEveryHoldKeepsAMatch(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = s.Kill() })
 		}, "a background session runs"},
+		{"a background session in box local", func(t *testing.T, r gcRig, id string) {
+			sb := serveBox(t)
+			r.hs.ServeLocalFromForTest(sb.sock)
+			box, err := box.Provider{Name: "local", Socket: sb.sock}.Open(r.ctx, api.Spec{Figaro: id, Workspace: sb.ws})
+			require.NoError(t, err)
+			s, err := box.Sessions().Start(api.ExecRequest{Command: "sleep 30"})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = s.Kill() })
+		}, "a background session runs"},
+		{"box local that does not answer", func(t *testing.T, r gcRig, id string) {
+			r.hs.ServeLocalFromForTest("/nowhere/exec.sock")
+		}, "its box does not answer"},
 		{"system.keep", func(t *testing.T, r gcRig, id string) {
 			_, err := backend(t, r.a).ApplyForm(id, *keyPatch(store.SystemKeepKey, true))
 			require.NoError(t, err)

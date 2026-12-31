@@ -11,7 +11,9 @@ import (
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/authz"
+	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/gc"
+	"github.com/jack-work/figaro/internal/sandbox"
 	"github.com/jack-work/figaro/internal/store"
 )
 
@@ -228,11 +230,30 @@ func (h *handlers) holdOf(set []string, root string, now time.Time) (string, str
 		if store.KeepSet(snap) {
 			return id, "system.keep is set", nil
 		}
+		if why := h.runsInLocalBox(id); why != "" {
+			return id, why, nil
+		}
 	}
 	if node := a.otherSandboxIn(set, root); node != "" {
 		return node, "it runs in another sandbox", nil
 	}
 	return "", "", nil
+}
+
+func (h *handlers) runsInLocalBox(id string) string {
+	b, boxed := h.localBox()
+	if !boxed || sandboxName(h.sandboxOf(id)) != config.LocalSandbox {
+		return ""
+	}
+	n, err := sandbox.Running(context.Background(), b, config.LocalSandbox, id)
+	if err != nil {
+		slog.Warn("gc: box local does not answer, so a figaro of it is kept", "aria", id, "err", err)
+		return "its box does not answer, so nobody can say whether a background session runs"
+	}
+	if n > 0 {
+		return "a background session runs"
+	}
+	return ""
 }
 
 func (h *handlers) gcCaller(ctx context.Context) (gc.Caller, error) {

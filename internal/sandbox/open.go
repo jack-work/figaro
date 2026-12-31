@@ -69,6 +69,10 @@ func KillBoxScope(ctx context.Context, loaded *config.Loaded, kind, aria string)
 	return box.Provider{Name: kind, Socket: b.Exec}.KillScope(ctx, aria)
 }
 
+func Running(ctx context.Context, b config.BoxConfig, kind, aria string) (int, error) {
+	return box.Provider{Name: kind, Socket: b.Exec}.Running(ctx, aria)
+}
+
 func ariaEnv(aria string) map[string]string {
 	env := map[string]string{
 		"FIGARO_NO_BIND":      "1",

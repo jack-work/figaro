@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jack-work/figaro/api/form"
+	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/figaro"
 	"github.com/jack-work/figaro/internal/store"
 )
@@ -27,7 +28,7 @@ func (h *handlers) dropHostCwdInBox(id string, dressedCwd bool) error {
 		kind = *v
 	}
 	loaded, _ := h.settings()
-	if _, boxed := loaded.Box(kind); !boxed {
+	if !loaded.KeepsItsOwnPaths(kind) {
 		return nil
 	}
 	if v := snap.Lookup("system.cwd"); v == nil || *v == "" {
@@ -52,6 +53,9 @@ func (h *handlers) killSessions(id string) int {
 	}
 	ended := []boxEnd{{box: "local", contained: hostContained}}
 	boxes := boxesOf(snap)
+	if _, boxed := h.localBox(); boxed {
+		ended, boxes = nil, append(boxes, config.LocalSandbox)
+	}
 	ends := make([]boxEnd, len(boxes))
 	var wg sync.WaitGroup
 	for i, box := range boxes {
@@ -88,6 +92,11 @@ func (h *handlers) killSessions(id string) int {
 		}
 	}
 	return n
+}
+
+func (h *handlers) localBox() (config.BoxConfig, bool) {
+	loaded, _ := h.settings()
+	return loaded.LocalBox()
 }
 
 const boxReapTimeout = 10 * time.Second

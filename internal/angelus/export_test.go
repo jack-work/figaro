@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jack-work/figaro/internal/config"
 	"strings"
 	"time"
 
@@ -282,4 +283,10 @@ func (hs *Handlers) LearnForTest(id, node string) { hs.h.fed.dir.Learn(id, node)
 
 func KillsAtAVersionForTest(method string, params string) bool {
 	return killsAtAVersion(method, []byte(params))
+}
+
+func (hs *Handlers) ServeLocalFromForTest(exec string) {
+	hs.h.configMu.Lock()
+	defer hs.h.configMu.Unlock()
+	hs.h.config.Config.Sandbox.Boxes = map[string]config.BoxConfig{config.LocalSandbox: {Exec: exec}}
 }

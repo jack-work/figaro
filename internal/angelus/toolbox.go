@@ -76,7 +76,7 @@ func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFa
 	open := h.toolboxFor(ariaID, cb)
 	return func(ctx context.Context, box string) (figaro.Toolbox, error) {
 		loaded, _ := h.settings()
-		if _, boxed := loaded.Box(box); !boxed || cb.Snapshot().Lookup("system.cwd") == nil {
+		if !loaded.KeepsItsOwnPaths(box) || cb.Snapshot().Lookup("system.cwd") == nil {
 			return open(ctx, box)
 		}
 		opened, err := h.openToolbox(ctx, ariaID, cb, box, "")

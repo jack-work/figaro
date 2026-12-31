@@ -302,6 +302,13 @@ func birthPatch(outfitPatch form.Patch, outfitName, cwd string) form.Patch {
 	return form.Merge(p, form.Build(form.Snapshot{}, add, nil))
 }
 
+func (h *handlers) birthCwd(requested string) string {
+	if _, boxed := h.localBox(); boxed {
+		return requested
+	}
+	return birthCwd(requested)
+}
+
 func birthCwd(requested string) string {
 	if isDir(requested) {
 		return requested
