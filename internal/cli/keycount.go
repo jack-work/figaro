@@ -32,6 +32,7 @@ func digitBound(mode keyMode, ev keyEvent) bool {
 }
 
 func (t *transcript) takeCount() {
+	t.dropped = t.again
 	t.dropRepeat()
 	t.keyCount, t.count = t.count, 0
 }
@@ -59,7 +60,7 @@ func counted(action string, step pagerFunc) pagerFunc {
 
 func (t *transcript) repeat(step func()) {
 	n := t.keyCount
-	t.jumpNote, t.again = "", nil
+	t.jumpNote, t.again, t.dropped = "", nil, nil
 	step()
 	if n > 1 && t.jumpNote == "" {
 		t.again = &repeatedStep{step: step, left: n - 1}

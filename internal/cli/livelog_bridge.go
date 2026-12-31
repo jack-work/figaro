@@ -583,7 +583,9 @@ func (t *livelogTurn) transcriptJumpQuestion(delta int) {
 }
 
 func (t *livelogTurn) transcriptJumpTyped(delta int) {
-	t.tr.repeat(func() { t.tr.jumpTyped(delta) })
+	if !t.tr.jumpTypedAfterThis(delta) {
+		t.tr.repeat(func() { t.tr.jumpTyped(delta) })
+	}
 	t.tr.render()
 }
 

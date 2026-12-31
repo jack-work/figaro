@@ -86,12 +86,15 @@ func (in *interactiveInput) runActionCommand(a *keyAction, args []string) {
 		tr.keyCount = 0
 		tr.render()
 		in.mu.Unlock()
+		in.pageTranscript()
 		return
 	}
 	in.mu.Unlock()
 	if named {
-		in.travelKey(dir, func(delta int) { in.jumpTypedBy(sender, delta) })
+		in.travel(dir, func(delta int) { in.jumpTypedBy(sender, delta) })
+		in.pageTranscript()
 		return
 	}
 	impl.input(in, keyEvent{mode: mode})
+	in.pageTranscript()
 }

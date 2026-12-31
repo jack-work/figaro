@@ -73,11 +73,11 @@ func (s visualSpan) cols(i, width int) (from, to int, ok bool) {
 func (t *transcript) visualLineOf(p visualPoint) (int, bool) {
 	for k := t.entriesOfTurn(p.ref.turn); k >= 0 && k < len(t.index.entries); k++ {
 		e := &t.index.entries[k]
-		if e.turn != p.ref.turn {
-			break
-		}
 		if e.isGap() {
 			continue
+		}
+		if e.turn != p.ref.turn {
+			break
 		}
 		n := 0
 		for i := range e.rows {
@@ -98,16 +98,23 @@ func (t *transcript) entriesOfTurn(turn int) int {
 	lo, hi := 0, len(es)
 	for lo < hi {
 		mid := int(uint(lo+hi) >> 1)
-		if es[mid].turn < turn {
+		if es[mid].standsAt() < turn {
 			lo = mid + 1
 		} else {
 			hi = mid
 		}
 	}
-	if lo < len(es) && es[lo].turn == turn {
+	if lo < len(es) && es[lo].standsAt() == turn {
 		return lo
 	}
 	return -1
+}
+
+func (e *lineEntry) standsAt() int {
+	if e.isGap() {
+		return int(e.gap.From.Turn)
+	}
+	return e.turn
 }
 
 func (t *transcript) visualPointAt(i, col int) (visualPoint, bool) {
@@ -734,6 +741,19 @@ func (t *transcript) visualLandSearch(h searchHit) {
 	p.col = max(h.col, 0)
 	t.visual.cursor = p
 	t.visualEnsureVisible(h.line)
+}
+
+func (t *transcript) visualLandJump(line int) {
+	if !t.visual.active() {
+		return
+	}
+	for i := line; i < t.index.total; i++ {
+		if p, ok := t.visualPointAt(i, 0); ok {
+			t.visual.cursor = p
+			t.visualEnsureVisible(i)
+			return
+		}
+	}
 }
 
 func (s visualSelection) below(base int) bool {

@@ -207,11 +207,11 @@ func (t *transcript) nodeRows(ref nodeRef) []string {
 	var out []string
 	for k := t.entriesOfTurn(ref.turn); k >= 0 && k < len(t.index.entries); k++ {
 		e := &t.index.entries[k]
-		if e.turn != ref.turn {
-			break
-		}
 		if e.isGap() {
 			continue
+		}
+		if e.turn != ref.turn {
+			break
 		}
 		for i := range e.rows {
 			if e.rows[i].ref == ref {

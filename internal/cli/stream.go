@@ -1004,12 +1004,19 @@ func (in *interactiveInput) jumpTypedBy(sender string, delta int) {
 	in.lt.transcriptJumpTyped(delta)
 }
 
-func (in *interactiveInput) travelKey(delta int, travel func(int)) keyVerdict {
+func (in *interactiveInput) travel(delta int, travel func(int)) (mustRead bool) {
 	in.mu.Lock()
+	defer in.mu.Unlock()
+	if tr := in.lt.tr; tr.again != nil {
+		tr.dropped = tr.again
+	}
 	in.cancelTranscriptSearchLocked()
 	travel(delta)
-	in.pageWanted = in.lt.tr.jump != nil
-	in.mu.Unlock()
+	return in.lt.tr.jump != nil
+}
+
+func (in *interactiveInput) travelKey(delta int, travel func(int)) keyVerdict {
+	in.pageWanted = in.travel(delta, travel)
 	return keyHandled
 }
 

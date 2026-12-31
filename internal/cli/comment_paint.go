@@ -189,11 +189,11 @@ func (t *transcript) annotateNode(ref nodeRef, out annotationRuns, only func(com
 func (t *transcript) nodeLines(ref nodeRef) (lines []int, rows []string) {
 	for k := t.entriesOfTurn(ref.turn); k >= 0 && k < len(t.index.entries); k++ {
 		e := &t.index.entries[k]
-		if e.turn != ref.turn {
-			break
-		}
 		if e.isGap() {
 			continue
+		}
+		if e.turn != ref.turn {
+			break
 		}
 		base := entryRowsStart(e)
 		for i := range e.rows {

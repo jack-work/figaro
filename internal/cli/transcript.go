@@ -93,6 +93,7 @@ type transcript struct {
 	count       int
 	keyCount    int
 	again       *repeatedStep
+	dropped     *repeatedStep
 	owed        int
 
 	comments  *commentIndex

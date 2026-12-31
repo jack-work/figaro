@@ -87,6 +87,25 @@ func (r nodeRef) before(o nodeRef) bool {
 	return r.index < o.index
 }
 
+type typedPress struct {
+	dir int
+	by  string
+}
+
+func (t *transcript) jumpTypedAfterThis(dir int) bool {
+	press := typedPress{dir, t.typedBy}
+	if t.jump == nil || t.jump.press != press {
+		return false
+	}
+	more := t.dropped
+	if more == nil {
+		more = &repeatedStep{step: func() { t.jumpTyped(dir) }}
+	}
+	more.left += max(t.keyCount, 1)
+	t.again, t.dropped = more, nil
+	return true
+}
+
 func (t *transcript) jumpTyped(dir int) {
 	t.search = nil
 	t.abandonJump("")
@@ -114,6 +133,9 @@ func (t *transcript) jumpTyped(dir int) {
 			return
 		}
 		t.startJump(jumpTarget{turn: hit.turn, node: hit.index, hasNode: true})
+		if t.jump != nil {
+			t.jump.press = typedPress{dir, t.typedBy}
+		}
 		return
 	} else if dir > 0 || t.atAriaFloor() {
 		t.noteOrClear(target.missing())
@@ -121,13 +143,16 @@ func (t *transcript) jumpTyped(dir int) {
 	} else {
 		target.at = t.from
 	}
-	t.jump = &transcriptJump{target: target, offset: t.offset, follow: t.follow}
+	t.jump = &transcriptJump{target: target, offset: t.offset, follow: t.follow, press: typedPress{dir, t.typedBy}}
 	t.stopFollowing()
 }
 
 func (t *transcript) typedOrigin(dir int) (nodeRef, bool) {
-	if t.selection.active {
+	if t.selection.active || t.visual.active() {
 		ref := blockOf(t.selection.focus.nodeRef)
+		if t.visual.active() {
+			ref = blockOf(t.visual.cursor.ref)
+		}
 		if span, ok := t.nodeSpanOf(ref); ok {
 			top, bottom := t.viewportLines()
 			if span.last >= top && span.first < bottom {
@@ -157,13 +182,13 @@ func (t *transcript) typedOrigin(dir int) (nodeRef, bool) {
 		}
 		return origin, true
 	}
-	inside := false
+	first := -1
 	for rel := e.sepHeight(); rel < e.height() && e.start+rel <= t.offset; rel++ {
-		if ref := blockOf(e.refAt(rel)); ref.valid() {
-			inside, origin = ref == origin, ref
+		if ref := blockOf(e.refAt(rel)); ref.valid() && (first < 0 || ref != origin) {
+			first, origin = e.start+rel, ref
 		}
 	}
-	if inside && dir < 0 {
+	if dir < 0 && first >= 0 && t.offset > first {
 		origin.index++
 	}
 	return origin, true

@@ -112,6 +112,7 @@ type transcriptJump struct {
 	asked  *aria.Anchor
 	offset int
 	follow bool
+	press  typedPress
 }
 
 func pagerCommandBox(t *transcript) {
@@ -548,7 +549,7 @@ func (t *transcript) landJump(line int, ref nodeRef) {
 	t.wantTop = false
 	t.jumpNote = ""
 	t.stopFollowing()
-	if ref.valid() {
+	if ref.valid() && !t.visual.active() {
 		t.selectRef(ref, false)
 	}
 	if line < 0 {
@@ -558,6 +559,7 @@ func (t *transcript) landJump(line int, ref nodeRef) {
 	if ref.valid() && ref.index != inquiryNode {
 		t.offset = max(line-t.headCovers(), 0)
 	}
+	t.visualLandJump(line)
 }
 
 func (t *transcript) selectRef(ref nodeRef, extend bool) bool {
