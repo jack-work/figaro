@@ -726,7 +726,7 @@ func (h *handlers) formBindWith(ctx context.Context, req rpc.FormBindRequest, bi
 			return rpc.FormBindResponse{}, err
 		}
 	}
-	cwd := birthCwd(req.Cwd)
+	cwd := h.birthCwd(req.Cwd)
 	id, _, err := h.angelus.Backend.ForkWith(parent, 0, childBirthPatch(dress, cwd), append(births, bootStamp(cwd))...)
 	if err != nil {
 		return rpc.FormBindResponse{}, fmt.Errorf("form.bind: mint figaro: %w", err)

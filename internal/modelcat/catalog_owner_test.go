@@ -64,3 +64,31 @@ func TestObservedOwnerRotationWithdrawsPublishedCatalogAndIgnoresOldCallbacks(t 
 	require.Empty(t, all["gw"].Flat())
 	require.Equal(t, int32(1), fresh.calls.Load(), "withdrawal must not cause another metadata or inference request")
 }
+
+type ownerOnceListed struct{ *publicationOwnerFixture }
+
+func (p ownerOnceListed) Models(ctx context.Context) ([]provider.ModelInfo, error) {
+	p.current.Store(true)
+	return p.publicationOwnerFixture.Models(ctx)
+}
+
+// Every Build makes a provider that has listed nothing yet. Asking for one
+// model by name lists nothing either, so it must not take the list down.
+func TestAskingForOneModelLeavesTheListStanding(t *testing.T) {
+	calls := new(atomic.Int32)
+	c := New(Config{Build: func(string) (provider.Provider, error) {
+		return ownerOnceListed{&publicationOwnerFixture{
+			fakeProvider: &fakeProvider{calls: calls, list: []provider.ModelInfo{{ID: "listed"}}},
+			registered:   make(chan func(uint64, []models.CatalogSource), 1),
+		}}, nil
+	}})
+	defer func() { c.stopWanting(); c.wg.Wait() }()
+	require.NoError(t, c.Refresh(context.Background(), "gw"))
+	c.Want("gw", "unlisted")
+	waitFor(t, func() bool { return !c.inflight("gw") })
+	_, found := models.Lookup(c.Snapshot(), "gw", "listed")
+	status, _ := models.ProviderStatus(c.Snapshot(), "gw")
+	require.True(t, found, "the list is gone: %q", status.Error)
+	require.Empty(t, status.Error)
+	require.Equal(t, int32(1), calls.Load())
+}

@@ -175,7 +175,7 @@ func (h *handlers) createWith(ctx context.Context, params json.RawMessage, birth
 	}
 	span.SetAttributes(attribute.String("figaro.outfit", outfitName))
 
-	cwd := birthCwd(req.Cwd)
+	cwd := h.birthCwd(req.Cwd)
 	owner, err := h.createdFor(ctx)
 	if err != nil {
 		return nil, err
@@ -699,16 +699,6 @@ func (h *handlers) seedForkMeta(meta *store.AriaMeta, parent, child string, atMa
 	copy := *meta
 	copy.CreatedAtMS = time.Now().UnixMilli()
 	copy.LastAccessMS = 0
-	own, _ := h.angelus.Backend.Meta(child)
-	if own == nil {
-		own = &store.AriaMeta{}
-	}
-	if own.CreatedAtMS != 0 {
-		copy.CreatedAtMS = own.CreatedAtMS
-	}
-	copy.SetLifetime(own.Lifetime())
-	copy.LastAccessMS = 0
-	copy.Refold = copy.Refold || copy.Kind != meta.Kind
 	if fresh {
 		copy.MessageCount, copy.TurnCount = 0, 0
 		copy.TokensIn, copy.TokensOut, copy.CacheReadTokens, copy.CacheWriteTokens = 0, 0, 0, 0
@@ -745,7 +735,16 @@ func (h *handlers) seedForkMeta(meta *store.AriaMeta, parent, child string, atMa
 		}
 	}
 
-	if err := h.angelus.Backend.SetMeta(child, &copy); err != nil {
+	if err := h.angelus.Backend.SeedMeta(child, func(own store.AriaMeta) store.AriaMeta {
+		seeded := copy
+		if own.CreatedAtMS != 0 {
+			seeded.CreatedAtMS = own.CreatedAtMS
+		}
+		seeded.SetLifetime(own.Lifetime())
+		seeded.LastAccessMS, seeded.TombstonedAtMS, seeded.Husk = 0, own.TombstonedAtMS, own.Husk
+		seeded.Refold = seeded.Refold || seeded.Kind != meta.Kind
+		return seeded
+	}); err != nil {
 		slog.Warn("seed fork metadata", "aria", child, "err", err)
 	}
 }

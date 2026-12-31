@@ -354,7 +354,7 @@ func (b *XwalBackend) mirrorLifetime(id string, c lifetimeChange) {
 		slog.Warn("lifetime: sidecar unwritable", "node", id, "err", err)
 		return
 	}
-	b.ttlNoted(id, &meta)
+	b.noteLifetime(id)
 	if c.retired != nil || c.reapedRoot != nil || c.ttl != nil {
 		b.livenessChanged(id, &meta)
 	}
@@ -378,6 +378,20 @@ func (b *XwalBackend) mirrorLifetime(id string, c lifetimeChange) {
 }
 
 // ttlNoted holds only the nodes that carry a lifetime.
+func (b *XwalBackend) noteLifetime(id string) {
+	for {
+		noted, err := b.Meta(id)
+		if err != nil {
+			return
+		}
+		b.ttlNoted(id, noted)
+		now, err := b.Meta(id)
+		if err != nil || noted == nil && now == nil || noted != nil && now != nil && sameLifetime(noted, now) {
+			return
+		}
+	}
+}
+
 func (b *XwalBackend) ttlNoted(id string, meta *AriaMeta) {
 	b.ttlMu.Lock()
 	if b.ttl == nil {

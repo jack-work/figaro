@@ -677,13 +677,31 @@ func (a *Angelus) fanoutCounts() *fanoutCache {
 			return
 		}
 		a.Backend.Feed(store.TopologyFeed{
-			Born:     func(id, parent string) { c.put(a.fanoutNodeOf(id, parent)) },
-			Liveness: c.setLive,
+			Born: func(id, parent string) {
+				c.put(a.fanoutNodeOf(id, parent))
+				a.recountLive(c, id)
+			},
+			Liveness: func(id string, _ bool) { a.recountLive(c, id) },
 			Limits:   func(id string) { a.fanoutLimitsChanged(c, id) },
 		})
 		c.reset(a.fanoutNodes(), a.fanoutRoles())
 	})
 	return a.fanout
+}
+
+func (a *Angelus) recountLive(c *fanoutCache, id string) {
+	for {
+		live := a.countsNow(id)
+		c.setLive(id, live)
+		if a.countsNow(id) == live {
+			return
+		}
+	}
+}
+
+func (a *Angelus) countsNow(id string) bool {
+	meta, _ := a.Backend.Meta(id)
+	return meta == nil || meta.CountsAt(time.Now().UnixMilli())
 }
 
 func (a *Angelus) fanoutNodeOf(id, parent string) fanoutNode {
@@ -769,7 +787,7 @@ func (a *Angelus) settledFanout() *fanoutCache {
 	now := time.Now().UnixMilli()
 	for _, e := range keeper.TTLDue(now) {
 		if e.Expired(now) {
-			c.setLive(e.ID, false)
+			a.recountLive(c, e.ID)
 		}
 	}
 	return c
@@ -810,6 +828,7 @@ func (a *Angelus) settleFanout(p hierarchy.Plan) {
 	}
 	for _, id := range p.Revive {
 		c.put(a.fanoutNodeOf(id, a.drawnParentOf(id)))
+		a.recountLive(c, id)
 		if !a.nodeKept(id) {
 			c.forget(id)
 		}

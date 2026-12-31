@@ -36,6 +36,15 @@ type BoxConfig struct {
 
 const FigaroClaimRequired = "required"
 
+const LocalSandbox = "local"
+
+func SandboxNamed(kind string) string {
+	if kind == "" {
+		return LocalSandbox
+	}
+	return kind
+}
+
 func (b BoxConfig) AnyOutfit() bool { return isAnyList(b.Outfits) }
 
 func (b BoxConfig) AnyProvider() bool { return isAnyList(b.Providers) }
@@ -43,10 +52,18 @@ func (b BoxConfig) AnyProvider() bool { return isAnyList(b.Providers) }
 func isAnyList(l []string) bool { return len(l) == 1 && l[0] == "*" }
 
 func (l *Loaded) Box(name string) (BoxConfig, bool) {
+	name = SandboxNamed(name)
 	if b, ok := l.cfg().Sandbox.Boxes[name]; ok {
 		return b, true
 	}
 	return l.leasedBoxes().box(name)
+}
+
+func (l *Loaded) LocalBox() (BoxConfig, bool) { return l.Box(LocalSandbox) }
+
+func (l *Loaded) KeepsItsOwnPaths(kind string) bool {
+	_, boxed := l.Box(kind)
+	return boxed && SandboxNamed(kind) != LocalSandbox
 }
 
 func (l *Loaded) BoxPurgeGrace(name string) (time.Duration, bool) {
@@ -157,8 +174,10 @@ func (c Config) validateSandbox() error {
 		b := c.Sandbox.Boxes[name]
 		where := "sandbox.boxes." + name
 		switch {
-		case name == "local" || name == "bwrap" || name == "self":
+		case name == "bwrap" || name == "self":
 			return fmt.Errorf("%s: %s is reserved", where, name)
+		case name == LocalSandbox && (b.Endpoint != "" || b.HostEndpoint != "" || b.Children != ""):
+			return fmt.Errorf("%s: this box is where a figaro without a sandbox runs its tools, and they call the daemon as the user who serves it: it takes no endpoint, host_endpoint or children", where)
 		case nameHasSeparator(name):
 			return fmt.Errorf("%s: a box name has no %s", where, nameSeparators)
 		case !filepath.IsAbs(b.Exec):

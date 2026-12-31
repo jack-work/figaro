@@ -88,7 +88,7 @@ func TestA304ThatOutlivesItsGenerationCannotRevalidate(t *testing.T) {
 	require.False(t, found, "a 304 for the old generation revalidated its rows into the new one")
 }
 
-func TestAnOlderAttemptsSuccessCannotReplaceANewerOne(t *testing.T) {
+func TestAnOlderAttemptThatWasOvertakenAnswersWithTheNewerList(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	held := catalogClient
@@ -104,13 +104,20 @@ func TestAnOlderAttemptsSuccessCannotReplaceANewerOne(t *testing.T) {
 	t.Cleanup(func() { catalogClient = held })
 	p, err := newTested(Spec{Name: t.Name(), BaseURL: func() string { return "http://attempt-order.invalid" }, Catalog: "/models", Mapping: catalog.Mapping{List: "data"}}, provider.Knobs{}, staticToken("synthetic"), nil)
 	require.NoError(t, err)
+	var late []provider.ModelInfo
 	done := make(chan error, 1)
-	go func() { _, err := p.Models(context.Background()); done <- err }()
+	go func() {
+		var err error
+		late, err = p.Models(context.Background())
+		done <- err
+	}()
 	<-entered
 	_, err = p.Models(context.Background())
 	require.NoError(t, err)
 	close(release)
-	require.Error(t, <-done)
+	require.NoError(t, <-done, "whoever was overtaken while listing is not told that listing failed")
+	require.Len(t, late, 1)
+	require.Equal(t, "new", late[0].ID)
 	_, newer := p.lookup("new")
 	_, older := p.lookup("old")
 	require.True(t, newer)

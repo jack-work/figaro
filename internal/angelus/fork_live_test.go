@@ -121,8 +121,13 @@ func (b *liveForkBackend) Meta(string) (*store.AriaMeta, error) {
 	return b.parentMeta, nil
 }
 
-func (b *liveForkBackend) SetMeta(_ string, meta *store.AriaMeta) error {
-	b.childMeta = meta
+func (b *liveForkBackend) SeedMeta(_ string, seed func(store.AriaMeta) store.AriaMeta) error {
+	own := store.AriaMeta{}
+	if b.parentMeta != nil {
+		own = *b.parentMeta
+	}
+	seeded := seed(own)
+	b.childMeta = &seeded
 	return nil
 }
 

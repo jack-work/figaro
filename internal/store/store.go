@@ -265,6 +265,8 @@ type Backend interface {
 
 	SetMeta(ariaID string, meta *AriaMeta) error
 
+	SeedMeta(ariaID string, seed func(own AriaMeta) AriaMeta) error
+
 	// UpdateMeta mutates under the sidecar's own lock: the record has more
 	// than one writer, and a whole-record write from either drops the other's.
 	UpdateMeta(ariaID string, mutate func(*AriaMeta)) error

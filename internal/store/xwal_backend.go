@@ -1672,6 +1672,14 @@ func (b *XwalBackend) UpdateMeta(ariaID string, mutate func(*AriaMeta)) error {
 	return b.writeMetaLocked(ariaID, c, meta)
 }
 
+func (b *XwalBackend) SeedMeta(ariaID string, seed func(own AriaMeta) AriaMeta) error {
+	if err := b.UpdateMeta(ariaID, func(m *AriaMeta) { *m = seed(*m) }); err != nil {
+		return err
+	}
+	b.noteLifetime(ariaID)
+	return nil
+}
+
 func (b *XwalBackend) mirrorMintedBy(id string, bt birthSpec) {
 	if bt.mintedBy == "" {
 		return

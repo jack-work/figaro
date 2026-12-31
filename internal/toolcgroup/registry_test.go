@@ -37,3 +37,30 @@ func TestOnlyTheUnifiedHierarchyNamesACgroup(t *testing.T) {
 		t.Fatal("a v1-only line named a cgroup")
 	}
 }
+
+func TestAToolOfABoxBelongsToTheFigaroItsCgroupNames(t *testing.T) {
+	r := NewRegistry()
+	for _, prefix := range []string{"/user/valet.service/tools/", "/user/plain.service/tools-"} {
+		if err := r.Under(prefix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cg, want := range map[string]string{
+		"/user/valet.service/tools/ab12":        "ab12",
+		"/user/valet.service/tools/ab12/nested": "ab12",
+		"/user/plain.service/tools-ab12":        "ab12",
+		"/user/valet.service/tools":             "",
+		"/user/valet.service/daemon":            "",
+		"/user/plain.service":                   "",
+		"/user/other.service/tools/ab12":        "",
+	} {
+		if got, _ := r.Lookup(cg); got != want {
+			t.Errorf("Lookup(%s) = %q, want %q", cg, got, want)
+		}
+	}
+	for _, bad := range []string{"", "/", "//", "tools/"} {
+		if err := r.Under(bad); err == nil {
+			t.Errorf("Under(%q) was taken", bad)
+		}
+	}
+}

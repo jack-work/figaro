@@ -1043,7 +1043,28 @@ tools as you in a namespace that holds only the paths you granted that figaro.
 (`valet grant`, `valet grants`, `valet revoke`; `figaro valet` is gone.) Who
 may `use` a box stays figaro's policy.
 
-`[sandbox] local_tools = false` takes `local` away: a figaro whose
+**A box named `local`** is where a figaro runs that names no sandbox, or
+`local`. A daemon under a user of its own cannot be "this machine as me", so
+the owner's user serves it: `figaro box serve` as a unit of his user manager,
+with `Delegate=yes`, on a socket the daemon's user may open.
+
+```toml
+[sandbox.boxes.local]
+exec = "/run/figaro-valet/exec.sock"
+```
+
+Nothing is written on any form for it, so a daemon that runs as the owner
+again needs no undo. Unlike in another box, `system.cwd` is a directory of the
+host and stays; the daemon takes it unseen, since it may not look into his
+home, and one the box does not find falls back to `--workspace`. It takes no
+`endpoint`, `host_endpoint` or `children`: its tools call the daemon at the
+owner's socket and count as their figaro there (`peer-check.md`). A session
+in the background there outlives a restart of the daemon, not of the box.
+Under a systemd socket unit `box serve` takes the socket it is handed, so
+calls wait while it restarts, and `--tools-memory-high 22G` slows its tools
+together at that size, not the server.
+
+`[sandbox] local_tools = false` takes `local` away, unless a box has the name: a figaro whose
 `system.sandbox` is `local` or unset is refused when it opens (at birth, or
 when it wakes) with the way out, naming a box. House and estate mode set it,
 since a tool run as the daemon's uid can rewrite any figaro's store. Setting

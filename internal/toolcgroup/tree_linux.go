@@ -226,6 +226,19 @@ func (t *Tree) cgroupOf(root, figaro string) string {
 	return filepath.Join(root, "tools-"+figaro)
 }
 
+func (t *Tree) Prefix() (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	root, err := t.placed()
+	if err != nil {
+		return "", err
+	}
+	if t.lim.Parented() {
+		return root + "/", nil
+	}
+	return filepath.Join(root, "tools-"), nil
+}
+
 func (t *Tree) FD(figaro string) (int, error) {
 	if err := scopeName(figaro); err != nil {
 		return -1, err

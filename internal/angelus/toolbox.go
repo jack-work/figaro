@@ -2,8 +2,10 @@ package angelus
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jack-work/figaro/api/form"
 	"github.com/jack-work/figaro/internal/config"
@@ -24,6 +26,11 @@ func (h *handlers) toolboxFor(ariaID string, cb *form.State) figaro.ToolboxFacto
 
 func (h *handlers) openToolbox(ctx context.Context, ariaID string, cb *form.State, box, cwd string) (figaro.Toolbox, error) {
 	loaded, _ := h.settings()
+	if config.SandboxNamed(box) == config.LocalSandbox {
+		if err := h.angelus.learnLocalTools(ctx, loaded); err != nil {
+			return figaro.Toolbox{}, err
+		}
+	}
 	opened, err := sandbox.Open(ctx, h.angelus.Sessions, loaded, box, ariaID, cwd)
 	if err != nil {
 		return figaro.Toolbox{}, err
@@ -32,6 +39,31 @@ func (h *handlers) openToolbox(ctx context.Context, ariaID string, cb *form.Stat
 		return tool.DefaultRegistry(opened, cwdFromForm(cb, opened), tool.WithImageBudget(loaded.InlineImageBudget()))
 	})
 	return figaro.Toolbox{Box: box, Tools: reg, Check: h.boxStillServed(box), Close: func() { opened.Close() }}, nil
+}
+
+func (a *Angelus) learnLocalTools(ctx context.Context, loaded *config.Loaded) error {
+	b, boxed := loaded.LocalBox()
+	if !boxed || a.ToolCgroups == nil {
+		return nil
+	}
+	cgroups, err := sandbox.ToolCgroups(ctx, b, config.LocalSandbox)
+	if err != nil {
+		return err
+	}
+	if cgroups == "" {
+		return errors.New("box local runs its tools in no cgroup of their own, so what they ask of this daemon would pass for its owner's word: set Delegate=yes on the unit of figaro box serve; [authz] peer_check = false runs them unattributed")
+	}
+	return a.ToolCgroups.Under(cgroups)
+}
+
+const learnTimeout = 10 * time.Second
+
+func (a *Angelus) LearnLocalTools(ctx context.Context, loaded *config.Loaded) {
+	ctx, cancel := context.WithTimeout(ctx, learnTimeout)
+	defer cancel()
+	if err := a.learnLocalTools(ctx, loaded); err != nil {
+		slog.Error("the tools of box local are not known yet: a figaro learns them when it opens there", "err", err)
+	}
 }
 
 func (h *handlers) boxStillServed(box string) func() error {
@@ -76,7 +108,7 @@ func (h *handlers) rebindToolbox(ariaID string, cb *form.State) figaro.ToolboxFa
 	open := h.toolboxFor(ariaID, cb)
 	return func(ctx context.Context, box string) (figaro.Toolbox, error) {
 		loaded, _ := h.settings()
-		if _, boxed := loaded.Box(box); !boxed || cb.Snapshot().Lookup("system.cwd") == nil {
+		if !loaded.KeepsItsOwnPaths(box) || cb.Snapshot().Lookup("system.cwd") == nil {
 			return open(ctx, box)
 		}
 		opened, err := h.openToolbox(ctx, ariaID, cb, box, "")

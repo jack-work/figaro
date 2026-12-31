@@ -18,6 +18,14 @@ let
   sockets = lib.optionals cfg.socketActivation (
     [ "figaro.socket" ] ++ lib.optional (webSocket != null) "figaro-web.socket"
   );
+  localBoxSocket = cfg.settings.sandbox.boxes.local.exec or null;
+  awaitLocalBox = pkgs.writeShellScript "figaro-await-local-box" ''
+    for _ in {1..150}; do
+      [ -S ${lib.escapeShellArg (toString localBoxSocket)} ] && exit 0
+      ${pkgs.coreutils}/bin/sleep 0.2
+    done
+    echo "figaro: ${toString localBoxSocket} is not there after 30 s; figaros without a sandbox are refused until it is" >&2
+  '';
   hostCredentials = lib.filterAttrs (_: src: src != "") cfg.credentials;
   credentialRelay = "/run/figaro-credentials";
   boxesWithRetiredKeys = lib.attrNames (
@@ -143,9 +151,11 @@ in
 
         Moving a host from home mode to house mode breaks: the store moves
         (see `importFrom`), ~/.config/figaro is no longer read (config is
-        rendered here), a figaro on `local` or naming no sandbox is refused
-        when it opens until `system.sandbox` names a box, and the daemon's
-        own uid holds nothing at its endpoints.
+        rendered here), and the daemon's own uid holds nothing at its
+        endpoints. A figaro on `local` or naming no sandbox runs its tools in
+        `settings.sandbox.boxes.local`, which the owner's user manager serves
+        with `figaro box serve`; with no such box it is refused when it opens
+        until `system.sandbox` names one.
       '';
     };
 
@@ -433,8 +443,9 @@ in
       };
       serviceConfig = {
         Type = "notify";
-        ExecStartPre = lib.optional (cfg.importFrom != null) "+${lib.getExe importStore}";
-        TimeoutStartSec = if cfg.importFrom != null then "1h" else "60s";
+        ExecStartPre = lib.optional (cfg.importFrom != null) "+${lib.getExe importStore}"
+          ++ lib.optional (localBoxSocket != null) "${awaitLocalBox}";
+        TimeoutStartSec = if cfg.importFrom != null then "1h" else if localBoxSocket != null then "120s" else "60s";
         WatchdogSec = "60s";
         WatchdogSignal = "SIGQUIT";
         User = cfg.user;

@@ -35,12 +35,15 @@ class Model(BaseHTTPRequestHandler):
         req = json.loads(self.body())
         with open("/tmp/stub-requests.jsonl", "a") as f:
             f.write(json.dumps(req) + "\n")
-        answered = any(m.get("role") == "tool" for m in req.get("messages", []))
+        answered = False
         command = COMMAND
         for m in req.get("messages", []):
             text = m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content"))
+            if m.get("role") == "tool":
+                answered = True
             if m.get("role") == "user" and "STUB-RUN<<" in text:
-                command = text.split("STUB-RUN<<", 1)[1].split(">>", 1)[0]
+                command = text.rsplit("STUB-RUN<<", 1)[1].split(">>", 1)[0]
+                answered = False
         if answered:
             frames = [chunk({"role": "assistant", "content": "done"}), chunk({}, "stop")]
         else:

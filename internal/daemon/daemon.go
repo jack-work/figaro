@@ -498,6 +498,7 @@ func Run() {
 		}
 		a.Sessions.Tools = peerChecked{tools}
 		a.ToolCgroups = reg
+		a.LearnLocalTools(context.Background(), loaded)
 	}
 	a.Policies = authz.NewPolicies(a.Owner, angelus.StoreFacts(backend))
 	a.Policies.SetPoolDaemon(loaded.PoolDaemon())

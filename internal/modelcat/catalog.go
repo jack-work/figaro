@@ -377,7 +377,11 @@ func (c *Catalog) fetch(ctx context.Context, providerName string, wanted []strin
 		}
 		return
 	}
-	publisher, epoch := c.bindCatalogPublisher(providerName, prov)
+	var publisher catalogPublisher
+	var epoch uint64
+	if list {
+		publisher, epoch = c.bindCatalogPublisher(providerName, prov)
+	}
 	if publisher != nil {
 		if _, current := publisher.CatalogAuthority(); !current {
 			c.withdrawCatalog(providerName, &catalogWithdrawal{Epoch: epoch})

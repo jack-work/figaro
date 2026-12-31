@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -184,10 +185,16 @@ func (f *follower) link(ctx context.Context, d *peer.Dialer, node string, p rpc.
 type Admit func(ctx context.Context, conn net.Conn) (context.Context, error)
 
 func (a *Angelus) cliAdmit() Admit {
+	admit := authz.Admit
 	if a.Peercred != nil {
-		return a.Peercred.Admit
+		admit = a.Peercred.Admit
 	}
-	return authz.Admit
+	return func(ctx context.Context, conn net.Conn) (context.Context, error) {
+		if _, pid, err := authz.PeerCred(conn); err == nil && int(pid) == os.Getpid() {
+			return authz.WithSubject(ctx, jkauthz.Subject{Principal: a.owner()}), nil
+		}
+		return admit(ctx, conn)
+	}
 }
 
 func (a *Angelus) Serve(ctx context.Context, ln net.Listener, endpoint authz.Endpoint, admit Admit) error {

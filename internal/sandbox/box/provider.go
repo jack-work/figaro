@@ -21,6 +21,7 @@ import (
 
 const (
 	dialTimeout = 5 * time.Second
+	openTimeout = 30 * time.Second
 	seenCap     = 256 * 1024
 )
 
@@ -59,6 +60,52 @@ func (p Provider) KillScope(ctx context.Context, figaro string) (int, bool, erro
 	return out.Killed, out.Contained, fromWire(err)
 }
 
+func (p Provider) ToolCgroups(ctx context.Context) (string, error) {
+	rpc, err := p.connect(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer rpc.Close()
+	var out toolsResp
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
+	if err := rpc.Call(ctx, mTools, struct{}{}, &out); err != nil {
+		return "", fmt.Errorf("box %s: %w", p.Name, fromWire(err))
+	}
+	return out.Cgroups, nil
+}
+
+func (p Provider) Running(ctx context.Context, figaro string) (int, error) {
+	b := &Box{prov: p, spec: sandbox.Spec{Figaro: figaro}}
+	l, err := b.dial(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer l.rpc.Close()
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
+	var all []sandbox.SessionInfo
+	if err := l.rpc.Call(ctx, mList, struct{}{}, &all); err != nil {
+		return 0, fromWire(err)
+	}
+	n := 0
+	for _, s := range all {
+		if s.EndedAt.IsZero() {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (p Provider) connect(ctx context.Context, notify func(string, json.RawMessage)) (*jkrpc.Client, error) {
+	d := net.Dialer{Timeout: dialTimeout}
+	nc, err := dialSocket(ctx, &d, p.Socket)
+	if err != nil {
+		return nil, fmt.Errorf("box %s: %w", p.Name, err)
+	}
+	return jkrpc.NewClient(jkrpc.NewConn(nc), notify), nil
+}
+
 type Box struct {
 	prov Provider
 	spec sandbox.Spec
@@ -89,18 +136,18 @@ func (l *link) gone() bool {
 }
 
 func (b *Box) dial(ctx context.Context) (*link, error) {
-	d := net.Dialer{Timeout: dialTimeout}
-	nc, err := dialSocket(ctx, &d, b.prov.Socket)
-	if err != nil {
-		return nil, fmt.Errorf("box %s: %w", b.prov.Name, err)
-	}
 	l := &link{procs: map[string]*proc{}}
-	l.rpc = jkrpc.NewClient(jkrpc.NewConn(nc), l.notify)
+	var err error
+	if l.rpc, err = b.prov.connect(ctx, l.notify); err != nil {
+		return nil, err
+	}
 	go func() {
 		<-l.rpc.Done()
 		l.drop(b.prov)
 	}()
 	var resp openResp
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
 	if err := l.rpc.Call(ctx, mOpen, openReq{Scope: b.spec.Figaro, Workspace: b.spec.Workspace, Env: b.spec.Env}, &resp); err != nil {
 		l.rpc.Close()
 		return nil, fmt.Errorf("box %s: open: %w", b.prov.Name, fromWire(err))
