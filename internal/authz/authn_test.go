@@ -114,6 +114,13 @@ func TestUpstreamRefuses(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, s, err)
 		}
 	}
+	for _, line := range []string{"Remote-User", "Remote-Groups", "Remote-Principal", "Remote-Client"} {
+		h := http.Header{"Remote-User": {"gluck"}}
+		h[line] = []string{"gluck", "mallory"}
+		if s, err := u.Subject(context.Background(), h); !errors.Is(err, ErrUnadmitted) {
+			t.Errorf("two lines of %s: %+v %v", line, s, err)
+		}
+	}
 }
 
 type testIssuer struct {

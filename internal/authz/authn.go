@@ -233,6 +233,11 @@ func (u *Upstream) subject(ctx context.Context, h http.Header) (jkauthz.Subject,
 }
 
 func (u *Upstream) fromHeaders(h http.Header) (jkauthz.Subject, error) {
+	for _, name := range []string{headerUser, headerGroups, headerPrincipal, headerClient} {
+		if n := len(h.Values(name)); n > 1 {
+			return jkauthz.Subject{}, fmt.Errorf("%w: %d lines of %s, and a caller has one", ErrUnadmitted, n, name)
+		}
+	}
 	user := strings.TrimSpace(h.Get(headerUser))
 	if user == "" {
 		return jkauthz.Subject{}, fmt.Errorf("%w: no %s", ErrUnadmitted, headerUser)
