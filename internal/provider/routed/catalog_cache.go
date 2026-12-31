@@ -540,6 +540,14 @@ func (c *catalogCache) storeEnvelope(entries map[string]apimodels.Entry, listed 
 	}
 }
 
+func (c *catalogCache) overtaken(generation, attempt uint64) ([]catalog.Model, bool) {
+	v := c.current()
+	if v.generation != generation || attempt >= v.completed || !v.hasListed || v.rejected {
+		return nil, false
+	}
+	return v.listed, true
+}
+
 func isGuard(err error) bool {
 	return errors.Is(err, formguard.ErrGuard)
 }

@@ -915,6 +915,9 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 			if kept, ok := p.cat.revalidated(held, p.now(), attempt); ok {
 				return kept, nil
 			}
+			if newer, ok := p.cat.overtaken(generation, attempt); ok {
+				return newer, nil
+			}
 			err = fmt.Errorf("%s models: 304 for a catalog figaro no longer holds", p.spec.Name)
 		}
 		if err != nil {
@@ -963,6 +966,9 @@ func (p *Provider) fetchCatalog(ctx context.Context) (listed []catalog.Model, er
 		return nil, &catalogScopeError{Code: "upstream_unavailable", Cause: err}
 	}
 	if current != generation || !p.cat.storeEnvelope(byID, listed, sources, etag, fetchedAt, generation, attempt) {
+		if newer, ok := p.cat.overtaken(generation, attempt); ok {
+			return newer, nil
+		}
 		return nil, &catalogScopeError{Code: "discovery_unavailable"}
 	}
 	return listed, nil
