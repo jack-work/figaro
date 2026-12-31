@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jack-work/figaro/internal/authz"
 	"github.com/jack-work/figaro/internal/config"
 	"github.com/jack-work/figaro/internal/sdnotify"
 	"github.com/jack-work/figaro/internal/store"
+	"github.com/jack-work/jkauthz"
 )
 
 func notifyListener(t *testing.T) (*sdnotify.Notifier, <-chan string) {
@@ -98,5 +100,39 @@ func TestAWedgedRegistryStopsTheWatchdogWithinTwoProbes(t *testing.T) {
 
 	if pingsWithin(msgs, time.Second) == 0 {
 		t.Fatal("no keep-alive once the registry was released")
+	}
+}
+
+// In house mode the daemon's own user holds nothing. Its probe must still be
+// answered, or systemd kills a healthy daemon every WatchdogSec.
+func TestTheProbeIsAnsweredWhereTheDaemonsUserHoldsNothing(t *testing.T) {
+	dir, err := os.MkdirTemp("", "wdh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	a := New(Config{Backend: store.NewTestBackend(t), RuntimeDir: dir})
+	a.Owner = jkauthz.Principal{Kind: jkauthz.KindUser, ID: "4242"}
+	if a.Peercred, err = authz.NewPeercred(uint32(os.Getuid()), config.PeercredConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	a.Policies = authz.NewPolicies(a.Owner, StoreFacts(a.Backend))
+	if err := a.Policies.Reload(""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.Handlers = NewHandlers(ServerConfig{Angelus: a, Config: &config.Loaded{}, Ctx: ctx}).Map
+	go a.Run(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := a.AnswersStatus(ctx)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the daemon's own probe is refused: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
