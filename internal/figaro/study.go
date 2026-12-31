@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/jack-work/figaro/internal/arialog"
 
@@ -316,4 +319,16 @@ func (a *Agent) StudyMany(studies []store.StudySpec) ([]string, error) {
 		return nil, err
 	}
 	return decl.Studies, nil
+}
+
+func (a *Agent) roleAttributes() []attribute.KeyValue {
+	b, ok := a.backend.(interface{ RolesHeldBy(aria string) []string })
+	if !ok {
+		return nil
+	}
+	held := b.RolesHeldBy(a.id)
+	if len(held) == 0 {
+		return nil
+	}
+	return []attribute.KeyValue{attribute.String("figaro.role", strings.Join(held, ","))}
 }

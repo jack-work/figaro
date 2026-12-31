@@ -36,6 +36,8 @@ process exits or resubmits first. Its W3C traceparent rides
 
 `figaro.round` (one per provider request, child of `figaro.qua`):
 `provider`, `model`, `provider.transport` (routed providers),
+`figaro.role` (ids of the role forms this figaro holds as the call starts,
+sorted, comma between two; absent when it holds none),
 `gen_ai.response.finish_reason`, `gen_ai.usage.input_tokens`,
 `.output_tokens`, `.cache_read.input_tokens`,
 `.cache_creation.input_tokens`, `round.output_deltas`,

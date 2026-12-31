@@ -60,6 +60,12 @@ func TestTurnSpansCarryRoundTimingUsageAndTheClientTrace(t *testing.T) {
 		"system.provider": json.RawMessage(`"mock"`),
 	}, nil))
 	testBE, testID := store.NewTestAria(t, "d", message.Patch{})
+	role, _, err := testBE.CreateForm("", form.Build(form.Snapshot{}, map[string]json.RawMessage{
+		"target-aria": json.RawMessage(`"` + testID + `"`),
+	}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := figaro.NewAgent(figaro.Config{
 		Backend: testBE, Projector: uiir.New(nil), ID: testID,
 		Provider: streamingProvider{}, Tools: tool.NewRegistry(), Form: cb,
@@ -115,6 +121,9 @@ func TestTurnSpansCarryRoundTimingUsageAndTheClientTrace(t *testing.T) {
 		if !ok || v.AsInt64() != want {
 			t.Errorf("%s = %v (present %t), want %d", key, v.AsInterface(), ok, want)
 		}
+	}
+	if v, _ := attr(attrs, "figaro.role"); v.AsString() != role {
+		t.Errorf("figaro.role = %q, want the form of the role it holds, %s", v.AsString(), role)
 	}
 	if v, _ := attr(attrs, "gen_ai.response.finish_reason"); v.AsString() != string(message.StopEnd) {
 		t.Errorf("finish_reason = %q", v.AsString())

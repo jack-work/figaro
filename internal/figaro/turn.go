@@ -382,7 +382,7 @@ func (a *Agent) driveOneRound(turnCtx context.Context, allowSteering bool) (done
 		attribute.Int64("figaro.turn", int64(a.turnID.Load())),
 		attribute.String("provider", prov.Name()),
 		attribute.String("model", a.currentModel()),
-	))
+	), figOtel.WithAttributes(a.roleAttributes()...))
 	roundCtx = provider.WithDaemonNode(roundCtx, a.nodeLabel())
 	bus.clock = newRoundClock(started)
 	var roundOut *message.Message
