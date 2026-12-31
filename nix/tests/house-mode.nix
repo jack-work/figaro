@@ -1,5 +1,6 @@
 { pkgs, self }:
 let
+  inherit (pkgs) lib;
   probe = pkgs.writeText "house-probe" (builtins.concatStringsSep "; " [
     "echo uid=$(id -u)"
     "echo pwd=$(pwd)"
@@ -118,8 +119,69 @@ pkgs.testers.runNixOSTest {
     };
   };
 
+  nodes.valet = { ... }: {
+    imports = [ self.nixosModules.default ];
+    virtualisation.memorySize = 2048;
+    services.figaro = {
+      enable = true;
+      owner = "alice";
+      importFrom = "/home/alice/.local/state/figaro";
+      providers.gateway.base_url = "http://127.0.0.1:8099/v1";
+      settings.sandbox.boxes.local.exec = "/run/figaro-valet/exec.sock";
+      outfits.bare.system = {
+        provider = "gateway";
+        model = "stub";
+      };
+    };
+    systemd.tmpfiles.rules = [ "d /run/figaro-valet 2750 alice figaro -" ];
+    systemd.user.sockets.figaro-valet = {
+      wantedBy = [ "sockets.target" ];
+      unitConfig.ConditionUser = "alice";
+      listenStreams = [ "/run/figaro-valet/exec.sock" ];
+      socketConfig.SocketMode = "0660";
+    };
+    systemd.user.services.figaro-valet = {
+      unitConfig.ConditionUser = "alice";
+      environment = {
+        FIGARO_RUNTIME_DIR = "/run/figaro";
+        FIGARO_NO_SELF_SPAWN = "1";
+        FROM_THE_UNIT = "yes";
+        PATH = lib.mkForce "/run/wrappers/bin:/run/current-system/sw/bin";
+      };
+      serviceConfig = {
+        ExecStart = "${self.packages.${pkgs.stdenv.hostPlatform.system}.figaro}/bin/figaro box serve --socket /run/figaro-valet/exec.sock --workspace %h --tools-memory-high 1G";
+        Delegate = true;
+        KillMode = "mixed";
+        OOMPolicy = "continue";
+      };
+    };
+    environment.etc."figaro-home/providers/gateway.toml".text = ''
+      base_url = "http://127.0.0.1:8099/v1"
+    '';
+    environment.etc."figaro-home/config.toml".text = ''
+      [authz]
+      peer_check = false
+    '';
+    environment.etc."figaro-home/outfits/home.toml".text = ''
+      [system]
+      provider = "gateway"
+      model = "stub"
+    '';
+    users.users.alice = {
+      isNormalUser = true;
+      uid = 1000;
+      linger = true;
+    };
+    systemd.services.stub-model = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${./stub_model.py} ${probe}";
+    };
+    environment.systemPackages = [ pkgs.tmux ];
+  };
+
   testScript = ''
     import json
+    import shlex
 
     def as_user(user, cmd):
         return house.succeed(f"su - {user} -c {json.dumps(cmd)}")
@@ -277,6 +339,88 @@ pkgs.testers.runNixOSTest {
         shown = moving_alice(f"figaro show {home_fig}")
         assert "again" in shown and shown.count("done") >= 2, shown
         assert json.loads(moving_alice(f"figaro state show {home_fig} -j"))["system"]["sandbox"] == "stand-in"
+
+    def valet_alice(cmd, check=True):
+        full = "su - alice -c " + shlex.quote("export XDG_RUNTIME_DIR=/run/user/1000; " + cmd)
+        if check:
+            return valet.succeed(full)
+        status, out = valet.execute(full + " 2>&1")
+        return status, out
+
+    def valet_says(fig, command, what):
+        valet_alice(f"figaro send --id {fig} -f -- 'STUB-RUN<<{command}>>'")
+        valet.wait_until_succeeds(f"test -e /home/alice/{what}", timeout=90)
+        valet.wait_until_succeeds(f"su - alice -c 'figaro status {fig} -j' | grep -Eq '\"state\": ?\"idle\"'", timeout=90)
+        return valet.succeed(f"cat /home/alice/{what}; rm /home/alice/{what}")
+
+    with subtest("a home store whose figaro names no sandbox and sits in a directory of alice's"):
+        valet.wait_for_unit("figaro.socket")
+        valet.wait_for_unit("stub-model.service")
+        valet.wait_until_succeeds("test -S /run/figaro-valet/exec.sock", timeout=60)
+        print(valet.succeed("stat -c '%U %G %a %n' /run/figaro-valet /run/figaro-valet/exec.sock"))
+        assert valet.succeed("stat -c '%G %a' /run/figaro-valet/exec.sock").split() == ["figaro", "660"]
+        valet_alice("mkdir work")
+        made = valet_alice(f"cd work; {home_env} figaro new -j -O home -- hello")
+        old = json.loads(made.strip().splitlines()[-1])["aria_id"]
+        valet.wait_until_succeeds(f"su - alice -c '{home_env} figaro status {old} -j' | grep -Eq '\"state\": ?\"idle\"'", timeout=90)
+        valet_alice(f"{home_env} figaro rest")
+
+    with subtest("in the house it wakes unasked, as alice, where it was, and its form is as it was"):
+        valet_alice("figaro ls --json")
+        said = valet_says(old, "{ id -un; pwd; echo $FROM_THE_UNIT; } > ~/a.tmp; mv ~/a.tmp ~/a", "a").split()
+        assert said == ["alice", "/home/alice/work", "yes"], said
+        state = json.loads(valet_alice(f"figaro state show {old} -j"))
+        assert "sandbox" not in state["system"] and state["system"]["cwd"] == "/home/alice/work", state["system"]
+
+    with subtest("a figaro born in a directory only alice sees runs there"):
+        made = valet_alice("mkdir -m 0700 private; cd private; figaro new -j -O bare -- 'STUB-RUN<<pwd > ~/b.tmp; mv ~/b.tmp ~/b>>'")
+        new = json.loads(made.strip().splitlines()[-1])["aria_id"]
+        valet.wait_until_succeeds("test -e /home/alice/b", timeout=90)
+        assert valet.succeed("cat /home/alice/b").strip() == "/home/alice/private"
+
+    with subtest("a tool has alice's session: systemctl --user, systemd-run, tmux"):
+        said = valet_says(old, "{ systemctl --user is-active sockets.target; systemd-run --user --wait -q true && echo ran; systemd-run --user --scope -q true && echo scoped; tmux new-session -d -s t && tmux ls | wc -l; } > ~/c.tmp 2>&1; mv ~/c.tmp ~/c", "c").split()
+        assert said == ["active", "ran", "scoped", "1"], said
+
+    with subtest("a tool that calls figaro is its figaro and never the owner, whatever it calls itself"):
+        said = valet_says(old, f"{{ env -u FIGARO_ARIA figaro set --id {new} system.model other; echo rc=$?; FIGARO_ARIA={new} figaro set --id {new} system.model other; echo rc=$?; figaro set --id {old} mantra mine; echo rc=$?; }} > ~/d.tmp 2>&1; mv ~/d.tmp ~/d", "d")
+        print(said)
+        assert [l for l in said.splitlines() if l.startswith("rc=")] == ["rc=1", "rc=1", "rc=0"], said
+        valet_alice(f"figaro set --id {new} system.model other")
+
+    with subtest("a job in the background outlives a restart of the daemon and is still its figaro's"):
+        valet_says(old, f"(while [ ! -e ~/go ]; do sleep 0.2; done; env -u FIGARO_ARIA figaro set --id {new} system.model third; echo rc=$?) > ~/late 2>&1 & echo $! > ~/e.tmp; mv ~/e.tmp ~/e", "e")
+        valet.succeed("systemctl restart figaro.service")
+        valet.succeed("touch /home/alice/go")
+        valet.wait_until_succeeds("grep -q rc= /home/alice/late", timeout=60)
+        late = valet.succeed("cat /home/alice/late")
+        print(late)
+        assert "rc=1" in late, late
+
+    with subtest("a restart of the valet ends what ran there, and the next call finds the new one"):
+        valet_alice("systemctl --user restart figaro-valet.service")
+        said = valet_says(old, "pwd > ~/f.tmp; mv ~/f.tmp ~/f", "f").strip()
+        assert said == "/home/alice/work", said
+
+    with subtest("a kill ends what the figaro left running, detached or not"):
+        pid = valet_says(old, "setsid sleep 987 >/dev/null 2>&1 & echo $! > ~/g.tmp; mv ~/g.tmp ~/g", "g")
+        valet.succeed("pgrep -ax sleep | grep -q 987")
+        valet_alice(f"figaro kill {old}")
+        valet.wait_until_fails("pgrep -ax sleep | grep -q 987", timeout=30)
+
+    with subtest("after a boot the daemon waits for alice's box"):
+        valet.shutdown()
+        valet.start()
+        valet.wait_for_unit("figaro.socket")
+        valet.wait_for_unit("stub-model.service")
+        said = valet_says(new, "pwd > ~/h.tmp; mv ~/h.tmp ~/h", "h").strip()
+        assert said == "/home/alice/private", said
+
+    with subtest("a quiet daemon answers its own watchdog, though its user holds nothing"):
+        since = valet.succeed("systemctl show -p MainPID --value figaro.service")
+        valet.succeed("sleep 75")
+        assert valet.succeed("systemctl show -p MainPID --value figaro.service") == since
+        valet.fail("journalctl -u figaro.service | grep -q 'Watchdog timeout'")
 
     with subtest("a restart does not import again"):
         moving.succeed("systemctl restart figaro.service")
