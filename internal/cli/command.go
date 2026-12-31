@@ -682,6 +682,7 @@ func (in *interactiveInput) retarget(ctx context.Context, id string, ep sdk.Addr
 	// Asking the angelus takes in.mu, so the answer is taken before the lock.
 	shared := <-base
 	if err != nil {
+		atomic.CompareAndSwapUint64(&in.subjectGen, gen, gen-1)
 		return fmt.Errorf("connect %s: %w", id, err)
 	}
 

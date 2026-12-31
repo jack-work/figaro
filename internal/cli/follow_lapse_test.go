@@ -150,6 +150,33 @@ func TestAPagerFollowsAgainWhenTheEdgeEndsItsFollow(t *testing.T) {
 	}
 }
 
+// A dial that fails moves nothing: the reconnect that goes on trying is still
+// the one of the aria on screen. It once took itself for superseded and stopped
+// under a line that said it was reconnecting.
+func TestAFailedHopSupersedesNothing(t *testing.T) {
+	acli, ep, stub, id := edgeServed(t, time.Minute)
+	var out bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	in := &interactiveInput{
+		mu: new(renderLock), set: &renderSettings{}, life: ctx, acli: acli,
+		ownsSubject: true, subjectDead: make(chan struct{}, 1), intrinsics: newIntrinsicMirrors(),
+	}
+	in.lt = newLivelogTurn(&out, 80, 20, in.set, id, time.Now(), newSessionStatus(id, time.Now()), nil, dimRule)
+	require.NoError(t, in.retarget(ctx, id, sdk.Addr{Endpoint: ep, ID: id}))
+	gen, held := in.subjectGeneration(), in.aria()
+
+	gone := transport.UnixEndpoint(filepath.Join(t.TempDir(), "gone.sock"))
+	for range 2 {
+		require.Error(t, in.retarget(ctx, id, sdk.Addr{Endpoint: gone, ID: id}))
+		require.True(t, in.current(gen), "a failed dial superseded the aria on screen")
+	}
+	require.Same(t, held, in.aria())
+	require.NoError(t, in.retarget(ctx, id, sdk.Addr{Endpoint: ep, ID: id}))
+	require.False(t, in.current(gen))
+	require.EqualValues(t, 2, stub.upgrades.Load())
+}
+
 // A mounted form is opened the way form listen opens one, so it follows again
 // on a lapse too: its Done stays open, an edit made after two lapses lands
 // through the new follow, and closing the mount releases it and ends Done.
