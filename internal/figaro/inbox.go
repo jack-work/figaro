@@ -486,7 +486,7 @@ func (b *Inbox) UpdatePrompt(epoch string, id uint64, text string) (string, rpc.
 			return pending
 		}
 		if i := indexOf(pending, id); i >= 0 {
-			pending[i].text = text
+			pending[i].reword(text)
 			result = rpc.QueueResult{ID: id, Outcome: rpc.QueueUpdated}
 			return pending
 		}
@@ -495,6 +495,16 @@ func (b *Inbox) UpdatePrompt(epoch string, id uint64, text string) (string, rpc.
 	})
 	b.notify()
 	return epochOut, result
+}
+
+func (e *event) reword(text string) {
+	e.text = text
+	if len(e.segments) == 0 {
+		return
+	}
+	first := e.segments[0]
+	first.text = text
+	e.segments = []promptSegment{first}
 }
 
 func (b *Inbox) staleLocked(epoch string) (rpc.QueueRejection, string, bool) {

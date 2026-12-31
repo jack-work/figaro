@@ -164,3 +164,20 @@ func TestQueueUpdate_RewritesQueuedText(t *testing.T) {
 	assert.Equal(t, rpc.RejectUnknown, result.Reason)
 	assert.Equal(t, []string{"fixed"}, promptTexts(b.SnapshotPrompts(true)))
 }
+
+// What the model reads is built from the segments, not from the text the queue shows.
+func TestQueueUpdate_RewordsWhatTheModelReads(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := NewInbox(ctx)
+	b.Send(event{typ: eventUserPrompt, text: "one", segments: []promptSegment{{sender: "Ada", principal: "user:1000", text: "one"}}})
+	b.Send(event{typ: eventUserPrompt, text: "two", segments: []promptSegment{{sender: "Bob", text: "two"}}})
+	b.CoalesceUserPromptRuns()
+
+	_, result := b.UpdatePrompt(b.Epoch(), 1, "three")
+	require.Equal(t, rpc.QueueUpdated, result.Outcome)
+	taken := b.TakeReadyUserPrompts()
+	require.Len(t, taken, 1)
+	require.Equal(t, "three", taken[0].text)
+	require.Equal(t, []promptSegment{{sender: "Ada", principal: "user:1000", text: "three"}}, taken[0].segments)
+}
