@@ -121,6 +121,7 @@ func TestSkillPathsCitedFromOutsideResolve(t *testing.T) {
 	root := skillsDir(t)
 	repo := filepath.Dir(root)
 	cite := regexp.MustCompile(`\b(?:skills/figaro|docs)/[A-Za-z0-9_./-]+\.md`)
+	elsewhere := regexp.MustCompile(`https?://[^\s)]+`)
 	n := 0
 	err := filepath.WalkDir(repo, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -142,7 +143,7 @@ func TestSkillPathsCitedFromOutsideResolve(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, m := range cite.FindAllString(string(body), -1) {
+		for _, m := range cite.FindAllString(elsewhere.ReplaceAllString(string(body), ""), -1) {
 			n++
 			if _, err := os.Stat(filepath.Join(repo, m)); err != nil {
 				r, _ := filepath.Rel(repo, path)
