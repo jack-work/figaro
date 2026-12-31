@@ -20,6 +20,18 @@ func countedPosition(in *interactiveInput) string {
 		tr.draft.cursor, row.id, tr.pending, tr.count, tr.keyCount)
 }
 
+func waitForPages(in *interactiveInput) {
+	for {
+		in.mu.Lock()
+		done, busy := in.pageDone, in.pageInFlight
+		in.mu.Unlock()
+		if !busy {
+			return
+		}
+		<-done
+	}
+}
+
 func TestANumberBeforeAKeyRepeatsIt(t *testing.T) {
 	var f struct {
 		Same []struct{ Name, First, Keys, As string }
@@ -37,6 +49,7 @@ func TestANumberBeforeAKeyRepeatsIt(t *testing.T) {
 		in.tc = newRecordingTerminal()
 		for _, k := range keys {
 			in.consume([]byte(k))
+			waitForPages(in)
 		}
 		return in
 	}
