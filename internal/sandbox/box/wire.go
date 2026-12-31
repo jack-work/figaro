@@ -25,6 +25,7 @@ const (
 	mInfo          = "box.session.info"
 	mReap          = "box.session.killscope"
 	mEnd           = "box.scope.end"
+	mTools         = "box.tools"
 	mRead          = "box.fs.read"
 	mWrite         = "box.fs.write"
 	mStat          = "box.fs.stat"
@@ -44,6 +45,10 @@ type openReq struct {
 	Scope     string            `json:"scope"`
 	Workspace string            `json:"workspace,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
+}
+
+type toolsResp struct {
+	Cgroups string `json:"cgroups"`
 }
 
 type endResp struct {

@@ -16,6 +16,12 @@ bash tool, or from anything it starts (`setsid`, a double fork, a script, a
 `peer_check = false` restores the old behaviour, where the local socket
 trusted every same-uid caller as the owner and the claim was honour only.
 
+Where a box named `local` runs the tools, the daemon asks that box for the
+cgroup its tool cgroups lie under, at its start and whenever a figaro opens
+there, and attributes a call from `<that>/<figaro id>` in the same way. A
+`local` box whose unit lacks `Delegate=yes` has none to name, and a figaro is
+refused there while `peer_check` is on.
+
 ## What a tool shell may still do
 
 - Everything it could do as its figaro before: open keys (`mantra`, your own

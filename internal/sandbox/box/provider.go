@@ -60,6 +60,21 @@ func (p Provider) KillScope(ctx context.Context, figaro string) (int, bool, erro
 	return out.Killed, out.Contained, fromWire(err)
 }
 
+func (p Provider) ToolCgroups(ctx context.Context) (string, error) {
+	rpc, err := p.connect(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer rpc.Close()
+	var out toolsResp
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
+	defer cancel()
+	if err := rpc.Call(ctx, mTools, struct{}{}, &out); err != nil {
+		return "", fmt.Errorf("box %s: %w", p.Name, fromWire(err))
+	}
+	return out.Cgroups, nil
+}
+
 func (p Provider) Running(ctx context.Context, figaro string) (int, error) {
 	b := &Box{prov: p, spec: sandbox.Spec{Figaro: figaro}}
 	l, err := b.dial(ctx)

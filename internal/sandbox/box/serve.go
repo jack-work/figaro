@@ -53,6 +53,14 @@ func (s *Server) ScopeCgroups(t local.ToolCgroups) {
 	s.host.Tools = t
 }
 
+func (s *Server) toolCgroups() (string, error) {
+	named, ok := s.host.Tools.(interface{ Prefix() (string, error) })
+	if !ok {
+		return "", nil
+	}
+	return named.Prefix()
+}
+
 func (s *Server) end(scope string) (int, bool) {
 	n, contained := s.host.KillScope(scope)
 	s.forget(scope)
@@ -202,6 +210,10 @@ func (c *serverConn) handlers() map[string]jkrpc.HandlerFunc {
 			}
 			n, contained := c.srv.end(c.scope)
 			return endResp{Killed: n, Contained: contained}, nil
+		}),
+		mTools: handle(func(struct{}) (any, error) {
+			cgroups, err := c.srv.toolCgroups()
+			return toolsResp{Cgroups: cgroups}, err
 		}),
 		mRemove: handle(c.sessionDo(func(b sandbox.Sandbox, id string) (any, error) { return nil, b.Sessions().Remove(id) })),
 		mPoll:   handle(c.sessionOp(func(s sandbox.Session) any { return dataResp{Data: s.Poll()} })),

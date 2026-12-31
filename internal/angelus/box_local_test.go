@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jack-work/figaro/api/rpc"
 	"github.com/jack-work/figaro/internal/provider"
+	"github.com/jack-work/figaro/internal/toolcgroup"
 )
 
 type localRig struct {
@@ -98,4 +100,12 @@ func TestAKillEndsWhatTheFigaroLeftRunningInBoxLocal(t *testing.T) {
 	require.False(t, pidGone(pids[0], 100*time.Millisecond))
 	twoBoxes{grantRig: r.grantRig}.kill(t, out.FigaroID)
 	require.True(t, pidGone(pids[0], 5*time.Second), "the session outlived its figaro")
+}
+
+func TestToolsOfBoxLocalNeedACgroupThatNamesTheirFigaro(t *testing.T) {
+	r := newLocalRig(t, "")
+	r.a.ToolCgroups = toolcgroup.NewRegistry()
+	_, err := r.create(asOwner(), "mock")
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "Delegate=yes"), err)
 }

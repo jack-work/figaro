@@ -8,10 +8,35 @@ import (
 )
 
 type Registry struct {
-	mu   sync.RWMutex
-	m    map[string]string
-	unit string
-	pid  int
+	mu    sync.RWMutex
+	m     map[string]string
+	unit  string
+	pid   int
+	under map[string]bool
+}
+
+func (r *Registry) Under(prefix string) error {
+	if !strings.HasPrefix(prefix, "/") || path.Clean(prefix) == "/" {
+		return fmt.Errorf("toolcgroup: %q is no prefix of tool cgroups", prefix)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.under == nil {
+		r.under = map[string]bool{}
+	}
+	r.under[prefix] = true
+	return nil
+}
+
+func (r *Registry) lookupUnder(cgroup string) (string, bool) {
+	for prefix := range r.under {
+		if rest, ok := strings.CutPrefix(cgroup, prefix); ok {
+			if figaro, _, _ := strings.Cut(rest, "/"); figaro != "" {
+				return figaro, true
+			}
+		}
+	}
+	return "", false
 }
 
 func (r *Registry) Guard(unit string, pid int) {
@@ -58,6 +83,9 @@ func (r *Registry) Register(cgroup, figaro string) (func(), error) {
 func (r *Registry) Lookup(cgroup string) (string, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	if figaro, ok := r.lookupUnder(cgroup); ok {
+		return figaro, true
+	}
 	if len(r.m) == 0 {
 		return "", false
 	}
