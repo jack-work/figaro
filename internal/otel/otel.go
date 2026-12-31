@@ -43,7 +43,7 @@ type rotatingWriter struct {
 }
 
 func newRotatingWriter(path string, maxBytes int64) (*rotatingWriter, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0640)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (w *rotatingWriter) rotateLocked() error {
 		return err
 	}
 	_ = os.Rename(w.path, w.path+".1")
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0640)
 	if err != nil {
 		return err
 	}
